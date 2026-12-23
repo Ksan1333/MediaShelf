@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 namespace MediaShelf.Core.Model;
 
 /// <summary>時刻の付いた 1 文。</summary>
-public sealed record TimedLine(int StartMs, int? EndMs, string Text);
+/// <param name="Words">言葉ごとの時刻（<see cref="WordTimes"/>。聞き取った文だけ。時刻を出せなかった行は空、残すようになる前に聞き取った行は null）。</param>
+public sealed record TimedLine(int StartMs, int? EndMs, string Text, string? Words = null);
 
 /// <summary>字幕・歌詞のファイル（.lrc・.srt・.vtt・.ass・.ssa）を、時刻の付いた文にする。</summary>
 public static partial class TimedText

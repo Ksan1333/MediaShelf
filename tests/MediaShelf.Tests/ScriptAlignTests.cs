@@ -74,6 +74,48 @@ public sealed class ScriptAlignTests
         Assert.Equal((-1, 11, 12, 14), (ScriptAlign.LineAt(match.Starts, 0), ScriptAlign.LineAt(match.Starts, 5_000), ScriptAlign.LineAt(match.Starts, 8_000), ScriptAlign.LineAt(match.Starts, 99_000)));
     }
 
+    /// <summary>言葉ごとの時刻があれば、行の中に長い間があっても、その言葉を話す時刻になる。</summary>
+    [Fact]
+    public void WordTimes_AreUsedInsideALine()
+    {
+        var words = WordTimes.Write(10, [(0, 200), (4, 1000), (6, 5000)]);
+        Assert.Equal("10|0:200 4:1000 6:5000", words);
+        Assert.Equal((200, 600, 1000, 3000, 5000, 5300), (WordTimes.At(words, 0, 10), WordTimes.At(words, 2, 10), WordTimes.At(words, 4, 10), WordTimes.At(words, 5, 10), WordTimes.At(words, 6, 10), WordTimes.At(words, 8, 10)));
+        Assert.Equal(1000, WordTimes.At(words, 8, 20)); // 書き方を直して字数が変わった行は、割合で合わせる
+        Assert.Null(WordTimes.At(null, 0, 10));
+        Assert.Null(WordTimes.At("こわれた", 0, 10));
+        Assert.Null(WordTimes.Write(0, [(0, 1)]));
+
+        // 「土星の輪が」のあとに 8 秒の間がある 1 行
+        var heard = Second.ToArray();
+        heard[1] = heard[1] with { EndMs = 20_000, Words = WordTimes.Write(ScriptAlign.Letters(heard[1].Text).Length, [(0, 0), (11, 1500), (15, 9_500), (22, 11_000)]) };
+        heard[2] = heard[2] with { StartMs = 20_000, EndMs = 23_000 };
+        heard[3] = heard[3] with { StartMs = 25_000, EndMs = 30_000 };
+        Assert.InRange(ScriptAlign.Match(Script, heard).Starts[13]!.Value, 17_500, 18_500);
+    }
+
+    /// <summary>台本から作る字幕: 合わなかった行も、間をまたいで早くは出さない。話し終わったら少しして消す。</summary>
+    [Fact]
+    public void Captions_WaitThroughAPause_AndLeaveAfterTheWords()
+    {
+        string[] script = ["今日は朝から雨が降っていますね。", "窓の外をずっと眺めていました。", "お茶をいれて待っていましょうか。"];
+        TimedLine Heard(int from, int to, string text, params (int, int)[] words) => new(from, to, text, WordTimes.Write(ScriptAlign.Letters(text).Length, words));
+        TimedLine[] heard =
+        [
+            Heard(1_000, 5_000, "今日は朝から雨が降っていますね", (0, 0), (6, 1_000), (12, 2_000)),
+            Heard(20_000, 23_000, "まろのそおをずうとなかめてまちた", (0, 0), (7, 1_000), (14, 2_000)), // 聞き間違い
+            Heard(40_000, 43_000, "お茶をいれて待っていましょうか", (0, 0), (6, 1_000), (12, 2_000)),
+        ];
+        var made = ScriptCaptions.Best([string.Join('\n', script)], heard)!;
+        Assert.Equal(script, made.Select(l => l.Text));
+        Assert.Equal(1_000, made[0].StartMs);
+        Assert.InRange(made[1].StartMs, 19_000, 20_500);
+        Assert.Equal(40_000, made[2].StartMs);
+        Assert.InRange(made[0].EndMs!.Value, 3_500, 6_000);
+        Assert.InRange(made[1].EndMs!.Value, 22_500, 25_500);
+        Assert.InRange(made[2].EndMs!.Value, 42_000, 45_000);
+    }
+
     [Fact]
     public void AnotherScript_DoesNotMatch()
     {

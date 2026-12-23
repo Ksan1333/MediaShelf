@@ -279,6 +279,50 @@ public sealed class TranscriptTests : IDisposable
         Assert.Empty(Find("前にあった"));
     }
 
+    /// <summary>行の始まりは、前の行の終わりではなく、言葉を話し始める所。言葉の時刻は、声だけをつないだ音から元の音に直す。</summary>
+    [Fact]
+    public void WordTimes_ComeFromTheWords_OnTheOriginalSound()
+    {
+        SpokenPiece[] voices = [.. new[]
+        {
+            "whisper_vad: vad_segment_info: orig_start: 10.00, orig_end: 20.00, vad_start: 0.00, vad_end: 10.00",
+            "whisper_vad: detected 2 speech segments",
+            "whisper_vad: vad_segment_info: orig_start: 60.00, orig_end: 70.00, vad_start: 10.20, vad_end: 20.20",
+        }.Select(SpokenPiece.Parse).OfType<SpokenPiece>()];
+        Assert.Equal(2, voices.Length);
+        static string Token(string text, int time) => $$"""{"text":"{{text}}","offsets":{"from":0,"to":0},"t_dtw":{{time}}}""";
+        var json = $$"""
+            {"transcription":[
+            {"offsets":{"from":10000,"to":14000},"text":" 今日は架空の島に","tokens":[{{Token("[_BEG_]", 1)}},{{Token(" 今日", 120)}},{{Token("は", 160)}},{{Token("架空", 200)}},{{Token("の島に", 280)}}]},
+            {"offsets":{"from":14000,"to":63000},"text":"夕日を見に行く。","tokens":[{{Token("夕日", 1120)}},{{Token("\uFFFD", 1130)}},{{Token("見に", 1200)}},{{Token("行く", 1260)}},{{Token("。", 1300)}}]},
+            {"offsets":{"from":63000,"to":66000},"text":"遠い時刻","tokens":[{{Token("遠い", 1)}}]},
+            {"offsets":{"from":66000,"to":68000},"text":"言葉の時刻がない行"}]}
+            """;
+        var lines = WhisperTranscriber.Parse(Encoding.UTF8.GetBytes(json), voices);
+        Assert.Equal([(11_000, 14_000), (60_800, 63_000), (63_000, 66_000), (66_000, 68_000)], lines.Select(l => (l.StartMs, l.EndMs)));
+        Assert.Equal("8|0:0 2:400 3:800 5:1600", lines[0].Words);
+        Assert.Equal("7|0:0 3:800 5:1400", lines[1].Words);
+        Assert.Null(lines[2].Words); // 行の時刻から離れすぎた言葉の時刻は使わない
+        Assert.Null(lines[3].Words);
+
+        // 残して、読み直しても同じ。前の版が作った表にも列を足す
+        var file = _temp.Combine("words", IndexStore.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file}"))
+        {
+            old.Open();
+            using var make = old.CreateCommand();
+            make.CommandText = "CREATE TABLE transcripts (path_key TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, text TEXT NOT NULL); INSERT INTO transcripts VALUES ('前', 1, 2, '前の文');";
+            make.ExecuteNonQuery();
+        }
+        var index = new IndexStore(file);
+        index.SaveTranscript(new("新", @"E:\架空\曲.mp3", 1, "", TextState.Done, "", DateTime.UtcNow, 0), lines);
+        Assert.Equal(lines, new IndexStore(file).GetTranscript("新")!.Value.Lines);
+        Assert.Contains("--dtw large.v3 --no-flash-attn", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal);
+        Assert.Contains("--dtw large.v3.turbo", string.Join(" ", WhisperTranscriber.Arguments(false)), StringComparison.Ordinal);
+        Assert.DoesNotContain("--dtw", WhisperTranscriber.Arguments(true, words: false));
+    }
+
     [Fact]
     public void WhisperOutput_AndSubtitles()
     {

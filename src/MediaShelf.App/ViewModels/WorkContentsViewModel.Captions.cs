@@ -28,6 +28,7 @@ public sealed partial class WorkContentsViewModel
 
     private IReadOnlyList<TimedLine> _captions = [];
     private int _captionVersion;
+    private bool _isRough; // 今の字幕の時刻が粗い
 
     /// <summary>この画面で、もう聞き取りを頼んだ曲（うまくいかなかった曲を、何度も頼まない）。</summary>
     private readonly HashSet<ContentNode> _heard = [];
@@ -48,12 +49,17 @@ public sealed partial class WorkContentsViewModel
         if (!ShowsCaptions || CurrentTrack is not { } track)
             return;
         CaptionNote = "…";
-        var (lines, isHeard) = await CaptionsOfAsync(track);
+        var (lines, isHeard, isRough) = await CaptionsOfAsync(track);
         if (version != _captionVersion)
             return;
-        (_captions, CaptionNote) = (lines, "");
+        (_captions, CaptionNote, _isRough) = (lines, "", isRough);
         if (lines.Count > 0)
+        {
             FollowCaptions(PlayingSeconds);
+            // 言葉ごとの時刻がない、前の聞き取り（声より早く出ることがある）は、出しながら 1 回だけ聞き取り直す。終われば、その場で入れ替わる
+            if (isRough && IsSheetShown && CanTranscribe(track) && _heard.Add(track))
+                AskTranscribe(track);
+        }
         else if (isHeard)
             CaptionNote = "この曲には、聞き取れる言葉がありませんでした";
         else if (!CanTranscribe(track))
@@ -76,23 +82,23 @@ public sealed partial class WorkContentsViewModel
             if (field == value)
                 return;
             field = value;
-            if (value && ShowsCaptions && _captions.Count == 0)
+            if (value && ShowsCaptions && (_captions.Count == 0 || _isRough))
                 _ = LoadCaptionsAsync();
         }
     }
 
-    /// <summary>曲の字幕と、聞き取り済みか（聞き取ったが、言葉がなかったこともある）。</summary>
-    private async Task<(IReadOnlyList<TimedLine> Lines, bool IsHeard)> CaptionsOfAsync(ContentNode track)
+    /// <summary>曲の字幕と、聞き取り済みか（聞き取ったが、言葉がなかったこともある）・時刻が粗いか（言葉ごとの時刻を残す前に聞き取ったもの）。</summary>
+    private async Task<(IReadOnlyList<TimedLine> Lines, bool IsHeard, bool IsRough)> CaptionsOfAsync(ContentNode track)
     {
         var words = await WordsOfAsync(track);
         if (SubtitleOf(track) is not null && words.Count > 0)
-            return (words, true);
+            return (words, true, false);
         var scripts = _scripts.Where(s => s.IsText && s.Entry!.SizeBytes is > 200 and < MaxScriptBytes).Take(20).ToList();
         return await Task.Run(() =>
         {
             if (words.Count == 0)
-                return (words, track.Entry is { ZipEntry: null } entry && Transcript?.Invoke(entry.FullPath) is not null);
-            return (ScriptCaptions.Best(scripts.Select(s => ReadText(s.Entry!)).OfType<string>(), words) ?? words, true);
+                return (words, track.Entry is { ZipEntry: null } entry && Transcript?.Invoke(entry.FullPath) is not null, false);
+            return (ScriptCaptions.Best(scripts.Select(s => ReadText(s.Entry!)).OfType<string>(), words) ?? words, true, words.All(w => w.Words is null));
         });
     }
 

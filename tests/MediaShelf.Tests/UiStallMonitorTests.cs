@@ -108,6 +108,36 @@ public sealed class UiStallMonitorTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void StopTheUiThreadForTheTest() => Thread.Sleep(2000);
 
+    /// <summary>何も処理していないのに返事がないときは、待っている相手を残して起こし直す（起こし直しても、そのまま動き続ける）。</summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(0)] // スタックを記録する回数を使い切ったあとも、起こし直す
+    public void RousesTheUiThread_WhenItIsOnlyWaiting(int maxSamples)
+    {
+        var lines = new ConcurrentQueue<string>();
+        var after = 0;
+        UiThread.Run(async () =>
+        {
+            // スタックは「合図を待っている」ものに差し替える（本当に起きてこない状態は作れない）
+            using var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, () => new UiStallContext(0, false), lines.Enqueue,
+                interval: Ping, threshold: TimeSpan.FromMilliseconds(300), sampleAfter: TimeSpan.FromMilliseconds(350), maxSamples: maxSamples, rouseAfter: TimeSpan.FromMilliseconds(500),
+                sampleStack: _ => ["[InlinedCallFrame]", "(dynamicClass).IL_STUB_PInvoke", "System.Windows.Threading.Dispatcher.GetMessage", "System.Windows.Threading.Dispatcher.PushFrameImpl"]);
+            monitor.Start();
+            await Task.Delay(150);
+            Thread.Sleep(1200);
+            await WaitFor(() => lines.Any(l => l.StartsWith("画面の停止 ", StringComparison.Ordinal)));
+            for (; after < 5; after++)
+                await Task.Delay(10);
+        });
+        Assert.Equal(5, after);
+        var line = Assert.Single(lines, l => l.StartsWith("画面が待ちから起きない（", StringComparison.Ordinal));
+        Assert.Contains("待っている相手: ", line);
+        Assert.DoesNotContain("聞けない", line);
+        Assert.True(UiWait.IsIdle(["[InlinedCallFrame]", "(dynamicClass).IL_STUB_CLRtoCOM", "System.Windows.Threading.Dispatcher.GetMessage"]));
+        Assert.False(UiWait.IsIdle(["System.IO.File.Exists", "MediaShelf.App.Program.Main", "System.Windows.Threading.Dispatcher.GetMessage"]));
+        Assert.False(UiWait.IsIdle(null));
+    }
+
     [Fact]
     public void DescribesTheStackInOneLine()
     {

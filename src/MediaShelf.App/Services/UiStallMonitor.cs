@@ -26,6 +26,9 @@ public sealed class UiStallMonitor : IDisposable
     public static readonly TimeSpan DefaultSampleAfter = TimeSpan.FromMilliseconds(800);
     public const int DefaultMaxSamples = 30;
 
+    /// <summary>何も処理していないのに返事がないとき、何を待っているかを調べて起こし直すまでの長さ。</summary>
+    public static readonly TimeSpan DefaultRouseAfter = TimeSpan.FromSeconds(3);
+
     private readonly Dispatcher _dispatcher;
     private readonly Func<UiStallContext>? _context;
     private readonly Action<string> _write;
@@ -33,12 +36,13 @@ public sealed class UiStallMonitor : IDisposable
     private readonly TimeSpan _threshold;
     private readonly TimeSpan _stillEvery;
     private readonly Func<int, IReadOnlyList<string>?>? _sampleStack;
-    private readonly TimeSpan _sampleAfter;
+    private readonly TimeSpan _sampleAfter, _rouseAfter;
     private int _samplesLeft;
     private readonly ManualResetEvent _stop = new(false);
     private readonly AutoResetEvent _replied = new(false); // 閉じない（止めたあとに届いた合図が Set しても落ちないように）
     private readonly Action _ping;
     private int _started;
+    private uint _thread; // 画面のスレッド（Windows の番号）
 
     // 送った合図（裏のスレッドが書いてから BeginInvoke で送り、画面のスレッドが読む）
     private TimeSpan _sentAt;
@@ -51,8 +55,9 @@ public sealed class UiStallMonitor : IDisposable
     /// <param name="sampleStack">止まっている最中に、画面のスレッド（マネージドのスレッド ID）のスタックを読む（null なら読まない）。裏のスレッドで呼ぶ。</param>
     public UiStallMonitor(Dispatcher dispatcher, Func<UiStallContext>? context = null, Action<string>? write = null,
         TimeSpan? interval = null, TimeSpan? threshold = null, TimeSpan? stillEvery = null,
-        Func<int, IReadOnlyList<string>?>? sampleStack = null, TimeSpan? sampleAfter = null, int maxSamples = DefaultMaxSamples)
+        Func<int, IReadOnlyList<string>?>? sampleStack = null, TimeSpan? sampleAfter = null, int maxSamples = DefaultMaxSamples, TimeSpan? rouseAfter = null)
     {
+        _rouseAfter = rouseAfter ?? DefaultRouseAfter;
         _sampleStack = sampleStack;
         _sampleAfter = sampleAfter ?? DefaultSampleAfter;
         _samplesLeft = maxSamples;
@@ -71,6 +76,7 @@ public sealed class UiStallMonitor : IDisposable
         if (Interlocked.Exchange(ref _started, 1) == 1)
             return;
         UiActivity.BindTo(_dispatcher.Thread.ManagedThreadId);
+        _thread = UiWait.GetCurrentThreadId();
         _dispatcher.ShutdownStarted += (_, _) => _stop.Set(); // 終わるときの片付けは測らない
         new Thread(Run) { IsBackground = true, Name = "MediaShelf UI stall monitor" }.Start();
     }
@@ -104,9 +110,13 @@ public sealed class UiStallMonitor : IDisposable
                 return; // 画面のスレッドが終わった
             var nextStill = _stillEvery;
             var sampled = _sampleStack is null || _samplesLeft <= 0;
+            // 待っているだけなら、この長さで起こし直す。スタックを記録する回数を使い切ったあとは、そのときに読んで確かめる
+            var rouseAt = _sampleStack is not null && sampled ? _rouseAfter : TimeSpan.MaxValue;
+            var isIdle = false;
             while (true)
             {
-                var timeout = (sampled ? nextStill : TimeSpan.FromTicks(Math.Min(nextStill.Ticks, _sampleAfter.Ticks))) - (Now() - sentAt);
+                var wake = Math.Min(nextStill.Ticks, sampled ? rouseAt.Ticks : _sampleAfter.Ticks);
+                var timeout = TimeSpan.FromTicks(wake) - (Now() - sentAt);
                 var index = WaitHandle.WaitAny(handles, timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
                 if (index == 0)
                     break;
@@ -117,7 +127,22 @@ public sealed class UiStallMonitor : IDisposable
                 {
                     sampled = true;
                     _samplesLeft--;
-                    _write(UiStackSampler.Describe(waited, _sampleStack!(_dispatcher.Thread.ManagedThreadId)));
+                    var frames = _sampleStack!(_dispatcher.Thread.ManagedThreadId);
+                    _write(UiStackSampler.Describe(waited, frames));
+                    isIdle = UiWait.IsIdle(frames);
+                    rouseAt = isIdle ? _rouseAfter : TimeSpan.MaxValue;
+                    continue;
+                }
+                if (waited >= rouseAt)
+                {
+                    if (!isIdle && !UiWait.IsIdle(_sampleStack!(_dispatcher.Thread.ManagedThreadId)))
+                    {
+                        rouseAt = TimeSpan.MaxValue;
+                        continue;
+                    }
+                    (isIdle, rouseAt) = (true, waited + _stillEvery);
+                    _write($"画面が待ちから起きない（{Seconds(waited)} 秒）。起こし直す。{UiWait.Describe(_thread)}");
+                    UiWait.Rouse(_thread);
                     continue;
                 }
                 if (waited < nextStill)

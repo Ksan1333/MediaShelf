@@ -176,8 +176,15 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             File.Delete(result);
             var minutes = Math.Max(0, new FileInfo(Path.Combine(models, Sound)).Length - 44) / 32_000.0 / 60; // 16 kHz・16 bit・1 ch
             double? kept = null;
-            var (code, errors) = Run(Arguments(gpu, adult: Adult, english: English), line =>
+            var voices = new List<SpokenPiece>();
+            var words = true;
+            void Read(string line)
             {
+                if (SpokenPiece.Parse(line) is { } piece)
+                {
+                    voices.Add(piece);
+                    return;
+                }
                 if (ProgressPattern().Match(line) is { Success: true } match)
                     progress(Percent(match) / 100.0);
                 else if (VoicePattern().Match(line) is { Success: true } said && voice.Count < 8)
@@ -185,14 +192,24 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
                     voice.Add(said.Value.Trim()); // 声と判定した区間の数・長さ（話し声を捨てていないかを、あとで確かめる）
                     kept ??= KeptShare(said.Value);
                 }
-            });
+            }
+            var (code, errors) = Run(Arguments(gpu, adult: Adult, english: English), Read);
+            if (code != 0 && !cancel.IsCancellationRequested)
+            {
+                // 言葉ごとの時刻を出せなければ、行の時刻だけで起こす
+                words = false;
+                voices.Clear();
+                voice.Clear();
+                (code, errors) = Run(Arguments(gpu, adult: Adult, english: English, words: false), Read);
+            }
             Note = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"音 {minutes:0.0} 分 | {string.Join(" | ", voice)}");
             if (code == 0 && kept < TooLittleVoice)
             {
                 // 2026-12-21: 喘ぎ声・BGM の多い動画では、声の判定が音の 98% を「声ではない」と捨て、25 分のうち初めの 1 分しか文字にならなかった。
                 // 残った声が少なすぎるときは、声の判定を使わずに全部を聞き直す（ふつうの会話の動画は、今までどおり判定して無音・音楽で文を作らせない）
                 File.Delete(result);
-                (code, errors) = Run(Arguments(gpu, voiceOnly: false, adult: Adult, english: English), line =>
+                voices.Clear();
+                (code, errors) = Run(Arguments(gpu, voiceOnly: false, adult: Adult, english: English, words: words), line =>
                 {
                     if (ProgressPattern().Match(line) is { Success: true } match)
                         progress(Percent(match) / 100.0);
@@ -201,9 +218,11 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             }
             if (Adult)
                 Note += " | R18 の書き方";
+            if (!words)
+                Note += " | 言葉の時刻なし";
             if (code != 0 || !File.Exists(result))
                 throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
-            var lines = Parse(File.ReadAllBytes(result));
+            IReadOnlyList<SpokenLine> lines = [.. Parse(File.ReadAllBytes(result), voices).Select(l => l.Words is null ? l with { Words = "" } : l)];
             return SpokenRepeats.Shorten(Adult ? AdultSpeech.Touch(lines) : lines);
         }
         finally
@@ -238,24 +257,27 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
     /// <param name="voiceOnly">声の判定（VAD）で、声の所だけを聞く。</param>
     /// <param name="adult">R18 の作品: 言葉と書き方の手がかりを渡す（前の文は混ぜず、手がかりだけを毎回使う）。</param>
     /// <param name="english">英語として起こす（右クリックの「英語で文字に起こす」）。ほかは日本語に決める。</param>
-    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true, bool adult = false, bool english = false) =>
+    /// <param name="words">言葉ごとの時刻も出す。</param>
+    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true, bool adult = false, bool english = false, bool words = true) =>
     [
         "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--file", Sound,
         .. voiceOnly ? (string[])["--vad", "--vad-model", WhisperTools.Voice, "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400"] : [],
         // 言葉は日本語に決め、英語の動画は 1 本ずつ選んでもらう（2026-12-22: 自動では初めの 30 秒だけで決めるので、叫び声・喘ぎ声で始まる日本語の動画を
         // 英語・韓国語と取り違え、194 本のうち 63 本が英訳やハングルになっていた）
-        "--language", english ? "en" : "ja", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
+        "--language", english ? "en" : "ja", words ? "--output-json-full" : "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
         // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）。
         // R18 は手がかりだけを毎回使う: 手がかりを --max-context より長くしておくと、その枠が手がかりで埋まり、前の文は入らない（whisper.cpp b5907 の whisper_full_with_state）
         .. adult ? (string[])["--max-context", AdultSpeech.PromptTokens.ToString(System.Globalization.CultureInfo.InvariantCulture), "--carry-initial-prompt", "--prompt", AdultSpeech.Prompt]
             : ["--max-context", "0"],
+        // 言葉ごとの時刻（2026-12-24: 行の始まりは前の行の終わりなので、間があると字幕が声より何秒も早く出た）。flash attention とは一緒に使えない
+        .. words ? (string[])["--dtw", gpu ? "large.v3" : "large.v3.turbo", "--no-flash-attn"] : [],
         // 声の区切り（上の voiceOnly。2026-12-21）: whisper.cpp の初期値（0.1 秒の無音で切り、前後に 0.03 秒）では話し声が細かくちぎれる。
         // faster-whisper の初期値と同じく、2 秒の無音で区切り、前後に 0.4 秒足す
         "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
     ];
 
     /// <summary>whisper-cli の JSON を読む（文字の途中で切れたバイトが入ることがあるので、置き換えて読む）。</summary>
-    internal static IReadOnlyList<SpokenLine> Parse(byte[] json)
+    internal static IReadOnlyList<SpokenLine> Parse(byte[] json, IReadOnlyList<SpokenPiece>? voices = null)
     {
         try
         {
@@ -266,9 +288,9 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
                 var text = part.GetProperty("text").GetString()!.Replace("\uFFFD", "", StringComparison.Ordinal).Trim();
                 var offsets = part.GetProperty("offsets");
                 if (text.Length > 0)
-                    lines.Add(new(offsets.GetProperty("from").GetInt32(), offsets.GetProperty("to").GetInt32(), text));
+                    lines.Add(SpokenWords.Place(new(offsets.GetProperty("from").GetInt32(), offsets.GetProperty("to").GetInt32(), text), part, voices ?? []));
             }
-            return lines;
+            return SpokenWords.Tidy(lines);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

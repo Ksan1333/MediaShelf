@@ -7,6 +7,9 @@ namespace MediaShelf.Core.Model;
 /// <param name="Covered">話した言葉のうち、台本と合った割合（0〜1）。</param>
 public sealed record ScriptMatch(IReadOnlyList<int?> Starts, double Covered)
 {
+    /// <summary>合った行の始まりの、話した言葉の中の場所（<see cref="SpokenTimes"/> の字の場所。合わなかった行は null）。</summary>
+    public IReadOnlyList<int?> Places { get; init; } = [];
+
     public int Count => Starts.Count(s => s is not null);
 
     /// <summary>この台本で読んでいる曲だと言えるか。1 つの台本に全部の曲が入っていることがあるので、台本の側の割合では見ない。</summary>
@@ -24,18 +27,23 @@ public static partial class ScriptAlign
     /// <summary>これより多く出てくる 3 文字（「あああ」など）は、場所の手がかりにしない。</summary>
     private const int MostRepeats = 6;
 
+    /// <summary>ゆっくり話すときの、1 字の長さ（ミリ秒）。</summary>
+    private const int SlowLetter = 250;
+
     public static ScriptMatch Match(IReadOnlyList<string> script, IReadOnlyList<TimedLine> spoken)
     {
         var starts = new int?[script.Count];
         var (read, readLines) = Join(script.Select(Spoken));
-        var (said, saidLines) = Join(spoken.Select(l => Letters(l.Text)));
+        var times = new SpokenTimes(spoken);
+        var said = times.Text;
         if (read.Length < Gram || said.Length < Gram)
             return new(starts, 0);
 
         var chain = Chain(Pairs(read, said));
         var covered = new bool[said.Length];
         var at = 0;
-        var kept = new List<(int Line, int Ms, int Length)>();
+        var kept = new List<(int Line, int Place, int Ms, int Length)>();
+        var places = new int?[script.Count];
         for (var line = 0; line < script.Count; line++)
         {
             var (from, to) = (readLines[line], readLines[line + 1]);
@@ -62,20 +70,28 @@ public static partial class ScriptAlign
                 continue;
             foreach (var (_, s) in near)
                 Array.Fill(covered, true, s, Gram);
-            var begin = Math.Clamp(near[0].Said - (near[0].Read - from), 0, said.Length - 1);
-            kept.Add((line, TimeAt(begin, saidLines, spoken), to - from));
+            // 行の初めの、合わなかった字（漢字とかな・聞き間違い）の分だけ前へ戻る。偶然合ったものを基準にしない
+            var anchor = near.Find(p => Math.Abs(p.Said - p.Read - middle) <= 3);
+            var unread = anchor.Read - from;
+            var begin = times.NearLineStart(Math.Clamp(anchor.Said - unread, 0, said.Length - 1));
+            var ms = times.At(begin);
+            // 言葉の時刻が分かっていれば、間をまたいで前の文の終わりまでは戻らない
+            if (times.IsExact(anchor.Said))
+                ms = Math.Max(ms, times.At(anchor.Said) - (unread * SlowLetter) - 300);
+            kept.Add((line, begin, ms, to - from));
         }
 
         var last = 0;
         for (var i = 0; i < kept.Count; i++)
         {
-            var (line, ms, length) = kept[i];
+            var (line, place, ms, length) = kept[i];
             var alone = (i == 0 || line - kept[i - 1].Line > 12) && (i == kept.Count - 1 || kept[i + 1].Line - line > 12);
             if (alone && length < 14)
                 continue; // 近くにほかの合った行がない短い行は、偶然とみなす
+            places[line] = place;
             starts[line] = last = Math.Max(last, ms);
         }
-        return new(starts, covered.Count(c => c) / (double)said.Length);
+        return new(starts, covered.Count(c => c) / (double)said.Length) { Places = places };
     }
 
     /// <summary>今読んでいる行（始まりが今より前の、最後の行）。まだ始まっていなければ -1。</summary>
@@ -91,19 +107,6 @@ public static partial class ScriptAlign
             found = i;
         }
         return found;
-    }
-
-    private static int TimeAt(int position, int[] lines, IReadOnlyList<TimedLine> spoken)
-    {
-        var index = Array.BinarySearch(lines, position);
-        if (index < 0)
-            index = ~index - 1;
-        while (index + 1 < lines.Length - 1 && lines[index + 1] == position)
-            index++; // 文字のない文（音だけの字幕など）は飛ばす
-        var line = spoken[index];
-        var end = Math.Max(line.StartMs, line.EndMs ?? (index + 1 < spoken.Count ? spoken[index + 1].StartMs : line.StartMs + 3000));
-        var length = lines[index + 1] - lines[index];
-        return length <= 0 ? line.StartMs : line.StartMs + (int)((end - line.StartMs) * (double)(position - lines[index]) / length);
     }
 
     /// <summary>同じ 3 文字の場所の組（台本の順、同じ場所では話した側の後ろから）。</summary>
@@ -161,7 +164,7 @@ public static partial class ScriptAlign
         return chain;
     }
 
-    private static (string Text, int[] Starts) Join(IEnumerable<string> lines)
+    internal static (string Text, int[] Starts) Join(IEnumerable<string> lines)
     {
         var text = new StringBuilder();
         var starts = new List<int>();
@@ -185,7 +188,7 @@ public static partial class ScriptAlign
     }
 
     /// <summary>文字と数字だけにし、カタカナはひらがなに、全角の英数字は半角の小文字にそろえる。</summary>
-    internal static string Letters(string text)
+    public static string Letters(string text)
     {
         var made = new StringBuilder(text.Length);
         foreach (var c in text.Normalize(NormalizationForm.FormKC))

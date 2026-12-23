@@ -16,6 +16,9 @@ public static partial class ScriptCaptions
 
     private const int TooShort = 700;
 
+    /// <summary>言葉の時刻が分かっている文を、話し終わってから消すまでの長さと、いちばん短く出しておく長さ（ミリ秒）。</summary>
+    private const int Lingers = 1200, Shortest = 1500;
+
     /// <summary>いちばんよく合う台本で作った字幕。どの台本も合わなければ null。</summary>
     public static IReadOnlyList<TimedLine>? Best(IEnumerable<string> scripts, IReadOnlyList<TimedLine> spoken)
     {
@@ -27,11 +30,12 @@ public static partial class ScriptCaptions
             if (match.IsGood && (best is null || match.Covered > best.Value.Match.Covered))
                 best = (units, match);
         }
-        return best is { } found ? Make(found.Units, found.Match.Starts, spoken) : null;
+        return best is { } found ? Make(found.Units, found.Match, spoken) : null;
     }
 
-    private static List<TimedLine> Make(IReadOnlyList<string> units, IReadOnlyList<int?> starts, IReadOnlyList<TimedLine> spoken)
+    private static List<TimedLine> Make(IReadOnlyList<string> units, ScriptMatch match, IReadOnlyList<TimedLine> spoken)
     {
+        var (starts, places, times) = (match.Starts, match.Places, new SpokenTimes(spoken));
         var known = Enumerable.Range(0, units.Count).Where(i => starts[i] is not null).ToList();
         var made = new List<TimedLine>();
         for (var k = 0; k < known.Count; k++)
@@ -39,12 +43,28 @@ public static partial class ScriptCaptions
             var (at, start) = (known[k], starts[known[k]]!.Value);
             var next = k + 1 < known.Count ? known[k + 1] : -1;
             var until = next < 0 ? int.MaxValue : starts[next]!.Value;
-            // 合った行の間に挟まれた、合わなかった行（聞き間違い・息づかい）は、字数で割り振る
+            // 合った行の間に挟まれた、合わなかった行（聞き間違い・息づかい）は、字数で割り振る。
+            // 話した言葉がその間に足りていれば、言葉の時刻で割り振る（間のあく所をまたいで、早く出さない）
             var between = next < 0 ? [] : Enumerable.Range(at, next - at).ToList();
             var letters = between.Sum(i => Weight(units[i]));
+            var (place, spokenLetters) = (places[at]!.Value, next < 0 ? times.Text.Length - places[at]!.Value : places[next]!.Value - places[at]!.Value);
             if (between.Count > 1 && letters <= Fastest * (until - start) / 1000)
             {
                 var before = 0;
+                if (spokenLetters >= 0.4 * letters && times.IsExact(place))
+                {
+                    int PlaceAfter(int before) => times.NearLineStart(place + (int)((double)spokenLetters * before / letters));
+                    int TimeAfter(int before) => Math.Clamp(times.At(PlaceAfter(before)), start, until);
+                    foreach (var i in between)
+                    {
+                        var from = i == at ? start : TimeAfter(before);
+                        before += Weight(units[i]);
+                        // 合った行は、その行の字数だけ話している
+                        var last = i == at ? Math.Min(PlaceAfter(before), place + Weight(units[at])) : PlaceAfter(before);
+                        made.Add(new(from, Ending(from, i + 1 < next ? TimeAfter(before) : until, last, units[i]), units[i]));
+                    }
+                    continue;
+                }
                 foreach (var i in between)
                 {
                     var from = start + (int)((until - start) * (double)before / letters);
@@ -53,7 +73,14 @@ public static partial class ScriptCaptions
                 }
             }
             else
-                made.Add(new(start, Math.Min(until, start + Longest(units[at])), units[at]));
+                made.Add(new(start, Ending(start, until, place + Math.Min(spokenLetters, Weight(units[at])), units[at]), units[at]));
+        }
+
+        // 次の文が来るまで出しておくが、言葉の時刻が分かっていれば、話し終わって少ししたら消す
+        int Ending(int from, int until, int place, string unit)
+        {
+            var end = Math.Min(until, from + Longest(unit));
+            return place > 0 && times.IsExact(place - 1) ? Math.Min(end, Math.Max(from + Shortest, times.At(place - 1) + Lingers)) : end;
         }
         made = Join(made);
         // 台本の字幕が出ていない所で話していれば、聞き取った文で埋める

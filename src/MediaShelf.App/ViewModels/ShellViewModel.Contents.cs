@@ -186,7 +186,7 @@ public sealed partial class ShellViewModel
     {
         try
         {
-            return _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text))] : null;
+            return _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text, l.Words))] : null;
         }
         catch (Exception ex) when (ex is System.Data.Common.DbException or System.IO.IOException)
         {

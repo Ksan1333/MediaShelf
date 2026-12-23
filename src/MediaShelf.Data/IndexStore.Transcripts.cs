@@ -1,7 +1,8 @@
 namespace MediaShelf.Data;
 
 /// <summary>話している言葉の 1 つ（動画の中の時刻つき）。</summary>
-public sealed record SpokenLine(int StartMs, int EndMs, string Text);
+/// <param name="Words">言葉ごとの時刻（MediaShelf.Core の WordTimes の形。時刻を出せなかった行は空、2026-12-24 より前に起こしたものは null）。</param>
+public sealed record SpokenLine(int StartMs, int EndMs, string Text, string? Words = null);
 
 /// <summary>文字に起こしたファイル。ModifiedAt と Size が今のファイルと違えば、起こした後に変わっている。</summary>
 /// <param name="Seconds">起こすのにかかった秒。</param>
@@ -15,7 +16,7 @@ public sealed partial class IndexStore
             path_key TEXT PRIMARY KEY, path TEXT NOT NULL, size INTEGER NOT NULL, modified_at TEXT NOT NULL, state TEXT NOT NULL,
             model TEXT NOT NULL, made_at TEXT NOT NULL, seconds REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS transcripts (
-            path_key TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, text TEXT NOT NULL);
+            path_key TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, text TEXT NOT NULL, words TEXT);
         CREATE INDEX IF NOT EXISTS ix_transcripts_path ON transcripts (path_key, start_ms);
         """;
 
@@ -79,11 +80,11 @@ public sealed partial class IndexStore
         if (ReadTranscribed(key).FirstOrDefault() is not { } info)
             return null;
         using var connection = Open();
-        using var command = Command(connection, null, "SELECT start_ms, end_ms, text FROM transcripts WHERE path_key = $key ORDER BY start_ms, rowid;", ("$key", key));
+        using var command = Command(connection, null, "SELECT start_ms, end_ms, text, words FROM transcripts WHERE path_key = $key ORDER BY start_ms, rowid;", ("$key", key));
         using var reader = command.ExecuteReader();
         var lines = new List<SpokenLine>();
         while (reader.Read())
-            lines.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2)));
+            lines.Add(new(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3)));
         return (info, lines);
     }
 
@@ -96,10 +97,12 @@ public sealed partial class IndexStore
                        ("$key", info.Key), ("$path", info.Path), ("$size", info.Size), ("$at", info.ModifiedAt), ("$state", info.State.ToString()), ("$model", info.Model),
                        ("$made", info.MadeAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture)), ("$seconds", info.Seconds)))
                 state.ExecuteNonQuery();
-            using var insert = Command(connection, transaction, "INSERT INTO transcripts VALUES ($key, $start, $end, $text);", ("$key", info.Key), ("$start", 0), ("$end", 0), ("$text", ""));
+            using var insert = Command(connection, transaction, "INSERT INTO transcripts (path_key, start_ms, end_ms, text, words) VALUES ($key, $start, $end, $text, $words);",
+                ("$key", info.Key), ("$start", 0), ("$end", 0), ("$text", ""), ("$words", null));
             foreach (var line in lines)
             {
                 (insert.Parameters["$start"].Value, insert.Parameters["$end"].Value, insert.Parameters["$text"].Value) = (line.StartMs, line.EndMs, line.Text);
+                insert.Parameters["$words"].Value = (object?)line.Words ?? DBNull.Value;
                 insert.ExecuteNonQuery();
             }
             transaction.Commit();

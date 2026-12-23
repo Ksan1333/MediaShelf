@@ -585,6 +585,40 @@ public sealed class AudioViewerTests : IDisposable
         Assert.Equal((false, ""), (contents.HasCaptionBand, contents.CaptionText));
     });
 
+    /// <summary>言葉ごとの時刻がない、前の聞き取りは、字幕を出したまま 1 回だけ聞き取り直し、終われば入れ替える。</summary>
+    [Fact]
+    public void Captions_FromAnOldListening_AreListenedAgainOnce() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        const string track = @"X:\架空の棚\耳\01 雨.mp3";
+        IReadOnlyList<Core.Model.TimedLine> heard = [new(1000, 9000, "静かな雨の音がします")];
+        var asked = 0;
+        var contents = new WorkContentsViewModel(AnyRow(), [new("01 雨.mp3", 1, track)], (_, _) => []) { AllowsTranscribe = true, Transcript = _ => heard, ShowsCaptions = true };
+        contents.TranscribeRequested += (tracks, _) => asked += tracks.Count;
+        contents.MarkCurrent(contents.Rows[0].Entry!.MediaPath);
+        await WaitUntil(() => contents.CaptionNote != "…", "字幕");
+        contents.Follow(2);
+        Assert.Equal((0, "静かな雨の音がします"), (asked, contents.CaptionText)); // 画面をしまっている間は、聞き取りを始めない
+        contents.IsSheetShown = true;
+        await WaitUntil(() => asked == 1, "聞き取り直しを頼む");
+        contents.Hear(track, 0.5);
+        contents.Follow(2);
+        Assert.Equal(("", "静かな雨の音がします"), (contents.CaptionNote, contents.CaptionText));
+
+        heard = [new(6000, 9000, "静かな雨の音がします", Core.Model.WordTimes.Write(9, [(0, 0), (4, 800)]))];
+        await contents.RefreshWordsAsync([track]);
+        contents.Follow(2);
+        Assert.Equal((1, ""), (asked, contents.CaptionText));
+        contents.Follow(7);
+        Assert.Equal("静かな雨の音がします", contents.CaptionText);
+
+        // 時刻を出せなかったもの（空）は、頼み直さない
+        heard = [new(1000, 9000, "静かな雨の音がします", "")];
+        (contents.ShowsCaptions, contents.ShowsCaptions) = (false, true);
+        await contents.LoadCaptionsAsync();
+        Assert.Equal(1, asked);
+    });
+
     [Fact]
     public void NewList_IsDrawn() => UiThread.Run(async () =>
     {

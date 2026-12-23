@@ -278,10 +278,8 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path)
     {
         var words = Spoken(path);
-        if (words.Count == 0 || FileClassifier.Classify(path) != FileCategory.Audio || WordsBeside(path).Count > 0)
-            return words;
-        return ScriptCaptions.Best(ScriptsAround(path), [.. words.Select(w => new TimedLine(w.StartMs, w.EndMs, w.Text))]) is { } made
-            ? [.. made.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs!.Value, l.Text))] : words;
+        var made = words.Count == 0 || FileClassifier.Classify(path) != FileCategory.Audio || WordsBeside(path).Count > 0 ? null : ScriptCaptions.Best(ScriptsAround(path), words);
+        return [.. (made ?? words).Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs!.Value, l.Text))];
     }
 
     /// <summary>作品のフォルダーの中の、台本かもしれないテキスト（20 個まで）。</summary>
@@ -300,10 +298,10 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     }
 
     /// <summary>曲と同じフォルダーの、同じ名前の字幕があればそれを、なければ文字起こしを使う。</summary>
-    private IReadOnlyList<ShelfSpokenLine> Spoken(string path) =>
+    private IReadOnlyList<TimedLine> Spoken(string path) =>
         FileClassifier.Classify(path) == FileCategory.Audio && WordsBeside(path) is { Count: > 0 } words
-            ? [.. words.Select((l, i) => new ShelfSpokenLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))]
-        : _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
+            ? [.. words.Select((l, i) => new TimedLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))]
+        : _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text, l.Words))] : [];
 
     private static IReadOnlyList<TimedLine> WordsBeside(string track)
     {
@@ -337,7 +335,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         var words = Spoken(track);
         if (words.Count == 0)
             return new(lines, null, "no_words");
-        var match = ScriptAlign.Match(lines, [.. words.Select(w => new TimedLine(w.StartMs, w.EndMs, w.Text))]);
+        var match = ScriptAlign.Match(lines, words);
         return match.IsGood ? new(lines, match.Starts) : new(lines, null, "no_match");
     }
 
