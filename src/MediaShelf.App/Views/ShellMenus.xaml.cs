@@ -24,6 +24,9 @@ public partial class ShellMenus : ResourceDictionary
     /// <summary>背景のメニューを開いた: 作品の一覧ではないギャラリー（生成結果など）では、その画面の並べ替えなどを足す。</summary>
     private void OnGalleryMenuOpened(object sender, RoutedEventArgs e) => GalleryMenus.ShowPageItems((ContextMenu)sender, Shell);
 
+    /// <summary>「新規作成 › 作者を登録…」。どの画面からでも使える。</summary>
+    private void OnRegisterAuthor(object sender, RoutedEventArgs e) => Host?.RegisterAuthor();
+
     /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
     private void OnCardMenuOpened(object sender, RoutedEventArgs e)
     {

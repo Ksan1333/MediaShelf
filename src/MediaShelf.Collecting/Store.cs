@@ -38,6 +38,7 @@ public sealed partial class Store
         EnsureColumn(c, "creator", "aliases", "TEXT"); // 2026-12-23: 別名義（1 行に 1 つ）
         if (EnsureColumn(c, "creator", "circles", "TEXT")) // 2026-12-23: サークル名（1 行に 1 つ）
             FillCirclesFromComike(c);
+        MoveKindsToTags(c);
         EnsureColumn(c, "item_account", "thumb", "TEXT");
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);

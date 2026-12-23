@@ -7,7 +7,7 @@ namespace MediaShelf.Tests;
 public sealed class ArtistLinksTests
 {
     static CreatorSummary Creator(long id, string name) =>
-        new(id, name, null, null, false, [], [], 0, 0, DateTimeOffset.UnixEpoch);
+        new(id, name, null, false, [], [], 0, 0, DateTimeOffset.UnixEpoch);
 
     [Fact]
     public void SameName_IsOneArtist_IgnoringWidthCaseAndSpaces()

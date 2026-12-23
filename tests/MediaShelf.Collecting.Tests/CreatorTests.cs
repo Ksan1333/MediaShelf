@@ -74,7 +74,7 @@ public class CreatorStoreTests
         // rule34video は作者ページで見つけた作品として記録（未保存）
         db.Store.RecordItemAccounts(Sources.Rule34Video, [("42", "models/a", "動画42", "https://rule34video.com/video/42/", null)]);
 
-        var id = db.Store.SaveCreator(null, new("作者A", "クリエイター", null, false, ["tag1", "#tag2", "tag1"],
+        var id = db.Store.SaveCreator(null, new("作者A", null, false, ["tag1", "#tag2", "tag1"],
             [A("https://pawchive.pw/patreon/user/111"), A("https://x.com/Creator_A"), A("https://rule34video.com/models/a/"), A("https://www.pixiv.net/users/1")]));
 
         var works = db.Store.GetCreatorWorks(id);
@@ -98,8 +98,8 @@ public class CreatorStoreTests
     {
         using var db = new TestDb();
         db.Store.RecordSaved(Sources.X, "500", "https://x.com/creator_b/status/500", "ポスト", @"C:\b.mp4");
-        var into = db.Store.SaveCreator(null, new("架空の作者A", null, "メモA", false, ["tagA"], [A("https://www.pixiv.net/users/1")]));
-        var from = db.Store.SaveCreator(null, new("架空の作者A（別名）", null, "メモB", true, ["tagB", "tagA"], [A("https://x.com/creator_b"), A("https://www.pixiv.net/users/2")], Adult: true));
+        var into = db.Store.SaveCreator(null, new("架空の作者A", "メモA", false, ["tagA"], [A("https://www.pixiv.net/users/1")]));
+        var from = db.Store.SaveCreator(null, new("架空の作者A（別名）", "メモB", true, ["tagB", "tagA"], [A("https://x.com/creator_b"), A("https://www.pixiv.net/users/2")], Adult: true));
 
         db.Store.RecordCreatorViewed(from);
 
@@ -121,15 +121,15 @@ public class CreatorStoreTests
     public void 同じアカウントをほかの作者に登録できない_自分の編集ではそのまま使える()
     {
         using var db = new TestDb();
-        var a = db.Store.SaveCreator(null, new("作者A", null, null, false, [], [A("https://x.com/same")]));
+        var a = db.Store.SaveCreator(null, new("作者A", null, false, [], [A("https://x.com/same")]));
         var ex = Assert.Throws<AccountTakenException>(() =>
-            db.Store.SaveCreator(null, new("作者B", null, null, false, [], [A("https://twitter.com/SAME")])));
+            db.Store.SaveCreator(null, new("作者B", null, false, [], [A("https://twitter.com/SAME")])));
         Assert.Equal("作者A", ex.Owner);
         Assert.Single(db.Store.GetCreators()); // 途中まで登録されたりしない
 
-        db.Store.SaveCreator(a, new("作者A（改名）", "女優", "メモ", true, ["x"], [A("https://x.com/same"), A("https://www.pixiv.net/users/5")]));
+        db.Store.SaveCreator(a, new("作者A（改名）", "メモ", true, ["x"], [A("https://x.com/same"), A("https://www.pixiv.net/users/5")]));
         var s = db.Store.GetCreators().Single();
-        Assert.Equal(("作者A（改名）", "女優", "メモ", true, 2), (s.Name, s.Kind, s.Memo, s.Favorite, s.Accounts.Count));
+        Assert.Equal(("作者A（改名）", "メモ", true, 2), (s.Name, s.Memo, s.Favorite, s.Accounts.Count));
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public class CreatorStoreTests
     {
         using var db = new TestDb();
         db.Store.RecordSaved(Sources.Pawchive, "patreon.1.2", null, "t", @"C:\x.png");
-        var id = db.Store.SaveCreator(null, new("作者", null, null, false, ["t"], [A("https://pawchive.pw/patreon/user/1")]));
+        var id = db.Store.SaveCreator(null, new("作者", null, false, ["t"], [A("https://pawchive.pw/patreon/user/1")]));
         db.Store.DeleteCreator(id);
 
         Assert.Empty(db.Store.GetCreators());
@@ -145,7 +145,7 @@ public class CreatorStoreTests
         Assert.Null(db.Store.FindCreatorByAccount(Sources.Pawchive, "patreon.1"));
         Assert.True(db.Store.GetItem(Sources.Pawchive, "patreon.1.2")!.Saved);
         // 同じアカウントで登録し直せば、作品もまたつながる
-        var again = db.Store.SaveCreator(null, new("作者", null, null, false, [], [A("https://pawchive.pw/patreon/user/1")]));
+        var again = db.Store.SaveCreator(null, new("作者", null, false, [], [A("https://pawchive.pw/patreon/user/1")]));
         Assert.Single(db.Store.GetCreatorWorks(again));
     }
 
@@ -153,9 +153,9 @@ public class CreatorStoreTests
     public void お気に入りが先で_名前の順に並ぶ()
     {
         using var db = new TestDb();
-        db.Store.SaveCreator(null, new("b", null, null, false, [], []));
-        var c = db.Store.SaveCreator(null, new("c", null, null, false, [], []));
-        db.Store.SaveCreator(null, new("A", null, null, false, [], []));
+        db.Store.SaveCreator(null, new("b", null, false, [], []));
+        var c = db.Store.SaveCreator(null, new("c", null, false, [], []));
+        db.Store.SaveCreator(null, new("A", null, false, [], []));
         db.Store.SetCreatorFavorite(c, true);
         Assert.Equal(["c", "A", "b"], db.Store.GetCreators().Select(x => x.Name));
     }
@@ -164,13 +164,13 @@ public class CreatorStoreTests
     public void R18かどうかを保存して読み直せる()
     {
         using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new("作者A", null, null, false, [], [], Adult: true));
-        var other = db.Store.SaveCreator(null, new("作者B", null, null, false, [], []));
+        var id = db.Store.SaveCreator(null, new("作者A", null, false, [], [], Adult: true));
+        var other = db.Store.SaveCreator(null, new("作者B", null, false, [], []));
         var list = db.Store.GetCreators();
         Assert.True(list.Single(c => c.Id == id).Adult);
         Assert.False(list.Single(c => c.Id == other).Adult);
 
-        db.Store.SaveCreator(id, new("作者A", null, null, false, [], [], Adult: false));
+        db.Store.SaveCreator(id, new("作者A", null, false, [], [], Adult: false));
         Assert.False(db.Store.GetCreators().Single(c => c.Id == id).Adult);
     }
 
@@ -210,18 +210,18 @@ public class CreatorStoreTests
     {
         using var db = new TestDb();
         var x = A("https://x.com/sample_a");
-        var id = db.Store.SaveCreator(null, new("作者A", null, null, false, [], [x]));
+        var id = db.Store.SaveCreator(null, new("作者A", null, false, [], [x]));
         Assert.False(db.Store.GetCreators().Single().AvatarChecked);
 
         db.Store.MarkCreatorAvatarChecked(id);
         Assert.True(db.Store.GetCreators().Single().AvatarChecked);
 
         // メモだけの編集では取り直さない
-        db.Store.SaveCreator(id, new("作者A", null, "メモ", false, [], [x]));
+        db.Store.SaveCreator(id, new("作者A", "メモ", false, [], [x]));
         Assert.True(db.Store.GetCreators().Single().AvatarChecked);
 
         // 一番上のアカウントが変わったら取り直す
-        db.Store.SaveCreator(id, new("作者A", null, "メモ", false, [], [A("https://www.pixiv.net/users/1"), x]));
+        db.Store.SaveCreator(id, new("作者A", "メモ", false, [], [A("https://www.pixiv.net/users/1"), x]));
         Assert.False(db.Store.GetCreators().Single().AvatarChecked);
 
         db.Store.MarkCreatorAvatarChecked(id);
@@ -233,7 +233,7 @@ public class CreatorStoreTests
     public void 作者ページで見つけた作品のサムネイルを覚えて作品欄に出す()
     {
         using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new("作者A", null, null, false, [], [A("https://rule34video.com/models/a/")]));
+        var id = db.Store.SaveCreator(null, new("作者A", null, false, [], [A("https://rule34video.com/models/a/")]));
         db.Store.RecordItemAccounts(Sources.Rule34Video, [
             ("1", "models/a", "動画1", "https://rule34video.com/video/1/", "https://img.example/1.jpg"),
             ("2", "models/a", "動画2", "https://rule34video.com/video/2/", "javascript:alert(1)"),

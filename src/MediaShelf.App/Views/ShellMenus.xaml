@@ -1124,6 +1124,12 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" />
             </MenuItem.Icon>
         </MenuItem>
+        <!-- 2026-12-23: 作者別の一覧のほかの画面では、登録のボタンが見当たらなかった -->
+        <MenuItem Header="作者を登録…" Click="OnRegisterAuthor" ToolTip="新しい作者を登録します（アカウントの URL を貼ると、サイトを見分けます）">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
+            </MenuItem.Icon>
+        </MenuItem>
     </ContextMenu>
 
     <ContextMenu x:Key="MoreMenu" Style="{StaticResource DarkContextMenu}">

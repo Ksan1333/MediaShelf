@@ -125,19 +125,19 @@ public class CreatorFoundAccountTests
     public void 見つけたアカウントを最後に足し_ほかの作者のものと外したものは足さない()
     {
         using var db = new TestDb();
-        var other = db.Store.SaveCreator(null, new("サンプル作者い", null, null, false, [], [A("https://fantia.jp/fanclubs/1")]));
-        var id = db.Store.SaveCreator(null, new("サンプル作者あ", null, null, false, [], [A("https://x.com/sample_a"), A("https://www.pixiv.net/users/9")]));
+        var other = db.Store.SaveCreator(null, new("サンプル作者い", null, false, [], [A("https://fantia.jp/fanclubs/1")]));
+        var id = db.Store.SaveCreator(null, new("サンプル作者あ", null, false, [], [A("https://x.com/sample_a"), A("https://www.pixiv.net/users/9")]));
         Assert.False(db.Store.GetCreators().Single(c => c.Id == id).LinksChecked);
 
         // 利用者が pixiv を外した
-        db.Store.SaveCreator(id, new("サンプル作者あ", null, null, false, [], [A("https://x.com/sample_a")]));
+        db.Store.SaveCreator(id, new("サンプル作者あ", null, false, [], [A("https://x.com/sample_a")]));
         var added = db.Store.AddFoundCreatorAccounts(id, [A("https://www.pixiv.net/users/9"), A("https://fantia.jp/fanclubs/1"),
             A("https://sample-a.fanbox.cc/"), A("https://x.com/sample_a")]);
         Assert.Equal(["https://sample-a.fanbox.cc/"], added.Select(a => a.Url));
         Assert.Equal(["x.com", "sample-a.fanbox.cc"], db.Store.GetCreators().Single(c => c.Id == id).Accounts.Select(a => new Uri(a.Url).Host));
 
         // 外したアカウントでも、利用者が自分で足し直せば、また外したときまで覚えない
-        db.Store.SaveCreator(id, new("サンプル作者あ", null, null, false, [], [A("https://x.com/sample_a"), A("https://www.pixiv.net/users/9")]));
+        db.Store.SaveCreator(id, new("サンプル作者あ", null, false, [], [A("https://x.com/sample_a"), A("https://www.pixiv.net/users/9")]));
         Assert.Equal(2, db.Store.GetCreators().Single(c => c.Id == id).Accounts.Count);
         Assert.Single(db.Store.GetCreators().Single(c => c.Id == other).Accounts);
     }
@@ -146,12 +146,12 @@ public class CreatorFoundAccountTests
     public void 調べた記録はアカウントを変えたら消える()
     {
         using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new("サンプル作者あ", null, null, false, [], [A("https://x.com/sample_a")]));
+        var id = db.Store.SaveCreator(null, new("サンプル作者あ", null, false, [], [A("https://x.com/sample_a")]));
         db.Store.MarkCreatorLinksChecked(id);
         Assert.True(db.Store.GetCreators().Single().LinksChecked);
         db.Store.AddFoundCreatorAccounts(id, [A("https://sample-a.fanbox.cc/")]);
         Assert.True(db.Store.GetCreators().Single().LinksChecked); // 自動で足したときは調べ直さない
-        db.Store.SaveCreator(id, new("サンプル作者あ", null, null, false, [], [A("https://x.com/sample_a")]));
+        db.Store.SaveCreator(id, new("サンプル作者あ", null, false, [], [A("https://x.com/sample_a")]));
         Assert.False(db.Store.GetCreators().Single().LinksChecked);
     }
 }

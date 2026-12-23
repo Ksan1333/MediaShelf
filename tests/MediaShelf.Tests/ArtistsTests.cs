@@ -413,7 +413,7 @@ public sealed class ArtistsTests : IDisposable
     private void RightClick_UsesTheCardMenu_WithTheCreatorsItems() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
-        OpenStore().SaveCreator(null, new CreatorDraft("架空の作品のない人", null, null, false, [], []));
+        OpenStore().SaveCreator(null, new CreatorDraft("架空の作品のない人", null, false, [], []));
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 800);
         var desk = DeskOf(view, shell);
@@ -437,7 +437,7 @@ public sealed class ArtistsTests : IDisposable
     private void SidebarList_ShowsTheWholeName_AndTheCurrentPerson() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
-        OpenStore().SaveCreator(null, new CreatorDraft("架空作家G", "イラスト", null, true, [], []));
+        OpenStore().SaveCreator(null, new CreatorDraft("架空作家G", null, true, [], []));
         shell.OpenAuthorByName("架空作家G");
         Assert.True(shell.PaneShowsArtistList);
         var view = new ShellView { DataContext = shell };
@@ -509,7 +509,7 @@ public sealed class ArtistsTests : IDisposable
     {
         var shell = Shell(owned: true);
         var store = OpenStore();
-        store.SaveCreator(null, new CreatorDraft("架空の新しい作者", null, null, false, ["架空のタグ甲"], []));
+        store.SaveCreator(null, new CreatorDraft("架空の新しい作者", null, false, ["架空のタグ甲"], []));
         var view = new ShellView { DataContext = shell };
         var desk = DeskOf(view, shell);
         Assert.False(desk.IsLoaded); // まだ裏で読んでいる
@@ -526,7 +526,7 @@ public sealed class ArtistsTests : IDisposable
         Assert.Contains(desk.Book.People, r => r.Name == "架空の新しい作者" && r.IsRegistered);
 
         // 続けて 2 回読み直す: 先の結果では作り直さない
-        store.SaveCreator(null, new CreatorDraft("架空のもう一人", null, null, false, [], []));
+        store.SaveCreator(null, new CreatorDraft("架空のもう一人", null, false, [], []));
         var stale = desk.LoadAsync();
         await desk.LoadAsync();
         await stale;
@@ -535,7 +535,7 @@ public sealed class ArtistsTests : IDisposable
 
         // ほかの画面から戻ったら読み直す。作者のページとの行き来では読み直さない
         shell.SelectedNav = shell.NavItems.First(n => n.IsHome);
-        store.SaveCreator(null, new CreatorDraft("架空の三人目", null, null, false, [], []));
+        store.SaveCreator(null, new CreatorDraft("架空の三人目", null, false, [], []));
         shell.ShowNavPage(ShellViewModel.AuthorsLabel);
         await Until(() => desk.Book.FindByName("架空の三人目") is not null);
         var people = desk.Book.People;
@@ -578,7 +578,7 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal(["架空作家H"], two.Book.Shown.Select(p => p.Name));
         Assert.Equal(["架空作家G", "架空作家H"], one.Book.Shown.Select(p => p.Name));
 
-        OpenStore().SaveCreator(null, new CreatorDraft("架空作家H", null, null, false, [], []));
+        OpenStore().SaveCreator(null, new CreatorDraft("架空作家H", null, false, [], []));
         one.ToggleFavorite(one.Book.FindByName("架空作家H")!); // 登録を知らないので、まだ何もしない
         Assert.False(two.Book.FindByName("架空作家H")!.IsRegistered);
         one.LoadAsync().GetAwaiter().GetResult();

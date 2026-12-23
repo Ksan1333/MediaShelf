@@ -5,7 +5,7 @@ public class CreatorReviewTests
     static AccountRef A(string url) => CreatorAccounts.Parse(url)!;
 
     static CreatorSummary C(long id, string name, params string[] urls) =>
-        new(id, name, null, null, false, [], urls.Select(A).ToList(), 0, 0, DateTimeOffset.UnixEpoch);
+        new(id, name, null, false, [], urls.Select(A).ToList(), 0, 0, DateTimeOffset.UnixEpoch);
 
     [Fact]
     public void 最近保存した順と登録が新しい順に並べられる()

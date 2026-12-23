@@ -31,7 +31,7 @@ public sealed class AuthorPageTests : IDisposable
         _library.Put(@"60_picture\作者^架空作家B", 1);
         _library.Save(Sources.Pixiv, "950", _library.Put(@"60_picture\@tmp\架空の投稿者", 4));
         SaveIcons(Pixiv, X, Site);
-        _library.Register("架空作家A", "漫画 C109", isFavorite: true, isAdult: true, kind: "イラスト", memo: "新刊は冬だけ", urls: [Pixiv, X, Site]);
+        _library.Register("架空作家A", "漫画 C109", isFavorite: true, isAdult: true, memo: "新刊は冬だけ", urls: [Pixiv, X, Site]);
         _library.Register("架空作家B", "漫画");
         return _library.Open();
     }
@@ -138,7 +138,7 @@ public sealed class AuthorPageTests : IDisposable
     [Fact]
     public void Header_ShowsThePersonAndEveryAccount() => OnScreen(Shell(), "架空作家A", p =>
     {
-        Assert.Equal(("架空作家A", "R-18", "イラスト　新刊は冬だけ"), (p.Text("NameText"), p.Text("BadgeText"), p.Text("MemoText")));
+        Assert.Equal(("架空作家A", "R-18", "新刊は冬だけ"), (p.Text("NameText"), p.Text("BadgeText"), p.Text("MemoText")));
         Assert.StartsWith("5作品・15 B・最後に届いたのは ", p.Text("StatsText"));
         Assert.Equal("作者のお気に入りから外す", p.On<Button>("StarButton").ToolTip);
         Assert.Equal(["#C109", "#漫画"], p.On<WrapPanel>("Tags").Children.OfType<Button>().Select(b => ((TextBlock)b.Content).Text));

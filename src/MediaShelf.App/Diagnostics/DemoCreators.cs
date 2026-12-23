@@ -125,7 +125,7 @@ internal static class DemoCreators
             List<AccountRef> accounts = [.. person.Sites.Select(site => CreatorAccounts.Parse(AccountUrl(site, who))!)];
             foreach (var account in accounts)
                 SaveIcon(icons, account);
-            var id = store.SaveCreator(null, new CreatorDraft(person.Name, person.Pictures > 0 ? "イラスト" : "マンガ", person.Memo, person.IsFavorite,
+            var id = store.SaveCreator(null, new CreatorDraft(person.Name, person.Memo, person.IsFavorite,
                 person.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Replace('_', ' ')).ToList(), accounts, person.IsAdult));
             store.MarkCreatorLinksChecked(id); // サイトを調べに行かない
             store.MarkCreatorAvatarChecked(id);

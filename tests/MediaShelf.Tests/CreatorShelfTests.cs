@@ -129,7 +129,7 @@ public sealed class CreatorShelfTests
     // ───────────── 棚 ─────────────
 
     private static ArtistRow Person(string name, int works = 3, bool isFavorite = false, FoundAccount? found = null, IReadOnlyList<WorkRow>? covers = null, bool isRegistered = true) =>
-        new(new Artist(name, name, isRegistered ? new CreatorSummary(name.GetHashCode(), name, null, null, isFavorite, [], [], 0, 0, default) : null, name),
+        new(new Artist(name, name, isRegistered ? new CreatorSummary(name.GetHashCode(), name, null, isFavorite, [], [], 0, 0, default) : null, name),
             works == 0 ? null : new AuthorItem(name, name, works, ["画像"]) { Media = [new("画像", works)], Covers = covers ?? [] }, found);
 
     /// <summary>カードの名前の下の文は、入らなければ「・」のところで 2 行に分ける（2 つ目のメディアの件数が切れて見えないことがないように）。</summary>

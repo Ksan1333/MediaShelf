@@ -272,8 +272,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
         text.Length == 0
         || p.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
         || AuthorFolders.Key(p.Name).Contains(AuthorFolders.Key(text), StringComparison.Ordinal)
-        || p.Data is { } c && ((c.Kind?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
-            || (c.Memo?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+        || p.Data is { } c && ((c.Memo?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
             || c.Circles.Concat(c.Aliases).Any(n => n.Contains(text, StringComparison.OrdinalIgnoreCase) || AuthorFolders.Key(n).Contains(AuthorFolders.Key(text), StringComparison.Ordinal))
             || c.Tags.Any(t => t.Contains(text.TrimStart('#'), StringComparison.OrdinalIgnoreCase))
             || c.Accounts.Any(a => a.Url.Contains(text, StringComparison.OrdinalIgnoreCase)));

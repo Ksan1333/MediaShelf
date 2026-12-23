@@ -52,7 +52,7 @@ public class UnregisteredCreatorTests
     public void 登録した作者のアカウントが付いた作品は数えない()
     {
         using var db = new TestDb();
-        db.Store.SaveCreator(null, new CreatorDraft("サンプル作者", null, null, false, [], [CreatorAccounts.FromId(Sources.Rule34Video, "models/known")!]));
+        db.Store.SaveCreator(null, new CreatorDraft("サンプル作者", null, false, [], [CreatorAccounts.FromId(Sources.Rule34Video, "models/known")!]));
         foreach (var id in new[] { "1", "2", "3" })
             Save(db, Sources.Rule34Video, id, "models/known", "models/guest"); // 登録した作者との合作
         Assert.Empty(db.Store.GetUnregisteredCreators(3));
@@ -62,7 +62,7 @@ public class UnregisteredCreatorTests
         Assert.Equal(3, guest.SavedCount);
 
         // 登録したら出なくなる
-        db.Store.SaveCreator(null, new CreatorDraft("見本の客", null, null, false, [], [CreatorAccounts.FromId(guest.Source, guest.AccountId)!]));
+        db.Store.SaveCreator(null, new CreatorDraft("見本の客", null, false, [], [CreatorAccounts.FromId(guest.Source, guest.AccountId)!]));
         Assert.Empty(db.Store.GetUnregisteredCreators(3));
     }
 

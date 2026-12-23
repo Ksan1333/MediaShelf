@@ -22,8 +22,8 @@ public sealed class CollectImportTests : IDisposable
     {
         var store = new Store(Path.Combine(SourceFolder, CollectImport.SourceFileName));
         store.SetSetting(SettingKeys.SaveFolder, @"E:\架空の保存先");
-        store.SaveCreator(null, new CreatorDraft("架空の作家", null, "メモ", true, ["架空のタグ"], [new AccountRef(Sources.Pixiv, "123", "https://www.pixiv.net/users/123")]));
-        store.SaveCreator(null, new CreatorDraft("別の架空の作家", null, null, false, [], []));
+        store.SaveCreator(null, new CreatorDraft("架空の作家", "メモ", true, ["架空のタグ"], [new AccountRef(Sources.Pixiv, "123", "https://www.pixiv.net/users/123")]));
+        store.SaveCreator(null, new CreatorDraft("別の架空の作家", null, false, [], []));
         return store;
     }
 
@@ -69,7 +69,7 @@ public sealed class CollectImportTests : IDisposable
         Assert.False(CollectImport.Run(SourceFolder, DataFolder).Imported); // 変わっていなければ取り込み直さない
 
         // MediaPick を使い続けて作者が増えたら、取り込み直す（集める画面ができるまでは MediaPick で集めるため）
-        source.SaveCreator(null, new CreatorDraft("新しい架空の作家", null, null, false, [], []));
+        source.SaveCreator(null, new CreatorDraft("新しい架空の作家", null, false, [], []));
         SqliteConnection.ClearAllPools();
 
         var again = CollectImport.Run(SourceFolder, DataFolder);
@@ -84,9 +84,9 @@ public sealed class CollectImportTests : IDisposable
         Assert.True(CollectImport.Run(SourceFolder, DataFolder).Imported);
         var mine = new Store(Target);
         CollectImport.MarkOwned(mine);
-        mine.SaveCreator(null, new CreatorDraft("MediaShelf で足した架空の作家", null, null, false, [], []));
+        mine.SaveCreator(null, new CreatorDraft("MediaShelf で足した架空の作家", null, false, [], []));
 
-        source.SaveCreator(null, new CreatorDraft("新しい架空の作家", null, null, false, [], []));
+        source.SaveCreator(null, new CreatorDraft("新しい架空の作家", null, false, [], []));
         SqliteConnection.ClearAllPools();
 
         Assert.False(CollectImport.Run(SourceFolder, DataFolder).Imported);

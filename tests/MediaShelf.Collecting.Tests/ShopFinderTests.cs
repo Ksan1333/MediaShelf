@@ -88,7 +88,7 @@ public sealed class ShopFinderTests
     public async Task Fill_RegistersOnce_AndRemembersWhatWasSearched()
     {
         using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new("架空の人", null, null, false, [], []));
+        var id = db.Store.SaveCreator(null, new("架空の人", null, false, [], []));
         var finder = Finder(("search.php", MelonRow(1, 12, "架空の人", "")), ("booth.pm", null));
         var told = new List<string>();
         Task<ShopFill> Fill(bool adult = false)
@@ -105,7 +105,7 @@ public sealed class ShopFinderTests
         Assert.Equal(0, (await Fill()).Searched);
         Assert.Equal([Shops.Booth], _asked.Select(p => p.Shop)); // 読めなかった店だけ、もう一度
 
-        db.Store.SaveCreator(id, new("架空の人", null, null, false, [], [], Circles: ["架空の工房"])); // メロンブックスは外した
+        db.Store.SaveCreator(id, new("架空の人", null, false, [], [], Circles: ["架空の工房"])); // メロンブックスは外した
         Assert.Equal(0, (await Fill()).Added);
         Assert.Contains(_asked, p => p.Shop == Shops.Dlsite && p.Url.Contains(Uri.EscapeDataString("架空の工房"), StringComparison.Ordinal));
         Assert.Empty(db.Store.GetCreators().Single().Accounts);
@@ -119,21 +119,21 @@ public sealed class ShopFinderTests
     public void CirclesAndAliases_AreKept_AndMerged()
     {
         using var db = new TestDb();
-        var a = db.Store.SaveCreator(null, new("架空の人", null, null, false, [], [], Circles: Store.SplitNames("架空の工房、架空 の工房, Kakuu Works"), Aliases: ["架空の人", "架空堂"]));
+        var a = db.Store.SaveCreator(null, new("架空の人", null, false, [], [], Circles: Store.SplitNames("架空の工房、架空 の工房, Kakuu Works"), Aliases: ["架空の人", "架空堂"]));
         CreatorSummary Read(long id) => db.Store.GetCreators().Single(c => c.Id == id);
         Assert.Equal(["架空の工房", "Kakuu Works"], Read(a).Circles);
         Assert.Equal(["架空堂"], Read(a).Aliases);
         Assert.Equal("サークル：架空の工房、Kakuu Works　別名義：架空堂", Read(a).OtherNamesText);
-        db.Store.SaveCreator(a, new("架空の人", null, "メモ", false, [], [])); // 名前の一覧を渡さなければ、変えない
+        db.Store.SaveCreator(a, new("架空の人", "メモ", false, [], [])); // 名前の一覧を渡さなければ、変えない
         Assert.Equal(2, Read(a).Circles.Count);
 
-        var b = db.Store.SaveCreator(null, new("もう一人の架空", null, null, false, [], [], Circles: ["架空の工房", "見本亭"]));
+        var b = db.Store.SaveCreator(null, new("もう一人の架空", null, false, [], [], Circles: ["架空の工房", "見本亭"]));
         db.Store.MergeCreators(b, a);
         Assert.Equal(["架空の工房", "Kakuu Works", "見本亭"], Read(a).Circles);
         Assert.Equal(["架空堂", "もう一人の架空"], Read(a).Aliases);
         db.Store.AddCreatorCircles(a, ["架空堂", "見本亭", "新しい架空"]);
         Assert.Equal(["架空の工房", "Kakuu Works", "見本亭", "新しい架空"], Read(a).Circles);
-        db.Store.SaveCreator(a, new("架空の人", null, null, false, [], [], Circles: [], Aliases: []));
+        db.Store.SaveCreator(a, new("架空の人", null, false, [], [], Circles: [], Aliases: []));
         Assert.Equal("", Read(a).OtherNamesText);
     }
 }

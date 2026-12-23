@@ -293,6 +293,20 @@ public partial class ShellView : UserControl
     /// <summary>スマホから「集める」を使うとき（2026-12-17）。画面は切り替えず、まだ作っていなければ作る。</summary>
     internal MediaShelf.App.Collect.CollectView? CollectForPhone(ShellViewModel shell) => EnsureCollect(shell);
 
+    /// <summary>作者を登録する（上の段の「新規作成」。2026-12-23）。作者別を開いていれば、登録した人を棚で見せる。</summary>
+    internal void RegisterAuthor()
+    {
+        if (DataContext is not ShellViewModel shell)
+            return;
+        if (EnsureCollect(shell)?.CreatorsOf(shell) is { } creators)
+        {
+            creators.Owner = () => Window.GetWindow(this);
+            creators.Add();
+        }
+        else
+            shell.StatusText = "作者の登録は、「集める › サイト」を始めると使えます。";
+    }
+
     private MediaShelf.App.Collect.CollectView? EnsureCollect(ShellViewModel shell)
     {
         if (SharedCollect is null)

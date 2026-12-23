@@ -6,7 +6,7 @@ namespace MediaShelf.Collecting;
 /// <param name="Adult">R-18（成人向け）の作者か。名前で探すときに成人向けのサイトも含める。</param>
 /// <param name="Circles">サークル名（null なら、今のまま変えない）。</param>
 /// <param name="Aliases">別名義（null なら、今のまま変えない）。</param>
-public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool Favorite,
+public sealed record CreatorDraft(string Name, string? Memo, bool Favorite,
     IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, bool Adult = false,
     IReadOnlyList<string>? Circles = null, IReadOnlyList<string>? Aliases = null);
 
@@ -14,7 +14,7 @@ public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool 
 /// <param name="Checked">利用者が「確認済み」にした作者か（AI などで足した作者を確かめた印）。</param>
 /// <param name="CreatedAt">登録した日時。</param>
 /// <param name="LastSavedAt">この作者の作品を最後に保存した日時（まだなければ null）。</param>
-public sealed record CreatorSummary(long Id, string Name, string? Kind, string? Memo, bool Favorite,
+public sealed record CreatorSummary(long Id, string Name, string? Memo, bool Favorite,
     IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, int SavedCount, int KnownCount, DateTimeOffset UpdatedAt,
     bool Adult = false, bool AvatarChecked = false, bool LinksChecked = false,
     DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null, DateTimeOffset? ViewedAt = null)
@@ -84,8 +84,8 @@ public sealed partial class Store
         long cid;
         if (id is { } existing)
         {
-            if (Exec(c, "UPDATE creator SET name=$n, kind=$k, memo=$m, favorite=$f, adult=$ad, updated_at=$now WHERE id=$id",
-                    ("$n", name), ("$k", Blank(draft.Kind)), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
+            if (Exec(c, "UPDATE creator SET name=$n, memo=$m, favorite=$f, adult=$ad, updated_at=$now WHERE id=$id",
+                    ("$n", name), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
                     ("$ad", draft.Adult ? 1 : 0), ("$now", now), ("$id", existing)) == 0)
                 throw new InvalidOperationException("作者が見つかりません（削除された可能性があります）。");
             cid = existing;
@@ -103,8 +103,8 @@ public sealed partial class Store
         }
         else
         {
-            Exec(c, "INSERT INTO creator(name, kind, memo, favorite, adult, created_at, updated_at) VALUES($n, $k, $m, $f, $ad, $now, $now)",
-                ("$n", name), ("$k", Blank(draft.Kind)), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
+            Exec(c, "INSERT INTO creator(name, memo, favorite, adult, created_at, updated_at) VALUES($n, $m, $f, $ad, $now, $now)",
+                ("$n", name), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
                 ("$ad", draft.Adult ? 1 : 0), ("$now", now));
             cid = (long)Scalar(c, "SELECT last_insert_rowid()")!;
         }
@@ -257,6 +257,17 @@ public sealed partial class Store
         return added;
     }
 
+    /// <summary>まだ付いていないタグだけを足す（大文字と小文字の違いは見ない）。</summary>
+    static void AddTags(SqliteConnection c, long id, IEnumerable<string> tags)
+    {
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = Cmd(c, "SELECT tag FROM creator_tag WHERE creator_id=$id", ("$id", id)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) have.Add(r.GetString(0));
+        foreach (var tag in NormalizeTags(tags))
+            if (have.Add(tag)) Exec(c, "INSERT INTO creator_tag(creator_id, tag) VALUES($c, $t)", ("$c", id), ("$t", tag));
+    }
+
     /// <summary>
     /// 作者に足すだけの変更（2026-12-15: コミケの参加者・ジャンル）。今あるタグ・メモ・名前は変えない。メモの行は、同じ行がなければ最後に足す。
     /// </summary>
@@ -265,12 +276,7 @@ public sealed partial class Store
         using var c = Open();
         using var tx = c.BeginTransaction();
         if (Scalar(c, "SELECT id FROM creator WHERE id=$id", ("$id", id)) is null) return;
-        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var cmd = Cmd(c, "SELECT tag FROM creator_tag WHERE creator_id=$id", ("$id", id)))
-        using (var r = cmd.ExecuteReader())
-            while (r.Read()) have.Add(r.GetString(0));
-        foreach (var tag in NormalizeTags(tags))
-            if (have.Add(tag)) Exec(c, "INSERT INTO creator_tag(creator_id, tag) VALUES($c, $t)", ("$c", id), ("$t", tag));
+        AddTags(c, id, tags);
         if (Blank(memoLine) is string line)
         {
             var memo = Scalar(c, "SELECT memo FROM creator WHERE id=$id", ("$id", id)) as string;
@@ -325,18 +331,18 @@ public sealed partial class Store
             while (r.Read()) counts[r.GetInt64(0)] = (r.GetInt32(1), r.GetInt32(2), Str(r, 3));
 
         var list = new List<CreatorSummary>();
-        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, created_at, viewed_at, circles, aliases FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
+        using (var cmd = Cmd(c, "SELECT id, name, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, created_at, viewed_at, circles, aliases FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
             {
                 var id = r.GetInt64(0);
                 counts.TryGetValue(id, out var n);
-                list.Add(new(id, r.GetString(1), Str(r, 2), Str(r, 3), r.GetInt32(4) != 0,
-                    tags.GetValueOrDefault(id) ?? [], accounts.GetValueOrDefault(id) ?? [], n.Saved, n.Known, Dto(r, 5)!.Value,
-                    r.GetInt32(6) != 0, !r.IsDBNull(7), !r.IsDBNull(8), Dto(r, 9),
-                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 10))
+                list.Add(new(id, r.GetString(1), Str(r, 2), r.GetInt32(3) != 0,
+                    tags.GetValueOrDefault(id) ?? [], accounts.GetValueOrDefault(id) ?? [], n.Saved, n.Known, Dto(r, 4)!.Value,
+                    r.GetInt32(5) != 0, !r.IsDBNull(6), !r.IsDBNull(7), Dto(r, 8),
+                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 9))
                 {
-                    Circles = SplitNames(Str(r, 11)), Aliases = SplitNames(Str(r, 12)),
+                    Circles = SplitNames(Str(r, 10)), Aliases = SplitNames(Str(r, 11)),
                 });
             }
         return list;

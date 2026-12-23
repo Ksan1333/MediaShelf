@@ -25,7 +25,7 @@
 
         <!-- 上の段（NavBar）の検索欄とボタンの場所へ移す部品（PlaceParts） -->
         <Grid x:Name="Parts" Visibility="Collapsed">
-            <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="作者の名前・アカウント・タグで検索（Ctrl+F）" ToolTip="名前・アカウントの URL・タグ・種類・メモで探します"
+            <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="作者の名前・アカウント・タグで検索（Ctrl+F）" ToolTip="名前・サークル名・別名義・アカウントの URL・タグ・メモで探します"
                      AutomationProperties.Name="作者を検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
             <Button x:Name="AddButton" Style="{StaticResource BarPrimary}" Height="34" Padding="14,0" Margin="0" Click="OnAdd" ToolTip="新しい作者を登録する（アカウントの URL を貼ると、サイトを見分けます）">
                 <StackPanel Orientation="Horizontal">

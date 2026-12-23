@@ -92,7 +92,7 @@ public class DlsiteTests
         var root = Path.Combine(db.Folder, "voice");
         db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), root);
         // サークルを作者に登録していても、フォルダの名前は DLsite のサークル名（ユーザーの回答「サークルも作者として出す」）
-        db.Store.SaveCreator(null, new CreatorDraft("登録した名前", null, null, false, [],
+        db.Store.SaveCreator(null, new CreatorDraft("登録した名前", null, false, [],
             [CreatorAccounts.Parse("https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG00001.html")!]));
         var work = Work("RJ01000001", "RG00001", "架空サークル");
         Assert.Equal(Path.Combine(root, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, work));
@@ -262,7 +262,7 @@ public class DlsiteTests
         using var db = new TestDb();
         var web = new AccountRef(Sources.Web, "dlsite.com/maniax/circle/profile/=/maker_id/rg00001.html",
             "https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG00001.html");
-        db.Store.SaveCreator(null, new CreatorDraft("登録した名前", null, null, false, [], [web]));
+        db.Store.SaveCreator(null, new CreatorDraft("登録した名前", null, false, [], [web]));
         var again = new Store(Path.Combine(db.Folder, "test.db"));
         var acc = again.GetCreators().Single().Accounts.Single();
         Assert.Equal(Sources.Dlsite, acc.Source);

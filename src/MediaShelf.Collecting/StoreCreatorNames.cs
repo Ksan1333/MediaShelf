@@ -70,6 +70,27 @@ public sealed partial class Store
         }
     }
 
+    /// <summary>
+    /// 作者の「種類」の欄はなくした（2026-12-23 ユーザー決定「種類はなくそう」。ほぼ「クリエイター」しか使っていなかった）。
+    /// 入れてあった種類はタグに写して空にする。「クリエイター」は分ける役に立たないので写さない。前の版の記録を取り込んだときのために、開くたびに見る。
+    /// </summary>
+    static void MoveKindsToTags(SqliteConnection c)
+    {
+        var rows = new List<(long Id, string Kind)>();
+        using (var cmd = Cmd(c, "SELECT id, kind FROM creator WHERE kind IS NOT NULL"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) rows.Add((r.GetInt64(0), r.GetString(1)));
+        if (rows.Count == 0) return;
+        using var tx = c.BeginTransaction();
+        foreach (var (id, kind) in rows)
+        {
+            if (kind.Trim() != "クリエイター")
+                AddTags(c, id, SplitTags(kind));
+            Exec(c, "UPDATE creator SET kind=NULL WHERE id=$id", ("$id", id));
+        }
+        tx.Commit();
+    }
+
     /// <summary>前に自動で店を探した作者と店（そのとき探した名前）。<paramref name="since"/> より前に探したものは、もう一度探すので入れない。</summary>
     public Dictionary<(long Creator, string Shop), string> GetShopSearches(DateTimeOffset since)
     {

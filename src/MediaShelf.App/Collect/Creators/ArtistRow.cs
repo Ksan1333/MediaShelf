@@ -77,5 +77,5 @@ internal sealed class ArtistRow(Artist artist, AuthorItem? local, FoundAccount? 
     // サイドバーの一覧で使う
     public Visibility FavoriteVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
-    private static CreatorSummary Placeholder(string name) => new(0, name, null, null, false, [], [], 0, 0, DateTimeOffset.MinValue);
+    private static CreatorSummary Placeholder(string name) => new(0, name, null, false, [], [], 0, 0, DateTimeOffset.MinValue);
 }

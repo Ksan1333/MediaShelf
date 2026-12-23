@@ -120,7 +120,7 @@ public class ComikeTests
         ]));
         Assert.Equal([4L, 3L, 2L, 1L], db.Store.GetComikeFavorites("C109").Select(f => f.Circle.Id));
 
-        var creator = db.Store.SaveCreator(null, new("架空の作者", null, null, false, [], []));
+        var creator = db.Store.SaveCreator(null, new("架空の作者", null, false, [], []));
         db.Store.SetComikeMemo("C109", 1, "新刊 1 冊");
         db.Store.SetComikeCreator("C109", 1, creator);
         // もう一度入れると、行きたさと中身だけが新しくなる
@@ -153,8 +153,8 @@ public class ComikeTests
     {
         using var db = new TestDb();
         // 前からの作者: pixiv が同じ（名前は違う）・サークル名がかっこの中・X が同じ
-        var known = db.Store.SaveCreator(null, new("前からの名前", "クリエイター", "前からのメモ", false, ["絵師", "東方"], [CreatorAccounts.Parse("https://www.pixiv.net/users/900001")!], false));
-        var booth = db.Store.SaveCreator(null, new("別の作者 (二番目の店)", null, null, true, [], []));
+        var known = db.Store.SaveCreator(null, new("前からの名前", "前からのメモ", false, ["絵師", "東方"], [CreatorAccounts.Parse("https://www.pixiv.net/users/900001")!], false));
+        var booth = db.Store.SaveCreator(null, new("別の作者 (二番目の店)", null, true, [], []));
         var circles = Comike.ParseCircles(Circles, "east123", 2);
         var fresh = Circle(200, 1, "west12", "西い02b", "新しい店", "新しい作者, New Author", "VTuber") with { X = "new_user", Pixiv = "900200", Adult = true };
         db.Store.SaveComikeFavorites("C109", [(circles[0], ComikePriority.Must), (circles[1], ComikePriority.Want), (fresh, ComikePriority.Want)]);
@@ -165,7 +165,7 @@ public class ComikeTests
         var creators = db.Store.GetCreators().ToDictionary(c => c.Id);
         Assert.Equal(3, creators.Count);
         var a = creators[known];
-        Assert.Equal(("前からの名前", "クリエイター", false, false), (a.Name, a.Kind, a.Favorite, a.Adult));
+        Assert.Equal(("前からの名前", false, false), (a.Name, a.Favorite, a.Adult));
         Assert.Equal("前からのメモ\nC109 2日目 東ア05ab 架空書房", a.Memo);
         Assert.Equal(["C109", "C109-2日目", "東方", "絵師", "艦これ"], a.Tags.Order(StringComparer.Ordinal));
         Assert.Equal([Sources.Pixiv, Sources.X, Sources.Dlsite, Sources.Web], a.Accounts.Select(x => x.Source)); // 足りないアカウントを足す
@@ -192,7 +192,7 @@ public class ComikeTests
     public void 同じ名前の別の作者がいれば_サークル名を付けて登録する()
     {
         using var db = new TestDb();
-        db.Store.SaveCreator(null, new("見本", null, null, false, [], [CreatorAccounts.Parse("https://x.com/other_user")!]));
+        db.Store.SaveCreator(null, new("見本", null, false, [], [CreatorAccounts.Parse("https://x.com/other_user")!]));
         db.Store.SaveComikeFavorites("C109", [(Circle(1, 1, "east7", "東A01a", "架空の店", "見本") with { X = "sample_user" }, ComikePriority.Want)]);
         var added = ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109"));
         Assert.Equal((1, 0), (added.Added, added.Updated));
@@ -203,9 +203,9 @@ public class ComikeTests
     public void 登録してある作者のうち_出る人を見つける()
     {
         using var db = new TestDb();
-        var x = db.Store.SaveCreator(null, new("X の人", null, null, false, [], [CreatorAccounts.Parse("https://x.com/Sample_User")!]));
-        db.Store.SaveCreator(null, new("出ない人", null, null, false, [], [CreatorAccounts.Parse("https://x.com/nobody")!]));
-        var rg = db.Store.SaveCreator(null, new("DLsite の人", null, null, false, [], [CreatorAccounts.Parse("https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG00002.html")!]));
+        var x = db.Store.SaveCreator(null, new("X の人", null, false, [], [CreatorAccounts.Parse("https://x.com/Sample_User")!]));
+        db.Store.SaveCreator(null, new("出ない人", null, false, [], [CreatorAccounts.Parse("https://x.com/nobody")!]));
+        var rg = db.Store.SaveCreator(null, new("DLsite の人", null, false, [], [CreatorAccounts.Parse("https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG00002.html")!]));
         var found = ComikeCreators.Attending(db.Store.GetCreators(), Comike.ParseCircles(Circles, "east123", 3));
         Assert.Equal([(x, 101L), (rg, 102L)], found.Select(f => (f.Creator.Id, f.Circle.Id)));
     }

@@ -58,8 +58,8 @@ internal sealed class CreatorLibrary : IDisposable
         File.SetLastWriteTimeUtc(file, at);
     }
 
-    public long Register(string name, string tags = "", bool isFavorite = false, bool isAdult = false, string? kind = null, string? memo = null, params string[] urls) =>
-        Store.SaveCreator(null, new CreatorDraft(name, kind, memo, isFavorite, tags.Split(' ', StringSplitOptions.RemoveEmptyEntries), [.. urls.Select(u => CreatorAccounts.Parse(u)!)], isAdult));
+    public long Register(string name, string tags = "", bool isFavorite = false, bool isAdult = false, string? memo = null, params string[] urls) =>
+        Store.SaveCreator(null, new CreatorDraft(name, memo, isFavorite, tags.Split(' ', StringSplitOptions.RemoveEmptyEntries), [.. urls.Select(u => CreatorAccounts.Parse(u)!)], isAdult));
 
     /// <summary>そのアカウントの作品として、ファイルを保存した記録を入れる。</summary>
     public void Save(string source, string accountId, IEnumerable<string> files)
@@ -234,7 +234,7 @@ public sealed class CreatorBookTests : IDisposable
         _library.Put(@"60_picture\作者^架空作家A", 3, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc));
         _library.Put(@"60_picture\作者^架空作家B", 1, new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc));
         _library.Put(@"60_picture\作者^架空作家D", 5, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        var a = _library.Register("架空作家A", "漫画 C109", isFavorite: true, isAdult: true, kind: "イラスト", memo: "新刊は冬だけ", urls: ["https://www.pixiv.net/users/900", "https://x.com/fic_a"]);
+        var a = _library.Register("架空作家A", "漫画 C109", isFavorite: true, isAdult: true, memo: "新刊は冬だけ", urls: ["https://www.pixiv.net/users/900", "https://x.com/fic_a"]);
         _library.Now = _library.Now.AddHours(1);
         _library.Register("架空作家B", "漫画", urls: "https://x.com/fic_b");
         _library.Now = _library.Now.AddHours(1);
@@ -268,7 +268,7 @@ public sealed class CreatorBookTests : IDisposable
     [Theory]
     [InlineData("作家Ａ", "架空作家A")]
     [InlineData("作家a", "架空作家A")]
-    [InlineData("イラスト", "架空作家A")]
+    [InlineData("冬だけ", "架空作家A")]
     [InlineData("新刊", "架空作家A")]
     [InlineData("#風景", "架空作家C")]
     [InlineData("users/900", "架空作家A")]
@@ -399,7 +399,7 @@ public sealed class CreatorBookTests : IDisposable
         Assert.Equal(["架空作家A"], Names(book.Shown));
 
         var a = book.FindByName("架空作家A")!.Data!;
-        _library.Store.SaveCreator(a.Id, new CreatorDraft(a.Name, a.Kind, a.Memo, a.Favorite, ["漫画"], a.Accounts, a.Adult));
+        _library.Store.SaveCreator(a.Id, new CreatorDraft(a.Name, a.Memo, a.Favorite, ["漫画"], a.Accounts, a.Adult));
         book.Fill(CreatorBook.Read(_library.Store), shell);
         Assert.Equal(new(CreatorScope.WithWorks), book.Filter);
         Assert.Equal(["架空作家A", "架空作家B", "架空作家D"], Names(book.Shown));
@@ -410,7 +410,7 @@ public sealed class CreatorBookTests : IDisposable
     public void ToolTip_TellsWhoThePersonIs()
     {
         var person = People().FindByName("架空作家A")!;
-        Assert.Equal($"架空作家A（イラスト）\n60_picture 3　{WorkRow.FormatSize(9)}\n最後に届いたのは {ArtistRow.DayText(person.LastArrived!.Value.ToLocalTime())}\n#C109 #漫画\npixiv・X\n新刊は冬だけ",
+        Assert.Equal($"架空作家A\n60_picture 3　{WorkRow.FormatSize(9)}\n最後に届いたのは {ArtistRow.DayText(person.LastArrived!.Value.ToLocalTime())}\n#C109 #漫画\npixiv・X\n新刊は冬だけ",
             CreatorTile.TipOf(person));
     }
 }

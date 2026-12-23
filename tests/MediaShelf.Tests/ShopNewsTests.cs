@@ -136,7 +136,7 @@ public sealed class ShopNewsTests : IDisposable
         return store;
     }
 
-    private static CreatorDraft Author(string name, params string[] urls) => new(name, null, null, false, [], [.. urls.Select(u => CreatorAccounts.Parse(u)!)], false);
+    private static CreatorDraft Author(string name, params string[] urls) => new(name, null, false, [], [.. urls.Select(u => CreatorAccounts.Parse(u)!)], false);
 
     /// <summary>登録した作者の名前で出し、成人向けの品と、登録を外した店の品は出さない。</summary>
     [Fact]

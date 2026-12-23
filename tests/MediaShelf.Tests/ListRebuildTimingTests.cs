@@ -85,7 +85,7 @@ public sealed class ListRebuildTimingTests(ITestOutputHelper output) : IDisposab
         var collect = new MediaShelf.Collecting.Store(Path.Combine(_temp.Combine("data"), MediaShelf.Collecting.CollectImport.FileName));
         MediaShelf.Collecting.CollectImport.MarkOwned(collect);
         for (var i = 0; i < 300; i++)
-            collect.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft($"架空の作家{i:D3}", null, null, i % 7 == 0, [], []));
+            collect.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft($"架空の作家{i:D3}", null, i % 7 == 0, [], []));
         var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(), dataDirectory: _temp.Combine("data"));
         watch.Restart();
         shell.Reload();

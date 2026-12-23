@@ -30,7 +30,7 @@ public sealed class CreatorAvatarTests : IDisposable
         var store = new Store(Path.Combine(folder, "collect.db"));
         var downloads = new DownloadService(store, System.Windows.Threading.Dispatcher.CurrentDispatcher, new ThumbnailCache(Path.Combine(folder, "thumbs")), folder);
         var avatars = new CreatorAutoFill(folder, store, downloads);
-        CreatorSummary Creator(long id) => new(id, "架空の作者", null, null, false, [], [], 0, 0, DateTimeOffset.Now, AvatarChecked: true, LinksChecked: true);
+        CreatorSummary Creator(long id) => new(id, "架空の作者", null, false, [], [], 0, 0, DateTimeOffset.Now, AvatarChecked: true, LinksChecked: true);
 
         var face = new CreatorFace(Creator(5));
         var other = new CreatorFace(Creator(5));

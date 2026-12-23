@@ -14,12 +14,8 @@ namespace MediaShelf.App.Collect;
 /// </summary>
 sealed class CreatorDialog
 {
-    /// <summary>種類の候補（自由に書いてもよい）。</summary>
-    static readonly string[] Kinds = ["クリエイター", "女優", "モデル", "サークル"];
-
     readonly Window window;
     readonly TextBox name, circles, aliases, tags, memo, accounts;
-    readonly ComboBox kind;
     readonly System.Windows.Controls.CheckBox favorite, adult;
     readonly TextBlock recognized, error;
     readonly Store store;
@@ -35,8 +31,6 @@ sealed class CreatorDialog
         name = new TextBox { Text = initial.Name, PlaceholderText = "表示する名前", Margin = new Thickness(0, 4, 0, 12) };
         circles = new TextBox { Text = string.Join("、", initial.Circles ?? []), PlaceholderText = "例：架空の工房", Margin = new Thickness(0, 4, 0, 12) };
         aliases = new TextBox { Text = string.Join("、", initial.Aliases ?? []), PlaceholderText = "ほかの名前", Margin = new Thickness(0, 4, 0, 12) };
-        kind = new ComboBox { IsEditable = true, ItemsSource = Kinds, Text = initial.Kind ?? "", Margin = new Thickness(0, 4, 0, 12),
-            MinHeight = 40, FontSize = 14 }; // 隣のタグの欄と高さ・文字の大きさをそろえる
         tags = new TextBox { Text = string.Join(" ", initial.Tags), PlaceholderText = "例：イラスト 3D", Margin = new Thickness(0, 4, 0, 12) };
         accounts = new TextBox
         {
@@ -65,7 +59,8 @@ sealed class CreatorDialog
         form.Children.Add(Label("作者名"));
         form.Children.Add(name);
         form.Children.Add(Pair("サークル名（あれば）", circles, "別名義（あれば。「、」で区切る）", aliases, 1));
-        form.Children.Add(Pair("種類", kind, "タグ（空白かカンマで区切る）", tags, 1.4));
+        form.Children.Add(Label("タグ（空白かカンマで区切る）"));
+        form.Children.Add(tags);
         form.Children.Add(Label("アカウントの URL（1行に1つ。X・pixiv・FANZA・Pawchive・Rule34Video・hitomi.la のほか、どのサイトでも可）"));
         form.Children.Add(accounts);
         form.Children.Add(recognized);
@@ -118,15 +113,15 @@ sealed class CreatorDialog
         Add(owner, store, account is null ? [] : [account], name, adult);
 
     public static long? Add(Window? owner, Store store, IReadOnlyList<AccountRef> accounts, string? name, bool adult) =>
-        Show(owner, store, null, new CreatorDraft(name ?? "", null, null, false, [], accounts,
+        Show(owner, store, null, new CreatorDraft(name ?? "", null, false, [], accounts,
             Adult: adult || accounts.Any(a => CreatorAccounts.IsAdultSite(a.Source))), "作者を追加");
 
     public static long? Edit(Window? owner, Store store, CreatorSummary c) =>
-        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Kind, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult, c.Circles, c.Aliases), "作者を編集");
+        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult, c.Circles, c.Aliases), "作者を編集");
 
     /// <summary>スナップショット用: 架空のアカウントを入れた「作者を追加」の窓を作る（表示はしない）。</summary>
     internal static Window CreateSample(Store store) =>
-        new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", "クリエイター", null, true, ["イラスト"],
+        new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", null, true, ["イラスト"],
             CreatorAccounts.Parse("https://x.com/example_artist") is { } a ? [a] : [], false, ["架空の工房"], ["架空堂"]), "作者を追加").window;
 
     static long? Show(Window? owner, Store store, long? id, CreatorDraft initial, string title)
@@ -165,7 +160,7 @@ sealed class CreatorDialog
         var (list, bad) = ParseAccounts();
         if (string.IsNullOrWhiteSpace(name.Text)) { ShowError("作者名を入れてください。"); name.Focus(); return; }
         if (bad.Count > 0) { ShowError("URL として読めない行があります：" + bad[0]); accounts.Focus(); return; }
-        var draft = new CreatorDraft(name.Text.Trim(), kind.Text, memo.Text, favorite.IsChecked == true, Store.SplitTags(tags.Text), list,
+        var draft = new CreatorDraft(name.Text.Trim(), memo.Text, favorite.IsChecked == true, Store.SplitTags(tags.Text), list,
             adult.IsChecked == true, Store.SplitNames(circles.Text), Store.SplitNames(aliases.Text));
         try
         {

@@ -8,7 +8,7 @@ public class CreatorSiteSearchTests
     static AccountRef A(string url) => CreatorAccounts.Parse(url)!;
 
     static CreatorSummary Creator(string name, bool adult, params string[] urls) =>
-        new(1, name, null, null, false, [], [.. urls.Select(A)], 0, 0, DateTimeOffset.UnixEpoch, Adult: adult);
+        new(1, name, null, false, [], [.. urls.Select(A)], 0, 0, DateTimeOffset.UnixEpoch, Adult: adult);
 
     [Fact]
     public void R18の作者だけ_まだアカウントのないサイトを_名前とほかのサイトのユーザー名で探す()
@@ -57,7 +57,7 @@ public class CreatorSiteSearchTests
     public void 前に登録したhitomiのURLを日本語の一覧にそろえる()
     {
         using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new("作者A", null, null, false, [], [A("https://hitomi.la/artist/sample%20artist-all.html")], Adult: true));
+        var id = db.Store.SaveCreator(null, new("作者A", null, false, [], [A("https://hitomi.la/artist/sample%20artist-all.html")], Adult: true));
         // 前の版で登録した形（言語は登録したときのまま）に戻し、そろえた印を消す
         using (var c = new SqliteConnection($"Data Source={Path.Combine(db.Folder, "test.db")}"))
         {

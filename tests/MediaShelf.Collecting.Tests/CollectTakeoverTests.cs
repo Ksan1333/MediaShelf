@@ -29,7 +29,7 @@ public sealed class CollectTakeoverTests : IDisposable
     void MediaPick()
     {
         var store = new Store(Path.Combine(Source, CollectImport.SourceFileName));
-        store.SaveCreator(null, new CreatorDraft("架空の作家", null, null, false, [], []));
+        store.SaveCreator(null, new CreatorDraft("架空の作家", null, false, [], []));
         store.SetSetting(SettingKeys.YtDlpPath, @"C:\古い場所\tools\yt-dlp.exe");
         Write(@"tools\yt-dlp.exe");
         Write(@"tools\ffmpeg.exe");
@@ -67,7 +67,7 @@ public sealed class CollectTakeoverTests : IDisposable
 
         // 引き継いだあとは、MediaPick のデータが変わっても取り込まない
         var source = new Store(Path.Combine(Source, CollectImport.SourceFileName));
-        source.SaveCreator(null, new CreatorDraft("あとから MediaPick で足した架空の作家", null, null, false, [], []));
+        source.SaveCreator(null, new CreatorDraft("あとから MediaPick で足した架空の作家", null, false, [], []));
         SqliteConnection.ClearAllPools();
         Assert.False(CollectImport.Run(Source, Data).Imported);
         Assert.True(CollectTakeover.Run(Source, Data, Collect, Browser).Done); // 2 回目は何もしない

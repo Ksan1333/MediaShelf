@@ -10,7 +10,7 @@ public class CreatorFoldersTests
     }
 
     static void Register(Store store) =>
-        store.SaveCreator(null, new CreatorDraft("サンプル作者", null, null, false, [],
+        store.SaveCreator(null, new CreatorDraft("サンプル作者", null, false, [],
             [CreatorAccounts.Parse("https://www.pixiv.net/users/9")!, CreatorAccounts.Parse("https://pawchive.pw/patreon/user/1")!]));
 
     [Fact]

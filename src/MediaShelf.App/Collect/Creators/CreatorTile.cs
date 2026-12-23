@@ -499,7 +499,7 @@ internal sealed class CreatorTile : FrameworkElement, Themes.IRepaint
     /// <summary>乗せたときの説明: 名前・手元の作品・最後に届いた日・タグ・サイト・メモ。</summary>
     internal static string TipOf(ArtistRow row)
     {
-        var lines = new List<string> { row.Name + (row.Data?.Kind is { Length: > 0 } kind ? $"（{kind}）" : "") };
+        var lines = new List<string> { row.Name };
         if (row.Found is { } found)
             lines.Add($"{Sources.DisplayName(found.Source)}：{found.SavedCount:N0}回保存しています");
         if (row.Local is { } local)
