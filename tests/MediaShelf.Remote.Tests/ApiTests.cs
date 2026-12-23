@@ -285,6 +285,47 @@ internal static class ApiTests
         Check.Eq(((string?)found[0]["name"], (string?)found[0]["dir"], (double?)found[0]["at"]), ("clip.mp4", "旅", 1.0));
     }
 
+    /// <summary>音声の画面：いっしょに見られる台本・行の時刻・片側だけの音・「両方から出す」（2026-12-23）。公開フォルダーの外のものは出さない。</summary>
+    [Test]
+    public static async Task AudioScreen_ScriptsAndSides()
+    {
+        var shelf = DevShelf.Create(Path.Combine(Path.GetTempPath(), "ms-audio-" + Guid.NewGuid().ToString("N")), draw: false);
+        await using var e = await Env.StartAsync((env, o) => Env.With(o, shelf));
+        var (root, token) = await e.Setup(false);
+        var dev = Env.Dev(token);
+        Directory.CreateDirectory(e.Root.Combine("架空の朗読", "mp3"));
+        foreach (var (name, text) in new[] { ("架空の朗読/mp3/01 左.mp3", "x"), ("架空の朗読/mp3/02 両方.mp3", "x"), ("架空の朗読/mp3/01 左.lrc", "[00:01.00]あ"), ("架空の朗読/台本.txt", "一行目\n\n三行目"), ("架空の朗読/絵.png", "x"), ("ほかの作品.txt", "見せない") })
+            File.WriteAllText(e.Root.Combine(name.Split('/')), text);
+        string At(string api, string name, string more = "") => $"/api/{api}?root={root}&path={Env.Enc(name)}{more}";
+        async Task<JsonNode> Json(string uri) => JsonNode.Parse((await e.Get(dev, uri)).Body)!;
+        string[] Names(JsonNode about) => [.. about["scripts"]!.AsArray().Select(s => (string)s!["path"]!)];
+
+        // 作品のフォルダーが分からなければ、曲と同じフォルダーだけ
+        Check.Eq(string.Join('|', Names(await Json(At("audio", "架空の朗読/mp3/01 左.mp3")))), "架空の朗読/mp3/01 左.lrc");
+        shelf.Album = e.Root.Combine("架空の朗読");
+        var about = await Json(At("audio", "架空の朗読/mp3/01 左.mp3"));
+        Check.Eq(string.Join('|', Names(about)), "架空の朗読/mp3/01 左.lrc|架空の朗読/台本.txt");
+        Check.Eq((bool)about["both"]!, false);
+        // 作品のフォルダーが公開フォルダーより上なら、公開フォルダーの中だけ
+        shelf.Album = Path.GetDirectoryName(e.Root.Combine("架空の朗読"))!;
+        Check.True(Names(await Json(At("audio", "架空の朗読/mp3/01 左.mp3"))).All(n => !n.Contains("..", StringComparison.Ordinal)));
+
+        var script = await Json(At("audio/script", "架空の朗読/mp3/01 左.mp3", $"&script={Env.Enc("架空の朗読/台本.txt")}"));
+        Check.Eq(script["lines"]!.AsArray().Count, 3);
+        Check.Eq(((double?)script["starts"]![0], (double?)script["starts"]![1], (double?)script["starts"]![2]), (0.0, null, 3.0));
+        var other = await Json(At("audio/script", "架空の朗読/mp3/02 両方.mp3", $"&script={Env.Enc("架空の朗読/台本.txt")}"));
+        Check.Eq((other["starts"] is null, (string?)other["why"]), (true, "no_words"));
+        Check.Eq((await e.Get(dev, At("audio/script", "架空の朗読/mp3/01 左.mp3", $"&script={Env.Enc("../x.txt")}"))).Status, HttpStatusCode.BadRequest);
+
+        Check.Eq((string?)(await Json(At("audio/side", "架空の朗読/mp3/01 左.mp3")))["side"], "left");
+        Check.True((await Json(At("audio/side", "架空の朗読/mp3/02 両方.mp3")))["side"] is null);
+        Check.Eq((await e.Send(dev, "POST", "/api/audio/side", new JsonObject { ["root"] = root, ["path"] = "架空の朗読/mp3/01 左.mp3", ["both"] = true })).Status, HttpStatusCode.OK);
+        Check.True((bool)(await Json(At("audio", "架空の朗読/mp3/01 左.mp3")))["both"]!);
+        Check.Eq((await e.Send(dev, "POST", "/api/audio/side", new JsonObject { ["root"] = root, ["path"] = "架空の朗読/mp3/01 左.mp3" })).Status, HttpStatusCode.BadRequest);
+        foreach (var api in new[] { "audio", "audio/side" })
+            Check.Eq((await e.Get("token:nothing", At(api, "架空の朗読/mp3/01 左.mp3"))).Status, HttpStatusCode.Unauthorized);
+    }
+
     [Test]
     public static async Task BrowseDownloadAndZipKeepDates()
     {

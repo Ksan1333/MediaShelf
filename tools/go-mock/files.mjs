@@ -56,7 +56,7 @@ export function addWorkRoot(name, kind, layout = '') {
   const root = { id, name, writable: false, tree: new Map() };
   const audio = (path, n) => { addFile(root, path, n, { kind: 'file', size: 4.2e6 }); dir(root, path).get(n).open = 'audio'; dir(root, path).get(n).mime = 'audio/mpeg'; };
   if (layout === 'audio') {   // 音声の作品によくある形：直下に絵と説明、曲は wav・mp3 の下のフォルダー
-    addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の説明.txt', { kind: 'file' });
+    addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の台本.txt', { kind: 'file' }); addFile(root, '', '架空の説明.txt', { kind: 'file' });
     addDir(root, '', 'wav', 3); addDir(root, '', 'mp3', 3);
     for (const n of ['02_架空の二曲目', '01_架空の一曲目', '03_架空の三曲目']) { audio('wav', `${n}.wav`); audio('mp3', `${n}.mp3`); }
   } else if (layout === 'game') {
@@ -82,6 +82,17 @@ function photoSvg(e, w, label = true) {
 ${label ? `<text x="20" y="282" font-family="sans-serif" font-size="22" fill="#fff" opacity="0.9">${e.name.replace(/[<&]/g, '')}</text>` : ''}</svg>`;
 }
 
+// 曲の中身：60 秒の本物の音（8 kHz・ステレオ。左だけに小さな音）。台本を送る・途中から鳴らす・片側の音を確かめる
+const TONE = (() => {
+  const rate = 8000, n = rate * 60, b = Buffer.alloc(44 + n * 4);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * 330 / rate) * 3000), 44 + i * 4);
+  return b;
+})();
+// 台本：2 秒に 1 行ずつ読む。ト書きと空の行には時刻がない
+const SCRIPT = ['架空の台本「島の朗読」', '', '（波の音）', ...Array.from({ length: 28 }, (_, i) => `${i + 1} 行目。架空の島の${['朝', '昼', '夕方', '夜'][i % 4]}の話を読みます`), '', '（終わり）'];
+const bothSides = new Set();   // 「両方から出す」にした作品（番号）
 let uploadDown = 0;      // 503 を返す残りの回数
 const ups = new Map();   // 受信の途中：id → { root, dir, name, size, sha256, modified, buf }
 const lite = new Map();
@@ -110,6 +121,17 @@ export async function handleFiles(req, res, p, url, send) {
     const entries = [...folder.values()].map(({ color, data, ...e }) => e);
     return send(res, 200, { root: rootJson(r), path, entries }), true;
   }
+  if (p === '/api/audio') {
+    const r = findRoot(q.get('root'));
+    const scripts = [...(r?.tree.get('')?.values() ?? [])].filter((e) => /\.(txt|srt|lrc)$/i.test(e.name)).map((e) => ({ path: e.name, name: e.name }));
+    return send(res, 200, { scripts, both: bothSides.has(q.get('root')) }), true;
+  }
+  if (p === '/api/audio/script') {   // 1 曲目だけ、台本と言葉が合う
+    const timed = (q.get('path') ?? '').includes('01_') && q.get('script') === '架空の台本.txt';
+    return send(res, 200, { lines: SCRIPT, starts: timed ? SCRIPT.map((l) => (/^\d+ 行目/.test(l) ? (parseInt(l, 10) - 1) * 2 : null)) : null, why: timed ? null : 'no_words', cut: false }), true;
+  }
+  if (p === '/api/audio/side' && req.method === 'POST') { const b = await json(req); bothSides[b.both ? 'add' : 'delete'](String(b.root)); return send(res, 200, { saved: true }), true; }
+  if (p === '/api/audio/side') return send(res, 200, { side: (q.get('path') ?? '').includes('03_') ? null : 'left' }), true;
   if (p === '/api/subtitles' && (q.get('path') ?? '').endsWith('IMG_2117.MOV')) {   // 文字に起こした動画の見本
     return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n波の音が聞こえます\n\n00:00:01.000 --> 00:00:02.000\nもうすぐ日が沈みます\n\n', 'text/vtt; charset=utf-8'), true;
   }
@@ -122,6 +144,10 @@ export async function handleFiles(req, res, p, url, send) {
     const e = r && entryOf(r, q.get('path') ?? '');
     if (!e || e.kind === 'dir') return send(res, 404, { error: 'not_found', message: 'ファイルが見つかりません' }), true;
     const extra = q.get('dl') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.name)}` } : {};
+    if (p === '/api/file' && e.open === 'audio') {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m && m[2] ? Math.min(TONE.length - 1, Number(m[2])) : TONE.length - 1;
+      return send(res, m ? 206 : 200, TONE.subarray(from, to + 1), 'audio/wav', { ...extra, 'Accept-Ranges': 'bytes', ...(m ? { 'Content-Range': `bytes ${from}-${to}/${TONE.length}` } : {}) }), true;
+    }
     if (p === '/api/file' && e.kind === 'file') return send(res, 200, `架空のファイル：${e.name}\n`, 'text/plain; charset=utf-8', extra), true;
     // 作品の動画は 20 MB（中身は番号の並び）。8 MB ずつの保存と、途中からの再生の範囲を確かめる
     // 確かめる側が ffmpeg で作った 2 秒の本物の動画（字幕の一覧を確かめる。ffmpeg がなければ、ほかと同じ再生できない中身）

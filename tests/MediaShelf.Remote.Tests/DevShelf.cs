@@ -29,6 +29,26 @@ public sealed class DevShelf : IShelf
             .Select(x => Directory.EnumerateFiles(folder, x.Name, SearchOption.AllDirectories).Select(p => new ShelfSpokenHit(p, x.Line.StartMs, x.Line.Text)).FirstOrDefault())
             .OfType<ShelfSpokenHit>().Take(most)];
 
+    /// <summary>「両方から出す」にした曲と、フォルダーの作品の場所。</summary>
+    public HashSet<string> Both { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public string? Album { get; set; }
+
+    public string? AlbumFolder(string path) => Album;
+    public bool BothSides(string path) => Both.Contains(Path.GetFileName(path));
+    public string? OnlySide(string path, CancellationToken ct) => path.Contains("左", StringComparison.Ordinal) ? "left" : null;
+
+    public bool SetBothSides(string path, bool on)
+    {
+        if (on) Both.Add(Path.GetFileName(path)); else Both.Remove(Path.GetFileName(path));
+        return true;
+    }
+
+    public ShelfScript? FollowScript(string track, string script, string text)
+    {
+        var lines = text.Split('\n');
+        return Path.GetFileName(track).StartsWith("01", StringComparison.Ordinal) ? new(lines, [.. lines.Select((l, i) => l.Length > 0 ? (int?)(i * 1500) : null)]) : new(lines, null, "no_words");
+    }
+
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path) => Spoken.TryGetValue(Path.GetFileName(path), out var lines) ? lines : [];
 
     public static DevShelf Create(string dir, bool draw = true)

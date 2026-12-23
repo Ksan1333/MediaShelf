@@ -92,9 +92,27 @@ public interface IShelf
     /// <summary>PC で文字に起こした動画・音声の文（2026-12-21 ユーザー「この字幕ごとスマホで見れたら良いな」）。起こしていなければ空。</summary>
     IReadOnlyList<ShelfSpokenLine> Transcript(string path) => [];
 
+    /// <summary>音声のファイルが入っている作品のフォルダー（フォルダーの作品でなければ null）。</summary>
+    string? AlbumFolder(string path) => null;
+
+    /// <summary>台本を、曲の再生に合わせて送れるようにする（text は script の中身）。</summary>
+    ShelfScript? FollowScript(string track, string script, string text) => null;
+
+    /// <summary>曲の終わりまでずっと片側からしか音が出ていなければ、その側（left・right）。</summary>
+    string? OnlySide(string path, CancellationToken ct) => null;
+
+    /// <summary>片側だけの音を、両方から出す作品か。</summary>
+    bool BothSides(string path) => false;
+
+    /// <summary>両方から出すかを作品ごとに覚える。作品になっていないファイルなら false（覚えない）。</summary>
+    bool SetBothSides(string path, bool on) => false;
+
     /// <summary>フォルダーの下で、起こした文に言葉が全部入った行（most 行まで）。</summary>
     IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) => [];
 }
+
+/// <summary>台本の行と、その行を読み始める時刻（ミリ秒。合わなかった行は null）。合わせられなければ Starts が null で、わけが Why（no_words: 字幕も文字起こしもない・no_match: 言葉が合わない・other_track: ほかの曲の字幕）。</summary>
+public sealed record ShelfScript(IReadOnlyList<string> Lines, IReadOnlyList<int?>? Starts, string? Why = null);
 
 /// <summary>起こした文で見つかった所。</summary>
 public sealed record ShelfSpokenHit(string Path, int StartMs, string Text);

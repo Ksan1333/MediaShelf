@@ -272,8 +272,64 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     public IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) =>
         [.. _library.FindSpoken(folder, words, most).Select(h => new ShelfSpokenHit(h.Path, h.StartMs, h.Text))];
 
+    /// <summary>曲と同じフォルダーの、同じ名前の字幕があればそれを、なければ文字起こしを使う（PC の音声の画面と同じ順）。</summary>
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path) =>
-        _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
+        FileClassifier.Classify(path) == FileCategory.Audio && WordsBeside(path) is { Count: > 0 } words
+            ? [.. words.Select((l, i) => new ShelfSpokenLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))]
+        : _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
+
+    private static IReadOnlyList<TimedLine> WordsBeside(string track)
+    {
+        try
+        {
+            return Path.GetDirectoryName(track) is { } folder
+                && Directory.EnumerateFiles(folder).Where(f => TimedText.IsTimedText(f) && TimedText.BelongsTo(f, track)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } file
+                && MediaShelf.Remote.Files.TextFile.Read(file) is { } read ? TimedText.Parse(read.Text, file) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    // ---- 音声の画面 ----
+
+    /// <summary>曲か、曲の入っているフォルダーの作品（棚の一覧は漫画だけなので、場所から直接引く）。</summary>
+    private WorkSummary? AudioWorkOf(string path) => _library.FindWorkHolding(path, Roots());
+
+    public string? AlbumFolder(string path) =>
+        AudioWorkOf(path) is { Unit: WorkUnit.Folder } work ? _library.FullPathOf(work, Roots()) : null;
+
+    public ShelfScript? FollowScript(string track, string script, string text)
+    {
+        // 時刻の付いた文（字幕）なら、その時刻のまま。ほかの曲の字幕なら、送らずに見せるだけ
+        if (TimedText.IsTimedText(script) && TimedText.Parse(text, script) is { Count: > 0 } timed)
+            return new([.. timed.Select(l => l.Text.ReplaceLineEndings(" "))], TimedText.BelongsTo(script, track) ? [.. timed.Select(l => (int?)l.StartMs)] : null,
+                TimedText.BelongsTo(script, track) ? null : "other_track");
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var words = Transcript(track);
+        if (words.Count == 0)
+            return new(lines, null, "no_words");
+        var match = ScriptAlign.Match(lines, [.. words.Select(w => new TimedLine(w.StartMs, w.EndMs, w.Text))]);
+        return match.IsGood ? new(lines, match.Starts) : new(lines, null, "no_match");
+    }
+
+    public string? OnlySide(string path, CancellationToken ct) => Playback.Sound.RememberedOnlySide(path, ct) switch
+    {
+        Playback.SoundSide.Left => "left",
+        Playback.SoundSide.Right => "right",
+        _ => null,
+    };
+
+    public bool BothSides(string path) => AudioWorkOf(path) is { } work && _library.GetBothSides(work);
+
+    public bool SetBothSides(string path, bool on)
+    {
+        if (AudioWorkOf(path) is not { } work)
+            return false;
+        _library.SetBothSides(work, on);
+        return true;
+    }
 
     /// <summary>ルートの番号に付ける名前（登録したフォルダーの表示名。2026-11-30 Pocket の本のフォルダーの一覧）。</summary>
     public string RootName(string rootId)

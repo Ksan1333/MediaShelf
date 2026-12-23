@@ -19,7 +19,7 @@ const ffmpeg = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '
 const hasSample = ffmpeg.status === 0 && fs.existsSync(sample);
 const server = spawn(process.execPath, [path.join(here, 'server.mjs'), '--port', String(PORT), '--paired'], { stdio: 'ignore', env: { ...process.env, MSGO_SAMPLE_MP4: hasSample ? sample : '' } });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'msgo-check-'));
-const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--mute-audio', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 let port;
 for (let i = 0; i < 150 && !port; i++) { await sleep(100); try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { /* まだ */ } }
 const tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
@@ -187,6 +187,50 @@ try {
   await check('文字に起こした曲は、今の所の文を出す', await until(`document.querySelector('.fview .fa-line')?.textContent === '今日は架空の島に来ています'`));
   await js(`document.querySelector('.fview .fv-lines').open = true`); await sleep(200);
   await check('曲の下にも起こした文の一覧を出す', await js(`document.querySelectorAll('.fview .fv-lines [data-line]').length === 1`));
+  // 台本・探す・音の大きさ・片側だけの音（2026-12-23）
+  const tap = (selector) => send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)}).click()`, userGesture: true });   // 音の部品は、押した操作の中でないと起きない
+  await check('片側だけの音を知らせる', await until(`document.querySelector('.fview .fa-side:not([hidden])')?.textContent.includes('左からしか音が出ていません')`));
+  await tap('.fview .fa-open');
+  await check('台本を開く（曲の一覧はしまう）', await until(`document.querySelectorAll('.fview .fs-box p').length === 33 && document.querySelectorAll('.fview .fs-box p.at').length === 28`)
+    && await js(`getComputedStyle(document.querySelector('.fview .fa-more')).display === 'none' && document.querySelector('.fview .fs-name').textContent === '架空の台本.txt'`));
+  await js(`document.documentElement.dataset.theme = 'dark'`);
+  await check('台本は暗い色でも読める', await js(`(() => { const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).map(Number); return (r * 299 + g * 587 + b * 114) / 1000; }; const p = document.querySelector('.fs-box p.at'), ground = getComputedStyle(document.querySelector('.fview')).backgroundColor; return lum(getComputedStyle(p).color) - lum(ground) > 150; })()`));
+  await js(`document.documentElement.dataset.theme = 'light'`);
+  await until(`document.querySelector('.fview audio').readyState > 0`);
+  await js(`document.querySelector('.fview audio').currentTime = 40.5`);
+  await check('台本を、再生に合わせて送る', await until(`document.querySelector('.fview .fs-box p.now')?.textContent.startsWith('21 行目')`)
+    && await js(`(() => { const b = document.querySelector('.fs-box').getBoundingClientRect(), p = document.querySelector('.fs-box p.now').getBoundingClientRect(); return b.height > 200 && p.top >= b.top && p.bottom <= b.bottom; })()`));
+  await js(`(() => { const b = document.querySelector('.fs-box'); b.dispatchEvent(new WheelEvent('wheel')); b.scrollTop = 0; document.querySelector('.fview audio').currentTime = 44.5; })()`); await sleep(400);
+  await check('自分で送っている間は、動かさずに「今の行へ」を出す', await js(`document.querySelector('.fs-box').scrollTop === 0 && !document.querySelector('.fs-back').hidden && document.querySelector('.fs-box p.now').textContent.startsWith('23 行目')`));
+  await tap('.fview .fs-back');
+  await check('「今の行へ」で戻る', await until(`document.querySelector('.fs-box').scrollTop > 100 && document.querySelector('.fs-back').hidden`));
+  await tap('.fs-box p[data-l="5"]');
+  await check('行を押すと、そこから鳴らす', await until(`(() => { const a = document.querySelector('.fview audio'); return a.currentTime >= 4 && a.currentTime < 6; })()`));
+  await js(`document.querySelector('.fview [data-s="find"]').click()`);
+  await js(`(() => { const i = document.querySelector('.fview .findbar input'); i.value = '１0 行目。カ空'; i.dispatchEvent(new Event('input')); })()`);
+  await check('台本の中を探す（全角・カタカナの違いは見ない）', await until(`document.querySelector('.fview .fd-count').textContent === '見つかりません'`)
+    && (await js(`(() => { const i = document.querySelector('.fview .findbar input'); i.value = 'ノ夜ノ'; i.dispatchEvent(new Event('input')); })()`), await until(`document.querySelector('.fview .fd-count').textContent === '1 / 7'`)));
+  await js(`document.querySelector('.fview [data-f="1"]').click()`);
+  await check('次の見つかった所へ', await js(`document.querySelector('.fview .fd-count').textContent === '2 / 7' && [...CSS.highlights.get('msgo-find-now')][0].toString() === 'の夜の'`));
+  await js(`document.querySelector('.fview [data-f="close"]').click()`);
+  await tap('.fview .fa-side button');
+  await check('「両方から出す」', await until(`document.querySelector('.fview .fa-side').textContent.includes('左だけの音を、両方から出しています') && document.querySelector('.fview .fa-hint').textContent.includes('画面を消すと')`));
+  await tap('.fview [data-level="200"]');
+  await check('音を大きくする', await until(`document.querySelector('.fview [data-level="200"]').getAttribute('aria-pressed') === 'true' && localStorage.length > 0`));
+  await check('音の加工：左だけの音が両方から同じ大きさで出て、「最大」は約 4 倍で割れない', await js(`(async () => {
+    const { chain } = await import('/js/listen.js');
+    const peak = async (o, v = 0.1) => { const c = new OfflineAudioContext(2, 48000, 48000), b = c.createBuffer(2, 48000, 48000), s = c.createBufferSource(), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = v * Math.sin(i * 2 * Math.PI * 440 / 48000);
+      s.buffer = b; chain(c, s, c.destination, o); s.start(); const r = await c.startRendering(); return [0, 1].map((i) => Math.max(...r.getChannelData(i).subarray(24000))); };
+    const near = (a, b) => Math.abs(a - b) < 0.03;
+    const plain = await peak({}), both = await peak({ both: true }), loud = await peak({ level: 200 }), most = await peak({ level: 200, both: true }, 0.95);
+    return near(plain[0], 0.1) && plain[1] === 0 && near(both[0], 0.1) && near(both[1], 0.1) && near(loud[0], 0.39) && most[0] > 0.8 && most[0] <= 1 && most[1] <= 1;
+  })()`));
+  await js(`document.querySelector('.fview audio').currentTime = 20`); await sleep(200);
+  await tap('.fview [data-level="100"]'); await tap('.fview .fa-side button');
+  await check('どちらもやめると、続きからふつうの再生に戻る', await until(`document.querySelector('.fview .fa-hint').textContent === '' && Math.abs(document.querySelector('.fview audio').currentTime - 20) < 3 && !!document.querySelector('.fview .fv-lines')`));
+  await tap('.fview [data-s="close"]');
+  await check('台本を閉じると、ジャケットと曲の一覧に戻る', await js(`getComputedStyle(document.querySelector('.fview .fa-more')).display !== 'none' && !document.querySelector('.fview').classList.contains('reading')`));
   await js(`document.querySelector('.fview [data-act="next"]').click()`);
   await check('起こしていない曲へ移ると、一覧を外す', await until(`!document.querySelector('.fview .fv-lines') && document.querySelector('.fview .fa-line')?.textContent === ''`));
   await js(`history.back()`); await sleep(400);
@@ -384,6 +428,12 @@ try {
   await js(`history.back()`); await sleep(300);
   await js(`[...document.querySelectorAll('.list.rows .item')].at(-1).click()`);
   await check('保存した文字を開く', await until(`document.querySelector('.fv-text')?.textContent.includes('架空の文章')`));
+  await js(`document.querySelector('.fview .topbar [aria-label="文の中を探す"]').click()`);
+  await js(`(() => { const i = document.querySelector('.fview .findbar input'); i.value = '文章'; i.dispatchEvent(new Event('input')); })()`);
+  await check('文字の画面で、文の中を探す', await until(`document.querySelector('.fview .fd-count').textContent === '1 / 1'`)
+    && await js(`[...CSS.highlights.get('msgo-find-now')][0].getBoundingClientRect().top >= document.querySelector('.fview > .findbar').getBoundingClientRect().bottom`));
+  await js(`document.querySelector('.fview .findbar input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await check('Esc は探す帯だけを閉じる', await js(`!!document.querySelector('.fview') && document.querySelector('.fview > .findbar').hidden`));
   await js(`history.back()`); await sleep(300);
   await go('#/saved'); await until(`document.querySelector('.dwork')`); await js(`document.querySelector('[data-kinds] [data-v=""]').click()`); await sleep(200);
   const kept = await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`);

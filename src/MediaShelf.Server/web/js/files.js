@@ -7,6 +7,7 @@ import './sha256.js';
 import { api, net, reconnect, request, store } from './api.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
+import { finder, scriptPane, soundTools, toolsHtml, wakeIfUsed } from './listen.js';
 import { findWorks } from './desk.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, goBack, h, replaceHash, setScreen, stillHere, workPlace } from './main.js';
 import { saved, savedFiles, savedUrl } from './offline.js';
@@ -753,6 +754,7 @@ export function closeFileViewer() {
   const v = viewer;
   viewer = null;
   letGo(v.el);
+  v.find?.close(); v.script?.close(); v.sound?.close();
   if (v.audio && 'mediaSession' in navigator) { navigator.mediaSession.metadata = null; for (const a of ['previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); }
   v.el.remove();
   document.removeEventListener('keydown', v.onKey);
@@ -953,6 +955,7 @@ function jacketOf(e) {
   return images.find((x) => /jacket|cover|folder|front|ジャケ|表紙|パッケージ|main|メイン/i.test(x.name)) ?? images[0] ?? null;
 }
 function openAudio() {
+  wakeIfUsed();
   const v = viewer, e = v.files[v.i];
   const owner = e.src ? null : works.get(rootOf(e))?.work;   // フォルダーの作品なら、題名と作品の絵を使う（mp3 などの下のフォルダーには絵がないことが多い）
   const art = jacketOf(e), dir = e.album ?? owner?.title ?? ((e.dir ?? S.loc.path) || rootById(S.loc.root)?.name || '');
@@ -964,13 +967,15 @@ function openAudio() {
       <h2 class="fa-title"></h2>
       <audio controls preload="metadata"></audio>
       <p class="fa-line" aria-live="off"></p>
-      <p class="note fa-note" role="status"></p>
+      <p class="note fa-note" role="status"></p>${toolsHtml()}
       <div class="fa-btns"><button class="btn" data-act="prev">${icon.back(20)}前の曲</button><button class="btn" data-act="next">次の曲${icon.chevron(20)}</button></div>
-      <div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
+      <div class="fa-more"><div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
       <div style="margin-top:12px">${keepBtn(e, 'btn block')}</div>
-      <button class="btn block" data-act="download" style="margin-top:8px">${icon.download(20)}この曲をファイルとして保存</button>
+      <button class="btn block" data-act="download" style="margin-top:8px">${icon.download(20)}この曲をファイルとして保存</button></div>
     </div></div>`;
   v.audio = v.el.querySelector('audio');
+  v.sound = soundTools({ audio: () => v.audio, el: v.el, restart: () => renewAudio(v) });
+  v.script = scriptPane({ audio: () => v.audio, el: v.el, open: v.el.querySelector('.fa-open') });
   v.album = { name: baseName(dir), art: artUrl };
   v.el.querySelector('.fa-art img')?.addEventListener('error', (ev) => ev.target.remove(), { once: true });
   const on = (act, fn) => v.el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
@@ -979,11 +984,8 @@ function openAudio() {
   on('next', () => step(1));
   on('download', () => saveFile(v.files[v.i]));
   bindKeep(v, () => v.files[v.i]);
-  keepPosition(v.audio, () => v.files[v.i]);
+  bindAudio(v);
   v.el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => playTrack(Number(b.dataset.t))));
-  v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
-  v.audio.addEventListener('timeupdate', () => showLine(v));
-  v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
   if ('mediaSession' in navigator && v.files.length > 1) {
     navigator.mediaSession.setActionHandler('previoustrack', () => step(-1));
     navigator.mediaSession.setActionHandler('nexttrack', () => step(1));
@@ -991,6 +993,27 @@ function openAudio() {
   showTrack();
   // 外出先では、この曲から終わりまでの量を 1 回だけ確かめる
   confirmData('モバイル通信で再生しますか？', v.files.slice(v.i).reduce((n, f) => n + (f.size ?? 0), 0), 'この曲から最後まで聞くの', e).then((ok) => { if (viewer === v) { if (ok) playTrack(v.i); else leaveViewer(); } });
+}
+/** 再生の部品に、位置を覚える・次の曲へ・今の文を付ける */
+function bindAudio(v) {
+  keepPosition(v.audio, () => v.files[v.i]);
+  v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
+  v.audio.addEventListener('timeupdate', () => { showLine(v); v.script.follow(); });
+  v.audio.addEventListener('seeked', () => v.script.follow());
+  v.audio.addEventListener('play', () => v.sound.playing());
+  v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
+}
+/** 再生の部品を新しいものに替える（音の加工をやめたとき）。続きから鳴らす */
+function renewAudio(v) {
+  const old = v.audio, { currentTime: at, paused, src } = old;
+  v.audio = h('<audio controls preload="metadata"></audio>');
+  old.replaceWith(v.audio);
+  old.pause(); old.removeAttribute('src'); old.load();
+  bindAudio(v);
+  v.audio.addEventListener('loadedmetadata', () => { v.audio.currentTime = at; }, { once: true });
+  v.audio.src = src;
+  if (!paused) v.audio.play().catch(() => {});
+  loadLines(v, v.files[v.i]);
 }
 function showTrack() {
   const v = viewer, e = v.files[v.i];
@@ -1012,6 +1035,17 @@ function playTrack(i) {
   v.audio.src = srcOf(v.files[i]);
   v.audio.play().catch(() => { /* 自動で始められない端末では、再生ボタンを押してもらう */ });
   loadLines(v, v.files[i]);
+  loadTools(v, v.files[i]);
+}
+/** この曲といっしょに見られる台本と、片側だけの音か（端末に保存した曲は、PC に聞けないので大きさだけ） */
+async function loadTools(v, e) {
+  const where = e.src ? null : { root: rootOf(e), path: pathOf(e) };
+  v.sound.track(where);
+  let about = { scripts: [], both: false };
+  if (where) try { about = await request('GET', `audio?${qs(where)}`); } catch { /* なくても聞ける */ }
+  if (viewer !== v || v.files[v.i] !== e) return;
+  v.sound.saved(about.both);
+  v.script.track(where, e.name, about.scripts);
 }
 
 /** PC で文字に起こした曲は、今の所の文を出す（2026-12-21。起こしていなければ何も出さない） */
@@ -1054,6 +1088,10 @@ async function openText() {
   v.el.querySelector('[data-act="close"]').addEventListener('click', leaveViewer);
   v.el.querySelector('[data-act="download"]')?.addEventListener('click', () => saveFile(e));
   const box = v.el.querySelector('.fv-text');
+  const search = h(`<button class="icon-btn" aria-label="文の中を探す">${icon.search()}</button>`);
+  v.el.querySelector('.topbar [data-k="count"]').before(search);
+  v.find = finder(v.el, box);
+  search.addEventListener('click', () => v.find.toggle());
   try {
     const r = e.src ? await (await fetch(e.src)).json() : await request('GET', `text?${qs({ root: rootOf(e), path: pathOf(e) })}`);
     box.textContent = r.text || '（何も書かれていません）';

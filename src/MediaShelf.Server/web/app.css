@@ -325,9 +325,56 @@ a { color: inherit; text-decoration: none; }
 .fa-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 20px; }
 .fa-btns[hidden] { display: none; }
 .fa-in .item[aria-current="true"] { background: var(--wash); font-weight: 700; }
+/* 音の大きさ・片側だけの音・台本（2026-12-23） */
+.fa-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 0; }
+.fa-label { font-size: 14px; color: var(--ink2); }
+.fa-level button { padding: 0 13px; }
+.fa-tools .btn { padding: 0 14px; }
+.fa-open[aria-pressed="true"] { background: var(--ink); color: var(--white); }
+.fa-side { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-list); background: var(--warn-bg); border: 1px solid var(--warn-line); font-size: 14px; line-height: 1.4; }
+.fa-side[hidden], .fa-open[hidden] { display: none; }
+.fa-side.on { background: var(--wash); border-color: transparent; }
+.fa-side span { flex: 1; min-width: 0; }
+.fa-side .btn { flex: none; padding: 0 14px; font-size: 14px; }
+.fa-hint { margin: 8px 0 0; text-align: center; }
+.fa-hint:empty, .fs-why:empty { display: none; }
+.fa-script { position: relative; margin: 12px 0 0; border-top: 1px solid var(--line); }
+.fs-head { display: flex; align-items: center; gap: 2px; }
+.fs-pick { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 4px; font-size: 14px; font-weight: 700; color: var(--ink); text-align: left; }
+.fs-pick svg { flex: none; transform: rotate(90deg); color: var(--ink3); }
+.fs-pick:disabled svg { display: none; }
+.fs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-why { margin: 0 4px 8px; }
+.fs-box { overflow-y: auto; overscroll-behavior: contain; font-size: 16px; line-height: 1.7; -webkit-user-select: text; user-select: text; touch-action: pan-y; outline: none; }
+.fs-box p { margin: 0; padding: 3px 8px; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+.fs-box p.at { cursor: pointer; }
+.fs-box p.now { background: var(--wash); border-left-color: var(--violet); font-weight: 700; }
+.fs-back { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); min-height: 40px; box-shadow: var(--shadow-badge); }
+.fs-back[hidden] { display: none; }
+/* 台本を開いている間は、ジャケットと曲の一覧をしまって、台本を広く出す */
+.reading .fa-body { overflow: hidden; padding-bottom: calc(var(--safe-b) + 12px); }
+.reading .fa-in { height: 100%; display: flex; flex-direction: column; max-width: 720px; }
+.reading .fa-art, .reading .fa-line, .reading .fv-lines, .reading .fa-more { display: none; }
+.reading .fa-btns { margin: 8px 0 0; }
+.reading .fa-title { margin-bottom: 8px; }
+.reading .fa-script { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.reading .fs-box { flex: 1; min-height: 0; }
+/* 文の中を探す帯 */
+.findbar { display: flex; align-items: center; gap: 2px; padding: 4px 0 8px; }
+.findbar[hidden] { display: none; }
+.findbar input { flex: 1; min-width: 0; height: 44px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); color: var(--ink); padding: 0 12px; font-size: 16px; outline: none; }
+.findbar input:focus { border-color: var(--violet); }
+.fd-count { flex: none; font-size: 13px; color: var(--ink2); padding: 0 6px; font-variant-numeric: tabular-nums; }
+.fd-up svg { transform: rotate(-90deg); }
+.fd-down svg { transform: rotate(90deg); }
+.findbar .icon-btn:disabled { opacity: 0.35; }
+.fview > .findbar { position: absolute; z-index: 3; top: calc(var(--safe-t) + 56px); left: 0; right: 0; padding: 8px 8px 8px 16px; background: var(--bar); border-bottom: 1px solid var(--line); }
+::highlight(msgo-find) { background-color: #FFE38A; color: #15181F; }
+::highlight(msgo-find-now) { background-color: #7A3FE0; color: #FFFFFF; }
 /* 文字 */
 .fv-text { position: absolute; inset: 0; overflow: auto; padding: calc(var(--safe-t) + 70px) 16px calc(var(--safe-b) + 100px); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.8; -webkit-user-select: text; user-select: text; touch-action: auto; }
 .fv-text > * { white-space: normal; }
+.findbar:not([hidden]) ~ .fv-text { padding-top: calc(var(--safe-t) + 132px); }   /* 探す帯の下から読めるように */
 .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 24px); position: fixed; z-index: 70; }
 
 @media (min-width: 761px) {

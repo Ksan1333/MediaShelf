@@ -54,6 +54,26 @@ public sealed partial class LibraryService
     }
 
     /// <summary>
+    /// そのファイルの作品か、それを含むいちばん深いフォルダーの作品（なければ null）。
+    /// 作品の一覧を持っていない所（スマホの音声の画面）から引けるように、場所の索引だけで探し、読むのは 1 件だけ。
+    /// </summary>
+    public WorkSummary? FindWorkHolding(string path, IReadOnlyList<RootStatus> roots)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        foreach (var root in roots)
+        {
+            if (RelativeToRoot(full, root) is not { Length: > 0 } relative)
+                continue;
+            var places = new List<string>();
+            for (var at = relative; at is { Length: > 0 }; at = Path.GetDirectoryName(at))
+                places.Add(at);
+            if (store.FindWorkIds(root.Root.Id, places) is [var id, ..])
+                return ListWorks([id]).FirstOrDefault();
+        }
+        return null;
+    }
+
+    /// <summary>
     /// いくつものフルパスにあたる作品をまとめて探す（2026-12-16。キーは渡したパス）。作品そのものか、同じフォルダーで名前の頭がそろった束の作品だけで、
     /// 中にそのファイルのあるフォルダーの作品は入れない。作品は何十万件もあるので、1 つずつ <see cref="FindWorkByPath"/> で探さず、一覧を 1 回だけなめる。
     /// </summary>
