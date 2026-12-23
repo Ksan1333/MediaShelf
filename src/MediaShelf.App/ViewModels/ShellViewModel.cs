@@ -255,6 +255,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _checkNewReleases = view.CheckNewReleases;
         _lookUpSeriesNames = view.LookUpSeriesNames;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
+        (_collectionSort, _collectionSortDescending) = (view.CollectionSort, view.CollectionSortDescending);
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         DetailsPaneOn = view.ShowDetailsPane; // 2026-11-22: 詳細ペイン
@@ -323,10 +324,15 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsGalleryPage => SelectedNav?.IsGallery == true;
 
     /// <summary>
-    /// 一覧の上の検索欄と絞り込み（お気に入り・年齢区分・メディア）を出すか。新着の整理（要確認のタブも）には出さない
-    /// （2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」）。
+    /// 一覧の上の検索欄と絞り込み（お気に入り・年齢区分・メディア）を出すか。新着の整理（要確認のタブも）は 2026-11-13 から出していなかったが、
+    /// どのギャラリーも同じ操作にした（2026-12-23 ユーザー希望「ギャラリー画面はすべて似た操作をしたい。新着の整理もね」）。
     /// </summary>
-    public bool ShowGalleryFilterBar => IsGalleryPage && !IsInboxPage && SelectedNav?.Host != "新着の整理";
+    public bool ShowGalleryFilterBar => IsGalleryPage;
+
+    private bool IsInboxScreen => IsInboxPage || SelectedNav?.Host == "新着の整理";
+
+    /// <summary>検索か絞り込みで、出すものを減らしているか。</summary>
+    private bool IsNarrowed => HasActiveFilter || !string.IsNullOrWhiteSpace(SearchText);
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
@@ -420,6 +426,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ShowRatings: ShowRatings,
             ShowBookmarks: ShowBookmarks,
             SplitWithGallery: SplitWithGallery,
+            CollectionSort: _collectionSort,
+            CollectionSortDescending: _collectionSortDescending,
             SplitRatio: SplitRatio,
             ShowDetailsPane: DetailsPaneOn,
             InboxGrouping: _inboxGrouping,
@@ -539,7 +547,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string EmptyMessage => _allWorks.Count == 0
         ? "まだ作品がありません。作品の入ったフォルダーを追加してください。"
-        : IsInboxPage
+        : IsInboxPage && !IsNarrowed
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"

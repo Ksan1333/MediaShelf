@@ -300,7 +300,6 @@ public sealed partial class ShellViewModel
     private (Func<WorkSummary, bool> Work, Func<WorkRow, bool> Row) ShownFilters(Func<WorkSummary, bool> filter)
     {
         var text = SearchKeys.Normalize(SearchText.Trim());
-        // 2026-11-13: 新着の整理には検索欄・絞り込みを出さないので、ほかの画面で入れた検索・絞り込みも効かせない
         var useFilters = ShowGalleryFilterBar || IsFolderMode;
         if (!useFilters)
             text = "";

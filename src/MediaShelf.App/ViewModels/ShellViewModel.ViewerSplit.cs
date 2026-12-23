@@ -84,6 +84,7 @@ public sealed partial class ShellViewModel
             RaiseNavBar();
         if (e.PropertyName is nameof(HasActiveFilter) or nameof(HasWorkFilter) or nameof(ShowGalleryFilterBar))
             RaiseTopBar();
+        RaiseAll(GalleryToolsAfter(e.PropertyName));
     }
 
     private void UpdateSplitShown()

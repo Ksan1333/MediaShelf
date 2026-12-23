@@ -225,7 +225,8 @@ public sealed partial class ShellViewModel
             var cards = BuildMediaCards();
             // 2026-11-23: 新着の整理でメディアのカードが 1 枚だけなら、開いたときからその中の作品を並べる（カードを押す手間をなくす）。
             // 戻るでカードの一覧へ出たときは、出たままにする（項目を選び直すまで）
-            if (UsesInboxMediaCards && !_inboxStayOnCards && cards is [GroupCard { MediaId: { } only }])
+            // （検索・絞り込みで 1 枚になったときは入らない。やめたときに、ほかのメディアが見えなくなるので）
+            if (UsesInboxMediaCards && !_inboxStayOnCards && !IsNarrowed && cards is [GroupCard { MediaId: { } only }])
             {
                 OpenMediaCard(only);
                 return;

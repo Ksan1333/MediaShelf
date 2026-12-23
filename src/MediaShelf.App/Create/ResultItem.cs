@@ -46,6 +46,15 @@ public sealed partial class ResultItem : ObservableObject
     public string Title => Image is { } i ? CreatePages.Short(i.Checkpoint) is { Length: > 0 } m ? m : "モデル不明"
         : Ref is { } r ? r.Author is { Length: > 0 } a ? a : "参考画像" : $"動画（{Clip!.Frames / (double)Math.Max(1, Clip.Fps):0.#}秒）";
 
+    /// <summary>作ったモデル（並べ替え・グループ・リスト）。</summary>
+    public string ModelName => Ref is not null ? "参考画像" : CreatePages.Short(Image?.Checkpoint ?? Clip?.Model) is { Length: > 0 } m ? m : "モデル不明";
+
+    public string KindText => Image is not null ? "生成した画像" : Ref is not null ? "参考画像" : "動画";
+
+    public string SizeText => Width > 0 && Height > 0 ? $"{Width}×{Height}" : "";
+
+    public string TimeText => DateTimeOffset.FromUnixTimeSeconds(At).LocalDateTime.ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture);
+
     public string Prompt => Image?.Positive ?? Ref?.Prompt ?? Clip!.Motion;
 
     public int Rating => Image?.Rating ?? Clip?.Rating ?? (Ref!.FavoriteAt is null ? 0 : 1);
@@ -87,7 +96,7 @@ public sealed partial class ResultItem : ObservableObject
     public static string DayText(DateOnly day) => day.ToString(day.Year == DateTime.Today.Year ? "M月d日（ddd）" : "yyyy年M月d日（ddd）", CultureInfo.GetCultureInfo("ja-JP"));
 }
 
-/// <summary>一覧の 1 段（日付の見出しか、絵の並び）。</summary>
+/// <summary>一覧の 1 段（見出しか、絵の並び）。</summary>
 public sealed record ResultLine(string? Heading, string Count, IReadOnlyList<ResultItem> Items)
 {
     public bool IsHeading => Heading is not null;

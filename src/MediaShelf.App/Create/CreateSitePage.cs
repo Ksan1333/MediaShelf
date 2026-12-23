@@ -177,7 +177,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
             }
         };
         ExternalLaunch.OnlyWhenClicked(core);
-        core.ContextMenuRequested += OnMenu;
+        WebPageMenu.Attach(_view, OwnMenu);
         // サイトのダウンロードのボタンで始まったもののうち、モデルは止めて ComfyUI に置くほうに回す。ほか（画像など）はブラウザのまま
         core.DownloadStarting += (_, e) =>
         {
@@ -354,17 +354,11 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         }
     }
 
-    /// <summary>右クリックのメニュー: ブラウザーのいつものメニューの上に、MediaShelf でできることを足す（ページのスクリプトからは押せない）。</summary>
-    private void OnMenu(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    /// <summary>右クリックのメニュー: いつもの項目の上に、MediaShelf でできることを足す（ページのスクリプトからは押せない）。</summary>
+    private List<WebMenuItem> OwnMenu(CoreWebView2ContextMenuTarget target)
     {
-        var target = e.ContextMenuTarget;
-        var at = 0;
-        void Add(string label, Action run)
-        {
-            var item = _view.CoreWebView2.Environment.CreateContextMenuItem(label, null, CoreWebView2ContextMenuItemKind.Command);
-            item.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(run);
-            e.MenuItems.Insert(at++, item);
-        }
+        var items = new List<WebMenuItem>();
+        void Add(string label, Action run) => items.Add(new WebMenuItem(label, run));
 
         foreach (var (label, action) in MenuFor(target.HasLinkUri ? target.LinkUri : null, Address))
             Add(label, () => Handle(action));
@@ -375,7 +369,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         }
         var link = target.HasLinkUri ? target.LinkUri : Address;
         Add(target.HasLinkUri ? "リンクを既定のブラウザーで開く" : "このページを既定のブラウザーで開く", () => CreatePages.OpenUrl(link));
-        e.MenuItems.Insert(at, _view.CoreWebView2.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+        return items;
     }
 
     /// <summary>右クリックした所（リンクの先。なければ今のページ）の、Civitai のモデル・画像にできること。</summary>

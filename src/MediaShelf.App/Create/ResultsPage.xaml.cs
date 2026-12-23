@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Creating;
@@ -14,10 +15,10 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成結果（2026-12-16）。日付ごとのまとまりに絵を並べ、選んだものを右の欄に出す。
+/// 生成結果（2026-12-16）。絵を並べ、選んだものを右の欄に出す。並べ替え・グループ・表示・絞り込みは、作品の一覧と同じボタンで（IGalleryPage。2026-12-23）。
 /// 記録（kiln.db）とファイルだけを見るので、生成エンジンがなくても使える。
 /// </summary>
-public partial class ResultsPage : UserControl, ICreatePage
+public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
 {
     private const int Limit = 4000;
 
@@ -66,6 +67,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         shell.PropertyChanged += OnShell;
         PrepareRail();
         UpdateBlur();
+        ShowLook();
     }
 
     public TextBox Search => SearchPart;
@@ -80,6 +82,83 @@ public partial class ResultsPage : UserControl, ICreatePage
     internal List<ResultItem> Selected => [.. _items.Where(i => i.IsSelected)];
 
     private double RowHeight => _hub.Ui<double?>("resultsSize") ?? 200;
+
+    // ---- どのギャラリーでも同じ操作（IGalleryPage） ----
+
+    public IReadOnlyList<GalleryChoice> Sorts => ResultOrder.Sorts;
+
+    public string Sort => _hub.Ui<string>("resultsSort") is { } id && ResultOrder.Sorts.Any(s => s.Id == id) ? id : "date";
+
+    private bool Down => _hub.Ui<bool?>("resultsSortDown") ?? true;
+
+    bool? IGalleryPage.Descending => Down;
+
+    public void SetSort(string id, bool descending)
+    {
+        _hub.SaveUi("resultsSort", id);
+        _hub.SaveUi("resultsSortDown", descending);
+        _ = LoadAsync(toTop: true);
+    }
+
+    public IReadOnlyList<GalleryChoice> Groups => ResultOrder.Groups;
+
+    /// <summary>まだ選んでいなければ、日付の順のときだけ日ごと（★の順などを、日ごとに切り刻まない）。</summary>
+    public string Group => _hub.Ui<string>("resultsGroup") is { } id && ResultOrder.Groups.Any(g => g.Id == id) ? id : Sort == "date" ? "day" : "none";
+
+    public void SetGroup(string id)
+    {
+        _hub.SaveUi("resultsGroup", id);
+        _ = LoadAsync(toTop: true);
+    }
+
+    public IReadOnlyList<GalleryLook> Looks { get; } = [GalleryLook.Fit, GalleryLook.Cards, GalleryLook.List];
+
+    public GalleryLook Look => _hub.Ui<string>("resultsLook") switch { "cards" => GalleryLook.Cards, "list" => GalleryLook.List, _ => GalleryLook.Fit };
+
+    public CardSize Size => RowHeight switch { < 170 => CardSize.Small, > 245 => CardSize.Large, _ => CardSize.Medium };
+
+    public void SetLook(GalleryLook look, CardSize size)
+    {
+        _hub.SaveUi("resultsLook", look switch { GalleryLook.Cards => "cards", GalleryLook.List => "list", _ => "fit" });
+        _hub.SaveUi("resultsSize", size switch { CardSize.Small => 140.0, CardSize.Large => 290.0, _ => 200.0 });
+        ShowLook();
+        Place();
+    }
+
+    private void ShowLook()
+    {
+        var isList = Look == GalleryLook.List;
+        Resources["TileNow"] = Resources[isList ? "ListTile" : "Tile"];
+        ListHead.Visibility = isList ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public bool HasDateRail => true;
+
+    public bool HasFilter => true;
+
+    public bool IsFiltering => _filter.Stars.Length + _filter.Tags.Length > 0 || _filter.Day is not null;
+
+    public bool CanReload => true;
+
+    public void Reload() => _ = LoadAsync();
+
+    public bool HasDetails => true;
+
+    public bool ShowsDetails => PaneHost.Visibility == Visibility.Visible;
+
+    public bool HasSelection => _items.Exists(i => i.IsSelected);
+
+    public async void CopySelection()
+    {
+        var picked = Selected;
+        var files = await Task.Run(() => picked.Select(i => i.Shown).Where(File.Exists).ToList());
+        if (files.Count == 0)
+            _shell.StatusText = "ファイルがありません（移したか、消したもの）";
+        else
+            _shell.PutOnClipboard(files, cut: false);
+    }
+
+    public void DeleteSelection() => _ = DeleteAsync(Selected);
 
     public void OnShown()
     {
@@ -148,9 +227,10 @@ public partial class ResultsPage : UserControl, ICreatePage
                 ShowAll(toTop);
                 return;
             }
+            var (sort, down, group) = (Sort, Down, Group);
             var (items, shown, counts) = await Task.Run(() =>
             {
-                var read = Read(filter);
+                var read = Read(filter, sort, down, group);
                 return (read, read.ConvertAll(i => i.Shown), _hub.Store.Counts()); // Shown はファイルを確かめるので、裏で
             });
             if (ask != _asked)
@@ -198,12 +278,20 @@ public partial class ResultsPage : UserControl, ICreatePage
         SelectionChanged();
     }
 
-    private List<ResultItem> Read(OutFilter filter)
+    /// <summary>並べる順に読む。新しい順でなければ、全部を読んでから並べ替えて、先頭の分だけにする。</summary>
+    private List<ResultItem> Read(OutFilter filter, string sort, bool down, string group)
+    {
+        var isNewest = sort == "date" && down;
+        var sorted = ResultOrder.Sort(ReadAll(filter, isNewest ? Limit : int.MaxValue), sort, down);
+        return [.. ResultOrder.Split([.. sorted.Take(Limit)], group, sort, down).SelectMany(g => g.Items)];
+    }
+
+    private List<ResultItem> ReadAll(OutFilter filter, int limit)
     {
         if (filter.Tab != OutTab.Clips)
-            return [.. _hub.Store.Out(filter, Limit).Select(o => o.Image is { } i ? new ResultItem(i) : new ResultItem(o.Ref!))];
+            return [.. _hub.Store.Out(filter, limit).Select(o => o.Image is { } i ? new ResultItem(i) : new ResultItem(o.Ref!))];
         var words = filter.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
-        return [.. _hub.Store.Clips()
+        return [.. _hub.Store.Clips(limit: limit)
             .Where(c => words.All(w => c.Motion.Contains(w, StringComparison.OrdinalIgnoreCase) || (c.Model ?? "").Contains(w, StringComparison.OrdinalIgnoreCase)))
             .Where(c => filter.Stars.Length == 0 || filter.Stars.Contains(c.Rating))
             .Select(c => new ResultItem(c))
@@ -276,7 +364,8 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     private void UpdateRail()
     {
-        _marks = _shell.DateRail ? RailMark.Build(_items.Select(i => ("", RailMark.DayOf(i.Day.ToDateTime(default)), (object)i)), DateOnly.FromDateTime(DateTime.Now)) : [];
+        var inOrder = Group == "day" || (Sort == "date" && Group is "none" or "month" or "year"); // 日付の順に並んでいるときだけ
+        _marks = _shell.DateRail && inOrder ? RailMark.Build(_items.Select(i => ("", RailMark.DayOf(i.Day.ToDateTime(default)), (object)i)), DateOnly.FromDateTime(DateTime.Now)) : [];
         Rail.Show(_marks);
         PlaceRail();
         FollowRail();
@@ -312,18 +401,14 @@ public partial class ResultsPage : UserControl, ICreatePage
         if (width < 100)
             return;
         var lines = new List<ResultLine>();
-        foreach (var day in _items.GroupBy(i => i.Day))
+        foreach (var (heading, items) in ResultOrder.Split(_items, Group, Sort, Down))
         {
-            var items = day.ToList();
-            lines.Add(new ResultLine(ResultItem.DayText(day.Key), $"{items.Count:N0} 件", []));
-            var shapes = items.ConvertAll(i => ArrivalRows.Shape(i.Ratio));
-            foreach (var row in ArrivalRows.Break(shapes, width, RowHeight))
-            {
-                var places = ArrivalRows.Place(shapes, row, width);
-                for (var i = 0; i < row.Count; i++)
-                    (items[row.First + i].TileWidth, items[row.First + i].TileHeight) = (places[i].Width, Math.Round(row.Height));
-                lines.Add(new ResultLine(null, "", items.GetRange(row.First, row.Count)));
-            }
+            if (heading is not null)
+                lines.Add(new ResultLine(heading, $"{items.Count:N0} 件", []));
+            if (Look == GalleryLook.Fit)
+                PlaceByShape(items, width, lines);
+            else
+                PlaceEven(items, width, lines);
         }
         // 並びが同じなら入れ替えない（入れ替えると、読み直すたびに絵を作り直す）
         if (lines.Count == _lines.Count && lines.Zip(_lines).All(p => p.First.Same(p.Second)))
@@ -331,6 +416,31 @@ public partial class ResultsPage : UserControl, ICreatePage
         var at = Scroller?.VerticalOffset ?? 0;
         Wall.ItemsSource = _lines = lines;
         Scroller?.ScrollToVerticalOffset(at);
+    }
+
+    /// <summary>段組み: 絵の形のまま、段の高さをそろえて幅いっぱいに。</summary>
+    private void PlaceByShape(List<ResultItem> items, double width, List<ResultLine> lines)
+    {
+        var shapes = items.ConvertAll(i => ArrivalRows.Shape(i.Ratio));
+        foreach (var row in ArrivalRows.Break(shapes, width, RowHeight))
+        {
+            var places = ArrivalRows.Place(shapes, row, width);
+            for (var i = 0; i < row.Count; i++)
+                (items[row.First + i].TileWidth, items[row.First + i].TileHeight) = (places[i].Width, Math.Round(row.Height));
+            lines.Add(new ResultLine(null, "", items.GetRange(row.First, row.Count)));
+        }
+    }
+
+    /// <summary>アイコン（同じ大きさの縦長のカード。はみ出す分は切って見せる）と、詳細（リスト）。</summary>
+    private void PlaceEven(List<ResultItem> items, double width, List<ResultLine> lines)
+    {
+        var isList = Look == GalleryLook.List;
+        var columns = isList ? 1 : Math.Max(1, (int)((width + ArrivalRows.Gap) / (RowHeight * 0.75 + ArrivalRows.Gap)));
+        var tile = isList ? width : Math.Floor((width - ArrivalRows.Gap * (columns - 1)) / columns);
+        foreach (var item in items)
+            (item.TileWidth, item.TileHeight) = (tile, isList ? 48 : Math.Round(tile * 4 / 3));
+        for (var i = 0; i < items.Count; i += columns)
+            lines.Add(new ResultLine(null, "", items.GetRange(i, Math.Min(columns, items.Count - i))));
     }
 
     private void OnTileLoaded(object sender, RoutedEventArgs e) => LoadPicture(((FrameworkElement)sender).DataContext as ResultItem);
@@ -406,15 +516,17 @@ public partial class ResultsPage : UserControl, ICreatePage
     {
         ShowCount();
         _detail.Show(Selected);
+        _shell.RefreshGalleryTools();
         if (PaneHost.Visibility == Visibility.Visible || Selected is not [var first, ..] || _hub.Ui<bool?>("resultsPane") == false)
             return;
         PaneHost.Visibility = Visibility.Visible;
+        _shell.RefreshGalleryTools();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Reveal(first)); // 幅が変わって並び直しても、選んだ絵が見えているように
     }
 
     private void OnWallKey(object sender, KeyEventArgs e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);
 
-    /// <summary>矢印で選ぶ・Enter で開く・0〜6 で★・Delete でごみ箱・Ctrl+A で全部。</summary>
+    /// <summary>矢印で選ぶ・Enter で開く・0〜6 で★・Delete でごみ箱・Ctrl+A で全部・Ctrl+C でコピー。</summary>
     internal bool HandleKey(Key key, ModifierKeys keys)
     {
         if (_items.Count == 0)
@@ -423,6 +535,11 @@ public partial class ResultsPage : UserControl, ICreatePage
         {
             _items.ForEach(i => i.IsSelected = true);
             SelectionChanged();
+            return true;
+        }
+        if (key == Key.C && keys == ModifierKeys.Control && HasSelection)
+        {
+            CopySelection();
             return true;
         }
         if (keys != ModifierKeys.None)
@@ -629,9 +746,8 @@ public partial class ResultsPage : UserControl, ICreatePage
         _ = LoadAsync(toTop: true);
     }
 
-    private void OnFilter(object sender, RoutedEventArgs e)
+    public void FillFilter(ItemsControl menu)
     {
-        var menu = CreatePages.Menu(FilterTool);
         for (var n = 6; n >= 0; n--)
         {
             var star = n;
@@ -652,8 +768,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         days.IsEnabled = days.Items.Count > 0;
         menu.Items.Add(days);
         menu.Items.Add(new Separator());
-        CreatePages.Add(menu, "絞り込みをやめる", () => SetFilter(_filter with { Stars = [], Tags = [], Day = null }));
-        menu.IsOpen = true;
+        CreatePages.Add(menu, "絞り込みをやめる", () => SetFilter(_filter with { Stars = [], Tags = [], Day = null })).IsEnabled = IsFiltering;
     }
 
     /// <summary>絞り込んでいるものを、タブの右に札で出す（押すと外す）。</summary>
@@ -672,39 +787,37 @@ public partial class ResultsPage : UserControl, ICreatePage
             Chip(tag, _filter with { Tags = [.. _filter.Tags.Where(t => t != tag)] });
         if (_filter.Day is { } day)
             Chip(ResultItem.DayText(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture)), _filter with { Day = null });
-        FilterTool.Tag = FilterChips.Children.Count > 0;
     }
 
-    private void OnSize(object sender, RoutedEventArgs e)
-    {
-        var menu = CreatePages.Menu(SizeTool);
-        foreach (var (label, size) in new[] { ("小さく", 140.0), ("ふつう", 200.0), ("大きく", 290.0) })
-            CreatePages.Add(menu, label, () =>
-            {
-                _hub.SaveUi("resultsSize", size);
-                Place();
-            }, RowHeight == size);
-        menu.Items.Add(new Separator());
-        CreatePages.Add(menu, "日付の列", () => _shell.DateRail = !_shell.DateRail, _shell.DateRail);
-        menu.IsOpen = true;
-    }
-
-    private void OnPane(object sender, RoutedEventArgs e)
+    public void ToggleDetails()
     {
         var show = PaneHost.Visibility != Visibility.Visible;
         PaneHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         _hub.SaveUi("resultsPane", show);
+        _shell.RefreshGalleryTools();
     }
 
     private void OnMore(object sender, RoutedEventArgs e)
     {
         var menu = CreatePages.Menu(MoreTool);
+        FillTidy(menu);
+        menu.IsOpen = true;
+    }
+
+    public void FillMore(ItemsControl menu)
+    {
+        var tidy = new MenuItem { Header = "片付け", Icon = new TextBlock { FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), Text = "\uEA99" } };
+        FillTidy(tidy);
+        menu.Items.Add(tidy);
+    }
+
+    private void FillTidy(ItemsControl menu)
+    {
         CreatePages.Add(menu, "古い除外した画像を片付ける…", () => _ = CleanAsync());
         CreatePages.Add(menu, "判定の記録を書き出す（CSV）…", ExportCsv);
         menu.Items.Add(new Separator());
         CreatePages.Add(menu, "画像のフォルダーを開く", () => OpenFolder(_hub.Store.ImagesDir));
         CreatePages.Add(menu, "動画のフォルダーを開く", () => OpenFolder(_hub.Store.VideosDir));
-        menu.IsOpen = true;
     }
 
     private async void OpenFolder(string folder)

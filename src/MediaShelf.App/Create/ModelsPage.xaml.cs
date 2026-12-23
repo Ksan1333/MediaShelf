@@ -45,9 +45,12 @@ public sealed partial class ModelRow(string name, LocalModel? model, KilnUse? us
 }
 
 /// <summary>モデル（2026-12-16）。ComfyUI に置いたもの（ON）と、退避先に移したもの（OFF）をスイッチで行き来させる。</summary>
-public partial class ModelsPage : UserControl, ICreatePage
+public partial class ModelsPage : UserControl, ICreatePage, IGalleryPage
 {
-    private static readonly (string Id, string Label)[] Sorts = [("used", "よく使う順"), ("recent", "最近使った順"), ("name", "名前の順"), ("size", "大きい順")];
+    public IReadOnlyList<GalleryChoice> Sorts { get; } =
+        [new("used", "使った回数", Down: true), new("recent", "最近使った日", Down: true), new("name", "名前"), new("size", "容量", Down: true)];
+
+    public IReadOnlyList<GalleryChoice> Groups { get; } = [new("none", "なし（種類だけで分ける）"), new("genre", "LoRAのジャンル")];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -61,14 +64,11 @@ public partial class ModelsPage : UserControl, ICreatePage
         InitializeComponent();
         (_shell, _hub) = (shell, hub);
         SearchPart.SetResourceReference(StyleProperty, "BarSearch");
-        ByGenre.IsChecked = hub.Ui<bool?>("modelsByGenre") ?? true;
         hub.ModelsChanged += OnChanged;
         List.SizeChanged += (_, e) => Resources["FileWidth"] = new GridLength(e.NewSize.Width < 860 ? 0 : 4, GridUnitType.Star); // 狭いときは、名前に場所をゆずる（ファイルの名前は、名前に乗せると出る）。詳細を出すと狭くなる
     }
 
     public TextBox Search => SearchPart;
-
-    public FrameworkElement Tools => ToolsPart;
 
     internal Task Loading { get; private set; } = Task.CompletedTask;
 
@@ -76,7 +76,46 @@ public partial class ModelsPage : UserControl, ICreatePage
 
     internal IEnumerable<ModelRow> Rows => List.Items.Cast<ModelRow>();
 
-    private string Sort => _hub.Ui<string>("modelsSort") ?? "used";
+    // ---- どのギャラリーでも同じ操作（IGalleryPage） ----
+
+    public string Sort => _hub.Ui<string>("modelsSort") ?? "used";
+
+    private bool Down => _hub.Ui<bool?>("modelsSortDown") ?? Sort != "name";
+
+    bool? IGalleryPage.Descending => Down;
+
+    public void SetSort(string id, bool descending)
+    {
+        _hub.SaveUi("modelsSort", id);
+        _hub.SaveUi("modelsSortDown", descending);
+        ShowRows();
+        _shell.RefreshGalleryTools();
+    }
+
+    private bool ByGenre => _hub.Ui<bool?>("modelsByGenre") ?? true;
+
+    public string Group => ByGenre ? "genre" : "none";
+
+    public void SetGroup(string id)
+    {
+        _hub.SaveUi("modelsByGenre", id == "genre");
+        ShowRows();
+        _shell.RefreshGalleryTools();
+    }
+
+    public void FillGroupMore(ItemsControl menu)
+    {
+        if (Untagged is not { Count: > 0 } loras)
+            return;
+        menu.Items.Add(new Separator());
+        CreatePages.Add(menu, $"LoRAのジャンルをCivitaiで調べる（{loras.Count:N0} 個）", () => _ = FillGenresAsync(loras)).IsEnabled = _hub.HasEngine;
+    }
+
+    public GalleryLook Look => GalleryLook.List;
+
+    public bool CanReload => true;
+
+    public void Reload() => OnChanged();
 
     public void OnShown()
     {
@@ -98,8 +137,6 @@ public partial class ModelsPage : UserControl, ICreatePage
         if (_shown)
             Loading = LoadAsync();
     }
-
-    private void OnReload(object sender, RoutedEventArgs e) => OnChanged();
 
     private void OnRecommended(object sender, RoutedEventArgs e) => _shell.OpenGuide("models");
 
@@ -171,7 +208,7 @@ public partial class ModelsPage : UserControl, ICreatePage
         var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
         var shown = (TabOn.IsChecked == true ? on : TabOff.IsChecked == true ? off : _models).Where(m => words.All(w => Has(m, w))).ToList();
         var rows = new List<ModelRow>();
-        var genres = ByGenre.IsChecked == true;
+        var genres = ByGenre;
         foreach (var (kind, _, label) in ModelFiles.Folders)
             foreach (var group in shown.Where(m => m.Kind == kind).GroupBy(m => genres && kind == "LORA" ? m.Genre ?? "そのほか" : "").OrderBy(g => g.Key == "そのほか" ? 1 : 0).ThenBy(g => Array.IndexOf(LoraInfo.Genres, g.Key)))
             {
@@ -203,13 +240,17 @@ public partial class ModelsPage : UserControl, ICreatePage
     private static bool Has(LocalModel m, string word) => m.Title.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
         || m.BaseModel.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Sidecar?.TrainedWords.Any(t => t.Contains(word, StringComparison.OrdinalIgnoreCase)) == true;
 
-    private List<ModelRow> Order(IEnumerable<ModelRow> rows) => Sort switch
+    private List<ModelRow> Order(IEnumerable<ModelRow> rows)
     {
-        "name" => [.. rows.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
-        "size" => [.. rows.OrderByDescending(r => r.Model!.Size)],
-        "recent" => [.. rows.OrderByDescending(r => r.LastUsed).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
-        _ => [.. rows.OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
-    };
+        IOrderedEnumerable<ModelRow> By<T>(Func<ModelRow, T> key, IComparer<T>? comparer = null) => Down ? rows.OrderByDescending(key, comparer) : rows.OrderBy(key, comparer);
+        return Sort switch
+        {
+            "name" => [.. By(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+            "size" => [.. By(r => r.Model!.Size)],
+            "recent" => [.. By(r => r.LastUsed).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+            _ => [.. By(r => r.Count).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+        };
+    }
 
     private void OnSearch(object sender, TextChangedEventArgs e) => ShowRows();
 
@@ -217,29 +258,6 @@ public partial class ModelsPage : UserControl, ICreatePage
     {
         if (IsInitialized && _hub is not null)
             ShowRows();
-    }
-
-    private void OnByGenre(object sender, RoutedEventArgs e)
-    {
-        _hub.SaveUi("modelsByGenre", ByGenre.IsChecked == true);
-        ShowRows();
-    }
-
-    private void OnSort(object sender, RoutedEventArgs e)
-    {
-        var menu = CreatePages.Menu(SortTool);
-        foreach (var (id, label) in Sorts)
-            CreatePages.Add(menu, label, () =>
-            {
-                _hub.SaveUi("modelsSort", id);
-                ShowRows();
-            }, Sort == id);
-        if (Untagged is { Count: > 0 } loras)
-        {
-            menu.Items.Add(new Separator());
-            CreatePages.Add(menu, $"LoRAのジャンルをCivitaiで調べる（{loras.Count:N0} 個）", () => _ = FillGenresAsync(loras)).IsEnabled = _hub.HasEngine;
-        }
-        menu.IsOpen = true;
     }
 
     /// <summary>配布元は分かっているのに、Civitai のタグをまだ取っていない LoRA（ジャンルは名前から推しただけ）。</summary>

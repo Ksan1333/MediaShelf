@@ -22,11 +22,13 @@ public sealed partial class ShellViewModel
         : SelectedWork is not null ? DeleteCommand
         : SelectedItem is GroupCard ? DeleteSelectedGroupsCommand : null;
 
-    public bool CanCopySelection => IsGalleryPage && (SelectedItem is not null || SelectionCount > 0);
+    public bool CanCopySelection => GalleryPage is { } page ? page.HasSelection : IsGalleryPage && (SelectedItem is not null || SelectionCount > 0);
+
+    public bool CanCutSelection => GalleryPage is null && CanCopySelection;
 
     public bool CanRenameSelection => RenameSelectionAction?.CanExecute(null) == true;
 
-    public bool CanDeleteSelection => DeleteSelectionAction?.CanExecute(null) == true;
+    public bool CanDeleteSelection => GalleryPage is { } page ? page.HasSelection : DeleteSelectionAction?.CanExecute(null) == true;
 
     [RelayCommand]
     private void RenameSelection() => Run(RenameSelectionAction);
@@ -34,7 +36,11 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void DeleteSelection()
     {
-        if (IsNewListDelete())
+        if (!IsNewListDelete())
+            return;
+        if (GalleryPage is { } page)
+            page.DeleteSelection();
+        else
             Run(DeleteSelectionAction);
     }
 
@@ -47,14 +53,12 @@ public sealed partial class ShellViewModel
             command.Execute(null);
     }
 
-    /// <summary>並べ替え〜フィルターを、共通のボタンで出すか（作者別・生成結果・モデルは、同じ場所に自分のものを出す）。</summary>
-    public bool UsesCommonTools => !IsArtistsPage && !HasCreateTools;
-
     private static bool AffectsNavBar(string? name) => name is nameof(SelectionCount) or nameof(SelectedItem) or nameof(IsGalleryPage) or nameof(IsScanning);
 
     private void RaiseNavBar()
     {
         OnPropertyChanged(nameof(CanCopySelection));
+        OnPropertyChanged(nameof(CanCutSelection));
         OnPropertyChanged(nameof(CanRenameSelection));
         OnPropertyChanged(nameof(CanDeleteSelection));
     }

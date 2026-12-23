@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Collecting;
@@ -14,7 +15,7 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>作者別の画面（2026-12-16 作り直し）: 作品の絵の入ったカードを並べた、作者の棚。窓ごとに 1 つ。</summary>
-internal sealed partial class ArtistsPage : UserControl
+internal sealed partial class ArtistsPage : UserControl, IGalleryPage
 {
     /// <summary>札にするタグの数（残りは「ほかのタグ」のメニュー）。</summary>
     private const int TagChips = 16;
@@ -22,7 +23,7 @@ internal sealed partial class ArtistsPage : UserControl
     /// <summary>カードの大きさ（名前・設定の値・幅の目安）。</summary>
     private static readonly (string Name, string Key, double Width)[] Sizes = [("大", "large", 280), ("中", "medium", 200), ("小", "small", 150)];
 
-    private static readonly (string Name, CreatorSort Sort)[] Sorts =
+    private static readonly (string Name, CreatorSort Sort)[] SortNames =
         [("名前順（お気に入りが先）", CreatorSort.Name), ("作品が多い順", CreatorSort.MostSaved), ("最近届いた順", CreatorSort.RecentlySaved), ("登録が新しい順", CreatorSort.Newest)];
 
     private static readonly (string Name, CreatorAge Age)[] Ages = [("すべて", CreatorAge.All), ("全年齢だけ", CreatorAge.General), ("R-18 だけ", CreatorAge.Adult)];
@@ -83,22 +84,16 @@ internal sealed partial class ArtistsPage : UserControl
         Shelf.InvalidateMeasure();
     }
 
-    /// <summary>検索欄と 3 つのアイコンを、上の段（NavBar）へ移す。</summary>
-    public void PlaceParts(ContentControl searchHost, ContentControl toolsHost)
+    /// <summary>検索欄を、上の段（NavBar）へ移す。</summary>
+    public void PlaceSearch(ContentControl host)
     {
-        Move(SearchBox, searchHost);
-        Move(Tools, toolsHost);
-
-        static void Move(FrameworkElement element, ContentControl host)
-        {
-            if (ReferenceEquals(host.Content, element))
-                return;
-            if (element.Parent is ContentControl old)
-                old.Content = null;
-            else if (element.Parent is Panel panel)
-                panel.Children.Remove(element);
-            host.Content = element;
-        }
+        if (ReferenceEquals(host.Content, SearchBox))
+            return;
+        if (SearchBox.Parent is ContentControl old)
+            old.Content = null;
+        else if (SearchBox.Parent is Panel panel)
+            panel.Children.Remove(SearchBox);
+        host.Content = SearchBox;
     }
 
     // ───────────── 並べる ─────────────
@@ -277,10 +272,28 @@ internal sealed partial class ArtistsPage : UserControl
 
     // ───────────── 絞り込み・並べ替え・カードの大きさ ─────────────
 
+    // 並べ替え・表示・フィルターのボタンは、作品の一覧と同じもの（IGalleryPage。2026-12-23）
+    public IReadOnlyList<GalleryChoice> Sorts { get; } = [.. SortNames.Select(s => new GalleryChoice(s.Sort.ToString(), s.Name))];
+
+    public string Sort => Book.Filter.Sort.ToString();
+
+    public void SetSort(string id, bool descending) => SetFilter(Book.Filter with { Sort = Enum.Parse<CreatorSort>(id) });
+
+    public IReadOnlyList<GalleryLook> Looks { get; } = [GalleryLook.Cards];
+
+    CardSize IGalleryPage.Size => Shelf.CardWidth switch { > 240 => CardSize.Large, < 175 => CardSize.Small, _ => CardSize.Medium };
+
+    public void SetLook(GalleryLook look, CardSize size) => SetSize(size switch { CardSize.Large => "large", CardSize.Small => "small", _ => "medium" }, save: true);
+
+    public bool HasDateRail => true;
+
+    public bool HasFilter => true;
+
+    public bool IsFiltering => Book.Filter.Age != CreatorAge.All || Book.Filter.Review != CreatorReviewFilter.All;
+
     private void UpdateTools()
     {
-        FilterButton.Tag = Book.Filter.Age != CreatorAge.All || Book.Filter.Review != CreatorReviewFilter.All;
-        SortButton.ToolTip = $"並べ替え: {Sorts.First(s => s.Sort == Book.Filter.Sort).Name}";
+        shell.RefreshGalleryTools();
     }
 
     private ContextMenu MenuAt(FrameworkElement at) => new() { PlacementTarget = at, Placement = PlacementMode.Bottom, VerticalOffset = 4, Style = (Style)FindResource("DarkContextMenu") };
@@ -292,11 +305,8 @@ internal sealed partial class ArtistsPage : UserControl
         menu.Items.Add(item);
     }
 
-    private void OnFilterMenu(object sender, RoutedEventArgs e) => FilterMenu().IsOpen = true;
-
-    internal ContextMenu FilterMenu()
+    public void FillFilter(ItemsControl menu)
     {
-        var menu = MenuAt(FilterButton);
         menu.Items.Add(new MenuItem { Header = "年齢区分", IsEnabled = false });
         foreach (var (name, age) in Ages)
             AddItem(menu, name, () => SetFilter(Book.Filter with { Age = age, Scope = Registered }), Book.Filter.Age == age);
@@ -304,19 +314,10 @@ internal sealed partial class ArtistsPage : UserControl
         menu.Items.Add(new MenuItem { Header = "登録の内容を確かめる", IsEnabled = false });
         foreach (var (name, review) in Reviews)
             AddItem(menu, name, () => SetFilter(Book.Filter with { Review = review, Scope = Registered }), Book.Filter.Review == review);
-        return menu;
     }
 
     /// <summary>登録した人だけの絞り込みを選んだときの範囲（未登録の人を見ていたら、すべてに戻す）。</summary>
     private CreatorScope Registered => Book.Filter.Scope == CreatorScope.Unregistered ? CreatorScope.All : Book.Filter.Scope;
-
-    private void OnSortMenu(object sender, RoutedEventArgs e)
-    {
-        var menu = MenuAt(SortButton);
-        foreach (var (name, sort) in Sorts)
-            AddItem(menu, name, () => SetFilter(Book.Filter with { Sort = sort }), Book.Filter.Sort == sort);
-        menu.IsOpen = true;
-    }
 
     private void SetSize(string? key, bool save)
     {
@@ -326,16 +327,6 @@ internal sealed partial class ArtistsPage : UserControl
         Shelf.CardWidth = size.Width;
         if (save)
             store.SetSetting(SettingKeys.CreatorCardSize, size.Key);
-    }
-
-    private void OnSizeMenu(object sender, RoutedEventArgs e)
-    {
-        var menu = MenuAt(SizeButton);
-        foreach (var size in Sizes)
-            AddItem(menu, size.Name, () => SetSize(size.Key, save: true), Shelf.CardWidth == size.Width);
-        menu.Items.Add(new Separator());
-        AddItem(menu, "日付の列（最近届いた順・登録が新しい順のとき）", () => shell.DateRail = !shell.DateRail, shell.DateRail);
-        menu.IsOpen = true;
     }
 
     private void OnAdd(object sender, RoutedEventArgs e) => Desk.Add();

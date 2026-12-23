@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Media.Imaging;
 using MediaShelf.App.Create;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Platform;
 using MediaShelf.Creating;
 using Microsoft.Data.Sqlite;
@@ -85,6 +87,19 @@ public static class DemoKiln
                 if (Enum.TryParse<OutTab>(tab, out var results))
                 {
                     p.OpenTab(results);
+                    await p.Loading;
+                }
+                if (tab == "アイコン")
+                    p.SetLook(GalleryLook.Cards, CardSize.Medium);
+                if (tab == "リスト")
+                {
+                    p.SetLook(GalleryLook.List, CardSize.Medium);
+                    p.SetSort("rating", descending: true);
+                    await p.Loading;
+                }
+                if (tab == "種類ごと")
+                {
+                    p.SetGroup("kind");
                     await p.Loading;
                 }
                 await Task.WhenAll(p.Items.Select(p.LoadPictureAsync)); // 窓がないと、タイルが「出た」ことにならない

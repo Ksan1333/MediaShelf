@@ -48,34 +48,59 @@
                     </Trigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
+            <!-- 詳細（リスト）の列 -->
+            <Style x:Key="ListCell" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+            </Style>
+            <DataTemplate x:Key="ListTile" DataType="{x:Type create:ResultItem}">
+                <Border x:Name="Root" Width="{Binding TileWidth}" Height="{Binding TileHeight}" CornerRadius="6" Background="Transparent" Cursor="Hand" ToolTip="{Binding Title}"
+                        MouseLeftButtonDown="OnTileDown" MouseRightButtonUp="OnTileMenu" DataContextChanged="OnTileShown" Loaded="OnTileLoaded">
+                    <Grid Margin="6,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="56" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="70" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="140" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="40" HorizontalAlignment="Left" CornerRadius="5" Background="{DynamicResource SurfaceBrush}" ClipToBounds="True">
+                            <Border x:Name="Pic" CornerRadius="5" RenderOptions.BitmapScalingMode="HighQuality" Effect="{DynamicResource PicBlur}">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding Picture}" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                        </Border>
+                        <TextBlock Grid.Column="1" Style="{StaticResource ListCell}" Margin="0,0,12,0" FontSize="14" Foreground="{DynamicResource TextBrush}" Text="{Binding Title}" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource ListCell}" Text="{Binding KindText}" />
+                        <TextBlock Grid.Column="3" Style="{StaticResource ListCell}" Text="{Binding Stars}" />
+                        <TextBlock Grid.Column="4" Style="{StaticResource ListCell}" Text="{Binding SizeText}" />
+                        <TextBlock Grid.Column="5" Style="{StaticResource ListCell}" Text="{Binding TimeText}" />
+                    </Grid>
+                </Border>
+                <DataTemplate.Triggers>
+                    <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Root" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                        <Setter TargetName="Pic" Property="Effect" Value="{DynamicResource PicBlurOver}" />
+                    </Trigger>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
         <!-- 検索欄とアイコンは、出すときに上の段（NavBar）へ移す（ShellView.Create.cs） -->
         <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="プロンプト・モデル・LoRAの名前で探す（空白で区切ると、すべてを含むもの）" />
         <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
-            <Button x:Name="SizeTool" Style="{DynamicResource PageTool}" ToolTip="絵の大きさ" Click="OnSize">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" VerticalAlignment="Center" />
-                    <TextBlock Style="{DynamicResource BarLabel}" Text="表示" />
-                </StackPanel>
-            </Button>
-            <Button x:Name="FilterTool" Style="{DynamicResource PageTool}" ToolTip="絞り込み（★・タグ・日付）" Click="OnFilter">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center" />
-                    <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター" />
-                </StackPanel>
-            </Button>
             <Button x:Name="MoreTool" Style="{DynamicResource PageTool}" ToolTip="片付け・フォルダー" Click="OnMore">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA99;" VerticalAlignment="Center" />
                     <TextBlock Style="{DynamicResource BarLabel}" Text="片付け" />
-                </StackPanel>
-            </Button>
-            <Button x:Name="PaneTool" Style="{DynamicResource PageTool}" ToolTip="右の欄" Click="OnPane">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90D;" VerticalAlignment="Center" />
-                    <TextBlock Style="{DynamicResource BarLabel}" Text="右の欄" />
                 </StackPanel>
             </Button>
         </StackPanel>
@@ -87,7 +112,26 @@
             <Grid x:Name="PaneHost" DockPanel.Dock="Right" Width="340" Margin="0,0,12,0" />
             <views:DayRail x:Name="Rail" DockPanel.Dock="Right" Margin="0,0,16,8" Visibility="Collapsed" />
             <Grid>
-                <ItemsControl x:Name="Wall" Margin="18,0,6,0" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" AutomationProperties.Name="生成結果"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid x:Name="ListHead" Margin="24,0,30,4" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="140" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Style="{StaticResource ListCell}" Text="モデル・作者" />
+                    <TextBlock Grid.Column="2" Style="{StaticResource ListCell}" Text="種類" />
+                    <TextBlock Grid.Column="3" Style="{StaticResource ListCell}" Text="評価" />
+                    <TextBlock Grid.Column="4" Style="{StaticResource ListCell}" Text="大きさ" />
+                    <TextBlock Grid.Column="5" Style="{StaticResource ListCell}" Text="作った日時" />
+                </Grid>
+                <ItemsControl x:Name="Wall" Grid.Row="1" Margin="18,0,6,0" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" AutomationProperties.Name="生成結果"
                               SizeChanged="OnWallSize" KeyDown="OnWallKey" MouseLeftButtonDown="OnWallDown"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1,1" ScrollViewer.VerticalScrollBarVisibility="Visible">
                     <ItemsControl.Template>
@@ -109,7 +153,7 @@
                                     <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding Count}" Margin="10,0,0,1" FontSize="13" VerticalAlignment="Bottom" Foreground="{DynamicResource SubtleTextBrush}" />
                                 </StackPanel>
-                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource Tile}" Focusable="False">
+                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{DynamicResource TileNow}" Focusable="False">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal" />
@@ -125,7 +169,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Visibility="Collapsed">
+                <StackPanel x:Name="Empty" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                     <TextBlock x:Name="EmptyTitle" Margin="0,14,0,6" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" />
                     <TextBlock x:Name="EmptyText" Style="{StaticResource Sub}" TextAlignment="Center" />

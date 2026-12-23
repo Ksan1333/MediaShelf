@@ -157,6 +157,7 @@ public sealed partial class ShellViewModel
         SetCardLayout(_availableWidth);
         SetBlockCardLayout(_blockAvailableWidth);
         RaiseWall();
+        RaiseAll([nameof(BackgroundViewMode), nameof(LookViewText), nameof(ShelfTileWidth), nameof(ShelfTileHeight), nameof(ShelfRowHeight), nameof(CollectionCardWidth), nameof(CollectionPictureHeight)]);
         RememberView();
         SaveSettings();
     }
@@ -277,19 +278,28 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ShowGrid()
     {
+        if (SetPageLook(GalleryLook.Cards))
+            return;
         IsMasonry = false;
         IsGridView = true;
     }
 
     [RelayCommand]
-    private void ShowList() => IsGridView = false;
+    private void ShowList()
+    {
+        if (!SetPageLook(GalleryLook.List))
+            IsGridView = false;
+    }
 
     /// <summary>右クリックメニューの「表示」。カードの大きさを選ぶとカード表示に戻す（段組みのときは段組みのまま、列の幅を変える）。</summary>
     [RelayCommand]
     private void SetCardSize(CardSize size)
     {
+        if (SetPageLook(GalleryPage is { Look: GalleryLook.Fit } ? GalleryLook.Fit : GalleryLook.Cards, size))
+            return;
         CardSize = size;
-        IsGridView = true;
+        if (IsGalleryPage)
+            IsGridView = true; // カードだけの画面（タグ別など）では、一覧の見せ方を変えない
     }
 
     [RelayCommand]

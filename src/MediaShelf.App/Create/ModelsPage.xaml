@@ -18,24 +18,9 @@
     </UserControl.Resources>
     <Grid>
         <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="名前・ベースモデル・トリガー語で絞り込む" />
-        <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
-            <Button x:Name="SortTool" Style="{DynamicResource PageTool}" ToolTip="並べ方" Click="OnSort">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
-                    <TextBlock Style="{DynamicResource BarLabel}" Text="並べ替え" />
-                </StackPanel>
-            </Button>
-            <Button Style="{DynamicResource PageTool}" ToolTip="ファイルを読み直す" Click="OnReload">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
-                    <TextBlock Style="{DynamicResource BarLabel}" Text="読み直す" />
-                </StackPanel>
-            </Button>
-        </StackPanel>
         <DockPanel Margin="18,4,12,0">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,6,10">
                 <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="14,0,0,0" VerticalAlignment="Center" Content="おすすめを見る" ToolTip="はじめての1本に迷ったときの、モデルの選び方" Click="OnRecommended" />
-                <CheckBox x:Name="ByGenre" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13" Content="LoRAをジャンルで分ける" Click="OnByGenre" />
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="TabAll" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="すべて" IsChecked="True" Checked="OnTab" />
                     <RadioButton x:Name="TabOn" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="ON" ToolTip="ComfyUIに置いてある（生成に使える）" Checked="OnTab" />

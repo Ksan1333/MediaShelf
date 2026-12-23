@@ -348,6 +348,84 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>生成結果も、ほかの一覧と同じボタンで並べ替え・グループ・表示・大きさを変える（2026-12-23）。選んだものは次に開いたときも残る。</summary>
+    [Fact]
+    public void Results_UseTheSameToolsAsTheOtherGalleries() => Run((shell, hub) =>
+    {
+        shell.OpenCreatePage(ShellViewModel.ResultsLabel);
+        var page = new ResultsPage(shell, hub);
+        shell.SetCreateGallery(page);
+        UiThread.Layout(page, 1200, 700);
+        Wait(page.LoadAsync());
+        Assert.Equal((true, true, true, true, true), (shell.CanSortView, shell.CanGroupView, shell.CanLookView, shell.CanSwitchLook, shell.CanFilterView));
+        Assert.Equal((true, "並べ替え: 日付（降順）", "グループ: 日時（日ごと）"), (shell.IsLookFit, shell.SortViewText, shell.GroupViewText));
+        var newest = page.Items.Select(i => i.At).ToList();
+        Assert.Equal(newest.OrderByDescending(at => at), newest);
+
+        // 上の段のメニューから選ぶ
+        var button = new Button();
+        button.Resources["DarkContextMenu"] = new Style(typeof(ContextMenu));
+        void Choose(string key, string header) =>
+            GalleryMenus.Below(key, button, shell)!.Items.OfType<MenuItem>().Single(i => (string)i.Header == header).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Choose("SortMenu", "評価（★）");
+        Wait(page.Loading);
+        Assert.Equal(page.Items.Select(i => i.Rating).OrderDescending(), page.Items.Select(i => i.Rating));
+        Assert.Equal("グループ: なし（グループに分けない）", shell.GroupViewText); // 日付の順でなければ、日ごとには分けない
+        Choose("SortMenu", "昇順");
+        Wait(page.Loading);
+        Assert.Equal(page.Items.Select(i => i.Rating).Order(), page.Items.Select(i => i.Rating));
+        Choose("GroupingMenu", "種類（生成・参考画像・動画）");
+        Wait(page.Loading);
+        Assert.Equal("グループ: 種類（生成・参考画像・動画）", shell.GroupViewText);
+
+        // 右上の切り替えと大きさ。段組みのまま大きさを変え、リストから大きさを選ぶとカードに戻る
+        Choose("ViewMenu", "大アイコン");
+        Assert.Equal((true, CardSize.Large), (shell.IsLookFit, page.Size));
+        shell.ShowListCommand.Execute(null);
+        Assert.Equal((true, Visibility.Visible), (shell.IsLookList, ((FrameworkElement)page.FindName("ListHead")).Visibility));
+        shell.SetCardSizeCommand.Execute(CardSize.Small);
+        Assert.Equal((true, CardSize.Small), (shell.IsLookCards, page.Size));
+        shell.ShowMasonryCommand.Execute(null);
+        Assert.True(shell.IsLookFit);
+        shell.ShowGridCommand.Execute(null);
+        Assert.True(shell.IsLookCards);
+
+        // 選ぶまでは、コピーとごみ箱は淡色。切り取りはない
+        Assert.Equal((false, false, false), (shell.CanCopySelection, shell.CanDeleteSelection, shell.CanCutSelection));
+        page.Select(page.Items[0]);
+        Assert.Equal((true, true, false), (shell.CanCopySelection, shell.CanDeleteSelection, shell.CanCutSelection));
+        page.Close();
+
+        var again = new ResultsPage(shell, hub);
+        Assert.Equal(("rating", false, "kind", GalleryLook.Cards, CardSize.Small), (again.Sort, ((IGalleryPage)again).Descending, again.Group, again.Look, again.Size));
+        again.Close();
+        shell.SetCreateGallery(null);
+        Assert.Null(shell.GalleryPage);
+    });
+
+    /// <summary>モデルの並べ替えとLoRAのジャンル分けも、上の段のボタンから。大きさとフィルターは淡色のまま。</summary>
+    [Fact]
+    public void Models_UseTheSameToolsAsTheOtherGalleries() => Run((shell, hub) =>
+    {
+        shell.OpenCreatePage(ShellViewModel.ModelsLabel);
+        var page = new ModelsPage(shell, hub);
+        shell.SetCreateGallery(page);
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Equal((true, true, false, false, false), (shell.CanSortView, shell.CanGroupView, shell.CanLookView, shell.CanSwitchLook, shell.CanFilterView));
+        page.SetSort("name", descending: true);
+        Wait(page.Loading);
+        var checkpoints = page.Rows.Skip(1).TakeWhile(r => !r.IsHeading).Select(r => r.Name).ToList();
+        Assert.Equal(checkpoints.OrderByDescending(n => n, StringComparer.CurrentCultureIgnoreCase), checkpoints);
+        var by = page.Group;
+        var headings = page.Rows.Count(r => r.IsHeading);
+        page.SetGroup(by == "genre" ? "none" : "genre");
+        Wait(page.Loading);
+        Assert.NotEqual(headings, page.Rows.Count(r => r.IsHeading));
+        page.Close();
+        shell.SetCreateGallery(null);
+    });
+
     /// <summary>生成中は、ほかの画面の右下に進み具合のバーを出す。「開く」で生成の画面へ移ると消える。温度とエンジンの欄は生成の画面にあり、サイドバーはふつうのツリー。</summary>
     [Fact]
     public void Run_ShowsABarOnOtherPages() => Run((shell, hub) =>

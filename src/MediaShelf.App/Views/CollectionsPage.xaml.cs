@@ -25,6 +25,8 @@ public partial class CollectionsPage : UserControl
         if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
             return;
         _card = null;
+        if (DataContext is not ShellViewModel { CanDragCollections: true })
+            return; // 名前の順などで並べている間は、手で動かせない
         DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(CollectionCard), card), DragDropEffects.Move);
     }
 

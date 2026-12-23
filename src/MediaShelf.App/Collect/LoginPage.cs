@@ -65,6 +65,7 @@ internal sealed class LoginPage : UserControl, ISiteScreen
         var core = view.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         ExternalLaunch.OnlyWhenClicked(core);
+        WebPageMenu.Attach(view);
         // 確かめるページなどが別の窓で開こうとしたら、この中で開く
         core.NewWindowRequested += (_, a) =>
         {

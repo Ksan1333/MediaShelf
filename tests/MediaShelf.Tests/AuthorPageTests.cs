@@ -418,19 +418,25 @@ public sealed class AuthorPageTests : IDisposable
         var shell = Shell();
         OnScreen(shell, null, p =>
         {
+            ContextMenu Filters() // 上の段の「フィルター」が出すもの
+            {
+                var made = new ContextMenu();
+                p.Page.FillFilter(made);
+                return made;
+            }
             Assert.Equal(["#漫画", "#C109"], p.At<ChipRow>("Chips").ShownTags.Select(c => c.Text));
             Press(p.At<ChipRow>("Chips").ShownTags.First());
             Assert.Equal("漫画", p.Desk.Book.Filter.Tag);
             Press(p.At<ChipRow>("Chips").ShownTags.First()); // もう一度押すとやめる
             Assert.Null(p.Desk.Book.Filter.Tag);
 
-            var menu = p.Page.FilterMenu();
+            var menu = Filters();
             Assert.Equal(["年齢区分", "すべて", "全年齢だけ", "R-18 だけ", "登録の内容を確かめる", "すべて", "アイコンがない", "アカウントが 1 つ以下", "同じ人かもしれない"],
                 menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
             Choose(menu, "R-18 だけ");
-            Choose(p.Page.FilterMenu(), "アイコンがない");
+            Choose(Filters(), "アイコンがない");
             Assert.Equal(["架空作家A"], p.Desk.Book.Shown.Select(r => r.Name));
-            Assert.Equal(true, p.At<Button>("FilterButton").Tag); // 絞り込んでいる印
+            Assert.True(shell.IsFilterOn); // 上の段のボタンの、絞り込んでいる印
             Press(Find<Chip>(p.At<ChipRow>("Chips")).Single(c => c.Text == "R-18 だけ"));
             Assert.Equal(["架空作家A", "架空作家B"], p.Desk.Book.Shown.Select(r => r.Name));
 

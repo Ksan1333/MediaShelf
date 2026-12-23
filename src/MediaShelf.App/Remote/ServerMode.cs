@@ -64,6 +64,7 @@ internal sealed class ServerHost(Application app)
     private Services.WinEHook? _winE;
     private bool _exiting;
     private bool _restarting;
+    private bool _hasLook;
 
     public static string Version => (typeof(ServerHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
 
@@ -281,6 +282,12 @@ internal sealed class ServerHost(Application app)
         var exit = new MenuItem { Header = "終了（スマホから見られなくなります）" };
         exit.Click += (_, _) => Exit();
         menu.Items.Add(exit);
+        if (!_hasLook && _placement is { } placement)
+        {
+            _hasLook = true;
+            Themes.Palette.Choose(new Services.ViewSettingsStore(Path.Combine(placement.WorkDirectory, "settings.json")).Load().Look); // 本体で選んだ色
+        }
+        Views.PlainMenus.Dress(menu); // Windows のままの白いメニューにしない（2026-12-23）
         return menu;
     }
 

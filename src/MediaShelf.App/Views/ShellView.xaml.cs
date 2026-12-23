@@ -337,8 +337,9 @@ public partial class ShellView : UserControl
         if (shell.IsArtistsPage && ArtistsHost.Content is null)
         {
             var page = new MediaShelf.App.Collect.ArtistsPage(shell, creators);
-            page.PlaceParts(ArtistsSearchHost, ArtistsToolsHost); // 検索欄とボタンは上の段（ダウンロードと同じ置き方）
+            page.PlaceSearch(ArtistsSearchHost); // 検索欄とボタンは上の段（ダウンロードと同じ置き方）
             ArtistsHost.Content = page;
+            shell.SetArtistsGallery(page);
         }
         if (shell.ShowAuthorParts && ArtistsSideHost.Content is null)
             ArtistsSideHost.Content = new MediaShelf.App.Collect.Creators.CreatorList(shell, creators);

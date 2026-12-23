@@ -330,8 +330,8 @@
                     </StackPanel>
                     <!-- 再走査。走査している間は、同じ場所が「中止」になる -->
                     <Grid>
-                        <Button x:Name="RescanButton" Command="{Binding RescanMediaCommand}" IsEnabled="{Binding ShowRescanMedia}"
-                                ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="この画面を再走査">
+                        <Button x:Name="RescanButton" Command="{Binding ReloadViewCommand}" IsEnabled="{Binding CanReloadView}"
+                                ToolTip="{Binding ReloadViewTip}" AutomationProperties.Name="この画面を再走査">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
                                     <Style.Triggers>
@@ -348,20 +348,20 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
                         </Button>
                     </Grid>
-                    <Border Margin="6,0" CornerRadius="6" Background="{DynamicResource SurfaceBrush}" Padding="1" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource SegmentHost}">
+                    <Border Margin="6,0" CornerRadius="6" Background="{DynamicResource SurfaceBrush}" Padding="1" IsEnabled="{Binding CanSwitchLook}" Style="{StaticResource SegmentHost}">
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource SegmentButton}" Content="&#xE8FD;" ToolTip="詳細（リスト）"
-                                    Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
+                                    Command="{Binding ShowListCommand}" Tag="{Binding IsLookList}" />
                             <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード"
-                                    Command="{Binding ShowGridCommand}" Tag="{Binding IsPlainGrid}" />
+                                    Command="{Binding ShowGridCommand}" Tag="{Binding IsLookCards}" />
                             <Button Style="{StaticResource SegmentButton}" ToolTip="段組み（絵の形に合わせて並べる）"
-                                    Command="{Binding ShowMasonryCommand}" Tag="{Binding IsMasonryShown}">
+                                    Command="{Binding ShowMasonryCommand}" Tag="{Binding IsLookFit}">
                                 <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1"
                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                             </Button>
                         </StackPanel>
                     </Border>
-                    <Button x:Name="DetailsButton" Style="{StaticResource PageTool}" Tag="{Binding DetailsPaneOn}" Command="{Binding ToggleDetailsPaneCommand}" IsEnabled="{Binding IsGalleryPage}"
+                    <Button x:Name="DetailsButton" Style="{StaticResource PageTool}" Tag="{Binding IsDetailsOn}" Command="{Binding ToggleDetailsPaneCommand}" IsEnabled="{Binding CanShowDetails}"
                             views:KeyTip.Text="詳細ペイン（[view.details]）" AutomationProperties.Name="詳細ペイン">
                         <StackPanel Orientation="Horizontal">
                             <!-- 右に欄のある窓 -->
@@ -379,7 +379,7 @@
                     </StackPanel>
                     </Button>
                     <Border Style="{StaticResource BarSeparator}" />
-                    <Button Style="{StaticResource PageTool}" Command="{Binding CopyToClipboardCommand}" CommandParameter="cut" IsEnabled="{Binding CanCopySelection}"
+                    <Button Style="{StaticResource PageTool}" Command="{Binding CopyToClipboardCommand}" CommandParameter="cut" IsEnabled="{Binding CanCutSelection}"
                             views:KeyTip.Text="切り取り（[file.cut]）" AutomationProperties.Name="切り取り">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
                     </Button>
@@ -400,10 +400,11 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
                     </Button>
                     <Border Style="{StaticResource BarSeparator}" />
-                    <StackPanel x:Name="ViewTools" Orientation="Horizontal" Visibility="{Binding UsesCommonTools, Converter={StaticResource BoolToVisibility}}">
-                        <Button x:Name="SortMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding IsGalleryPage}" AutomationProperties.Name="並べ替え">
+                    <!-- どの画面でも同じ 4 つ（2026-12-23）。作品の一覧でない画面では、IGalleryPage へ渡す -->
+                    <StackPanel x:Name="ViewTools" Orientation="Horizontal">
+                        <Button x:Name="SortMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding CanSortView}" AutomationProperties.Name="並べ替え">
                             <Button.ToolTip>
-                                <TextBlock Text="{Binding SortLabel, StringFormat=並べ替え: {0}}" />
+                                <TextBlock Text="{Binding SortViewText}" />
                             </Button.ToolTip>
                             <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
@@ -411,10 +412,9 @@
                         <TextBlock Margin="7,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                     </StackPanel>
                         </Button>
-                        <Button x:Name="GroupMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding CanGroup}" AutomationProperties.Name="グループで表示">
+                        <Button x:Name="GroupMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding CanGroupView}" AutomationProperties.Name="グループで表示">
                             <Button.ToolTip>
-                                <!-- 新着の整理・フォルダー画面では、カードのまとめ方（メディア別など）も出す -->
-                                <TextBlock><Run Text="グループ:" /> <Run Text="{Binding CardGroupingName, Mode=OneWay}" /> <Run Text="{Binding GroupByLabel, Mode=OneWay}" /></TextBlock>
+                                <TextBlock Text="{Binding GroupViewText}" />
                             </Button.ToolTip>
                             <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" VerticalAlignment="Center" />
@@ -422,9 +422,9 @@
                         <TextBlock Margin="7,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                     </StackPanel>
                         </Button>
-                        <Button x:Name="ViewMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="ViewMenu" IsEnabled="{Binding IsGalleryPage}" AutomationProperties.Name="表示">
+                        <Button x:Name="ViewMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="ViewMenu" IsEnabled="{Binding CanLookView}" AutomationProperties.Name="表示">
                             <Button.ToolTip>
-                                <TextBlock Text="{Binding ViewModeLabel, StringFormat=表示: {0}（大きさを変える）}" />
+                                <TextBlock Text="{Binding LookViewText}" />
                             </Button.ToolTip>
                             <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" VerticalAlignment="Center" />
@@ -432,8 +432,8 @@
                         <TextBlock Margin="7,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                     </StackPanel>
                         </Button>
-                        <Button x:Name="FilterToggle" Style="{StaticResource PageTool}" Tag="{Binding ShowFilterRow}" Click="OnFilterClick" IsEnabled="{Binding CanShowFilters}"
-                                ToolTip="フィルター（お気に入り・年齢区分・メディアで絞り込む）" AutomationProperties.Name="絞り込み">
+                        <Button x:Name="FilterToggle" Style="{StaticResource PageTool}" Tag="{Binding IsFilterOn}" Click="OnFilterClick" IsEnabled="{Binding CanFilterView}"
+                                ToolTip="フィルター（条件で絞り込む）" AutomationProperties.Name="絞り込み">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center" />
                                 <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター" />
@@ -441,8 +441,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
-                    <!-- 並べ替え・絞り込みを自分で持つ画面は、同じ場所に自分のものを出す（中身は ArtistsPage の PlaceParts と ShellView.Create.cs が入れる） -->
-                    <ContentControl x:Name="ArtistsToolsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- その画面だけの操作（生成結果の片付け。中身は ShellView.Create.cs が入れる） -->
                     <ContentControl x:Name="CreateToolsHost" Focusable="False" Visibility="{Binding HasCreateTools, Converter={StaticResource BoolToVisibility}}" />
                     <Border Style="{StaticResource BarSeparator}" />
                     <Button x:Name="MoreButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="MoreMenu" ToolTip="そのほか" AutomationProperties.Name="そのほか">

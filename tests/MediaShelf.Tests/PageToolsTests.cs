@@ -95,10 +95,10 @@ public sealed class PageToolsTests : IDisposable
             Assert.Equal((page, 0), (page, buttons.Except(parts.Keys).Count()));
             Assert.All(parts, p => Assert.Equal((page, p.Key, all[p.Key]), (page, p.Key, p.Value)));
         }
-        Assert.Equal(["NewButton", "FilterToggle", "MoreButton"], Usable()); // タグの一覧で使えるのは、絞り込みだけ
+        Assert.Equal(["NewButton", "ViewMenuButton", "FilterToggle", "MoreButton"], Usable()); // タグの一覧で使えるのは、大きさと絞り込みだけ
         Look("新着の整理");
-        Assert.DoesNotContain("FilterToggle", Usable());
-        Assert.Contains("SortMenuButton", Usable());
+        string[] tools = ["SortMenuButton", "GroupMenuButton", "ViewMenuButton", "FilterToggle"];
+        Assert.Equal(tools, Usable().Intersect(tools)); // 2026-12-23: 新着の整理でも、並べ替え・グループ・表示・フィルターを使える
 
         // 条件の段は、絞り込んでいる間だけ出す（一覧とタグの一覧で同じ段）。フォルダー画面では絞り込めない
         bool HasFilterRow() => All<Button>(view).Any(b => ReferenceEquals(b.Command, shell.ToggleFavoritesOnlyCommand) && IsShown(b));

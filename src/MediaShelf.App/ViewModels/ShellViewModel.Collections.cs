@@ -24,6 +24,9 @@ public sealed record CollectionCard(string Id, string Name, WorkRow? Row, string
     public string Glyph => IsLocked ? "\uE72E" : "\uE81E";
     public string Badge => IsOpened ? "鍵を開けています" : IsRule ? "条件で作成" : "";
     public bool HasBadge => Badge.Length > 0;
+    /// <summary>並べ替えに使う、件数と、中のいちばん新しい日付（鍵がかかっていれば空）。</summary>
+    public int Count { get; init; }
+    public DateOnly? Latest { get; init; }
 }
 
 // コレクション（docs/design/features/collections.md）。一覧（カード）・作る・入れる・鍵。1 つの中身の画面は ShellViewModel.CollectionView.cs。
@@ -72,7 +75,7 @@ public partial class ShellViewModel
             var cards = await Task.Run(() => ReadCollectionCards(works, isInMedia, hide));
             if (version != _collectionsVersion)
                 return;
-            var next = cards.Select(c => c.Card with { Row = c.Cover is null ? null : RowFor(c.Cover) }).ToList();
+            var next = SortCollections(cards.Select(c => c.Card with { Row = c.Cover is null ? null : RowFor(c.Cover) }).ToList());
             for (var i = 0; i < next.Count; i++)
             {
                 if (i == Collections.Count)
@@ -125,7 +128,8 @@ public partial class ShellViewModel
             else
                 found = [.. items[one.Id].Where(i => i.WorkId is not null).Select(i => byId.GetValueOrDefault(i.WorkId!)).OfType<WorkSummary>()];
             var outside = items[one.Id].Count(i => i.WorkId is null);
-            cards.Add((new(one.Id, one.Name, null, DetailOf(one, found, outside), KindsOf(found, outside), one.Rule is not null, one.IsLocked, false), CoverOf(one, found)));
+            cards.Add((new(one.Id, one.Name, null, DetailOf(one, found, outside), KindsOf(found, outside), one.Rule is not null, one.IsLocked, false)
+                { Count = found.Count + outside, Latest = one.To ?? (found.Count > 0 ? found.Max(WorkDates.Of) : null) }, CoverOf(one, found)));
         }
         return cards;
     }

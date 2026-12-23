@@ -21,6 +21,9 @@ public partial class ShellMenus : ResourceDictionary
     /// </summary>
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContextMenu, object> _openedCards = new();
 
+    /// <summary>背景のメニューを開いた: 作品の一覧ではないギャラリー（生成結果など）では、その画面の並べ替えなどを足す。</summary>
+    private void OnGalleryMenuOpened(object sender, RoutedEventArgs e) => GalleryMenus.ShowPageItems((ContextMenu)sender, Shell);
+
     /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
     private void OnCardMenuOpened(object sender, RoutedEventArgs e)
     {

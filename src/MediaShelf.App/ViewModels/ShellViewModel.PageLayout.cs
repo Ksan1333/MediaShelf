@@ -95,7 +95,6 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(ShowSearchBox));
         OnPropertyChanged(nameof(ShowSiteAddress));
-        OnPropertyChanged(nameof(UsesCommonTools));
         OnPropertyChanged(nameof(HasCreateTools));
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));

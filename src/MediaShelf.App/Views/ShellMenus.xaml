@@ -915,7 +915,7 @@
          表示はカードの並ぶ画面だけ、詳細（リスト）・並べ替え・グループは作品の一覧だけ（ShellViewModel.BackgroundMenu）。
          2026-11-27 ユーザー希望「右クリックメニューの並びはエクスプローラーとほぼ同じにして」: エクスプローラーの背景の右クリックと同じく
          表示・並べ替え・グループで表示・最新の情報に更新（再走査）→ 貼り付け・元に戻す → 新しいフォルダー の順。詳細ペインは「表示」の中 -->
-    <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
+    <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}" Opened="OnGalleryMenuOpened">
         <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
         <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False" />
         <MenuItem Header="既定の並べ方に戻す" Command="{Binding ResetOwnViewCommand}" IsEnabled="{Binding HasOwnView}" />
@@ -1262,12 +1262,12 @@
                   IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
         <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
                   IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
-        <MenuItem Header="段組み（絵の形に合わせる）" Command="{Binding ShowMasonryCommand}"
+        <MenuItem Header="段組み（絵の形に合わせる）" Command="{Binding ShowMasonryCommand}" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
                   IsChecked="{Binding IsMasonryShown, Mode=OneWay}" />
-        <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
+        <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
                   IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
         <Separator />
-        <MenuItem Header="詳細ペイン" views:KeyTip.Id="view.details" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+        <MenuItem Header="詳細ペイン" views:KeyTip.Id="view.details" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
             </MenuItem.Icon>

@@ -14,12 +14,12 @@
                 <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
             </Style>
             <DataTemplate x:Key="Card" DataType="{x:Type vm:CollectionCard}">
-                <Button Width="272" Margin="0,0,16,16" Cursor="Hand" AllowDrop="True" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
+                <Button Width="{Binding DataContext.CollectionCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,16,16" Cursor="Hand" AllowDrop="True" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
                         Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         Command="{Binding DataContext.OpenCollectionCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
                         PreviewMouseLeftButtonDown="OnCardPress" PreviewMouseMove="OnCardMove" DragOver="OnCardDragOver" Drop="OnCardDrop">
                     <Button.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                             <MenuItem Header="開く" FontWeight="Bold" Command="{Binding PlacementTarget.Tag.OpenCollectionCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                             <Separator />
                             <MenuItem Header="名前を変える…" Command="{Binding PlacementTarget.Tag.RenameCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />
@@ -34,7 +34,7 @@
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <StackPanel>
-                                <Grid Height="153">
+                                <Grid Height="{Binding DataContext.CollectionPictureHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                     <Border CornerRadius="12" Background="{DynamicResource Surface2Brush}">
                                         <TextBlock FontFamily="{StaticResource IconFont}" FontSize="34" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Glyph}" />
                                     </Border>
@@ -76,7 +76,7 @@
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <DockPanel TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
+    <DockPanel Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
         <DockPanel DockPanel.Dock="Top" Margin="16,12,16,12">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button Style="{StaticResource GhostButton}" Padding="14,6" Content="条件で作る…" Command="{Binding NewRuleCollectionCommand}" />

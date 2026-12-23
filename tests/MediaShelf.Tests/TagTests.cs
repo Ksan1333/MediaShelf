@@ -266,19 +266,27 @@ public sealed class TagTests : IDisposable
         Assert.Equal(["－ SF", "－ 旅行"], shell.ActiveTagFilters.Select(t => t.ChipText));
     }
 
-    /// <summary>2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理では絞り込みバーを出さず、効かせない。</summary>
+    /// <summary>2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」で外していたが、
+    /// 2026-12-23「ギャラリー画面はすべて似た操作をしたい。新着の整理もね」で、ほかの一覧と同じ検索と絞り込みに戻した（条件の段は、絞り込むまで出さない）。</summary>
     [Fact]
-    public void InboxScreen_HasNoFilterBar_AndIgnoresTheSearch()
+    public void InboxScreen_FiltersAndSearches_LikeTheOtherGalleries()
     {
         var shell = Shell();
         shell.SearchText = "存在しない作品名";
         Assert.Empty(shell.Works);
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        Assert.False(shell.ShowGalleryFilterBar);
+        Assert.True(shell.ShowGalleryFilterBar);
+        Assert.True(shell.CanFilterView);
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
-        Assert.False(shell.ShowGalleryFilterBar);
-        Assert.NotEmpty(shell.Works);
+        Assert.True(shell.ShowGalleryFilterBar);
+        Assert.Empty(shell.Works); // 検索は、移った先でも効く
+        shell.SearchText = "";
+        var waiting = Assert.Single(shell.Works).Title;
+        shell.SearchText = waiting;
+        Assert.Equal(waiting, Assert.Single(shell.Works).Title);
+        shell.SearchText = "存在しない作品名";
+        Assert.Empty(shell.Works);
     }
 
     /// <summary>2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 合う作品のあるタグだけ、合う作品の数で出す。</summary>

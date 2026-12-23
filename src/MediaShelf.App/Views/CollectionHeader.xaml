@@ -56,7 +56,7 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Style="{StaticResource GhostButton}" Padding="10,5" ToolTip="このコレクションの操作" AutomationProperties.Name="このコレクションの操作" Click="OnMore" Tag="{Binding Tag, ElementName=Root}">
                     <Button.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                             <MenuItem Header="名前を変える…" Command="{Binding PlacementTarget.Tag.RenameCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />
                             <MenuItem Header="説明を書く…" Command="{Binding PlacementTarget.Tag.EditCollectionDescriptionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />
                             <MenuItem Header="期間を決める…" Command="{Binding PlacementTarget.Tag.EditCollectionPeriodCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />
@@ -92,7 +92,7 @@
                     <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Padding="12,6" MaxWidth="320" ToolTip="{Binding ToolTip}" Tag="{Binding Tag, ElementName=Root}"
                             Command="{Binding Tag.OpenOutsideFileCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <Button.ContextMenu>
-                            <ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}">
                                 <MenuItem Header="開く" IsEnabled="{Binding IsFound}" Command="{Binding PlacementTarget.Tag.OpenOutsideFileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                                 <MenuItem Header="フォルダーの画面で見る" IsEnabled="{Binding IsFound}" Command="{Binding PlacementTarget.Tag.ShowOutsideFileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                                 <MenuItem Header="このコレクションから外す" Command="{Binding PlacementTarget.Tag.RemoveOutsideFileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />

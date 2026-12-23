@@ -160,7 +160,7 @@ public sealed partial class ComikeBrowser : UserControl
         };
         core.SourceChanged += (_, _) => PageChanged?.Invoke();
         core.HistoryChanged += (_, _) => PageChanged?.Invoke();
-        core.ContextMenuRequested += OnContextMenu;
+        WebPageMenu.Attach(view, MenuFor);
     }
 
     static bool IsOwnSite(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https"
@@ -180,21 +180,18 @@ public sealed partial class ComikeBrowser : UserControl
     // ───────────── サークルカット ─────────────
 
     /// <summary>絵の右クリックに「この画像をサークルカットにする」を足す（カットの形が変わって見つからないとき・告知の絵を使いたいとき）。</summary>
-    void OnContextMenu(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    IEnumerable<WebMenuItem> MenuFor(CoreWebView2ContextMenuTarget target)
     {
-        if (e.ContextMenuTarget is not { Kind: CoreWebView2ContextMenuTargetKind.Image, HasSourceUri: true } target || view.CoreWebView2 is not { } core)
-            return;
+        if (target is not { Kind: CoreWebView2ContextMenuTargetKind.Image, HasSourceUri: true })
+            return [];
         var source = target.SourceUri;
-        var item = core.Environment.CreateContextMenuItem("この画像をサークルカットにする", null, CoreWebView2ContextMenuItemKind.Command);
-        item.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(async () =>
+        return [new WebMenuItem("この画像をサークルカットにする", async () =>
         {
             if (await ReadImageAsync(source) is { } image)
                 ImagePicked?.Invoke(image);
             else
                 status("この画像は読めませんでした。");
-        });
-        e.MenuItems.Insert(0, item);
-        e.MenuItems.Insert(1, core.Environment.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+        })];
     }
 
     /// <summary>

@@ -6,7 +6,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>背景のメニューに「表示」（カードの大きさ）を出すか。</summary>
-    public bool BackgroundHasSizes => IsGalleryPage || IsTagsPage || IsAuthorCardsPage;
+    public bool BackgroundHasSizes => IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsCollectionsPage || IsRecommendPage;
 
     /// <summary>背景のメニューに「詳細（リスト）」「並べ替え」「グループで表示」を出すか（作品の一覧だけ）。</summary>
     public bool BackgroundHasListOptions => IsGalleryPage;

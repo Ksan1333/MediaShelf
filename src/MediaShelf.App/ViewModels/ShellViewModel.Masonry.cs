@@ -76,6 +76,8 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ShowMasonry()
     {
+        if (SetPageLook(GalleryLook.Fit))
+            return;
         IsMasonry = true;
         IsGridView = true;
     }

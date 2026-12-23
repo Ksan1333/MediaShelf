@@ -47,6 +47,12 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CopyToClipboard(string? mode)
     {
+        if (GalleryPage is { } page)
+        {
+            if (mode != "cut" && page.HasSelection)
+                page.CopySelection();
+            return;
+        }
         PutOnClipboard(SelectedFilePaths(), mode == "cut");
     }
 
@@ -61,7 +67,7 @@ public sealed partial class ShellViewModel
         PutOnClipboard([path], cut);
     }
 
-    private void PutOnClipboard(IReadOnlyList<string> paths, bool cut)
+    internal void PutOnClipboard(IReadOnlyList<string> paths, bool cut)
     {
         if (paths.Count == 0)
         {

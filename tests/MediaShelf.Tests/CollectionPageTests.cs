@@ -62,6 +62,39 @@ public sealed class CollectionPageTests : IDisposable
 
     private static List<WorkRow> Rows(ShellViewModel shell) => [.. shell.Items.OfType<WorkRow>()];
 
+    /// <summary>コレクションの一覧も、上の段のボタンで並べ替える（2026-12-23）。手で並べた順のときだけドラッグで動かせる。</summary>
+    [Fact]
+    public async Task List_SortsFromTheCommonButtons_AndRemembers()
+    {
+        foreach (var (name, count) in new[] { ("架空のB", 1), ("架空のC", 3), ("架空のA", 2) })
+            _library.AddToCollection(_library.CreateCollection(name), [.. Pictures(count).Select(w => w.Id)]);
+        var shell = Shell();
+        await OpenList(shell);
+        string[] Names() => [.. shell.Collections.Select(c => c.Name)];
+        var byHand = Names();
+        Assert.Equal((true, false, true, true), (shell.CanSortView, shell.CanGroupView, shell.CanLookView, shell.CanDragCollections));
+
+        shell.GalleryPage!.SetSort("name", descending: false);
+        await shell.CollectionsLoading;
+        Assert.Equal(["架空のA", "架空のB", "架空のC"], Names());
+        Assert.False(shell.CanDragCollections);
+        shell.GalleryPage!.SetSort("count", descending: true);
+        await shell.CollectionsLoading;
+        Assert.Equal(["架空のC", "架空のA", "架空のB"], Names());
+
+        var again = Shell();
+        await OpenList(again);
+        Assert.Equal("並べ替え: 件数（降順）", again.SortViewText);
+        again.GalleryPage!.SetSort("hand", descending: true);
+        await again.CollectionsLoading;
+        Assert.Equal(byHand, again.Collections.Select(c => c.Name));
+        Assert.Null(again.GalleryPage!.Descending);
+
+        var width = again.CollectionCardWidth;
+        again.SetCardSizeCommand.Execute(CardSize.Large);
+        Assert.True(again.CollectionCardWidth > width);
+    }
+
     private List<WorkSummary> Pictures(int count) => [.. _library.ListWorks().Where(w => w.Kind == MediaKind.Image).Take(count)];
 
     [Fact]

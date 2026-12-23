@@ -723,8 +723,8 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "jobs-ended")
                 DemoJobs.PoseEnded(shell);
-            if (options.Dialog is "jobs" or "jobs-closed")
-                DemoJobs.Pose(shell, open: options.Dialog == "jobs");
+            if (options.Dialog is "jobs" or "jobs-closed" or "rest-menu")
+                DemoJobs.Pose(shell, open: options.Dialog != "jobs-closed");
             if (options.Dialog == "ai-age"
                 && shell.Works.FirstOrDefault(w => w.Work.AiAgeRating == AgeRating.General && !w.Work.AgeRatingIsManual) is { } aiRated)
                 shell.SelectedItem = aiRated; // 右の欄の年齢区分に「一般（AI）」
@@ -1068,7 +1068,7 @@ public static class SnapshotScenario
                     Wait(Task.Delay(300)); // 表の列の幅は、並べたあとに決まる
                 }
             }
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu" or "filter-menu"
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "rest-menu" or "text-menu" or "sort-menu" or "group-menu" or "view-menu" or "filter-menu"
                 or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
@@ -1166,14 +1166,28 @@ public static class SnapshotScenario
             var key = options.Dialog switch { "sort-menu" => "SortMenu", "group-menu" => "GroupingMenu", "filter-menu" => "FilterMenu", _ => "ViewMenu" };
             target = Descendants(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => Equals(b.Tag, key) || (key == "FilterMenu" && b.Name == "FilterToggle"))
                 ?? throw new InvalidOperationException("右上のボタンがありません: " + key);
-            menu = (System.Windows.Controls.ContextMenu)view.FindResource(key);
+            menu = GalleryMenus.Below(key, target, shell) ?? (System.Windows.Controls.ContextMenu)view.FindResource(key);
             card = shell;
+        }
+        else if (options.Dialog == "rest-menu")
+        {
+            // 2026-12-23: 「裏の作業」の「すべて休む」
+            var rest = Descendants(view).OfType<System.Windows.Controls.Button>().First(b => b.Name == "RestAllButton");
+            (target, menu, card) = (rest, rest.ContextMenu!, shell);
+            rest.ContextMenu = null; // 枠に入れるので、ボタンからは外す
+        }
+        else if (options.Dialog == "text-menu")
+        {
+            // 2026-12-23: 文字を入れる欄の右クリック
+            target = Descendants(view).OfType<System.Windows.Controls.TextBox>().First();
+            (menu, card) = (PlainMenus.TextMenu((System.Windows.Controls.TextBox)target), shell);
         }
         else if (options.Dialog is "background-menu" or "undo-menu")
         {
             // 2026-11-13: 画面の背景の右クリック（どの画面でも GalleryMenu）
             target = view;
             menu = (System.Windows.Controls.ContextMenu)view.FindResource("GalleryMenu");
+            GalleryMenus.ShowPageItems(menu, shell); // 開いたときと同じ
             card = shell;
         }
         else if (options.Dialog == "disk-file-menu")

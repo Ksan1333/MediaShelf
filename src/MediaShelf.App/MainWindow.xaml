@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:themes="clr-namespace:MediaShelf.App.Themes"
         xmlns:views="clr-namespace:MediaShelf.App.Views"
-        Title="MediaShelf" Icon="/Assets/MediaShelf.ico" Height="800" Width="1280" MinHeight="480" MinWidth="800"
+        Title="MediaShelf" Icon="/MediaShelf;component/Assets/MediaShelf.ico" Height="800" Width="1280" MinHeight="480" MinWidth="800"
         Background="{x:Static themes:Palette.Window}">
     <!-- 2026-11-12 ユーザー希望「Chromeとおなじようにタブの中にウィンドウがある感じにしてほしい」: Windows のタイトルバーをやめ、
          画面のタブの帯をいちばん上に出す（ShellView）。帯の高さ 42 のうち、タブ・ボタンのないところで窓を動かせる -->

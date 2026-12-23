@@ -10,6 +10,19 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <!-- ボタンの右の矢印。上に開くものなので、ボタンにマウスを乗せると上を向く（2026-12-23） -->
+            <Style x:Key="UpMark" TargetType="TextBlock">
+                <Setter Property="Margin" Value="8,1,0,0" />
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="9" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Text" Value="&#xE70D;" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                        <Setter Property="Text" Value="&#xE70E;" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <Border x:Name="Body" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,48"
@@ -36,9 +49,9 @@
             <!-- 裏の作業の列（列に作業がある間と、一覧を開いている間）。押すと、待っている・休んでいる・終わったものも出す -->
             <DockPanel Margin="0,0,0,10" Visibility="{Binding Jobs.ShowsHeader, Converter={StaticResource BoolToVisibility}}">
                 <Button x:Name="RestAllButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Click="OnRestAll"
-                        Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}" Content="すべて休む ▾" AutomationProperties.Name="すべて休む">
+                        Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="すべて休む">
                     <Button.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                             <MenuItem Header="1 時間" Command="{Binding Jobs.RestAllCommand}" CommandParameter="hour" />
                             <MenuItem Header="今日はずっと" Command="{Binding Jobs.RestAllCommand}" CommandParameter="today" />
                             <MenuItem Header="再開するまで" Command="{Binding Jobs.RestAllCommand}" CommandParameter="always" />
@@ -46,10 +59,35 @@
                             <MenuItem Header="再開する" Command="{Binding Jobs.ResumeAllCommand}" IsEnabled="{Binding Jobs.IsRestingAll}" />
                         </ContextMenu>
                     </Button.ContextMenu>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="すべて休む" />
+                        <TextBlock x:Name="RestAllMark" Style="{StaticResource UpMark}" />
+                    </StackPanel>
                 </Button>
                 <Button x:Name="JobsHeader" Style="{StaticResource FilterButton}" Padding="8,3" Margin="-8,0,0,0" HorizontalAlignment="Left" Command="{Binding Jobs.ToggleOpenCommand}"
                         ToolTip="裏の作業の一覧を開く・閉じる" AutomationProperties.Name="裏の作業の一覧">
-                    <TextBlock FontSize="13" TextTrimming="CharacterEllipsis"><Run Text="裏の作業" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Jobs.Summary, Mode=OneWay}" Foreground="{DynamicResource SubtleTextBrush}" /><Run Text="  " /><Run Text="{Binding Jobs.OpenMark, Mode=OneWay}" /></TextBlock>
+                    <DockPanel>
+                        <!-- 押すとどうなるかを、乗せたときに向きで見せる（閉じている ▾ → ▴、開いている ▴ → ▾） -->
+                        <TextBlock x:Name="JobsMark" DockPanel.Dock="Right">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource UpMark}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Jobs.IsOpen}" Value="True">
+                                            <Setter Property="Text" Value="&#xE70E;" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding Jobs.IsOpen}" Value="True" />
+                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Text" Value="&#xE70D;" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock FontSize="13" TextTrimming="CharacterEllipsis"><Run Text="裏の作業" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Jobs.Summary, Mode=OneWay}" Foreground="{DynamicResource SubtleTextBrush}" /></TextBlock>
+                    </DockPanel>
                 </Button>
             </DockPanel>
             <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}">

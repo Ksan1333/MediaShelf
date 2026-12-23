@@ -90,6 +90,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__mediaDeskConfig = {config};\n{OverlayScript}");
         // 他の画面に切り替えたら動画を止める（プレーヤーの枠の中も）
         await core.AddScriptToExecuteOnDocumentCreatedAsync(MediaPause.Script);
+        WebPageMenu.Attach(view);
         core.WebMessageReceived += OnWebMessage;
         // アプリ内ブラウザの処理が落ちたときは記録する（落ちた原因を調べるため）
         core.ProcessFailed += (_, a) => CrashLog.Write($"WebView2 の処理が終了（{source}）：{a.ProcessFailedKind} 理由 {a.Reason} 終了コード {a.ExitCode} {a.ProcessDescription} {core.Source}");

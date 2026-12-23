@@ -21,11 +21,11 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <DataTemplate x:Key="Tile" DataType="{x:Type vm:SearchTile}">
-                <Button Width="112" Height="158" Margin="0,0,8,8" Cursor="Hand" Template="{StaticResource WorkTile}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                <Button Width="{Binding DataContext.ShelfTileWidth, RelativeSource={RelativeSource AncestorType=UserControl}}" Height="{Binding DataContext.ShelfTileHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,8" Cursor="Hand" Template="{StaticResource WorkTile}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Name}"
                         Command="{Binding DataContext.OpenSearchTileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                     <Button.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                             <MenuItem Header="開く" Command="{Binding PlacementTarget.Tag.OpenSearchTileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                             <MenuItem Header="ファイルの場所を開く" Command="{Binding PlacementTarget.Tag.RevealSearchTileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                         </ContextMenu>
@@ -48,7 +48,7 @@
                         <TextBlock Margin="10,1,0,0" VerticalAlignment="Center" Style="{StaticResource Note}" Text="{Binding SearchNamesNote}" />
                     </DockPanel>
                     <!-- 1 列だけ出す（入りきらない分は「すべて見る」） -->
-                    <ItemsControl Height="165" ClipToBounds="True" ItemsSource="{Binding SearchNames}" ItemTemplate="{StaticResource Tile}" ItemsPanel="{StaticResource Wrap}" Focusable="False" KeyboardNavigation.TabNavigation="Once" />
+                    <ItemsControl Height="{Binding ShelfRowHeight}" ClipToBounds="True" ItemsSource="{Binding SearchNames}" ItemTemplate="{StaticResource Tile}" ItemsPanel="{StaticResource Wrap}" Focusable="False" KeyboardNavigation.TabNavigation="Once" />
                 </StackPanel>
 
                 <StackPanel Margin="0,0,0,16" Visibility="{Binding HasSearchTexts, Converter={StaticResource BoolToVisibility}}">
@@ -64,7 +64,7 @@
                                 <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8" Background="Transparent" ToolTip="{Binding Path}"
                                         Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                     <Border.ContextMenu>
-                                        <ContextMenu>
+                                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                                             <MenuItem Header="{Binding Action}" Command="{Binding PlacementTarget.Tag.OpenTextHitCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                                             <MenuItem Header="ファイルの場所を開く" Command="{Binding PlacementTarget.Tag.RevealTextHitCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                                         </ContextMenu>

@@ -60,6 +60,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Views.ComboBoxWheel.Register(); // 閉じている選ぶ欄の上でホイールを回しても、値を変えずに画面を送る
+        Views.PlainMenus.Register(); // 2026-12-23: Windows のままの右クリックメニューを出さない
         Views.MenuSeparators.Register(); // 2026-11-27: 右クリックメニューの余った区切りを、開くたびに隠す
 
         if (!SnapshotOptions.TryParse(e.Args, out var options, out var error))

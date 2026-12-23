@@ -16,11 +16,11 @@
             </Style>
             <DataTemplate x:Key="Tile" DataType="{x:Type vm:RecommendTile}">
                 <!-- Tag は、右クリックのメニューから画面の操作を呼ぶため -->
-                <Button Width="112" Height="158" Margin="0,0,8,0" Cursor="Hand" Template="{StaticResource WorkTile}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                <Button Width="{Binding DataContext.ShelfTileWidth, RelativeSource={RelativeSource AncestorType=UserControl}}" Height="{Binding DataContext.ShelfTileHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="0,0,8,0" Cursor="Hand" Template="{StaticResource WorkTile}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
                         ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Name}"
                         Command="{Binding DataContext.OpenRecommendedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                     <Button.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
                             <MenuItem Header="{Binding OpenLabel}" Command="{Binding PlacementTarget.Tag.OpenRecommendedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                             <MenuItem Header="これを出さない" IsEnabled="{Binding IsWork}" Command="{Binding PlacementTarget.Tag.HideRecommendedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                         </ContextMenu>
@@ -29,7 +29,7 @@
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
+    <Grid Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Style="{StaticResource Note}" FontSize="14" TextWrapping="Wrap" Text="{Binding RecommendMessage}" />
         <ScrollViewer x:Name="Scroller" Focusable="False" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="16,12,16,16">
@@ -41,7 +41,7 @@
                                     <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,4" ToolTip="この段の操作" AutomationProperties.Name="この段の操作" Click="OnMore"
                                             Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                         <Button.ContextMenu>
-                                            <ContextMenu>
+                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
                                                 <MenuItem Header="この段を出さない" Command="{Binding PlacementTarget.Tag.HideRecommendShelfCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                                             </ContextMenu>
                                         </Button.ContextMenu>

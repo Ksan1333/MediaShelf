@@ -27,29 +27,6 @@
         <Grid x:Name="Parts" Visibility="Collapsed">
             <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="作者の名前・アカウント・タグで検索（Ctrl+F）" ToolTip="名前・アカウントの URL・タグ・種類・メモで探します"
                      AutomationProperties.Name="作者を検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
-            <StackPanel x:Name="Tools" Orientation="Horizontal">
-                <Button x:Name="SortButton" Style="{DynamicResource PageTool}" Click="OnSortMenu" AutomationProperties.Name="並べ替え">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center"/>
-                        <TextBlock Style="{DynamicResource BarLabel}" Text="並べ替え"/>
-                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="SizeButton" Style="{DynamicResource PageTool}" Click="OnSizeMenu" ToolTip="カードの大きさ" AutomationProperties.Name="カードの大きさ">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" VerticalAlignment="Center"/>
-                        <TextBlock Style="{DynamicResource BarLabel}" Text="表示"/>
-                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnFilterMenu" ToolTip="絞り込み（年齢区分・確かめる）" AutomationProperties.Name="絞り込み">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center"/>
-                        <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター"/>
-                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-            </StackPanel>
             <Button x:Name="AddButton" Style="{StaticResource BarPrimary}" Height="34" Padding="14,0" Margin="0" Click="OnAdd" ToolTip="新しい作者を登録する（アカウントの URL を貼ると、サイトを見分けます）">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" FontSize="14" FontWeight="Normal" VerticalAlignment="Center"/>

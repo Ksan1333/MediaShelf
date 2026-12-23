@@ -35,11 +35,8 @@ public sealed partial class JobsViewModel : ObservableObject
 
     /// <summary>列の欄を開いている（閉じている間は、今までどおり動いている作業だけのパネル）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OpenMark), nameof(ShowsHeader))]
+    [NotifyPropertyChangedFor(nameof(ShowsHeader))]
     public partial bool IsOpen { get; set; }
-
-    /// <summary>見出しの右の印。</summary>
-    public string OpenMark => IsOpen ? "▴" : "▾";
 
     /// <summary>終わっていない作業がある（パネルを出す）。</summary>
     public bool HasWork => Running.Rows.Count + Waiting.Rows.Count + Resting.Rows.Count > 0;

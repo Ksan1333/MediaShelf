@@ -23,7 +23,13 @@ public sealed partial class ShellViewModel
     }
 
     [RelayCommand]
-    private void ToggleDetailsPane() => DetailsPaneOn = !DetailsPaneOn;
+    private void ToggleDetailsPane()
+    {
+        if (GalleryPage is not { } page)
+            DetailsPaneOn = !DetailsPaneOn;
+        else if (page.HasDetails)
+            page.ToggleDetails();
+    }
 
     /// <summary>詳細ペインに出す作品（1 件だけ選んでいるとき）。</summary>
     [ObservableProperty]

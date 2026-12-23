@@ -32,6 +32,11 @@ public partial class NavBar : ShellPage
 
     private void OpenBelow(Button button, string key)
     {
+        if (GalleryMenus.Below(key, button, DataContext as ViewModels.ShellViewModel) is { } own)
+        {
+            own.IsOpen = true; // 作品の一覧ではない画面
+            return;
+        }
         if (TryFindResource(key) is not ContextMenu menu)
             return;
         menu.PlacementTarget = button;

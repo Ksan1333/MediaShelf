@@ -48,6 +48,9 @@ public partial class ShellView
         CreateToolsHost.Content = page.Tools;
         shell.CreateCountText = "";
         CreateHost.Content = page;
+        // 並べ替え・表示などは上の段の共通のボタンと、作品の一覧と同じ背景の右クリックで
+        CreateHost.ContextMenu = page is IGalleryPage ? (ContextMenu)FindResource("GalleryMenu") : null;
+        shell.SetCreateGallery(page as IGalleryPage);
         page.OnShown();
     }
 
@@ -66,6 +69,8 @@ public partial class ShellView
             return;
         _createPage.OnHidden();
         _createPage = null;
+        CreateHost.ContextMenu = null;
+        (DataContext as ShellViewModel)?.SetCreateGallery(null);
         (DataContext as ShellViewModel)?.Create?.Watch(false);
     }
 

@@ -121,6 +121,8 @@ public sealed record ViewSettings(
     List<string>? RecommendOff = null, // 2026-12-20: おすすめで、出さないことにした段
     int LockMinutes = 10, // 2026-12-20: 鍵付きのコレクションを、操作がないときに閉じるまでの分（0 はアプリを閉じるまで）
     bool HideLockedNames = true, // 2026-12-20: 鍵付きのコレクションの名前を一覧で伏せる
+    string CollectionSort = "hand", // 2026-12-23: コレクションの一覧の並べ方（hand は手で並べた順）
+    bool CollectionSortDescending = false,
     string? PhotoRec = null, // 2026-12-20: データの救出で開く PhotoRec の場所
     int AwayLimitDays = 30, // 2026-12-20: 別の場所のコピーを、古いと知らせるまでの日数
     List<string>? SpeechFolders = null, // 2026-12-20: 新しい動画と音声を文字に起こすフォルダー
