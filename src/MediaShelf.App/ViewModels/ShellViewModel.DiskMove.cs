@@ -81,6 +81,7 @@ public sealed partial class ShellViewModel
         SelectNextAfterRemoval(next);
         if (moved.Count > 0)
             RememberDiskMoves(moved, name);
+        await NoteDiskMovesAsync(moved, back: false);
 
         var undo = moved.Count > 0 ? "（Ctrl+Z で元に戻せます）" : "";
         var text = moved.Count switch
@@ -115,7 +116,7 @@ public sealed partial class ShellViewModel
             var (error, target) = _library.MoveOutOfLibrary(work, from, folder);
             return new DiskMove(row, work, from, target, error, Relocated: false);
         }
-        var (looseError, looseTarget) = _library.OwnChanges.Run(() => LibraryService.MoveLoose(from, folder));
+        var (looseError, looseTarget) = _library.MoveOutside(from, folder);
         return new DiskMove(row, null, from, looseTarget, looseError, Relocated: false);
     }
 
@@ -138,8 +139,16 @@ public sealed partial class ShellViewModel
             if (ids.Count > 0)
                 await MergeWorksAsync(ids);
             await AfterFilesReturnedAsync();
+            await NoteDiskMovesAsync(moved, back: true);
             return errors.FirstOrDefault(e => e is not null);
         }, Works: ids));
+    }
+
+    /// <summary>移した（戻した）あと、作品でないファイルが入った先と、作品のフォルダーの中が変わった所を走査する。</summary>
+    private async Task NoteDiskMovesAsync(IReadOnlyList<DiskMove> moved, bool back)
+    {
+        await NoteLooseChangesAsync(moved.Where(m => m.Work is null).Select(m => back ? m.From : m.To!), mayBeNew: true);
+        await NoteLooseChangesAsync(moved.SelectMany(m => new[] { m.From, m.To! }));
     }
 
     /// <summary>移したファイルを元の場所へ戻す（裏のスレッドで動く）。失敗したら理由を返す。</summary>
@@ -149,12 +158,12 @@ public sealed partial class ShellViewModel
             return null;
         if (move.Work is { } work && move.Relocated)
         {
-            if (!current.TryGetValue(work.Id, out var now))
-                return $"「{work.Title}」が見つかりません";
+            if (!current.TryGetValue(work.Id, out var now)) // 作品のフォルダーの中へ移したあとの走査で、その作品の中身になった: ファイルとして戻す
+                return _library.MoveOutside(to, Path.GetDirectoryName(move.From)!).Error;
             return _library.MoveWorkTo(now, work.RootId, Path.GetDirectoryName(work.SourcePath) ?? "", roots).Error;
         }
         if (move.Work is { } outside)
             return _library.MoveBackIntoLibrary(outside, to, move.From);
-        return _library.OwnChanges.Run(() => LibraryService.MoveLoose(to, Path.GetDirectoryName(move.From)!)).Error;
+        return _library.MoveOutside(to, Path.GetDirectoryName(move.From)!).Error;
     }
 }

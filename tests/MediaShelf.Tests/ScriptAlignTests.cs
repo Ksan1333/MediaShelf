@@ -19,6 +19,11 @@ public sealed class ScriptAlignTests
         Assert.Equal([new(1000, 2500, "おはよう ございます"), new(3_600_000, 3_601_000, "またね")], srt);
         var vtt = TimedText.Parse("WEBVTT\n\n00:05.250 --> 00:06.000 align:start\n<v 架空>やあ\n", "a.vtt");
         Assert.Equal([new(5250, 6000, "やあ")], vtt);
+
+        // 記号の書き方（.vtt）と、間に空の行がない .srt の番号は、文に出さない
+        Assert.Equal([new(1000, 2000, "A & B <3 です")], TimedText.Parse("WEBVTT\n\n00:01.000 --> 00:02.000\nA &amp; B &lt;3&nbsp;です\n", "a.vtt"));
+        Assert.Equal([new(1000, 2000, "はい"), new(3000, 4000, "10"), new(5000, 6000, "20")],
+            TimedText.Parse("1\n00:00:01,000 --> 00:00:02,000\nはい\n2\n00:00:03,000 --> 00:00:04,000\n10\n3\n00:00:05,000 --> 00:00:06,000\n20\n", "a.srt"));
     }
 
     [Fact]

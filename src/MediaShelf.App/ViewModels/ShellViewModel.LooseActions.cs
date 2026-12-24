@@ -134,7 +134,7 @@ public sealed partial class ShellViewModel
         {
             if (isViewed && images is null)
                 CloseViewed(); // ZIP・PDF・動画は開いているファイルを放してから変える
-            var (error, finalRow) = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)) is { } failed
+            var (error, finalRow) = await Task.Run(() => _library.RenameOutside(path, newPath) is { } failed
                 ? (failed, row)
                 : ((string?)null, LooseRow(newPath, isFolder, row.Work.Kind)));
             if (images is not null)
@@ -150,6 +150,8 @@ public sealed partial class ShellViewModel
             {
                 await OpenLooseAsync(finalRow.Work.SourcePath);
             }
+            if (error is null)
+                await NoteLooseChangesAsync([newPath], mayBeNew: true);
             StatusText = error is null
                 ? $"名前を「{Path.GetFileName(newPath)}」に変更しました" + (wasVideo && isViewed ? "（はじめから再生します）" : "")
                 : $"「{Path.GetFileName(path)}」の名前を変更できませんでした: {error}";

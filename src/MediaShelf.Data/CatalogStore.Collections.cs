@@ -65,6 +65,61 @@ public sealed partial class CatalogStore
         command.ExecuteNonQuery();
     }
 
+    /// <summary>条件のタグの名前を変える（タグの名前の変更・統合。前の名前のままだと、条件に合う作品がなくなり、鍵も外れる）。</summary>
+    private static void RenameTagInRules(SqliteConnection connection, SqliteTransaction transaction, string from, string to)
+    {
+        var key = TagNames.Key(from);
+        ChangeRules(connection, transaction, rule => rule.Tags.Any(t => TagNames.Key(t) == key)
+            ? rule with { Tags = [.. rule.Tags.Select(t => TagNames.Key(t) == key ? to : t).DistinctBy(TagNames.Key)] } : rule);
+    }
+
+    /// <summary>条件の作者に、変わった名前を足す（前の名前のフォルダーが残っていることもあるので、前の名前も残す）。</summary>
+    public void AddAuthorToRules(string from, string to)
+    {
+        var (key, added) = (AuthorFolders.Key(from), AuthorFolders.Key(to));
+        ChangeRules(rule => rule.Authors.Any(a => AuthorFolders.Key(a) == key) && !rule.Authors.Any(a => AuthorFolders.Key(a) == added)
+            ? rule with { Authors = [.. rule.Authors, to] } : rule);
+    }
+
+    /// <summary>条件のメディアを替える（ほかのメディアにまとめた）。</summary>
+    public void ReplaceMediaInRules(string fromId, string toId) =>
+        ChangeRules(rule => rule.MediaIds.Contains(fromId) ? rule with { MediaIds = [.. rule.MediaIds.Select(id => id == fromId ? toId : id).Distinct()] } : rule);
+
+    private void ChangeRules(Func<CollectionRule, CollectionRule> change)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        ChangeRules(connection, transaction, change);
+        transaction.Commit();
+    }
+
+    private static void ChangeRules(SqliteConnection connection, SqliteTransaction transaction, Func<CollectionRule, CollectionRule> change)
+    {
+        var rules = new List<(string Id, CollectionRule Rule)>();
+        using (var select = Command(connection, transaction, "SELECT id, rule_json FROM collections WHERE rule_json IS NOT NULL;"))
+        using (var reader = select.ExecuteReader())
+            while (reader.Read())
+                if (JsonSerializer.Deserialize<CollectionRule>(reader.GetString(1)) is { } rule)
+                    rules.Add((reader.GetString(0), rule));
+        foreach (var (id, rule) in rules)
+        {
+            var changed = change(rule);
+            if (ReferenceEquals(changed, rule))
+                continue;
+            using var update = Command(connection, transaction, "UPDATE collections SET rule_json = $rule WHERE id = $id;");
+            update.Parameters.AddWithValue("$rule", JsonSerializer.Serialize(changed));
+            update.Parameters.AddWithValue("$id", id);
+            update.ExecuteNonQuery();
+        }
+    }
+
+    private static string TagNameOf(SqliteConnection connection, SqliteTransaction transaction, string tagId)
+    {
+        using var command = Command(connection, transaction, "SELECT name FROM tags WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", tagId);
+        return command.ExecuteScalar() as string ?? "";
+    }
+
     /// <summary>コレクションを消す（中の作品・ファイルはそのまま）。</summary>
     public void DeleteCollection(string id)
     {

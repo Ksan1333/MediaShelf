@@ -20,7 +20,8 @@ public sealed class ScreenTabTests : IDisposable
         _volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()),
+            journal: new MediaShelf.Organizing.OperationJournal(_temp.Combine("data", "journal.jsonl")));
         var root = _temp.Combine("E", "Library");
         for (var i = 0; i < 6; i++)
         {
@@ -182,6 +183,47 @@ public sealed class ScreenTabTests : IDisposable
         next.ShowHome();
         Assert.Single(next.ScreenTabs);
         Assert.True(next.SelectedNav.IsHome);
+    }
+
+    /// <summary>名前を変えたフォルダーを開いていたタブ・戻るの場所は、新しい場所になる（残すと「見つかりません」になる）。</summary>
+    [Fact]
+    public async Task ARenamedFolder_IsFollowedByOpenTabs()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new NewNameDialogs("架空の新しい棚"));
+        shell.Reload();
+        await OpenShelf(shell);
+        var tab = shell.ActiveTab;
+        shell.DuplicateTabCommand.Execute(null);
+        await shell.FolderLoading;
+        shell.GoUpCommand.Execute(null);
+        await shell.FolderLoading;
+
+        shell.PrepareCardMenu(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚1"));
+        await shell.CardActionCommand.ExecuteAsync("rename-folder");
+        await shell.FolderLoading;
+        Assert.Equal("フォルダーの名前を「架空の新しい棚」に変更しました", shell.StatusText);
+        Assert.Equal("架空の新しい棚", tab.Title);
+        Assert.EndsWith("架空の新しい棚", tab.Path);
+
+        shell.GoBackCommand.Execute(null); // 戻るの場所も
+        await shell.FolderLoading;
+        Assert.Equal(3, shell.Items.Count);
+        shell.ActiveTab = tab;
+        await shell.FolderLoading;
+        Assert.Equal("架空の新しい棚", shell.Breadcrumbs[^1].Label);
+        Assert.Equal(3, shell.Items.Count);
+    }
+
+    private sealed class NewNameDialogs(string name) : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => name;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
     }
 
     // ---- 2026-11-18: タブを別の窓に分ける（ユーザー希望「Google みたいに完全にタブで分離」「分離したタブにはサイドバーは表示しない」） ----

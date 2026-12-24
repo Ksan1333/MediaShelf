@@ -371,7 +371,7 @@ public sealed partial class ShellViewModel
             }
             await RefreshFileAiAsync();
         }
-        if (!IsFeatureOn(Feature.AiTags) || !AiTagWhenRegistered || IsAiTagging || added.Count == 0)
+        if (!IsFeatureOn(Feature.AiTags) || !AiTagWhenRegistered || added.Count == 0)
             return;
         RefreshAiModelState();
         if (!IsAiModelInstalled)
@@ -384,8 +384,30 @@ public sealed partial class ShellViewModel
     /// ライブラリの作品は DB の作品に、ライブラリの外のファイルはファイルの場所で残す（2026-11-22。FileAiResult）。
     /// search はフォルダー画面のフォルダーの中を探して足す相手（2026-11-22。探すのも裏で、進み具合の欄に出す）。
     /// </summary>
+    // 付けている間に登録された作品（終わったら続けて付ける）
+    private readonly HashSet<string> _waitingForAiTags = new(StringComparer.Ordinal);
+
     private async Task RunAiTaggingAsync(IReadOnlyList<WorkSummary> targets, bool automatic, AiSearch? search = null)
     {
+        await RunAiTaggingOnceAsync(targets, automatic, search);
+        while (!IsAiTagging && _waitingForAiTags.Count > 0)
+        {
+            var waiting = IsFeatureOn(Feature.AiTags) && AiTagWhenRegistered
+                ? _allWorks.Where(w => _waitingForAiTags.Contains(w.Id) && IsAiTagTarget(w)).ToList() : [];
+            _waitingForAiTags.Clear();
+            if (waiting.Count > 0)
+                await RunAiTaggingOnceAsync(waiting, automatic: true, null);
+        }
+    }
+
+    private async Task RunAiTaggingOnceAsync(IReadOnlyList<WorkSummary> targets, bool automatic, AiSearch? search)
+    {
+        if (IsAiTagging)
+        {
+            if (automatic)
+                _waitingForAiTags.UnionWith(targets.Select(w => w.Id));
+            return;
+        }
         // v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定「すでにAIタグ付けしたものは再度タグ付けしないようにしたい」）。
         // 付け直すときは「AI のタグと年齢区分を外す」（付けた覚えも消す）のあとにもう一度。
         // 2026-11-21: 年齢区分を決めた作品を「付け済み」とする（前の版で AI のタグだけを付けた作品は、もう一度読んで区分を決める。タグは増えない）
@@ -411,7 +433,11 @@ public sealed partial class ShellViewModel
             return;
         }
         if (IsAiTagging)
+        {
+            if (automatic)
+                _waitingForAiTags.UnionWith(targets.Select(w => w.Id));
             return;
+        }
         var names = _aiTagNames ??= AiTagNames.Create(null);
         // マンガの表紙を作るのに使う（UI スレッドで読む）。ライブラリの外のファイルはフルパスなので要らない
         var rootPaths = targets.Where(w => !IsLoose(w)).DistinctBy(w => w.Id).ToDictionary(w => w.Id, w => RootPathOf(w));
@@ -472,6 +498,8 @@ public sealed partial class ShellViewModel
             EndActivity(activity);
             IsAiTagging = false;
             _aiTagJob = null;
+            if (automatic && cancel.IsCancellationRequested)
+                _waitingForAiTags.Clear(); // 自動のタグ付けを止めたら、待っていた分も付けない
         }
         if (!started && error is null && saveError is null && search is not null)
         {

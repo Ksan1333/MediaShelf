@@ -281,6 +281,64 @@ public sealed class GatherTests : IDisposable
         Assert.Null(LibraryService.RenameLoose(from, Path.Combine(_old, "写真2")));
     }
 
+    /// <summary>フォルダーの名前を変えても、メディア・解除した印・並べ方・ピン留め・探すフォルダーが、同じフォルダーを指し続ける。</summary>
+    [Fact]
+    public void ARenamedFolder_KeepsItsMediaAndSettings() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs) = await LibraryAsync();
+        var book = Work("本1");
+        var root = _library.GetRoots().Single(r => r.Root.Id == book.RootId);
+        Write(_old, @"本\棚\解除.mp4");
+        _library.ScanRoot(root);
+        _library.ExcludeWorks([Work("解除")]);
+        var key = root.Root.Id + "|棚";
+        var (before, after) = (Path.Combine(_old, "本", "棚"), Path.Combine(_old, "本", "書棚"));
+        new ViewSettingsStore(_temp.Combine("data", "settings.json")).Save(new ViewSettings(
+            FolderViews: new() { [key] = new FolderViewSettings(SortBy.Size, true) }, PinnedPlaces: [new("メディア別", "x", key, "棚")],
+            RecentFolders: [before], ContentFolders: [Path.Combine(before, "中")], DuplicateFolders: [before],
+            RecentDestinations: [new(root.Root.Id, @"棚\中")]));
+        shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")),
+            dataDirectory: _temp.Combine("data")));
+        shell.Reload();
+        dialogs.Name = "書棚";
+
+        shell.PrepareCardMenu(new FolderItem(new FolderLocation(root.Root.Id, "棚"), "棚", 1, 0));
+        await shell.CardActionCommand.ExecuteAsync("rename-folder");
+
+        Assert.True(Directory.Exists(after));
+        Assert.Equal("書棚", Assert.Single(_library.GetMediaDefinitions().Single(m => m.Name == "本").Folders).RelativePath);
+        Assert.Equal("書棚", Assert.Single(shell.MediaRows.Single(m => m.Name == "本").Media.Folders).RelativePath);
+        _library.ScanRoot(root);
+        Assert.DoesNotContain(_library.ListWorks(), w => w.Title == "解除"); // 解除した作品は、戻ってこない
+        var saved = new ViewSettingsStore(_temp.Combine("data", "settings.json")).Load();
+        var now = root.Root.Id + "|書棚";
+        Assert.Equal(SortBy.Size, saved.FolderViews![now].SortBy);
+        Assert.Equal((now, "書棚"), (saved.PinnedPlaces![0].Group, saved.PinnedPlaces[0].Name));
+        Assert.Equal([after], saved.RecentFolders!);
+        Assert.Equal([Path.Combine(after, "中")], saved.ContentFolders!);
+        Assert.Equal([after], saved.DuplicateFolders!);
+        Assert.Equal([new(root.Root.Id, @"書棚\中")], saved.RecentDestinations!); // 前の名前のフォルダーを作り直さない
+    });
+
+    /// <summary>登録したフォルダーの上のフォルダーの名前を変えても、中の作品は同じ作品のまま見える。</summary>
+    [Fact]
+    public void ARenamedFolderAboveTheLibrary_KeepsTheWorks() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs) = await LibraryAsync();
+        var before = Work("写真1");
+        _library.SetFavorite([before], true);
+        dialogs.Name = "New";
+
+        shell.PrepareCardMenu(new FolderItem(FolderLocation.OnDisk(_old), "Old", 0, 0));
+        await shell.CardActionCommand.ExecuteAsync("rename-folder");
+
+        Assert.True(Directory.Exists(_temp.Combine("E", "New", "写真")));
+        Assert.False(shell.HasMissingFolders);
+        Assert.Contains(shell.LibraryWorks, w => w.Id == before.Id && w.IsFavorite);
+        Assert.Contains(shell.LibraryWorks, w => w.Title == "本1");
+        Assert.Equal(2, _library.GetMediaDefinitions().Single(m => m.Name == "絵").Folders.Count);
+    });
+
     [Fact]
     public void SavedRecords_FollowTheFolder()
     {
@@ -313,7 +371,9 @@ public sealed class GatherTests : IDisposable
 
         public string? PickFolder(string title) => null;
 
-        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+        public string? Name { get; set; }
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => Name;
 
         public Func<IReadOnlyList<MissingFolder>, IReadOnlyList<MissingFolderChoice>?> Fix { get; set; } = _ => null;
 

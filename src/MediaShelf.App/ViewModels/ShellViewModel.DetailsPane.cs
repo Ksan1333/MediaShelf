@@ -103,8 +103,9 @@ public sealed partial class ShellViewModel
 
     private static string FormatBytes(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
+        // 丸めて 1024 になるものは、次の単位で出す（1023.99 KB → 1.0 MB）
+        >= (long)(1023.95 * (1 << 20)) => $"{bytes / (double)(1L << 30):0.0} GB",
+        >= (long)(1023.5 * (1 << 10)) => $"{bytes / (double)(1L << 20):0.0} MB",
         >= 1L << 10 => $"{bytes / 1024.0:0} KB",
         _ => $"{bytes} バイト",
     };

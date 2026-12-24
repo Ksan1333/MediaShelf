@@ -212,8 +212,10 @@ public sealed partial class ShellViewModel
         < 1 => "まもなく",
         < 60 => $"約 {Math.Ceiling(seconds):0} 秒",
         < 3600 => $"約 {Math.Ceiling(seconds / 60):0} 分",
-        _ => $"約 {Math.Floor(seconds / 3600):0} 時間 {Math.Ceiling(seconds % 3600 / 60):0} 分",
+        _ => HoursText((long)Math.Ceiling(seconds / 60)),
     };
+
+    private static string HoursText(long minutes) => $"約 {minutes / 60} 時間 {minutes % 60} 分";
 
     private void EndBackupProgress()
     {

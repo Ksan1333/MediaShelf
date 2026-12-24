@@ -56,11 +56,28 @@ public sealed partial class ShellViewModel
         StatusText = pinned ? $"「{name}」のピン留めを外しました" : $"「{name}」をサイドバーにピン留めしました";
     }
 
+    /// <summary>作者の名前の変更・統合に、ピン留めと、コレクションの条件を付いていかせる。</summary>
+    internal async Task MoveAuthorPlaceAsync(string from, string to)
+    {
+        MovePlace(AuthorFolders.Prefix + from, AuthorFolders.Prefix + to);
+        await Task.Run(() => _library.AddAuthorToRules(from, to));
+    }
+
+    /// <summary>なくなったメディアのピン留めを、まとめた先に付け替える（to が null なら外す）。</summary>
+    private void MoveMediaPlaces(string from, string? to)
+    {
+        if (_places.Exists(p => p.Media == from))
+            ChangePlaces([.. _places.Where(p => p.Media != from || to is not null).Select(p => p.Media == from ? p with { Media = to } : p)
+                .DistinctBy(p => (p.Page, p.Media, p.Group))]);
+    }
+
     /// <summary>名前が変わった画面（タグの名前の変更・統合）に、ピン留めを付け替える。</summary>
     private void MovePlace(string page, string to)
     {
         if (_places.Exists(p => p.Page == page))
             ChangePlaces([.. _places.Select(p => p.Page == page ? p with { Page = to } : p).DistinctBy(p => (p.Page, p.Media, p.Group))]);
+        foreach (var shell in Group?.Shells ?? [this])
+            shell.RenamePageInTabs(page, to);
     }
 
     internal void ChangePlaces(List<PinnedPlace> places)

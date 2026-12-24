@@ -146,6 +146,7 @@ public sealed class ThumbnailCache(string folder)
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache; // 同じ場所に取り直したら、新しいほうを出す
             image.DecodePixelWidth = 240;
             image.UriSource = new Uri(path);
             image.EndInit();

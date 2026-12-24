@@ -23,7 +23,7 @@ public static class BackgroundPicture
         var image = Decode(bytes, width >= height ? Math.Min(width, Longest) : 0, height > width ? Math.Min(height, Longest) : 0);
         var name = $"background-{DateTime.UtcNow.Ticks}.jpg";
         var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
-        encoder.Frames.Add(BitmapFrame.Create(image));
+        encoder.Frames.Add(BitmapFrame.Create(Services.PhotoUpright.Apply(image, Services.PhotoUpright.Of(bytes))));
         Directory.CreateDirectory(folder);
         var made = Path.Combine(folder, name);
         using (var stream = File.Create(made + ".tmp"))

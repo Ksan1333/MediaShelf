@@ -214,6 +214,26 @@ public sealed partial class LibraryService
         }
     }
 
+    /// <summary>ライブラリの外のファイル・フォルダーの名前を変える。文字起こし・AI の結果・コレクションの行も付いていく。失敗したら理由を返す。</summary>
+    public string? RenameOutside(string full, string target) => OwnChanges.Run(() =>
+    {
+        var error = RenameLoose(full, target);
+        if (error is null)
+            CarryHashes([new PlannedMove(full, target)]);
+        return error;
+    });
+
+    /// <summary>ライブラリの外のファイルを folder の中へ移す（<see cref="MoveLoose"/> と、記録の引き継ぎ）。</summary>
+    public (string? Error, string? Target) MoveOutside(string full, string folder) => OwnChanges.Run(() => MoveKeeping(full, folder));
+
+    private (string? Error, string? Target) MoveKeeping(string full, string folder)
+    {
+        var moved = MoveLoose(full, folder);
+        if (moved.Target is { } target)
+            CarryHashes([new PlannedMove(full, target)]);
+        return moved;
+    }
+
     /// <summary>
     /// 作品のファイルを登録したフォルダーの外へ移す（フォルダー画面でライブラリの外のフォルダーへドラッグした）。作品は「見つからない」にして一覧から外す
     /// （記録は残すので、戻せば同じ作品として戻る）。保管フォルダーの作品・ゲームは移さない。移した先のパスか理由を返す。
@@ -222,7 +242,7 @@ public sealed partial class LibraryService
     {
         if (MoveBlockReason(work) is { } blocked)
             return (blocked, null);
-        var moved = MoveLoose(full, folder);
+        var moved = MoveKeeping(full, folder);
         if (moved.Target is null)
             return moved;
         try
@@ -239,7 +259,7 @@ public sealed partial class LibraryService
     /// <summary><see cref="MoveOutOfLibrary"/> を取り消す: 元の場所へ戻し、作品を見えるようにする。失敗したら理由を返す。</summary>
     public string? MoveBackIntoLibrary(WorkSummary work, string movedTo, string original) => ChangingFiles(() =>
     {
-        var (error, _) = MoveLoose(movedTo, Path.GetDirectoryName(original)!);
+        var (error, _) = MoveKeeping(movedTo, Path.GetDirectoryName(original)!);
         if (error is not null)
             return error;
         try

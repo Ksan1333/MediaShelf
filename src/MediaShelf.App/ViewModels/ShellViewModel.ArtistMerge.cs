@@ -62,6 +62,7 @@ public sealed partial class ShellViewModel
     public async Task<IReadOnlyList<string>> MergeAuthorFoldersAsync(IReadOnlyList<AuthorFolderMerge> plan)
     {
         var roots = _roots;
+        var merged = new List<(string From, string To)>();
         var problems = await Task.Run(() =>
         {
             var list = new List<string>();
@@ -77,6 +78,8 @@ public sealed partial class ShellViewModel
                     var (error, _, skipped) = _library.MergeFolderInto(step.RootId, step.From, step.Into, roots);
                     if (error is not null)
                         list.Add($"{step.From}：{error}");
+                    if (error is null && skipped.Count == 0)
+                        merged.Add((step.FromFull!, step.IntoFull!));
                     if (skipped.Count > 0)
                         list.Add($"{step.From}：先に同じ名前があるので残しました（{string.Join("、", skipped.Take(5))}{(skipped.Count > 5 ? $" ほか {skipped.Count - 5} 件" : "")}）");
                 }
@@ -84,9 +87,15 @@ public sealed partial class ShellViewModel
                 {
                     list.Add($"{step.From}：{error}");
                 }
+                else
+                {
+                    merged.Add((step.FromFull!, step.IntoFull!));
+                }
             }
             return list;
         });
+        foreach (var (from, to) in merged)
+            await MovedAsync(from, to);
         // 2026-11-17: まとめたフォルダー（元と先）の作品とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
         await MergeAsync(new WorksChange
         {

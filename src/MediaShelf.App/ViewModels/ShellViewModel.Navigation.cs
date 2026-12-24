@@ -148,16 +148,15 @@ public sealed partial class ShellViewModel
     /// <summary>フォルダー画面の「上へ」の先（ドライブの一番上からはドライブの一覧）。</summary>
     private static FolderLocation? FolderParent(FolderLocation location) => location.Parent;
 
-    private void UpdateBreadcrumbs()
+    /// <summary>フォルダー画面の場所のパンくず（PC › ドライブ › フォルダー…）。</summary>
+    private List<Breadcrumb> CrumbsOf(FolderLocation location)
     {
-        UiActivity.Mark("UpdateBreadcrumbs"); // 2026-11-20 フリーズ対策の見張り（#3。ドライブの名前は裏で読んだ値を使う）
-        // 2026-11-13: PC › ドライブ › フォルダー…
         var crumbs = new List<Breadcrumb> { new("PC", FolderLocation.Top) };
-        if (_location.IsDisk && Path.GetPathRoot(_location.Path) is { Length: > 0 } drive)
+        if (location.IsDisk && Path.GetPathRoot(location.Path) is { Length: > 0 } drive)
         {
             crumbs.Add(new Breadcrumb(DriveLabel(drive), FolderLocation.OnDisk(drive)));
             var path = drive;
-            foreach (var part in _location.Path[drive.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var part in location.Path[drive.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
             {
                 path = Path.Combine(path, part);
                 crumbs.Add(new Breadcrumb(part, FolderLocation.OnDisk(path)));
@@ -166,7 +165,13 @@ public sealed partial class ShellViewModel
         // 深いフォルダーは、PC・ドライブと最後の 3 つだけを出し、間は「…」にまとめる（押すとまとめた最後のフォルダーへ）
         if (crumbs.Count > 6)
             crumbs = [crumbs[0], crumbs[1], new Breadcrumb("…", crumbs[^4].Location), .. crumbs.TakeLast(3)];
-        Breadcrumbs = crumbs;
+        return crumbs;
+    }
+
+    private void UpdateBreadcrumbs()
+    {
+        UiActivity.Mark("UpdateBreadcrumbs"); // 2026-11-20 フリーズ対策の見張り（#3。ドライブの名前は裏で読んだ値を使う）
+        Breadcrumbs = CrumbsOf(_location);
         OnPropertyChanged(nameof(CurrentLocation));
         RaiseRescanScope(); // フォルダーの画面は開いているフォルダーを走査し直す
         RestartFolderWatcher(); // 2026-11-22: 開いているフォルダーの変化を見張る

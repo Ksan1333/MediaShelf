@@ -345,17 +345,18 @@ class Reader {
     const st = this.stage;
     const pts = new Map();
     let start = null, pinch = null, lastTap = 0, tapTimer = null, moved = false;
+    const twoFingers = () => {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: this.zoom.s };
+      moved = true;
+    };
     st.addEventListener('pointerdown', (e) => {
       // 最後のページの先（次の巻）のボタンは、ふつうに押せるようにする（捕まえると click が stage に行く）
       if (this.ended || e.target.closest('button, a')) return;
       st.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: performance.now(), zx: this.zoom.x, zy: this.zoom.y }; moved = false; }
-      if (pts.size === 2) {
-        const [a, b] = [...pts.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: this.zoom.s };
-        moved = true;
-      }
+      if (pts.size === 2) twoFingers();
     });
     st.addEventListener('pointermove', (e) => {
       if (!pts.has(e.pointerId)) return;
@@ -377,6 +378,8 @@ class Reader {
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
+      if (pts.size === 2) twoFingers();
+      if (pts.size === 1) { const [p] = [...pts.values()]; start = { x: p.x, y: p.y, t: 0, zx: this.zoom.x, zy: this.zoom.y }; }   // 残った 1 本は、今の所から動かし直す
       if (pts.size > 0) return;
       if (pinch || e.type === 'pointercancel') { pinch = null; start = null; return; }   // 端末に取られた指の動きは、押したことにしない
       if (!start) return;

@@ -181,10 +181,13 @@ public partial class ShellViewModel
             await Task.Run(() => thumbnails.Forget(hidden));
         foreach (var shell in Group?.Shells ?? [this])
         {
+            shell._phoneAuthors = default; // PC では開けたままでも、スマホには出さない作品が変わった
             shell.OnPropertyChanged(nameof(HasOpenedLock));
+            shell._folderCovers.Clear(); // 隠した作品の絵を、フォルダーのカードに残さない
             shell.ReadPlaceNames();
             if (shell.IsFolderMode)
                 shell.ReloadDiskForLocks();
+            shell.SearchContentsAgain();
             shell.RefreshRecommend();
             shell.RefreshStats();
         }

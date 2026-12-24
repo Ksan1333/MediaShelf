@@ -515,7 +515,7 @@ internal sealed class CreatorTile : FrameworkElement, Themes.IRepaint
             if (c.Accounts.Count > 0)
                 lines.Add(string.Join("・", c.Accounts.Select(a => CreatorAccounts.SiteName(a.Source)).Distinct()));
             if (c.Memo?.ReplaceLineEndings(" ").Trim() is { Length: > 0 } memo)
-                lines.Add(memo.Length > 120 ? memo[..120] + "…" : memo);
+                lines.Add(memo.Length > 120 ? memo.Cut(120) + "…" : memo);
         }
         return string.Join("\n", lines);
     }

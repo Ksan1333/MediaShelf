@@ -73,6 +73,28 @@ public sealed partial class CatalogStore
                 update.ExecuteNonQuery();
             }
         }
+        // メディアの対象フォルダー・外すフォルダーと、ライブラリから解除した印も、同じフォルダーを指し続ける
+        foreach (var (table, column, key) in new[] { ("media_folders", "relative_path", ""), ("excluded_works", "source_path", ", path_key = $key") })
+        {
+            var rows = new List<(long Row, string Path)>();
+            using (var select = Command(connection, transaction, $"SELECT rowid, {column} FROM {table} WHERE root_id = $root;"))
+            {
+                select.Parameters.AddWithValue("$root", rootId);
+                using var reader = select.ExecuteReader();
+                while (reader.Read())
+                    rows.Add((reader.GetInt64(0), reader.GetString(1)));
+            }
+            foreach (var (row, path) in rows.Where(r => r.Path.Length > 0 && IsUnder(r.Path, from)))
+            {
+                var mapped = to + path[from.Length..];
+                using var move = Command(connection, transaction, $"UPDATE OR REPLACE {table} SET {column} = $path{key} WHERE rowid = $row;");
+                move.Parameters.AddWithValue("$path", mapped);
+                move.Parameters.AddWithValue("$row", row);
+                if (key.Length > 0)
+                    move.Parameters.AddWithValue("$key", PathKey(mapped));
+                move.ExecuteNonQuery();
+            }
+        }
         transaction.Commit();
     }
 

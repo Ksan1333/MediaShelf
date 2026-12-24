@@ -121,6 +121,32 @@ public sealed class PostPdfTests : IDisposable
         AssertNear(Blue, ColorAt(page, x, 1 - y));
     }
 
+    /// <summary>ビューアでも、縦に撮った写真を横倒しにしない（サムネイルと同じ向き）。</summary>
+    [Theory]
+    [InlineData(1, 0.25, 0.25)]
+    [InlineData(2, 0.75, 0.25)]
+    [InlineData(3, 0.75, 0.75)]
+    [InlineData(5, 0.25, 0.25)]
+    [InlineData(6, 0.75, 0.25)]
+    [InlineData(7, 0.75, 0.75)]
+    [InlineData(8, 0.25, 0.75)]
+    public void PhotoOrientation_IsAppliedInTheViewer(byte orientation, double x, double y)
+    {
+        var image = MediaShelf.App.ViewModels.ViewerViewModel.DecodeImage(Turned(Picture(SKEncodedImageFormat.Jpeg), orientation));
+        Assert.Equal(orientation >= 5 ? (120, 80) : (80, 120), (image.PixelWidth, image.PixelHeight));
+        Assert.True(IsRed(x, y));
+        Assert.False(IsRed(1 - x, y));
+        Assert.False(IsRed(x, 1 - y));
+
+        bool IsRed(double atX, double atY)
+        {
+            var pixel = new byte[4];
+            new System.Windows.Media.Imaging.FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Bgra32, null, 0)
+                .CopyPixels(new System.Windows.Int32Rect((int)(image.PixelWidth * atX), (int)(image.PixelHeight * atY), 1, 1), pixel, 4, 0);
+            return pixel[2] > 150 && pixel[0] < 100;
+        }
+    }
+
     [Fact]
     public void MovingOrBrokenPictures_AreNotPages()
     {

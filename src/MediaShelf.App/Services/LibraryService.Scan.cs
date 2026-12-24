@@ -176,13 +176,20 @@ public sealed partial class LibraryService
             return ScanRoot(root, progress, cancellationToken);
         // 2026-11-12: 走査する範囲（メディアの対象フォルダー・新着の整理）と重なるところだけを読む（2026-11-14: 除外するフォルダーの中は読まない）
         var allowed = ScanScope(root);
+        // フォルダーの作品の中（曲のフォルダーなど）は、作品ごと読む。中だけを読むと、曲が 1 つずつ別の作品になる
+        var targets = allowed?.Starts ?? [];
+        normalized = NormalizeFolders(normalized.Select(f => store.FolderWorkAround(root.Root.Id, f) is { } work && !targets.Any(t => IsInScopeFolder(t, work)) ? work : f));
         var scope = allowed is null ? Outermost(normalized)
             : Outermost([.. normalized.Where(f => allowed.Contains(f) && allowed.Starts.Any(a => IsInScopeFolder(f, a))),
                 .. allowed.Starts.Where(a => normalized.Any(f => IsInScopeFolder(a, f)))], allowed.Skipped);
-        var summary = Scan(root, scope, allowed, progress, cancellationToken);
+        // 読み始めるフォルダー自身も作品かどうかを見る（全体を走査したときと同じ）。メディアの対象フォルダーは分類のフォルダーなので見ない
+        var summary = Scan(root, scope, allowed, progress, cancellationToken, isWork: f => !targets.Contains(f, StringComparer.OrdinalIgnoreCase));
         RemoveOutsideScope(root, allowed);
         return summary;
     }
+
+    /// <summary>フォルダーが、フォルダーの作品（かその中）か。</summary>
+    public bool IsInsideFolderWork(string rootId, string relativePath) => store.FolderWorkAround(rootId, relativePath) is not null;
 
     /// <summary>
     /// 1 つの作品のフォルダーだけを読み直す（同じ所のほかの作品は読まない）。巻をまとめたあとに使う: 入っているフォルダーごと読むと、
@@ -193,13 +200,13 @@ public sealed partial class LibraryService
         if (root.State != RootState.Online || root.CurrentPath is null)
             return null;
         return NormalizeFolders([folder]) is [{ Length: > 0 } work]
-            ? Scan(root, [work], ScanScope(root), null, cancellationToken, isWork: true)
+            ? Scan(root, [work], ScanScope(root), null, cancellationToken, isWork: _ => true)
             : ScanRoot(root, null, cancellationToken);
     }
 
-    /// <param name="isWork">starts は分類のフォルダーではなく、作品のフォルダーそのもの。</param>
+    /// <param name="isWork">starts のうち、分類のフォルダーと決まっていないもの（そのフォルダー自身が作品かどうかも見る）。</param>
     private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? starts, ScanRange? range, IProgress<int>? progress, CancellationToken cancellationToken,
-        bool isWork = false)
+        Func<string, bool>? isWork = null)
     {
         // ルート全体を読むときは、これまでどおり「ルートを走査した」として書く（最後に走査した日時を変える）
         var scope = starts is [""] ? null : starts;
@@ -347,7 +354,7 @@ public sealed partial class LibraryService
     public Func<string, IDisposable>? ScanTurn { get; set; }
 
     private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, Func<string, bool>? skip, IProgress<int>? progress, CancellationToken cancellationToken,
-        bool isWork)
+        Func<string, bool>? isWork)
     {
         using var turn = ScanTurn?.Invoke(root.CurrentPath!);
         var started = DateTime.UtcNow;
@@ -371,7 +378,7 @@ public sealed partial class LibraryService
             issues.AddRange(tree.Issues);
             // 読み始めたフォルダー自身は作品にしない（ルートと同じ。メディアの対象フォルダーは分類のフォルダー）。作品のフォルダーを読むときは、親から見た形にする
             var top = tree.Root;
-            if (isWork)
+            if (folder.Length > 0 && isWork?.Invoke(folder) == true)
             {
                 var parent = Path.GetDirectoryName(folder) ?? "";
                 top = new ScannedDirectory(parent, Path.GetFileName(parent));

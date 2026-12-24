@@ -110,7 +110,7 @@ public sealed class BookVolumeSet
             image.StreamSource = new MemoryStream(bytes);
             image.EndInit();
             image.Freeze();
-            return image;
+            return Services.PhotoUpright.Apply(image, Services.PhotoUpright.Of(bytes));
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException
             or OverflowException or IOException or System.Runtime.InteropServices.COMException)

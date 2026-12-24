@@ -244,9 +244,9 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             try
             {
                 if (Directory.Exists(move.From))
-                    Directory.Delete(move.From, recursive: true);
+                    FileMarks.DeleteFolder(move.From);
                 else
-                    File.Delete(move.From);
+                    FileMarks.DeleteFile(move.From);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -353,6 +353,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "failed", moves, message));
                 return (new MoveResult(message), id);
             }
+            FileMarks.CopyTo(move.From, move.To);
         }
         return (null, id);
     }
@@ -764,8 +765,9 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     public static string FormatBytes(long bytes) => bytes switch
     {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
+        // 小数 1 桁に丸めて 1024.0 になるものは、次の単位で出す（1023.99 KB → 1.0 MB）
+        >= (long)(1023.95 * (1 << 20)) => $"{bytes / (double)(1L << 30):0.0} GB",
+        >= (long)(1023.95 * (1 << 10)) => $"{bytes / (double)(1L << 20):0.0} MB",
         >= 1L << 10 => $"{bytes / 1024.0:0.0} KB",
         _ => $"{bytes} B",
     };

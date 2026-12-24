@@ -456,6 +456,7 @@ public static partial class VolumeBundles
             {
                 // 入れた巻の元の書庫の印（同じ中身の書庫を二度入れない。ごみ箱から戻したものをまたまとめたときなど）
                 var known = new HashSet<string>(tagsOf.Values.SelectMany(v => v), StringComparer.Ordinal);
+                var skippedInner = 0; // 書庫の中の巻で、もう入っていたもの
 
                 void Skip(string name, long length)
                 {
@@ -670,6 +671,7 @@ public static partial class VolumeBundles
                                     if (known.Contains(innerTag))
                                     {
                                         Skip(inner.Name, 0);
+                                        skippedInner++;
                                         continue;
                                     }
                                     AddVolume(inner.Name, ZipTime(inner.ModifiedUtc, time),
@@ -758,7 +760,7 @@ public static partial class VolumeBundles
                 foreach (var member in plan.Members)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var (wrote, moved) = (written.Count, moves.Count);
+                    var (wrote, moved, skipped) = (written.Count, moves.Count, skippedInner);
                     if (plan.Bundles.Contains(member))
                         AddFromBundle(member);
                     else
@@ -780,7 +782,7 @@ public static partial class VolumeBundles
                             else
                                 AddVolume(info.Name, info.LastWriteTimeUtc, raw, () => ArchiveReader.Open(member), [tag], 0, member);
                         }
-                        if (written.Count > wrote)
+                        if (written.Count > wrote || skippedInner > skipped) // 中の巻がすべてもう入っていた書庫も片付ける（残すと、走査のたびにほどき直す）
                             recycle.Add(member);
                     }
                     added += written.Count - wrote + moves.Count - moved;

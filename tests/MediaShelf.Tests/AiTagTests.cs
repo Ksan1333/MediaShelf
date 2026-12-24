@@ -748,6 +748,37 @@ public sealed class AiTagTests : IDisposable
         await shell.RegisteredAiTagging;
         Assert.Single(tagger.Seen);
     }
+
+    /// <summary>タグを付けている間に登録した作品は、終わってから付ける（前は飛ばしたままだった）。</summary>
+    [Fact]
+    public async Task AiTagOnRegister_TagsWorksRegisteredWhileTagging()
+    {
+        using var gate = new ManualResetEventSlim();
+        var tagger = new FakeTagger { OnTag = () => gate.Wait(TimeSpan.FromSeconds(20)) };
+        var shell = Shell(tagger);
+        var picture = Directory.GetFiles(_library.GetRoots().Single().CurrentPath!, "*.png", SearchOption.AllDirectories).First();
+        string Add(string name)
+        {
+            var path = Path.Combine(Path.GetDirectoryName(picture)!, name);
+            File.Copy(picture, path);
+            return path;
+        }
+        var first = Add("架空の画像1.png");
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        var tagging = shell.RegisteredAiTagging;
+        for (var i = 0; i < 500 && tagger.Seen.Count == 0; i++)
+            await Task.Delay(10);
+        Assert.True(shell.IsAiTagging);
+        var second = Add("架空の画像2.png");
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        gate.Set();
+        await tagging;
+        await shell.RegisteredAiTagging;
+
+        Assert.Equal([first, second], tagger.Seen);
+        Assert.False(shell.IsAiTagging);
+    }
+
     /// <summary>v0.80.0: 登録したときの AI のタグは既定で付ける。v0.79.0 で保存した「切」（AiTagWhenRegistered）は引き継がない。</summary>
     [Fact]
     public void AiTagWhenRegistered_IsOnByDefault_AndIgnoresTheOffSavedByV079()

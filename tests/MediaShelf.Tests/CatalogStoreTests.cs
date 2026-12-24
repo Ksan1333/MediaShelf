@@ -137,6 +137,23 @@ public sealed class CatalogStoreTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(5), work.PlayTime);
     }
 
+    /// <summary>いくつかの作品が 1 つにまとまると、しおりはページの数え方が変わるので引き継げない。消さずに元の作品に残し、戻したら使える。</summary>
+    [Fact]
+    public void WorksMergedIntoOne_KeepTheirBookmarks()
+    {
+        _store.ApplyScan(_rootId, [Video(@"作品\a.mp4"), Video(@"作品\b.mp4")], [], DateTime.UtcNow);
+        var old = _store.ListWorks().Single(w => w.SourcePath == @"作品\b.mp4").Id;
+        _store.SetBookmark(old, 3, true);
+
+        _store.ApplyScan(_rootId, [new WorkCandidate("作品", WorkUnit.Folder, MediaKind.Video, "作品", "フォルダー", false,
+            [.. new[] { "a", "b" }.Select((n, i) => new CandidateAsset($@"作品\{n}.mp4", 100, DateTime.UtcNow, AssetRole.Video, i))])], [], DateTime.UtcNow);
+        Assert.Equal(Availability.Missing, _store.ListWorks().Single(w => w.Id == old).Availability);
+
+        _store.ApplyScan(_rootId, [Video(@"作品\a.mp4"), Video(@"作品\b.mp4")], [], DateTime.UtcNow);
+        Assert.Equal(Availability.Online, _store.ListWorks().Single(w => w.Id == old).Availability);
+        Assert.Equal([3], _store.GetBookmarks(old));
+    }
+
     /// <summary>名前を変えた先に、前に消えたフォルダーの設定が残っていても止まらない。</summary>
     [Fact]
     public void FolderSettings_MoveOntoALeftover_AndMergeVolumesStays()
@@ -622,6 +639,10 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Equal([@"C:\架空\四.png", @"架空の別\三.png"], store.GetFileAiPaths().Select(p => p.Path).Order(StringComparer.Ordinal));
         Assert.Equal(1, store.RemoveFileAiResults([("", @"c:\架空\四.png")]));
         Assert.True(store.HasFileAiResults());
+        store.RelocateOutsideFiles([(("vol-x", "架空の別"), ("vol-y", "🍓島"))]);
+        store.RelocateOutsideFiles([(("vol-y", "🍓島"), ("vol-y", @"上\新しい島"))]);
+        store.RelocateOutsideFiles([(("vol-y", @"上\新しい島\三.png"), ("vol-y", @"上\新しい島\参.png"))]);
+        Assert.Equal((@"上\新しい島\参.png", 30L), (Assert.Single(store.GetFileAiResultsIn("vol-y", @"上\新しい島")) is var moved ? moved.Path : "", moved.SizeBytes));
         Assert.Equal(1, store.RemoveAllFileAiResults());
         Assert.False(store.HasFileAiResults());
     }

@@ -29,12 +29,12 @@ public sealed partial class IndexStore
             return [];
         var prefix = folderKey.TrimEnd('\\') + "\\";
         var where = string.Join(" AND ", words.Select((_, i) => $"instr(lower(t.text), $w{i}) > 0"));
-        var values = new List<(string, object?)> { ("$prefix", prefix), ("$n", prefix.Length), ("$most", most) };
+        var values = new List<(string, object?)> { ("$prefix", prefix), ("$most", most) };
         values.AddRange(words.Select((w, i) => ($"$w{i}", (object?)w)));
         using var connection = Open();
         using var command = Command(connection, null,
             $"SELECT s.path, t.start_ms, t.text FROM transcripts t JOIN transcript_state s ON s.path_key = t.path_key " +
-            $"WHERE substr(t.path_key, 1, $n) = $prefix AND {where} ORDER BY s.path_key, t.start_ms LIMIT $most;", [.. values]);
+            $"WHERE substr(t.path_key, 1, length($prefix)) = $prefix AND {where} ORDER BY s.path_key, t.start_ms LIMIT $most;", [.. values]);
         using var reader = command.ExecuteReader();
         var hits = new List<(string, int, string)>();
         while (reader.Read())
@@ -148,16 +148,16 @@ public sealed partial class IndexStore
             var (fromKey, toKey) = (from.ToUpperInvariant(), to.ToUpperInvariant());
             // '\' の次の文字は ']' なので、フォルダーの中は from\ 以上 from] 未満
             const string Inside = "path_key = $fromKey OR (path_key >= $fromKey || '\\' AND path_key < $fromKey || ']')";
-            const string NewKey = "path_key = $toKey || substr(path_key, $length + 1)";
-            const string NewPath = "path = $to || substr(path, $length + 1)";
+            const string NewKey = "path_key = $toKey || substr(path_key, length($fromKey) + 1)";
+            const string NewPath = "path = $to || substr(path, length($fromKey) + 1)";
             if (string.Equals(fromKey, toKey, StringComparison.Ordinal))
                 continue; // 大文字・小文字だけの違い
             // 移した先に前の文字が残っていたら（上書きしたファイル）、先に消す
             using var command = Command(connection, transaction, $"""
                 CREATE TEMP TABLE IF NOT EXISTS taken (path_key TEXT PRIMARY KEY);
                 DELETE FROM taken;
-                INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, $length + 1) FROM text_index_state WHERE {Inside};
-                INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, $length + 1) FROM transcript_state WHERE {Inside};
+                INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, length($fromKey) + 1) FROM text_index_state WHERE {Inside};
+                INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, length($fromKey) + 1) FROM transcript_state WHERE {Inside};
                 DELETE FROM doc_text WHERE rowid IN (SELECT id FROM doc_page WHERE path_key IN (SELECT path_key FROM taken));
                 DELETE FROM doc_page WHERE path_key IN (SELECT path_key FROM taken);
                 DELETE FROM text_index_state WHERE path_key IN (SELECT path_key FROM taken);
@@ -169,9 +169,9 @@ public sealed partial class IndexStore
                 UPDATE transcript_state SET {NewKey}, {NewPath} WHERE {Inside};
                 UPDATE OR REPLACE clip_vectors SET {NewKey} WHERE {Inside};
                 UPDATE OR REPLACE video_probe SET {NewKey} WHERE {Inside};
-                DELETE FROM frame_vectors WHERE path_key IN (SELECT $toKey || substr(path_key, $length + 1) FROM frame_vectors WHERE {Inside});
+                DELETE FROM frame_vectors WHERE path_key IN (SELECT $toKey || substr(path_key, length($fromKey) + 1) FROM frame_vectors WHERE {Inside});
                 UPDATE OR REPLACE frame_vectors SET {NewKey} WHERE {Inside};
-                """, ("$fromKey", fromKey), ("$toKey", toKey), ("$to", to), ("$length", fromKey.Length));
+                """, ("$fromKey", fromKey), ("$toKey", toKey), ("$to", to));
             command.ExecuteNonQuery();
         }
         transaction.Commit();

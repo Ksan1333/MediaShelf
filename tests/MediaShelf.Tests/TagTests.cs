@@ -508,6 +508,35 @@ public sealed class TagTests : IDisposable
 
     // ---- タグの管理画面 ----
 
+    /// <summary>名前を変えた・まとめたタグの画面を開いていたタブと「戻る」は、新しい名前の画面になる（残すと空の画面になる）。</summary>
+    [Fact]
+    public async Task ARenamedTag_IsFollowedByOpenTabs()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF", "東方"]);
+        var dialogs = new TagDialogs(null) { PromptAnswer = "原作:東方" };
+        var shell = Shell(dialogs);
+        var tags = shell.NavItems.Single(n => n.IsTags);
+        TagItem Tag(string name) => shell.TagItems.Single(t => t.Name == name);
+        shell.OpenTagInNewTabCommand.Execute(Tag("東方"));
+        var tab = shell.ActiveTab;
+        shell.NewTabCommand.Execute(null);
+        shell.OpenTagView("東方");
+        shell.SelectedNav = tags;
+
+        await shell.RenameTagCommand.ExecuteAsync(Tag("東方"));
+        Assert.Equal("原作:東方", tab.Title);
+        shell.PageBackCommand.Execute(null);
+        Assert.True(shell.IsTagView);
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+        shell.ActiveTab = tab;
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+
+        dialogs.PromptAnswer = "SF";
+        await shell.MergeTagCommand.ExecuteAsync(Tag("原作:東方")); // 今出している画面も
+        Assert.Equal("SF", tab.Title);
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+    }
+
     [Fact]
     public async Task TagsPage_RenamesMergesAndDeletes()
     {

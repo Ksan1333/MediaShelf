@@ -146,6 +146,7 @@ public partial class ShellViewModel
     /// <summary>見つけたものから、今の画面と絞り込みに合うものだけを出す。</summary>
     private void ShowContentHits()
     {
+        _contentHitsStale = false;
         if (_contentFound.Texts.Count + _contentFound.Pictures.Count == 0 || SelectedNav?.Filter is not { } filter)
         {
             (SearchNames, SearchTexts, SearchPictures) = ([], [], []);
@@ -162,6 +163,34 @@ public partial class ShellViewModel
     }
 
     /// <summary>作品でないファイル（Word など）を出すか。タグなどで絞っている間は出さず、メディアの画面では、そのメディアのフォルダーのものだけ。</summary>
+    private bool _contentHitsStale;
+
+    /// <summary>作品が変わった・消えた・隠れた: 出している「中身で見つかったもの」にも反映する。</summary>
+    private void FollowContentHits(IReadOnlyList<WorkChange> changes)
+    {
+        if (_contentFound.Texts.Count + _contentFound.Pictures.Count == 0)
+            return;
+        var now = changes.Where(c => c.Before is not null).DistinctBy(c => c.Before!.Id).ToDictionary(c => c.Before!.Id, c => c.After, StringComparer.Ordinal);
+        IReadOnlyList<ContentHit> Follow(IReadOnlyList<ContentHit> hits) => !hits.Any(h => h.Work is { } w && now.ContainsKey(w.Id)) ? hits
+            : [.. hits.Select(h => h.Work is { } w && now.TryGetValue(w.Id, out var after) ? after is null ? null : h with { Work = after } : h).OfType<ContentHit>()];
+        var found = new ContentFound(Follow(_contentFound.Texts), Follow(_contentFound.Pictures));
+        if (ReferenceEquals(found.Texts, _contentFound.Texts) && ReferenceEquals(found.Pictures, _contentFound.Pictures))
+            return;
+        _contentFound = found;
+        _contentHitsStale = true;
+    }
+
+    /// <summary>鍵をかけた・開けた・閉じた: 前の結果は出さずに、探し直す。</summary>
+    private void SearchContentsAgain()
+    {
+        if (_contentQuery.Length == 0)
+            return;
+        _contentVersion++;
+        (_contentQuery, _contentFound) = ("", new([], []));
+        ShowContentHits();
+        RefreshContentSearch();
+    }
+
     private bool IsShownOutside(string path)
     {
         if (HasActiveFilter)

@@ -420,7 +420,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作品の一覧の項目（あれば使い回す）。</summary>
-    private WorkRow RowFor(WorkSummary work)
+    internal WorkRow RowFor(WorkSummary work)
     {
         if (_rowCache.TryGetValue(work.Id, out var row))
             return row;

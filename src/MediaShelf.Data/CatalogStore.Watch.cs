@@ -101,14 +101,13 @@ public sealed partial class CatalogStore
             foreach (var table in new[] { "content_hashes", "image_vectors" })
             {
                 // '\' の次の文字は ']' なので、フォルダーの中は from\ 以上 from] 未満
-                var path = table == "content_hashes" ? ", path = $to || substr(path, $length + 1)" : ""; // path が NULL なら NULL のまま
+                var path = table == "content_hashes" ? ", path = $to || substr(path, length($fromKey) + 1)" : ""; // path が NULL なら NULL のまま
                 using var command = Command(connection, transaction, $"""
-                    UPDATE OR REPLACE {table} SET path_key = $toKey || substr(path_key, $length + 1){path}
+                    UPDATE OR REPLACE {table} SET path_key = $toKey || substr(path_key, length($fromKey) + 1){path}
                     WHERE path_key = $fromKey OR (path_key >= $fromKey || '\' AND path_key < $fromKey || ']');
                     """);
                 command.Parameters.AddWithValue("$fromKey", fromKey);
                 command.Parameters.AddWithValue("$toKey", toKey);
-                command.Parameters.AddWithValue("$length", fromKey.Length);
                 if (path.Length > 0)
                     command.Parameters.AddWithValue("$to", to);
                 command.ExecuteNonQuery();

@@ -1690,6 +1690,7 @@ public sealed class MirrorTests : IDisposable
     [InlineData(42.2, "約 43 秒")]
     [InlineData(125, "約 3 分")]
     [InlineData(3_900, "約 1 時間 5 分")]
+    [InlineData(7_170, "約 2 時間 0 分")]
     public void RemainingText_RoundsUp(double seconds, string expected) => Assert.Equal(expected, ShellViewModel.RemainingText(seconds));
 
     private sealed class Opener : IFileOpener

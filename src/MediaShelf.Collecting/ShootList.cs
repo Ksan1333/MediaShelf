@@ -108,7 +108,7 @@ public static partial class ShootListReader
     private static string Short(string text)
     {
         var t = LeftOver().Replace(Blank().Replace(DatePattern().Replace(text, " "), " "), "").Trim(Edges);
-        return t.Length > 80 ? t[..80] + "…" : t;
+        return t.Length > 80 ? t.Cut(80) + "…" : t;
     }
 
     private static readonly char[] Edges = [' ', '　', '・', '|', '/', '／', '：', ':', '-', '–', '—', '〜', '~', '、', ',', '★', '☆', '■', '●', '◆', '▼', '\t', '\n'];

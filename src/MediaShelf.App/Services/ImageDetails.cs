@@ -50,7 +50,7 @@ public static class ImageDetails
         Add(rows, "撮影日時", TakenText(Safe(() => meta.DateTaken)));
         var exposure = Rational(Query(meta, "/app1/ifd/exif/{ushort=33434}"));
         if (exposure is > 0)
-            rows.Add(new("露出時間", exposure < 1 ? $"1/{Math.Round(1 / exposure.Value):0} 秒" : $"{exposure.Value:0.#} 秒"));
+            rows.Add(new("露出時間", ExposureText(exposure.Value)));
         if (Rational(Query(meta, "/app1/ifd/exif/{ushort=33437}")) is > 0 and var f)
             rows.Add(new("F 値", $"f/{f:0.0#}"));
         if (Query(meta, "/app1/ifd/exif/{ushort=34855}") is { } iso && Number(iso) is > 0 and var isoValue)
@@ -59,6 +59,9 @@ public static class ImageDetails
             rows.Add(new("焦点距離", $"{focal:0.#} mm"));
         Add(rows, "ソフト", Safe(() => meta.ApplicationName));
     }
+
+    /// <summary>「1/250 秒」「0.7 秒」。1/4 秒より長いと、分数では値が変わる（0.7 秒が「1/1 秒」になる）ので小数で書く。</summary>
+    internal static string ExposureText(double seconds) => seconds <= 0.25 ? $"1/{Math.Round(1 / seconds):0} 秒" : $"{seconds:0.#} 秒";
 
     private static string? Safe(Func<string?> read)
     {

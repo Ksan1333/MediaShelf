@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows.Media.Imaging;
 using MediaShelf.App.Remote;
+using MediaShelf.Collecting;
 using MediaShelf.Creating;
 using MediaShelf.Remote.Desk;
 using Microsoft.Data.Sqlite;
@@ -154,7 +155,7 @@ internal sealed partial class PhoneCreate(CreateHub hub)
             if (hub.Run.IsActive)
             {
                 _step = "予約に入れています";
-                if (await hub.EnqueueAsync(await Fill(request, making.Token), form.Text.Length > 40 ? form.Text[..40] + "…" : form.Text, null) is { } refused)
+                if (await hub.EnqueueAsync(await Fill(request, making.Token), form.Text.Length > 40 ? form.Text.Cut(40) + "…" : form.Text, null) is { } refused)
                     (_problem, _problemAt) = (refused, hub.Run.Starts);
                 return;
             }

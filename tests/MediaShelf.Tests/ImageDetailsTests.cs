@@ -53,6 +53,8 @@ public sealed class ImageDetailsTests : IDisposable
     public void Rational_IsNumeratorOverDenominator()
     {
         Assert.Equal(1 / 250.0, ImageDetails.Rational((250UL << 32) | 1UL)!.Value, 6);
+        Assert.Equal(("1/250 秒", "1/4 秒", "0.7 秒", "2.5 秒"),
+            (ImageDetails.ExposureText(1 / 250.0), ImageDetails.ExposureText(0.25), ImageDetails.ExposureText(0.7), ImageDetails.ExposureText(2.5)));
         Assert.Null(ImageDetails.Rational(5UL)); // 分母 0
     }
 }

@@ -20,7 +20,7 @@ public class CreatorFace : INotifyPropertyChanged
     public CreatorFace(CreatorSummary c)
     {
         Creator = c;
-        Initial = c.Name.Length > 0 ? c.Name[..1] : "?";
+        Initial = c.Name.Length > 0 ? System.Globalization.StringInfo.GetNextTextElement(c.Name) : "?"; // 絵文字で始まる名前もある
         Color = Palette[(int)((uint)StableHash(c.Name) % (uint)Palette.Length)];
     }
 
@@ -468,6 +468,7 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache; // 同じ場所に取り直したら、新しいほうを出す
             image.DecodePixelWidth = width;
             image.UriSource = new Uri(path);
             image.EndInit();

@@ -308,6 +308,30 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Equal(@"90_other\[RJ00000001] 架空の音声作品", _library.ListWorks().Single(w => w.Id == work.Id).SourcePath);
     }
 
+    /// <summary>別のドライブへ移すとき、読み取り専用のファイルも元に残さず、隠しファイルの印も付いていく。</summary>
+    [Fact]
+    public void Execute_CrossVolume_MovesReadOnlyAndHiddenFiles()
+    {
+        _environment.Same = false;
+        var (work, _) = Plan(AudioFolder, "90_other");
+        var file = Directory.GetFiles(Full(AudioFolder), "*", SearchOption.AllDirectories)[0];
+        var target = Path.Combine(Full(@"90_other\[RJ00000001] 架空の音声作品"), Path.GetRelativePath(Full(AudioFolder), file));
+        File.SetAttributes(file, FileAttributes.ReadOnly | FileAttributes.Hidden);
+        try
+        {
+            var result = Execute(work);
+
+            Assert.Equal((true, null), (result.Succeeded, result.Leftover));
+            Assert.False(Directory.Exists(Full(AudioFolder)));
+            Assert.Equal(FileAttributes.ReadOnly | FileAttributes.Hidden, File.GetAttributes(target) & (FileAttributes.ReadOnly | FileAttributes.Hidden));
+        }
+        finally
+        {
+            if (File.Exists(target))
+                File.SetAttributes(target, FileAttributes.Normal); // 一時フォルダーを片付けられるように
+        }
+    }
+
     [Fact]
     public void Execute_CrossVolume_KeepsTheOriginal_WhenTheCopyDoesNotMatch()
     {

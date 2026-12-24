@@ -291,6 +291,7 @@ public partial class PlaylistPanel : UserControl
         catch (Exception ex) when (ex is HttpRequestException or YouTubeApiException or YtDlpException or TaskCanceledException
                                        or System.Text.Json.JsonException or System.ComponentModel.Win32Exception)
         {
+            metaTried.ExceptWith(missing); // つながらなかっただけなので、次に開いたときにもう一度調べる（「見つからない」とは書かない）
             status("再生リストの情報を取得できませんでした：" + Explain(ex));
         }
         RefreshCards();
@@ -381,6 +382,7 @@ public partial class PlaylistPanel : UserControl
                 onlyId is null ? null : targets);
 
             EndSync();
+            SyncText.Text = $"最終確認 {DateTime.Now:HH:mm}";
             await ReloadCandidatesAsync(); // 削除済みを archive に記録し、非公開を外す
             int failed = report.Lists.Count(l => !l.Success);
             if (onlyId != null)
@@ -452,7 +454,6 @@ public partial class PlaylistPanel : UserControl
         SyncButton.IsEnabled = true;
         StopButton.Visibility = Visibility.Collapsed;
         ProgressPanel.Visibility = Visibility.Collapsed;
-        SyncText.Text = $"最終確認 {DateTime.Now:HH:mm}";
     }
 
     void OnStop(object sender, RoutedEventArgs e)

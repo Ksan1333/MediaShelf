@@ -150,6 +150,20 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.Equal(["planned", "done"], _journal.ReadAll().Select(e => e.State));
     }
 
+    /// <summary>読み取り専用のファイルも、完全に消せる。</summary>
+    [Fact]
+    public void PermanentDelete_RemovesReadOnlyFiles()
+    {
+        Write(@"v\movie.mp4");
+        Write(@"game\data\a.bin");
+        File.SetAttributes(Path.Combine(_root, @"v\movie.mp4"), FileAttributes.ReadOnly);
+        File.SetAttributes(Path.Combine(_root, @"game\data\a.bin"), FileAttributes.ReadOnly);
+        foreach (var (path, unit) in new[] { (@"v\movie.mp4", WorkUnit.File), ("game", WorkUnit.Folder) })
+            Assert.Null(WorkFileOperations.ExecutePermanentDelete(WorkFileOperations.PlanDelete(_root, path, unit, [], new FakeRecycleBin()), _journal));
+        Assert.False(File.Exists(Path.Combine(_root, @"v\movie.mp4")));
+        Assert.False(Directory.Exists(Path.Combine(_root, "game")));
+    }
+
     [Fact]
     public void Delete_IsRefused_WhereThereIsNoRecycleBin()
     {
@@ -220,6 +234,7 @@ public sealed class WorkFileOperationsTests : IDisposable
                 Directory.CreateDirectory(Path.Combine(bin, $"$R{id}", "奥"));
                 File.WriteAllText(Path.Combine(bin, $"$R{id}", "奥", "a.txt"), "abc");
                 File.SetAttributes(Path.Combine(bin, $"$R{id}", "奥", "a.txt"), FileAttributes.ReadOnly);
+                File.SetAttributes(Path.Combine(bin, $"$R{id}", "奥"), FileAttributes.ReadOnly | FileAttributes.Directory);
             }
             else
                 File.WriteAllText(Path.Combine(bin, $"$R{id}{ext}"), "abc");
@@ -247,6 +262,20 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.Equal((2, (string?)null), (purged.Count, none));
         Assert.Empty(RecycleBinFolder.List(bin));
         Assert.Empty(Directory.EnumerateFileSystemEntries(bin, "$R*"));
+    }
+
+    /// <summary>最後の「.」より後ろに空白のある名前は、Windows がごみ箱の中の名前に拡張子を付けない（2026-12-24 実際のごみ箱で確かめた）。</summary>
+    [Fact]
+    public void RecycleBinFolder_Restore_FindsNamesWhoseExtensionHasASpace()
+    {
+        var bin = _temp.Combine("bin");
+        Directory.CreateDirectory(Path.Combine(bin, "$RABC123"));
+        var original = Path.Combine(_root, "架空の作品 v1.2 [DL版]");
+        RecycleBinFolder.WriteInfo(Path.Combine(bin, "$IABC123"), original, DateTime.UtcNow, 0);
+        var (restored, error) = RecycleBinFolder.Restore(bin, [original], DateTime.UtcNow.AddMinutes(-1));
+        Assert.Null(error);
+        Assert.Equal([original], restored);
+        Assert.True(Directory.Exists(original));
     }
 
     /// <summary>2026-11-20「削除の取り消し」: ごみ箱のフォルダーから元の場所へ戻す（取り消す操作より後に入ったうちの新しいほう・上書きしない・フォルダーも戻す）。</summary>

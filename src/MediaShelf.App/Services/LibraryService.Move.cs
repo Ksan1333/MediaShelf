@@ -79,11 +79,12 @@ public sealed partial class LibraryService
         var newSource = work.Unit == WorkUnit.Group
             ? Path.Combine(Path.GetDirectoryName(moves[0].Item2) ?? "", Path.GetFileName(work.SourcePath))
             : moves[0].Item2;
-        var parsed = ReadName(CreateNameParser(), newSource, work.Unit, work.Kind, work.SourcePath);
+        var parsed = ReadName(CreateNameParser(), work, newSource);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
         {
             RetryWhileBusy(() => store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, rootId));
+            KeepAsOneWork(rootId, targetRoot, newSource, work.Unit);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {

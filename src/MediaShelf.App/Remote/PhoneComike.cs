@@ -258,7 +258,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             if (mark is { } m)
             {
                 store.SaveComikeFavorites(eventId, [(circle, (ComikePriority)(int)m)]);
-                if (favorite is null && ComikeCreators.Attending(store.GetCreators(), [circle]) is [var (creator, _), ..])
+                if (favorite is null && ComikeCreators.Attending(store.GetCreators(), [circle], store.GetWrongEventLinks(eventId)) is [var (creator, _), ..])
                     store.SetComikeCreator(eventId, circleId, creator.Id);
             }
             if (change.Memo is { } memo)

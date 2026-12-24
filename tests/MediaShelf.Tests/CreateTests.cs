@@ -569,6 +569,24 @@ public sealed class CreatePageTests : IDisposable
         Assert.Empty(shell.Activities);
     });
 
+    /// <summary>生成エンジンが止まったら、ダウンロードと拡大を「動いている」まま残さない（残すと、入れ直すこともできない）。</summary>
+    [Fact]
+    public void WhenTheEngineStops_DownloadsAndUpscalesDoNotStayActive() => Run((shell, hub) =>
+    {
+        JsonElement Of(object data) => JsonSerializer.SerializeToElement(data, EngineProtocol.Json);
+        hub.OnEngineEvent("download-update", Of(new { key = "model:1", name = "架空のモデル", state = "downloading", received = 5, total = 10, dest = "", message = (string?)null, modelId = 7, versionId = 8 }));
+        hub.OnEngineEvent("download-update", Of(new { key = "model:2", name = "架空の済み", state = "done", received = 10, total = 10, dest = "", message = (string?)null, modelId = 7, versionId = 9 }));
+        hub.OnEngineEvent("upscale-queue", Of(new { current = 11, pending = new[] { 12 }, done = 0, failed = 0, dropped = 0, total = 2, waiting = (string?)null, error = (string?)null }));
+        Assert.Equal(1, hub.ActiveDownloads);
+        Assert.NotEmpty(shell.Activities);
+
+        hub.LetGoOfWork();
+        Assert.Equal(0, hub.ActiveDownloads);
+        Assert.True(hub.Downloads.Single(d => d.Key == "model:1").IsFailed);
+        Assert.Equal("done", hub.Downloads.Single(d => d.Key == "model:2").State);
+        Assert.Empty(shell.Activities);
+    });
+
     /// <summary>途中で止まった予約には「続きを生成する」が出る。</summary>
     [Fact]
     public void Queue_OffersToResumeInterruptedRuns() => Run((shell, hub) =>

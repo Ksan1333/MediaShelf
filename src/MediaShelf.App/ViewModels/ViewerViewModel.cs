@@ -358,7 +358,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         {
             using var probe = new MemoryStream(bytes, writable: false);
             var frame = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            return (frame.PixelWidth, frame.PixelHeight);
+            return PhotoUpright.IsSideways(PhotoUpright.Of(frame)) ? (frame.PixelHeight, frame.PixelWidth) : (frame.PixelWidth, frame.PixelHeight);
         }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
         {
@@ -379,7 +379,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     {
         using var probe = new MemoryStream(bytes, writable: false);
         var frame = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-        var (width, height) = (frame.PixelWidth, frame.PixelHeight);
+        var (width, height, orientation) = (frame.PixelWidth, frame.PixelHeight, PhotoUpright.Of(frame));
 
         var image = new BitmapImage();
         image.BeginInit();
@@ -394,7 +394,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         }
         image.EndInit();
         image.Freeze();
-        return image;
+        return PhotoUpright.Apply(image, orientation);
     }
 
     [RelayCommand]

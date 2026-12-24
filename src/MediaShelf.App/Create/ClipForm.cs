@@ -229,6 +229,7 @@ internal sealed class ClipForm
         _ = ShowTilesAsync();
         ShowMotion();
         Show();
+        _ = PlanAsync(); // 外した画像の大きさと時間の目安を残さない
     }
 
     // ---- 動き ----

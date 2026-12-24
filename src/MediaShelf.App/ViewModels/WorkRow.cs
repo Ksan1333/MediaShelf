@@ -681,7 +681,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         string[] units = ["B", "KB", "MB", "GB", "TB"];
         double value = bytes;
         var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
+        while (value >= (unit == 0 ? 1024 : 1023.95) && unit < units.Length - 1) // 小数 1 桁に丸めて「1024.0 KB」にしない
         {
             value /= 1024;
             unit++;

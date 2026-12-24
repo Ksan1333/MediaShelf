@@ -76,7 +76,7 @@ public sealed partial class ShellViewModel
     {
         var parent = System.IO.Path.GetDirectoryName(row.Work.SourcePath) ?? "";
         var name = FolderName(parent);
-        return names.TryGetValue(name, out var count) && count > 1 ? parent.Replace(@"", " › ") : name;
+        return names.TryGetValue(name, out var count) && count > 1 ? parent.Replace("\\", " › ") : name;
     }
 
     private static string FolderName(string parent) => parent.Length == 0 ? "（いちばん上）" : System.IO.Path.GetFileName(parent);

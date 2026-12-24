@@ -55,6 +55,7 @@ public sealed class InboxTests : IDisposable
         Assert.True(shell.IsInboxPage);
         Assert.True(shell.ShowEmpty);
         Assert.Contains("扱い › 新着の整理", shell.EmptyMessage);
+        Assert.DoesNotContain("フォルダーがありません", shell.EmptyMessage); // 全部移して空になった @tmp があるときも、ここに来る
     }
 
     /// <summary>
@@ -214,6 +215,27 @@ public sealed class InboxTests : IDisposable
 
         shell.SetInboxGroupingCommand.Execute("media");
         Assert.All(shell.Items.OfType<GroupCard>(), c => Assert.NotNull(c.MediaId));
+    }
+
+    /// <summary>フォルダー別: 同じ名前のフォルダーが 2 か所にあれば、道筋で見分ける（前は例外になり、一覧が出なかった）。</summary>
+    [Fact]
+    public void InboxByFolder_TellsFoldersWithTheSameNameApart()
+    {
+        var root = _library.GetRoots().Single().CurrentPath!;
+        foreach (var author in new[] { "架空の絵師", "ほかの絵師" })
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "50_photo", "@tmp", author, "まとめ")).FullName;
+            File.WriteAllBytes(Path.Combine(folder, author + ".jpg"), [1, 2, 3]);
+        }
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        ShowInbox(shell);
+
+        shell.SetInboxGroupingCommand.Execute("folder");
+
+        var labels = shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList();
+        Assert.Contains("50_photo › @tmp › 架空の絵師 › まとめ", labels);
+        Assert.Contains("50_photo › @tmp › ほかの絵師 › まとめ", labels);
     }
 
     /// <summary>2026-11-24 ユーザー指摘「新着を整理で削除できない」: カードを選んで Delete（右クリックの「ごみ箱へ」と同じ）で、中の作品をごみ箱へ。</summary>

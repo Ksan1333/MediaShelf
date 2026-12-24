@@ -80,8 +80,12 @@ internal sealed partial class CreatorDesk
         var name = Store.GetCreators().Find(x => x.Id == id)?.Name ?? c.Name;
         Say("作者の登録内容を保存しました。");
         tools.Mover.Request(id); // 名前やアカウントが変わったら、作品を作者のフォルダーへ移し直す
-        if (name != c.Name && shell.IsAuthorPageOf(c.Name))
-            shell.OpenAuthorByName(name);
+        if (name != c.Name)
+        {
+            _ = shell.MoveAuthorPlaceAsync(c.Name, name);
+            if (shell.IsAuthorPageOf(c.Name))
+                shell.OpenAuthorByName(name);
+        }
         tools.RaiseChanged();
         shell.RestartShopNews(); // 名前・サークル名・別名義が変わっていれば、店を探し直す
         shell.RestartEvents();
@@ -215,6 +219,7 @@ internal sealed partial class CreatorDesk
         }
         if (keptId is { } id)
             tools.Mover.Request(id); // ライブラリの外の保存先にある保存済みの作品も、残る作者のフォルダーへ移す
+        await shell.MoveAuthorPlaceAsync(from.Name, into.Name);
         if (shell.IsAuthorPageOf(from.Name))
             shell.OpenAuthorByName(into.Name);
         tools.RaiseChanged();

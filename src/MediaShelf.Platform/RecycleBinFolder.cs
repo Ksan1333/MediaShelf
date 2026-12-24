@@ -59,7 +59,8 @@ public static class RecycleBinFolder
         if (wanted.Count > 0 && Directory.Exists(bin))
         {
             // 情報の名前は元の拡張子を保つので、拡張子で絞ってから読む（ごみ箱に数千あっても、合うものだけ読む）
-            var extensions = wanted.Keys.Select(Path.GetExtension).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // 「v1.2 [DL版]」のように最後の「.」より後ろに空白があると、Windows は拡張子と見なさず、ごみ箱の中の名前に付けない
+            var extensions = wanted.Keys.Select(Path.GetExtension).Select(e => e!.Contains(' ') ? "" : e).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
             var slack = deletedAfterUtc - TimeSpan.FromSeconds(5); // 情報の更新日時は移した時刻（少しの差は許す）
             foreach (var pattern in extensions.Contains("") ? ["$I*"] : extensions.Select(e => "$I*" + e))
@@ -191,10 +192,10 @@ public static class RecycleBinFolder
                 var folder = new DirectoryInfo(item.DataPath);
                 if (!folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 {
-                    // 読み取り専用のファイルがあると消せないので、先に外す（リンクの先には触れない）
-                    foreach (var file in folder.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true }))
-                        if (file.IsReadOnly)
-                            file.IsReadOnly = false;
+                    // 読み取り専用のファイル・フォルダーがあると消せないので、先に外す（リンクの先には触れない）
+                    foreach (var inside in folder.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true }).Prepend(folder))
+                        if (inside.Attributes.HasFlag(FileAttributes.ReadOnly))
+                            inside.Attributes &= ~FileAttributes.ReadOnly;
                 }
                 folder.Delete(recursive: true);
             }

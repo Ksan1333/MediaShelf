@@ -22,6 +22,7 @@ public static partial class TimedText
         {
             ".lrc" => Lyrics(lines),
             ".ass" or ".ssa" => Dialogue(lines),
+            ".vtt" => [.. Cues(lines).Select(l => l with { Text = System.Net.WebUtility.HtmlDecode(l.Text).Replace('\u00a0', ' ') })], // 「&amp;」「&nbsp;」などの書き方を戻す
             _ => Cues(lines),
         };
         return [.. found.OrderBy(l => l.StartMs)];
@@ -82,6 +83,9 @@ public static partial class TimedText
                 words.Add(Tags().Replace(next, "").Trim());
                 i++;
             }
+            // 行と行の間に空の行がない .srt: 次の行の番号まで読んでいるので外す
+            if (words.Count > 0 && i + 1 < lines.Length && CueTime().IsMatch(lines[i + 1]) && words[^1].All(char.IsAsciiDigit))
+                words.RemoveAt(words.Count - 1);
             if (string.Join(' ', words.Where(w => w.Length > 0)) is { Length: > 0 } said)
                 made.Add(new(start, end, said));
         }

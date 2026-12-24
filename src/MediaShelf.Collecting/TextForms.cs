@@ -14,7 +14,10 @@ internal static class TextForms
         try { return text.Normalize(form); }
         catch (ArgumentException) { return text; }
     }
+}
 
+public static class TextCut
+{
     /// <summary>長さを切りつめる（絵文字などの 2 つで 1 字の組の真ん中では切らない）。</summary>
     public static string Cut(this string text, int length) =>
         text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];

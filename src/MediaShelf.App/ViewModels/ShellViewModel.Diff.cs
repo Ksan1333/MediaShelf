@@ -47,6 +47,7 @@ public sealed partial class ShellViewModel
         (_changedFrom, _changedTo, _changes) = (before, next, changes);
         if (AdjustTabCounts(before, next, changes))
             RaiseTabCounts();
+        FollowContentHits(changes);
     }
 
     // 最後に差分で替えた一覧（前・今）と、変わった作品。分けた窓が同じ一覧から受け取るときは、この組をそのまま使う（AdoptedChanges）
@@ -147,6 +148,14 @@ public sealed partial class ShellViewModel
     /// </summary>
     private bool ApplyWorkChanges(IReadOnlyList<WorkChange> changes, bool rebuild = false)
     {
+        var applied = ApplyChangesToList(changes, rebuild);
+        if (_contentHitsStale)
+            RefreshContentSearch();
+        return applied;
+    }
+
+    private bool ApplyChangesToList(IReadOnlyList<WorkChange> changes, bool rebuild)
+    {
         if (changes.Count == 0 && !rebuild)
             return false;
         var diff = CanApplyByDiff && !rebuild;
@@ -191,6 +200,13 @@ public sealed partial class ShellViewModel
         }
         if (!diff)
         {
+            if (IsCollectionsPage)
+            {
+                RefreshCollections(); // カードの件数・表紙・期間（条件のコレクションは、作品が変わると中身も変わる）
+                return false;
+            }
+            if (changes.Any(c => c.After is null))
+                RefreshRecommend(); // なくなった作品のカードを残さない
             // 差分で扱えない画面: 前と同じく、変わった作品が今の画面に出る（出ていた）ときだけ作り直す
             List<WorkSummary> touched = [.. changes.SelectMany(c => new[] { c.Before, c.After }).OfType<WorkSummary>()];
             if (ShowsAnyOf(touched))

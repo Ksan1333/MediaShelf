@@ -120,10 +120,41 @@ public sealed partial class LibraryService
         try
         {
             RelocateFolderWorks(rootId, relativePath, toRelative, works, CreateNameParser());
+            // 作者のフォルダー（作者^名前・Dlsite）ではなくなったら、すぐ下の音声作品が作品と見分けられなくなる
+            if (AuthorFolders.NameOf(newName) is null && !AuthorFolders.IsDlsiteFolder(newName))
+            {
+                foreach (var work in works.Where(w => w.Unit == WorkUnit.Folder && string.Equals(Path.GetDirectoryName(w.SourcePath), relativePath, StringComparison.OrdinalIgnoreCase)))
+                    KeepAsOneWork(rootId, rootPath, toRelative + work.SourcePath[relativePath.Length..], work.Unit);
+            }
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             return $"名前は変更しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}";
+        }
+        return null;
+    });
+
+    /// <summary>フォルダーを指している記録（フォルダーの設定・メディアの対象フォルダー・解除した印・完全バックアップの元）を、新しい場所に付け替える。</summary>
+    private void RelocateFolderRecords(string rootId, string fromRelative, string toRelative)
+    {
+        RetryWhileBusy(() => store.RelocateFolderSettings(rootId, fromRelative, toRelative));
+        if (store.GetRoots().FirstOrDefault(r => r.Id == rootId) is { } root)
+            RetryWhileBusy(() => store.MoveMirrorSources(root.VolumeId, JoinRelative(root.RelativeRoot, fromRelative), JoinRelative(root.RelativeRoot, toRelative)));
+    }
+
+    /// <summary>
+    /// 登録したフォルダーの中ではないフォルダーの名前を変える。中に登録したフォルダーがあれば、その記録（作品・設定）も新しい場所に付け替える。失敗したら理由を返す。
+    /// </summary>
+    public string? RenameDiskFolder(string full, string target, IReadOnlyList<RootStatus> roots) => ChangingFiles(() =>
+    {
+        if (RenameLoose(full, target) is { } error)
+            return error;
+        if (volumes.TryLocate(target, out var volume, out var toRelative))
+            RetryWhileBusy(() => store.MoveMirrorSources(volume.VolumeId, Path.GetRelativePath(volume.MountPath, full), toRelative));
+        foreach (var root in roots.Where(r => r.CurrentPath is { } path && CatalogStore.IsUnder(path, full)))
+        {
+            if (RelinkFolder(root.CurrentPath!, target + root.CurrentPath![full.Length..]).Error is { } wrong)
+                return $"名前は変更しましたが、中の「{root.Root.DisplayName}」の記録を付け替えられませんでした（お手入れで選び直せます）: {wrong}";
         }
         return null;
     });
@@ -134,12 +165,12 @@ public sealed partial class LibraryService
     /// </summary>
     private void RelocateFolderWorks(string rootId, string fromRelative, string toRelative, IReadOnlyList<WorkSummary> works, NameParser parser)
     {
-        RetryWhileBusy(() => store.RelocateFolderSettings(rootId, fromRelative, toRelative));
+        RelocateFolderRecords(rootId, fromRelative, toRelative);
         foreach (var work in works)
         {
             var newSource = string.Equals(work.SourcePath, fromRelative, StringComparison.OrdinalIgnoreCase)
                 ? toRelative : toRelative + work.SourcePath[fromRelative.Length..];
-            var parsed = ReadName(parser, newSource, work.Unit, work.Kind, work.SourcePath);
+            var parsed = ReadName(parser, work, newSource);
             var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
             RetryWhileBusy(() => store.RelocateWork(work.Id, [(fromRelative, toRelative)], title, parsed.Facts));
         }
@@ -259,14 +290,14 @@ public sealed partial class LibraryService
         {
             var parser = CreateNameParser();
             foreach (var (fromPath, toPath) in moved)
-                RetryWhileBusy(() => store.RelocateFolderSettings(rootId, fromPath, toPath));
+                RelocateFolderRecords(rootId, fromPath, toPath);
             foreach (var work in works)
             {
                 if (moved.FirstOrDefault(m => string.Equals(work.SourcePath, m.From, StringComparison.OrdinalIgnoreCase)
                         || work.SourcePath.StartsWith(m.From + "\\", StringComparison.OrdinalIgnoreCase)) is not { From: not null } move)
                     continue;
                 var newSource = move.To + work.SourcePath[move.From.Length..];
-                var parsed = ReadName(parser, newSource, work.Unit, work.Kind, work.SourcePath);
+                var parsed = ReadName(parser, work, newSource);
                 var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
                 RetryWhileBusy(() => store.RelocateWork(work.Id, [(move.From, move.To)], title, parsed.Facts));
             }
@@ -331,19 +362,35 @@ public sealed partial class LibraryService
         if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
             return error;
         CarryHashes([.. plan.Moves.Select(m => new PlannedMove(Path.Combine(plan.RootPath, m.From), Path.Combine(plan.RootPath, m.To)))]);
-        var parsed = ReadName(CreateNameParser(), plan.ToSourcePath, work.Unit, work.Kind, work.SourcePath);
+        var parsed = ReadName(CreateNameParser(), work, plan.ToSourcePath);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(plan.ToSourcePath)) : parsed.Title;
         try
         {
             var moves = plan.Moves.Select(m => (m.From, m.To)).ToList();
             RetryWhileBusy(() => store.RelocateWork(work.Id, WithGroupPath(work, moves, plan.ToSourcePath), title, parsed.Facts));
             RetryWhileBusy(() => store.AddNameHistory(work.Id, Path.GetFileName(work.SourcePath), Path.GetFileName(plan.ToSourcePath)));
+            KeepAsOneWork(work.RootId, plan.RootPath, plan.ToSourcePath, work.Unit);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             return $"名前は変更しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}";
         }
         return null;
+    }
+
+    /// <summary>
+    /// 名前や場所を変えたフォルダーの作品が、次の走査で中のファイルごとの作品に分かれないようにする。作品かどうかを名前や場所で見分けていたもの
+    /// （「RJ…」で始まる・HTML と同じ名前・作者のフォルダーの中 など）は「このフォルダーで 1 作品」を付ける。
+    /// まとめ方・形式・音楽フォルダーを決めてある場所では、そちらに従う。
+    /// </summary>
+    private void KeepAsOneWork(string rootId, string rootPath, string relativePath, WorkUnit unit)
+    {
+        if (unit != WorkUnit.Folder || GetFolderPolicies().Resolve(rootId, relativePath) is not { Grouping: null, FormatId: null, IsMusic: false }
+            || store.GetRoots().FirstOrDefault(r => r.Id == rootId) is not { } root)
+            return;
+        var read = ReadForScan(new RootStatus(root, RootState.Online, rootPath), [relativePath], null, null, default, isWork: _ => true);
+        if (read.Unreadable.Count == 0 && !read.Candidates.Any(c => c.SourcePath.Equals(relativePath, StringComparison.OrdinalIgnoreCase)))
+            RetryWhileBusy(() => store.KeepAsOneWork(rootId, relativePath));
     }
 
     /// <summary>一括命名（§5.16）: 新しい名前（拡張子を除く）を計画して変える。名前の変更と同じ手順。失敗したら理由を返す。</summary>

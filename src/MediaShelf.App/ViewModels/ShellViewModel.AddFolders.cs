@@ -254,7 +254,12 @@ public sealed partial class ShellViewModel
                 }
             });
         }
-        await Task.Run(() => _library.DeleteMediaDefinition(source.Id));
+        await Task.Run(() =>
+        {
+            _library.ReplaceMediaInRules(source.Id, target.Id);
+            _library.DeleteMediaDefinition(source.Id);
+        });
+        MoveMediaPlaces(source.Id, target.Id);
         if (_mediaViews.Remove(source.Id))
             SaveSettings();
         ReloadMedia();

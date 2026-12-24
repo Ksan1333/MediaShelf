@@ -76,7 +76,7 @@ public sealed partial class ShellViewModel
         if (value is null)
             RefreshStats();
             RefreshRecommend(); // 見終わったものを外す・続きの位置を出し直す
-        if (value is null)
+        if (value is not { IsVideo: true })
             ResumeWatchedChanges(); // 2026-11-22: 見ている間に待たせたファイルの変更を反映する
         NotifyVideoShown();
         TellJobConditions();

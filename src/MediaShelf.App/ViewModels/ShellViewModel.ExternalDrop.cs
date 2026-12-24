@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Data;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
@@ -574,12 +575,17 @@ public sealed partial class ShellViewModel
                 list.Add(relative);
         }
         var loose = done.Where(d => d.Work is null).ToList();
-        if (loose.Count > 0)
+        if (loose.Count > 0 || (done.Count > 0 && IsInsideShownWork(folder)))
             Add(folder);
         foreach (var item in loose)
             Add(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(item.From)));
         return folders.ToDictionary(f => f.Key, f => (IReadOnlyList<string>)f.Value, StringComparer.Ordinal);
     }
+
+    /// <summary>フォルダーが、フォルダーの作品（かその中）か。</summary>
+    private bool IsInsideShownWork(string folder) =>
+        LibraryLocationOf(Path.TrimEndingDirectorySeparator(folder)) is { RootId: { } rootId, Path: { Length: > 0 } relative }
+        && _allWorks.Any(w => w.Unit == WorkUnit.Folder && w.RootId == rootId && CatalogStore.IsUnder(relative, w.SourcePath));
 
     /// <summary>入れた先などを走査する（ほかの走査をしていれば、終わるのを待ってから。走査の範囲を差し替えない）。</summary>
     private Task ScanDroppedAsync(Dictionary<string, IReadOnlyList<string>> folders, string name) => ScanAsync(folders, auto: name.Trim('「', '」'));
@@ -614,10 +620,9 @@ public sealed partial class ShellViewModel
     {
         if (item.To is not { } to)
             return null;
-        if (item.Work is { } work)
+        // 作品のフォルダーの中へ移すと、走査でその作品の中身になる（作品ではなくなる）。そのときはファイルとして戻す
+        if (item.Work is { } work && current.TryGetValue(work.Id, out var now))
         {
-            if (!current.TryGetValue(work.Id, out var now))
-                return $"「{work.Title}」が見つかりません";
             return _library.MoveWorkTo(now, work.RootId, Path.GetDirectoryName(work.SourcePath) ?? "", roots).Error;
         }
         var back = Path.TrimEndingDirectorySeparator(item.From);

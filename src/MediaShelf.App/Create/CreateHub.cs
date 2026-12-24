@@ -486,10 +486,22 @@ public sealed partial class CreateHub : ObservableObject
             ComfyState = "";
             if (Run.IsActive && Run.Phase != RunPhase.Preparing)
                 (Run.Message, Run.Phase) = ("生成エンジンが終わったため、生成が止まりました", RunPhase.Failed);
+            LetGoOfWork();
         }
         if (EngineState == EngineState.Running)
             RefreshQueue();
         UpdateHeatTimer();
+    }
+
+    // 生成エンジンが止まると、ダウンロードと拡大の知らせはもう来ない（残すと、ずっと「ダウンロード中」のままで、入れ直すこともできない）
+    internal void LetGoOfWork()
+    {
+        foreach (var item in Downloads.Where(d => d.IsActive).ToList())
+            (item.Message, item.State) = ("生成エンジンが止まったため、途中で終わりました。もう一度押すと入れ直せます", "error");
+        if (Upscale is { IsActive: true } now)
+            Upscale = now with { Current = null, Pending = [], Waiting = null };
+        OnPropertyChanged(nameof(ActiveDownloads));
+        DownloadsChanged?.Invoke();
     }
 
     internal void OnEngineEvent(string name, JsonElement data)

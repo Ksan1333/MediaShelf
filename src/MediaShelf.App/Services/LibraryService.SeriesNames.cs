@@ -1,5 +1,6 @@
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Scanning;
 using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.App.Services;
@@ -28,6 +29,15 @@ public sealed partial class LibraryService
         if (kind != MediaKind.Manga || SeriesNames?.Invoke(title) is not { } naming)
             return (title, facts);
         return (naming.Title, facts.Any(f => f.Field == NameFields.Author) ? facts : [.. facts, .. naming.Authors.Select(a => new NameFact(NameFields.Author, a, SeriesPattern))]);
+    }
+
+    /// <summary>名前か場所を変えた作品の題名と値。書庫の中から読んだ題名（番号だけの名前の音声）は、名前からは作れないので今のものを使う。</summary>
+    private ParsedName ReadName(NameParser parser, WorkSummary work, string path)
+    {
+        var parsed = ReadName(parser, path, work.Unit, work.Kind, work.SourcePath);
+        return work is { Kind: MediaKind.Audio, Unit: WorkUnit.File } && WorkDetector.IsBareIdArchive(path) && WorkDetector.IsBareIdArchive(work.SourcePath)
+            && SiteNames?.Invoke(path, work.Unit) is null
+                ? new(work.Title, parsed.Facts) : parsed;
     }
 
     /// <summary>作品の名前を読み、調べた題名と作者があれば重ねる。</summary>

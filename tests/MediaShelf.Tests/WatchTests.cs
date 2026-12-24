@@ -31,9 +31,14 @@ public sealed class WatchTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private ShellViewModel Shell()
+    private sealed class Players : MediaShelf.Playback.IMediaPlayerFactory
     {
-        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs())
+        public MediaShelf.Playback.IMediaPlayer Create(MediaShelf.Playback.PlayerOptions options) => new PlaybackTests.FakePlayer();
+    }
+
+    private ShellViewModel Shell(MediaShelf.Playback.IMediaPlayerFactory? players = null)
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), players: players)
         {
             WatchFileChanges = true,
             WatchDelay = TimeSpan.FromMilliseconds(150),
@@ -89,6 +94,22 @@ public sealed class WatchTests : IDisposable
 
         await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の足した動画.mp4", StringComparison.Ordinal)), shell);
         await Until(() => shell.Works.Any(w => w.Title.Contains("架空の足した動画", StringComparison.Ordinal)) || !shell.IsScanning, shell);
+    }
+
+    /// <summary>音楽を聴いている間は待たせない（待たせるのは、ビューアと動画だけ）。</summary>
+    [Fact]
+    public async Task Library_DoesNotWaitWhileMusicPlays()
+    {
+        File.WriteAllBytes(Path.Combine(_rootPath, @"40_voice\架空の 1 曲.mp3"), new byte[3_000]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell(new Players());
+        await shell.OpenItemCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の 1 曲", StringComparison.Ordinal)));
+        shell.Contents!.PlayFromStartCommand.Execute(null);
+        await Until(() => shell.Player is not null, shell);
+        Assert.True(shell.IsMiniPlayerVisible);
+
+        File.WriteAllBytes(Path.Combine(_rootPath, @"10_video\@ジャンル^ほのぼの\架空の音楽中に足した.mp4"), new byte[5_000]);
+        await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の音楽中に足した.mp4", StringComparison.Ordinal)), shell);
     }
 
     /// <summary>マンガを読んでいる間は走査を待たせ（裏の一覧を差し替えると画面が止まる。2026-11-22 ユーザー指摘「ページを送るのにすごくおもい」）、閉じたら走査する。</summary>

@@ -176,6 +176,31 @@ public sealed class ContentSearchPageTests : IDisposable
         Assert.Empty(shell.SearchPictures);
     }
 
+    /// <summary>検索の結果を出したまま、見つかった作品が隠れる・なくなると、結果からも消える。</summary>
+    [Fact]
+    public async Task FoundWorks_LeaveTheResults_WhenLockedOrRemoved()
+    {
+        var shell = Shell(semantic: true);
+        _library.ReadPictures(_model, _library.FindUnreadPictures(_model.ModelName));
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
+        await Search(shell, "緑の絵");
+        var ids = shell.SearchPictures.Select(p => p.File!.Work!.Id).Distinct().ToList();
+        Assert.True(ids.Count > 1);
+
+        await shell.RemoveWorksAsync(new HashSet<string> { ids[0] });
+        Assert.DoesNotContain(shell.SearchPictures, p => p.File!.Work!.Id == ids[0]);
+        Assert.NotEmpty(shell.SearchPictures);
+
+        var secret = _library.CreateCollection("架空の秘密");
+        _library.AddToCollection(secret, ids);
+        _library.LockCollection(secret, "1234");
+        Assert.True(_library.OpenLock(secret, "1234"));
+        await shell.CloseLocksCommand.ExecuteAsync(null);
+        await shell.ContentSearching;
+        Assert.Empty(shell.SearchPictures);
+        Assert.False(shell.IsSearchResults);
+    }
+
     [Fact]
     public async Task LockedCollections_AreNeverFound()
     {

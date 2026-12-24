@@ -99,6 +99,7 @@ public sealed partial class ShellViewModel
         var ids = results.Where(r => !r.Item.Loose).Select(r => r.Item.Row!.Work.Id).ToList();
         if (ids.Count > 0)
             await MergeWorksAsync(ids);
+        await NoteLooseChangesAsync(results.Where(r => r.Item.Loose && r.Error is null).Select(r => r.Item.LoosePath!), mayBeNew: true);
         if (IsFolderMode)
             await RereadFolderAsync();
         var failed = results.Where(r => r.Error is not null).ToList();
@@ -115,7 +116,7 @@ public sealed partial class ShellViewModel
         {
             var full = item.LoosePath!;
             var (error, target) = LibraryService.PlanLooseRename(full, name);
-            return target is null ? (string.IsNullOrEmpty(error) ? null : error) : _library.OwnChanges.Run(() => LibraryService.RenameLoose(full, target));
+            return target is null ? (string.IsNullOrEmpty(error) ? null : error) : _library.RenameOutside(full, target);
         }
         var plan = _library.PlanRename(item.Row!.Work, roots, name);
         return plan.IsValid ? _library.Rename(item.Row.Work, plan) : plan.Error;

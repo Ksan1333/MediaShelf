@@ -225,6 +225,32 @@ public sealed partial class ShellViewModel
         var relative = Path.GetRelativePath(rootPath, target);
         if (relative is "." or "" || relative.StartsWith("..", StringComparison.Ordinal))
             return;
+        ScanSoon(rootId, relative);
+    }
+
+    /// <summary>
+    /// 作品になっていないファイルを自分で変えた（消した・移した・名前を変えた・戻した）あと、少し待ってから、入っているフォルダーを走査する。
+    /// 自分の変更は見張りでは拾わないので、作品のフォルダーの中のファイルを変えると、作品の中身（曲の一覧・大きさ）が古いまま残る。
+    /// mayBeNew は、そのファイルが新しい作品になりうるとき（入れた・名前を変えた）。それ以外は、作品のフォルダーの中のときだけ走査する。
+    /// </summary>
+    private async Task NoteLooseChangesAsync(IEnumerable<string> files, bool mayBeNew = false)
+    {
+        if (!WatchFileChanges)
+            return;
+        _watchContext ??= SynchronizationContext.Current;
+        var folders = files.Select(Path.GetDirectoryName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Select(LibraryLocationOf)
+            .OfType<FolderLocation>().Where(l => l is { RootId: not null, Path.Length: > 0 }).ToList();
+        if (folders.Count == 0)
+            return;
+        if (!mayBeNew)
+            folders = await Task.Run(() => folders.Where(l => _library.IsInsideFolderWork(l.RootId!, l.Path)).ToList());
+        foreach (var folder in folders)
+            ScanSoon(folder.RootId!, folder.Path);
+    }
+
+    /// <summary>変わったフォルダーを覚えて、変化が落ち着いたらまとめて走査する。</summary>
+    private void ScanSoon(string rootId, string relative)
+    {
         lock (_watchLock)
         {
             if (!_changedFolders.TryGetValue(rootId, out var set))
@@ -299,7 +325,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>ビューア・動画を開いている間（ファイルの変更の反映を閉じるまで待たせる）。</summary>
-    private bool IsReadingOrWatching => Viewer is not null || Player is not null;
+    private bool IsReadingOrWatching => Viewer is not null || Player is { IsVideo: true };
 
     /// <summary>ビューア・動画を閉じた: 待たせていた変更があれば反映する。</summary>
     private void ResumeWatchedChanges()

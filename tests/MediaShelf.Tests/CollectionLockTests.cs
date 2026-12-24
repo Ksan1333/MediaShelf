@@ -114,6 +114,54 @@ public sealed class CollectionLockTests : IDisposable
         Assert.True(_library.LockedFiles(evenOpened: true).Contains(Path.Combine(_shelf, "a.png")));
     }
 
+    /// <summary>条件のタグの名前を変えても統合しても、条件が付いていき、鍵も外れない。</summary>
+    [Fact]
+    public void RuleCollections_FollowARenamedOrMergedTag()
+    {
+        _library.SetWorkTags(Work("a"), ["架空"]);
+        _library.SetWorkTags(Work("b"), ["ほか"]);
+        var id = _library.CreateCollection("条件", new CollectionRule(["架空"], ["m1"], ["前の名前"]));
+        TagInfo Tag(string name) => _library.GetTagInfosWithoutCounts().Single(t => t.Name == name);
+        CollectionRule Rule() => _library.ListCollections().Single(c => c.Id == id).Rule!;
+
+        Assert.Null(_library.RenameTag(Tag("架空"), "空想"));
+        Assert.Equal(["空想"], Rule().Tags);
+        Assert.Null(_library.MergeTag(Tag("空想"), "ほか"));
+        Assert.Equal(["ほか"], Rule().Tags);
+        _library.AddAuthorToRules("前の名前", "新しい名前");
+        _library.AddAuthorToRules("いない人", "別の人");
+        _library.ReplaceMediaInRules("m1", "m2");
+        Assert.Equal(["前の名前", "新しい名前"], Rule().Authors);
+        Assert.Equal(["m2"], Rule().MediaIds);
+
+        _library.UpdateCollection(_library.ListCollections().Single() with { Rule = Rule() with { Authors = [], MediaIds = [] } });
+        _library.LockCollection(id, "1234");
+        Assert.Equal(["c"], Shown());
+        Assert.Null(_library.RenameTag(Tag("ほか"), "秘密"));
+        Assert.Equal(["c"], Shown());
+    }
+
+    /// <summary>入れたライブラリの外のファイル・フォルダーは、アプリの中で名前を変えても移しても、入ったまま（鍵も外れない）。</summary>
+    [Fact]
+    public void OutsideFiles_StayInTheCollection_WhenRenamedOrMoved()
+    {
+        var folder = Directory.CreateDirectory(_temp.Combine("E", "🍓書類")).FullName;
+        var file = Path.Combine(folder, "しおり.txt");
+        File.WriteAllText(file, "架空");
+        var id = _library.CreateCollection("架空の書類");
+        _library.AddFilesToCollection(id, [folder, file]);
+        _library.LockCollection(id, "1234");
+
+        var renamed = _temp.Combine("E", "新しい書類");
+        Assert.Null(_library.RenameOutside(folder, renamed));
+        Assert.True(_library.LockedFiles().Contains(Path.Combine(renamed, "しおり.txt")));
+        var other = Directory.CreateDirectory(_temp.Combine("E", "ほか")).FullName;
+        Assert.Null(_library.MoveOutside(Path.Combine(renamed, "しおり.txt"), other).Error);
+        Assert.True(_library.LockedFiles().Contains(Path.Combine(other, "しおり.txt")));
+        var at = _library.CollectionFilePaths();
+        Assert.Equal([renamed, Path.Combine(other, "しおり.txt")], _library.ListCollectionItems(id).Select(at));
+    }
+
     [Fact]
     public void Delete_CanBeUndone_WithTheItemsAndTheLock()
     {

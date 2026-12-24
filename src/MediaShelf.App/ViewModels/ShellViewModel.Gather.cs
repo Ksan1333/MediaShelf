@@ -99,9 +99,10 @@ public sealed partial class ShellViewModel
         return errors.Count == 0 ? null : string.Join("、", errors);
     }
 
-    /// <summary>移したフォルダーを指しているほかの記録（集めるの保存の記録・指定した保存先）も付け替える。</summary>
+    /// <summary>移した・名前を変えたフォルダーを指しているほかの記録（設定・集めるの保存の記録・指定した保存先）も付け替える。</summary>
     private async Task MovedAsync(string from, string to)
     {
+        FollowMovedFolder(from, to, _roots, await Task.Run(_library.GetRoots));
         if (_dataDirectory is null || !CollectTakeover.IsOwned(_dataDirectory))
             return;
         try

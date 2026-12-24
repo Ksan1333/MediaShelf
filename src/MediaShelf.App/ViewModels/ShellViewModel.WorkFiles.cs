@@ -249,6 +249,7 @@ public sealed partial class ShellViewModel
                 SelectedWork = null;
             // フォルダー画面: 消したファイルをすぐ一覧から外す（ディスクを読み直すまで残っていた。2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）
             ForgetDiskPaths([.. recycled.SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p))), .. recycledFiles.Select(f => f.Work.SourcePath)]);
+            await NoteLooseChangesAsync(recycledFiles.Select(f => f.Work.SourcePath));
             if (results.Any(r => r.Error is not null))
                 await ReloadAsync();
             else if (recycled.Count > 0)

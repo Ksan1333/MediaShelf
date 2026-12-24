@@ -156,7 +156,7 @@ public sealed class BackupTrash(string backupFolder, DateTime localNow, Operatio
         try
         {
             if (Directory.Exists(run.FullPath))
-                DeleteTree(run.FullPath);
+                FileMarks.DeleteFolder(run.FullPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -164,24 +164,6 @@ public sealed class BackupTrash(string backupFolder, DateTime localNow, Operatio
         }
         journal?.Append(new JournalEntry(id, DateTime.UtcNow, "backup-delete", error is null ? "done" : "failed", moves, error));
         return error;
-    }
-
-    /// <summary>フォルダーを中身ごと消す。読み取り専用のファイルがあって消せなければ、属性を外してもう一度だけ試す。</summary>
-    private static void DeleteTree(string folder)
-    {
-        try
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            {
-                if (file.Attributes.HasFlag(FileAttributes.ReadOnly))
-                    file.Attributes &= ~FileAttributes.ReadOnly;
-            }
-            Directory.Delete(folder, recursive: true);
-        }
     }
 
     /// <summary>この回のフォルダーを決める（日時の名前。同じ秒にもうあれば _2・_3… を付ける）。</summary>

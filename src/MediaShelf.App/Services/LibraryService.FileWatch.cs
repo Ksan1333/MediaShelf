@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
 using Microsoft.Data.Sqlite;
@@ -22,19 +23,19 @@ public sealed partial class LibraryService
     public Func<string, CancellationToken, string?> OpenChecker { get; set; } = FileOpenCheck.Problem;
 
     /// <summary>移したファイルの指紋を、新しい場所へ引き継ぐか（移す操作の記録から受け取る）。</summary>
-    internal bool CarriesHashes { get; } = CarryHashesOf(journal, store);
+    internal bool CarriesHashes { get; } = CarryHashesOf(journal, store, volumes);
 
-    private static bool CarryHashesOf(OperationJournal? journal, CatalogStore store)
+    private static bool CarryHashesOf(OperationJournal? journal, CatalogStore store, IVolumeCatalog volumes)
     {
         if (journal is null)
             return false;
-        journal.Moved += moves => CarryHashes(store, moves);
+        journal.Moved += moves => CarryHashes(store, volumes, moves);
         return true;
     }
 
-    private void CarryHashes(IReadOnlyList<PlannedMove> moves) => CarryHashes(store, moves);
+    private void CarryHashes(IReadOnlyList<PlannedMove> moves) => CarryHashes(store, volumes, moves);
 
-    private static void CarryHashes(CatalogStore store, IReadOnlyList<PlannedMove> moves)
+    private static void CarryHashes(CatalogStore store, IVolumeCatalog volumes, IReadOnlyList<PlannedMove> moves)
     {
         try
         {
@@ -44,7 +45,24 @@ public sealed partial class LibraryService
         {
             // 引き継げなくても、次に読み直すだけ（移す操作は失敗にしない）
         }
+        CarryOutside(store, volumes, moves);
         CarryTexts(store, moves);
+    }
+
+    /// <summary>コレクションに入れたライブラリの外のファイルと、その AI の結果も、移した先を指すようにする。</summary>
+    private static void CarryOutside(CatalogStore store, IVolumeCatalog volumes, IReadOnlyList<PlannedMove> moves)
+    {
+        try
+        {
+            if (!store.HasOutsideFiles())
+                return;
+            var place = PlacesOn(volumes);
+            store.RelocateOutsideFiles([.. moves.Where(m => m.To.Length > 0).Select(m => (place(m.From), place(m.To)))]);
+        }
+        catch (SqliteException)
+        {
+            // 引き継げなくても、移す操作は失敗にしない
+        }
     }
 
     public (int Checked, int Broken, int Unreadable) CountWatched() => store.CountWatched();

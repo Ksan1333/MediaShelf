@@ -590,12 +590,20 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.False(await shell.UnbundleNextAsync(() => TimeSpan.FromMinutes(1), CancellationToken.None)); // 使っている
         // 始めたあとに触った: 元の zip のまま
         var touched = false;
+        using var noticed = new ManualResetEventSlim();
         bin.BeforeCheck = () =>
         {
             touched = true;
-            Thread.Sleep(1500);
+            noticed.Wait(TimeSpan.FromSeconds(30)); // 混んでいても、触ったのを見に来るまで待つ
+            Thread.Sleep(200);
         };
-        Assert.False(await shell.UnbundleNextAsync(() => touched ? TimeSpan.Zero : TimeSpan.FromHours(1), CancellationToken.None));
+        Assert.False(await shell.UnbundleNextAsync(() =>
+        {
+            if (!touched)
+                return TimeSpan.FromHours(1);
+            noticed.Set();
+            return TimeSpan.Zero;
+        }, CancellationToken.None));
         Assert.True(touched);
         Assert.Equal(["Aaa.zip", "Bbb.zip", "ただの本.zip"], Directory.GetFileSystemEntries(Path.Combine(lib, "商業")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         bin.BeforeCheck = null;
@@ -668,6 +676,27 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.Equal(["Kakuu_Hon_01.zip", "Kakuu_Hon_02.zip", "Kakuu_Hon_03.zip"], VolumeBundles.EntryNames(Path.Combine(Folder, "Kakuu_Hon")));
         using var book = OpenBook(Path.Combine(Folder, "Kakuu_Hon"));
         Assert.Equal([2, 3, 1], book.Volumes.Select(v => v.PageCount));
+    }
+
+    /// <summary>中の巻がすべてもう入っている書庫は、残さずごみ箱へ入れる（残すと、走査のたびにほどき直す）。</summary>
+    [Fact]
+    public void Execute_RecyclesAVolumeWhoseInnerVolumesAreAllThere()
+    {
+        Directory.CreateDirectory(Folder);
+        var one = Volume("Kakuu_Hon_01.rar", 2);
+        var two = Volume("Kakuu_Hon_02.rar", 3);
+        var bytes = (File.ReadAllBytes(one), File.ReadAllBytes(two));
+        Assert.Null(VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin()).Error);
+        File.Delete(one);
+        File.Delete(two);
+        var both = Rar(Path.Combine(Folder, "Kakuu_Hon_01-02.rar"), [new RarEntry("Kakuu_Hon_01.rar", bytes.Item1), new RarEntry("Kakuu_Hon_02.rar", bytes.Item2)]);
+
+        var bin = new FakeRecycleBin();
+        var result = VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), bin);
+
+        Assert.Equal((null, 0), (result.Error, result.AddedEntries));
+        Assert.Equal([both], bin.Recycled);
+        Assert.Equal(["Kakuu_Hon_01.zip", "Kakuu_Hon_02.zip"], VolumeBundles.EntryNames(Path.Combine(Folder, "Kakuu_Hon")));
     }
 
     [Fact]

@@ -293,6 +293,39 @@ public sealed partial class CatalogStore
         return command.ExecuteNonQuery();
     }
 
+    /// <summary>ライブラリの外のファイルの記録（AI の結果・コレクションに入れたファイル）が 1 つでもあるか。</summary>
+    public bool HasOutsideFiles()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT EXISTS (SELECT 1 FROM file_ai_results) OR EXISTS (SELECT 1 FROM collection_items WHERE path_key IS NOT NULL);");
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+    }
+
+    /// <summary>名前を変えた・移したファイル（フォルダーなら中のものも）の、AI の結果とコレクションの行を、新しい場所へ付け替える。</summary>
+    public void RelocateOutsideFiles(IReadOnlyCollection<((string VolumeId, string Path) From, (string VolumeId, string Path) To)> moves)
+    {
+        const string Inside = "volume_guid = $fromVolume AND (path_key = $fromKey OR (path_key >= $fromKey || '\\' AND path_key < $fromKey || ']'))";
+        const string NewPlace = "volume_guid = $toVolume, path_key = $toKey || substr(path_key, length($fromKey) + 1), path = $to || substr(path, length($fromKey) + 1)";
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var (from, to) in moves)
+        {
+            using var command = Command(connection, transaction, $"""
+                UPDATE OR REPLACE file_ai_results SET {NewPlace},
+                    parent_key = CASE WHEN path_key = $fromKey THEN $toParent ELSE $toKey || substr(parent_key, length($fromKey) + 1) END WHERE {Inside};
+                UPDATE OR REPLACE collection_items SET {NewPlace} WHERE {Inside};
+                """);
+            command.Parameters.AddWithValue("$fromVolume", from.VolumeId);
+            command.Parameters.AddWithValue("$fromKey", PathKey(from.Path));
+            command.Parameters.AddWithValue("$toVolume", to.VolumeId);
+            command.Parameters.AddWithValue("$toKey", PathKey(to.Path));
+            command.Parameters.AddWithValue("$to", to.Path);
+            command.Parameters.AddWithValue("$toParent", PathKey(Path.GetDirectoryName(to.Path) ?? ""));
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     /// <summary>すべての結果を消す（消した数）。</summary>
     public int RemoveAllFileAiResults()
     {

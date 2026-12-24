@@ -37,8 +37,13 @@ public sealed partial class ShellViewModel
     /// <summary>作品にマウスを乗せた・クイックルックで見る（quickLook。どの一覧でも）: 小さいビューアを用意して出す（同じ作品なら何もしない）。</summary>
     public async Task ShowHoverPreviewAsync(WorkSummary work, bool quickLook = false)
     {
-        if (!(IsHoverPreviewPage || (quickLook && IsGalleryPage)) || HoverPreview?.Work.Id == work.Id)
+        if (!(IsHoverPreviewPage || (quickLook && IsGalleryPage)))
             return;
+        if (HoverPreview?.Work.Id == work.Id)
+        {
+            ++_hoverOpen; // 読み込んでいる途中の別の作品が、あとから出てこないようにする
+            return;
+        }
         var request = ++_hoverOpen;
         // 2026-12-16: フォルダー画面のファイル（クイックルック）は、ライブラリを通さずにそのファイルを開く
         var loose = IsLoose(work);

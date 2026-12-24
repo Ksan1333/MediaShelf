@@ -43,10 +43,12 @@ internal static class ResultFacts
             Row("モデル", CreatePages.Short(c.Model));
             Row("長さ", $"{c.Frames} コマ・{c.Fps} fps");
             Row("シード", c.Seed?.ToString(CultureInfo.InvariantCulture), copy: true);
-            Row("かかった時間", c.ElapsedMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(@"m\分s\秒", CultureInfo.InvariantCulture) : null);
+            Row("かかった時間", c.ElapsedMs is { } ms ? TookText(TimeSpan.FromMilliseconds(ms)) : null);
         }
         return rows;
     }
+
+    internal static string TookText(TimeSpan took) => $"{(int)took.TotalMinutes}分{took.Seconds}秒";
 
     public static string PromptLabel(ResultItem item) => item.Clip is null ? "プロンプト" : "動き";
 

@@ -233,10 +233,10 @@ public sealed class FileWatchTests : IDisposable
     [Fact]
     public void Relocating_CarriesTheHash()
     {
-        var inside = Write(@"本\一\見本.txt", "中身 1");
+        var inside = Write(@"本\🍓一\見本.txt", "中身 1");
         var beside = Write(@"本\一の続き\見本.txt", "中身 2");
         _library.RunWatch(true);
-        _store.RelocateContentHashes([(Path.Combine(_shelf, @"本\一"), Path.Combine(_shelf, @"本\二"))]);
+        _store.RelocateContentHashes([(Path.Combine(_shelf, @"本\🍓一"), Path.Combine(_shelf, @"本\二"))]);
         Assert.Null(_store.GetWatchedFile(inside));
         Assert.Equal(Path.Combine(_shelf, @"本\二\見本.txt"), _store.GetWatchedFile(Path.Combine(_shelf, @"本\二\見本.txt"))?.Path);
         Assert.NotNull(_store.GetWatchedFile(beside));

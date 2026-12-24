@@ -71,7 +71,7 @@ public sealed partial class ShellViewModel
     /// 変えた作品（お気に入り・タグ・年齢区分）だけを DB から読み直して一覧に反映し、同じ作品を選び直す。
     /// 全体を読み直さないので、20 万件規模でも待たない。
     /// </summary>
-    private async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
+    internal async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
     {
         // タグの件数は DB で数えず（230 万件を数えると 1 秒）、差し替えた一覧から数える（2026-11-12）
         // 一覧の差し替えとタグの数え上げ（24 万件・タグ数百万個）も裏で行う。前は画面のスレッドで数え直していて、
@@ -113,7 +113,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
-    private async Task RemoveWorksAsync(IReadOnlySet<string> ids)
+    internal async Task RemoveWorksAsync(IReadOnlySet<string> ids)
     {
         // 全作品をたどるのは裏で（RefreshWorksAsync と同じ）
         (List<WorkChange> Changes, IReadOnlyList<WorkSummary> Left) Without(IReadOnlyList<WorkSummary> works)

@@ -441,7 +441,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
             image.StreamSource = new MemoryStream(bytes);
             image.EndInit();
             image.Freeze();
-            return image;
+            return PhotoUpright.Apply(image, PhotoUpright.Of(bytes));
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException)
         {

@@ -269,7 +269,7 @@ public sealed class TranscriptTests : IDisposable
         var path = Video("旅.mp4");
         _library.Transcribe([path], () => false);
         var index = new IndexStore(_temp.Combine("data", IndexStore.FileName));
-        var (from, to) = (Path.GetDirectoryName(path)!, _temp.Combine("E", "移した先"));
+        var (from, to) = (Path.GetDirectoryName(path)!, _temp.Combine("E", "🍓移した先"));
         var taken = Path.Combine(to, "旅.mp4");
         index.SaveTranscript(new(CatalogStore.PathKey(taken), taken, 1, "", TextState.Done, "", DateTime.UtcNow, 0), [new(0, 1, "前にあった文")]);
         index.RelocateTexts([(from, to)]);
@@ -277,6 +277,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal(2, _library.GetTranscript(taken)!.Value.Lines.Count);
         Assert.Equal(taken, Assert.Single(Find("夕日")).Path);
         Assert.Empty(Find("前にあった"));
+        Assert.Equal(taken, Assert.Single(_library.FindSpoken(to, ["夕日"], 10)).Path);
     }
 
     /// <summary>行の始まりは、前の行の終わりではなく、言葉を話し始める所。言葉の時刻は、声だけをつないだ音から元の音に直す。</summary>

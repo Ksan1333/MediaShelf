@@ -41,22 +41,26 @@ public sealed partial class LibraryService
     // ドライブに問い合わせるので、どれも裏のスレッドで呼ぶ。
 
     /// <summary>フルパスの、結果を引く場所を求める関数（同じフォルダーのファイルは 1 回だけ問い合わせる。ボリュームが分からなければ "" とフルパス）。</summary>
-    private Func<string, (string VolumeId, string Path)> FileAiPlaces()
+    private Func<string, (string VolumeId, string Path)> FileAiPlaces() => PlacesOn(volumes);
+
+    private static Func<string, (string VolumeId, string Path)> PlacesOn(IVolumeCatalog volumes)
     {
         var folders = new Dictionary<string, (string VolumeId, string Path)>(StringComparer.OrdinalIgnoreCase);
         return fullPath =>
         {
             var full = Path.TrimEndingDirectorySeparator(fullPath);
             if (Path.GetDirectoryName(full) is not { } folder)
-                return FileAiPlace(full);
+                return PlaceOn(volumes, full);
             if (!folders.TryGetValue(folder, out var place))
-                folders[folder] = place = FileAiPlace(folder);
+                folders[folder] = place = PlaceOn(volumes, folder);
             var name = Path.GetFileName(full);
             return (place.VolumeId, place.Path.Length == 0 ? name : place.Path.TrimEnd('\\') + "\\" + name);
         };
     }
 
-    private (string VolumeId, string Path) FileAiPlace(string fullPath) =>
+    private (string VolumeId, string Path) FileAiPlace(string fullPath) => PlaceOn(volumes, fullPath);
+
+    private static (string VolumeId, string Path) PlaceOn(IVolumeCatalog volumes, string fullPath) =>
         volumes.TryLocate(fullPath, out var volume, out var relative) ? (volume.VolumeId, relative) : ("", Path.TrimEndingDirectorySeparator(fullPath));
 
     /// <summary>AI で読んだ結果を残す（FullPath・大きさ・更新日時は読んだファイルの値）。</summary>

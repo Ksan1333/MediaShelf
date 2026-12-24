@@ -31,6 +31,11 @@ public sealed partial class LibraryService
 
     public void UpdateCollection(CollectionSummary to) => store.UpdateCollection(to.Id, to.Name, to.Description, to.Cover, to.From, to.To, to.Rule);
 
+    /// <summary>作者の名前が変わったとき、条件に前の名前があるコレクションに、新しい名前も足す。</summary>
+    public void AddAuthorToRules(string from, string to) => RetryWhileBusy(() => store.AddAuthorToRules(from, to));
+
+    public void ReplaceMediaInRules(string fromId, string toId) => RetryWhileBusy(() => store.ReplaceMediaInRules(fromId, toId));
+
     /// <summary>消す。戻すための控えを返す（中の作品・ファイルはそのまま）。</summary>
     public CollectionBackup? DeleteCollection(string id)
     {

@@ -73,6 +73,7 @@ public sealed partial class ShellViewModel
     {
         var found = new List<FileInfo>();
         var folders = new List<string>();
+        var locked = _library.LockedFiles(); // 鍵のかかった作品は、一覧と同じく絵も出さない
         Look(path, folders);
         foreach (var inner in folders.Take(FolderCoverCount))
             if (found.Count == 0 || found.Count < FolderCoverCount && found[0].DirectoryName != path)
@@ -95,6 +96,8 @@ public sealed partial class ShellViewModel
                 };
                 foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options).Take(FolderCoverScan))
                 {
+                    if (locked.Contains(info.FullName))
+                        continue;
                     if (info is DirectoryInfo)
                         inside?.Add(info.FullName);
                     else if (info is FileInfo file && FileClassifier.Classify(file.Name) is FileCategory.Image or FileCategory.Video or FileCategory.Archive or FileCategory.Pdf)

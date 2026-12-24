@@ -145,7 +145,7 @@ public sealed partial class ShellViewModel
             return;
         }
         var play = HoldTracks(row, [path]);
-        var error = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)));
+        var error = await Task.Run(() => _library.RenameOutside(path, newPath));
         StatusText = error is null ? $"名前を「{Path.GetFileName(newPath)}」に変更しました" : $"「{Path.GetFileName(path)}」の名前を変更できませんでした: {error}";
         var now = await RefreshContentsAsync(row);
         if (play is not null)

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MediaShelf.App.Remote;
+using MediaShelf.Collecting;
 using MediaShelf.Creating;
 using MediaShelf.Remote.Desk;
 using Microsoft.Data.Sqlite;
@@ -125,7 +126,7 @@ internal sealed partial class AppRequests(CreateHub hub, PhoneCreate create)
             if (preparing.Cancelled)
                 return;
             preparing.Step = "予約に入れています";
-            if (await hub.EnqueueAsync(request with { App = new AppJob(app, id) }, $"{app}：{(form.Text.Length > 40 ? form.Text[..40] + "…" : form.Text)}", null) is { } error)
+            if (await hub.EnqueueAsync(request with { App = new AppJob(app, id) }, $"{app}：{(form.Text.Length > 40 ? form.Text.Cut(40) + "…" : form.Text)}", null) is { } error)
                 throw new EngineException(error);
             if (preparing.Cancelled)
                 await CancelQueuedAsync(id);

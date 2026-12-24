@@ -98,6 +98,24 @@ public sealed class PhoneComikeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>PC で「この人ではない」としたサークルに印を付けても、その作者に結び付け直さない。</summary>
+    [Fact]
+    public void Save_DoesNotLinkAPersonMarkedAsWrong() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var (creator, circle) = ComikeCreators.Attending(store.GetCreators(), Files.LoadCircles())[0];
+        store.DeleteComikeFavorite(Event, circle.Id);
+        store.SaveEventLinks(Event, EventMatcher.Match(store.GetCreators(), [circle]), _ => []);
+        store.RejectEventLink(store.GetEventLinks().Single(l => l.CreatorId == creator.Id), []);
+
+        phone.Save(Event, circle.Id, new(ComikeMark.Must, null, null));
+
+        Assert.Null(store.GetComikeFavorite(Event, circle.Id)!.CreatorId);
+        Assert.Null(phone.Circle(Event, circle.Id)!.Creator);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Map_KeepsEveryDesk() => UiThread.Run(() =>
     {

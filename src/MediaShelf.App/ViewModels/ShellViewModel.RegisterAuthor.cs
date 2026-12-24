@@ -2,6 +2,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
@@ -54,7 +55,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>右の欄のボタンに出す文。押すと、選んだ作品の作者を登録して、作者のフォルダーへ入れる。</summary>
     public string RegisterAndMoveText => IsInboxPage && SelectedWork is { } row && AuthorNameOf(row) is { } name
-        ? $"「{(name.Length > 16 ? name[..16] + "…" : name)}」を登録して入れる…" : "作者を登録して入れる…";
+        ? $"「{(name.Length > 16 ? name.Cut(16) + "…" : name)}」を登録して入れる…" : "作者を登録して入れる…";
 
     /// <summary>
     /// 新着の整理: 作者を登録し、そのまま作者のフォルダーへ作品を移す。もう登録してある作者なら、窓を出さずに移す。

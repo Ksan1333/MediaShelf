@@ -429,6 +429,8 @@ public sealed partial class CatalogStore
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM collection_items WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM bookmarks WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM play_time WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
@@ -492,6 +494,7 @@ public sealed partial class CatalogStore
                 SELECT s.new_id, t.page, t.position_ms, t.updated_at FROM carry_single s JOIN work_progress t ON t.work_id = s.old_id;
             INSERT OR IGNORE INTO bookmarks (work_id, page, created_at)
                 SELECT s.new_id, t.page, t.created_at FROM carry_single s JOIN bookmarks t ON t.work_id = s.old_id;
+            DELETE FROM bookmarks WHERE work_id IN (SELECT old_id FROM carry_single); -- 引き継げなかったしおりは、元の作品に残す
             INSERT OR IGNORE INTO play_settings (work_id, variant, both_sides, updated_at)
                 SELECT s.new_id, t.variant, t.both_sides, t.updated_at FROM carry_single s JOIN play_settings t ON t.work_id = s.old_id;
             DELETE FROM carry_single;

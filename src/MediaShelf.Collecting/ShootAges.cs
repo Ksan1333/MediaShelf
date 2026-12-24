@@ -19,7 +19,7 @@ public static partial class ShootAges
             var m = Adult().Match(lines[i]);
             if (!m.Success || Visitor().IsMatch(Joined().Replace(lines[i], ""))) continue;
             var near = string.Join(' ', lines.Skip(Math.Max(0, i - 2)).Take(Math.Min(i, 2) + 1));
-            if (isRecruiting || Performer().IsMatch(near)) return lines[i].Length > 80 ? lines[i][..80] + "…" : lines[i];
+            if (isRecruiting || Performer().IsMatch(near)) return lines[i].Length > 80 ? lines[i].Cut(80) + "…" : lines[i];
         }
         return null;
     }

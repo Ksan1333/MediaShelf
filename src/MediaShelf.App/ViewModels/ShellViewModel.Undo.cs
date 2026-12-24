@@ -159,6 +159,7 @@ public sealed partial class ShellViewModel
             if (ids.Count > 0)
                 await MergeWorksAsync(ids);
             await AfterFilesReturnedAsync(viewerBefore);
+            await NoteLooseChangesAsync(files);
             return errors.FirstOrDefault(e => e is not null);
         }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids), ids,
             [.. works.SelectMany(r => r.Plan.Paths.Select(p => (r.Work.Id, Path.Combine(r.Plan.RootPath, p)))), .. files.Select(f => ("", f))]));

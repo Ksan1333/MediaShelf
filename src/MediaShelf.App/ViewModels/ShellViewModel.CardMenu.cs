@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Data;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -256,17 +257,22 @@ public sealed partial class ShellViewModel
         // 2026-11-22: ギャラリーと並べているとき、見ているファイルがこのフォルダーの中にあれば、ビューアを閉じてから変える（開いているファイルを放す）
         if (IsBesideViewer && (library is { RootId: not null } ? check.FullPath : folder.Location.Path) is { Length: > 0 } fullPath)
             CloseViewedInside(fullPath);
+        var place = Plan(name).Target;
         var error = await Task.Run(() =>
         {
             if (library is { RootId: { } rootId, Path: var path })
                 return _library.RenameFolder(rootId, path, name, roots);
             var (refused, target) = LibraryService.PlanLooseRename(folder.Location.Path, name);
-            return target is null ? refused : _library.OwnChanges.Run(() => LibraryService.RenameLoose(folder.Location.Path, target));
+            return target is null ? refused : _library.RenameDiskFolder(folder.Location.Path, target, roots);
         });
         StatusText = error ?? $"フォルダーの名前を「{name}」に変更しました";
+        if (error is null && before is not null && place is not null)
+            await MovedAsync(before, place);
+        if (library is not { RootId: not null } && roots.Any(r => r.CurrentPath is { } path && CatalogStore.IsUnder(path, folder.Location.Path)))
+            await ReloadAsync(); // 中の登録の場所が変わった
         // 2026-11-17: 中の作品（ID はそのまま。パスが変わる）とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
         if (library is { RootId: { } renamedRoot, Path: var renamedPath })
-            await MergeAsync(new WorksChange { Select = w => w.RootId == renamedRoot && MediaShelf.Data.CatalogStore.IsUnder(w.SourcePath, renamedPath), Policies = true });
+            await MergeAsync(new WorksChange { Select = w => w.RootId == renamedRoot && CatalogStore.IsUnder(w.SourcePath, renamedPath), Policies = true });
         ReloadFolder();
     }
 

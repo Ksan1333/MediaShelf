@@ -393,6 +393,28 @@ public sealed class MediaStage2Tests : IDisposable
         Assert.Null(_library.GetFolderPolicies().Own(RootId, "CG"));
     });
 
+    /// <summary>登録済みのフォルダーの中の、まだ走査していないフォルダーを対象に足したら、そこを走査して出す。</summary>
+    [Fact]
+    public void AddingATargetFolderInsideARegisteredFolder_ScansIt() => OnUi(async () =>
+    {
+        Write(@"CG\架空の一枚.jpg");
+        Write(@"写真\架空の二枚.jpg");
+        AddAndScan();
+        var shell = Shell(new Dialogs { ConfirmResult = true });
+        foreach (var media in _library.GetMediaDefinitions())
+            _library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [], null, false);
+        await shell.SaveMediaAsync(null, new MediaEditRequest("CG", "palette", MediaKind.Image, ["jpg"], [new MediaFolder(RootId, "CG")], null));
+        Scan();
+        shell.Reload();
+        Assert.Equal(["架空の一枚"], _library.ListWorks().Select(w => w.Title));
+
+        var id = shell.MediaRows.Single(r => r.Name == "CG").Media.Id;
+        await shell.SaveMediaAsync(id, new MediaEditRequest("CG", "palette", MediaKind.Image, ["jpg"], [new MediaFolder(RootId, "CG"), new MediaFolder(RootId, "写真")], null));
+
+        Assert.Equal(["架空の一枚", "架空の二枚"], Titles(shell, "CG"));
+        Assert.Contains("足したフォルダーを走査しました", shell.StatusText);
+    });
+
     // ---- 足す・消す・隠す（D7・D18） ----
 
     [Fact]

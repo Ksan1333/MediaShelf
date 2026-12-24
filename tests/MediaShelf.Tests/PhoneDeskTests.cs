@@ -446,6 +446,24 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(0, (await AskAsync(shell, "works", new JsonObject { ["place"] = "author", ["author"] = "いない架空の人" })).Json["total"]!.GetValue<int>());
     });
 
+    /// <summary>PC で鍵を開けている間に鍵付きのコレクションへ入れた作品も、スマホの作者別からはすぐに消える。</summary>
+    [Fact]
+    public void Authors_DropWorksPutIntoAnOpenedLock() => UiThread.Run(async () =>
+    {
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "40_audio", "作者^架空の鍵の人")).FullName, "架空の曲.mp3"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var id = _library.CreateCollection("架空の鍵");
+        _library.LockCollection(id, "1234");
+        Assert.True(_library.OpenLock(id, "1234"));
+        var shell = Shell();
+        async Task<int> CountAsync() => (await AskAsync(shell, "authors", new JsonObject { ["q"] = "架空の鍵の人" })).Json["total"]!.GetValue<int>();
+        Assert.Equal(1, await CountAsync());
+
+        var row = shell.RowFor(_library.ListWorks().First(w => w.SourcePath.Contains("鍵の人", StringComparison.Ordinal)));
+        Assert.Equal(1, await shell.AddWorksAsync(id, "架空の鍵", [row]));
+        Assert.Equal(0, await CountAsync());
+    });
+
     [Fact]
     public async Task TheChannel_CarriesRequestsAndPictures_AtTheSameTime()
     {

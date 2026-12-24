@@ -356,7 +356,10 @@ public sealed partial class LibraryService
             RetryWhileBusy(() => store.UpdateAssetContent(now.RootId, now.RelativePath, file.Length, file.LastWriteTimeUtc));
         }
         if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+        {
             CarryTexts(store, [new(from, to)]);
+            CarryOutside(store, volumes, [new(from, to)]);
+        }
         if (File.Exists(Path.Combine(store.DataDirectory, IndexStore.FileName)))
             _index.Value.RestampTranscript(CatalogStore.PathKey(to), file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc));
     }

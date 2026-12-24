@@ -169,6 +169,23 @@ public sealed class CollectionPageTests : IDisposable
         Assert.False(shell.IsHandCollection);
     }
 
+    /// <summary>一覧を開いている間に作品のタグが変わった（AI・走査・スマホ・ほかの窓）: カードの件数も変わる。</summary>
+    [Fact]
+    public async Task List_CountsAgain_WhenWorksChange()
+    {
+        var works = Pictures(2);
+        _library.CreateCollection("星空の作品", new CollectionRule(["星空"], [], []));
+        var shell = Shell();
+        await OpenList(shell);
+        Assert.Equal(0, shell.Collections.Single().Count);
+
+        _library.SetTagsForWorks(works, ["星空"], []);
+        await shell.RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
+        await shell.CollectionsLoading;
+
+        Assert.Equal(2, shell.Collections.Single().Count);
+    }
+
     [Fact]
     public async Task Lock_HidesWorksEverywhere_UntilThePin_AndClosesWhenAway()
     {

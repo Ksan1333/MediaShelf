@@ -76,11 +76,13 @@ public sealed class FolderArtTests : IDisposable
         encoder.Save(file);
     }
 
+    private LibraryService? _library;
+
     private ShellViewModel Shell()
     {
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
+        var library = _library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
         return new ShellViewModel(library, new Opener(_properties), _dialogs, clipboard: new Clip(_copied));
     }
 
@@ -110,6 +112,20 @@ public sealed class FolderArtTests : IDisposable
             _ = folder.Covers;
         await shell.FolderCoversLoading;
         Assert.Equal((3, 1, 0), (folders["絵の束"].Covers!.Count, folders["奥"].Covers!.Count, folders["空"].Covers!.Count));
+    });
+
+    /// <summary>鍵をかけたコレクションのファイルの絵は、フォルダーのカードにも出さない。</summary>
+    [Fact]
+    public void Folder_LeavesOutLockedPictures() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        var id = _library!.CreateCollection("架空の書類");
+        Assert.Equal(1, _library.AddFilesToCollection(id, [_temp.Combine("棚", "奥", "中", "a.png")]));
+        _library.LockCollection(id, "1234");
+        var folder = shell.Items.OfType<FolderItem>().First(f => f.Title == "奥");
+        _ = folder.Covers;
+        await shell.FolderCoversLoading;
+        Assert.Empty(folder.Covers!);
     });
 
     /// <summary>絵が届いた分だけ見せ、届いていなければただのフォルダー。</summary>

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
 using MediaShelf.Creating;
 
 namespace MediaShelf.App.Create;
@@ -262,7 +263,7 @@ public partial class ResultDetail : UserControl
     }
 
     private static RerunItem[] Labels(IEnumerable<ResultItem> images) =>
-        [.. images.Select(i => new RerunItem(i.Image!.Id, i.Prompt.Length > 40 ? i.Prompt[..40] + "…" : i.Prompt))];
+        [.. images.Select(i => new RerunItem(i.Image!.Id, i.Prompt.Length > 40 ? i.Prompt.Cut(40) + "…" : i.Prompt))];
 
     private static string Queued(RerunResult r) =>
         $"{r.Queued:N0} 件を予約に入れました" + (r.Paused ? "（予約は一時停止しています）" : "") + (r.Failed.Length > 0 ? $"。入れられなかったもの {r.Failed.Length:N0} 件: {r.Failed[0]}" : "");

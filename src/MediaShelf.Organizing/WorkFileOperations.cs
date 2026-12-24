@@ -230,9 +230,9 @@ public static class WorkFileOperations
             try
             {
                 if (Directory.Exists(full))
-                    Directory.Delete(full, recursive: true);
+                    FileMarks.DeleteFolder(full);
                 else if (File.Exists(full))
-                    File.Delete(full);
+                    FileMarks.DeleteFile(full);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

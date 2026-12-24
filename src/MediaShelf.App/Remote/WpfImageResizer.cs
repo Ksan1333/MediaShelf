@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using MediaShelf.App.Services;
 using MediaShelf.Remote.Media;
 
 namespace MediaShelf.App.Remote;
@@ -34,21 +35,13 @@ internal sealed class WpfImageResizer : IImageResizer
                 frame = decoder.Frames[0];
             }
             BitmapSource image = frame;
-            var orientation = Orientation(frame);
-            var (w, h) = orientation is >= 5 and <= 8 ? (image.PixelHeight, image.PixelWidth) : (image.PixelWidth, image.PixelHeight);
+            var orientation = PhotoUpright.Of(frame);
+            var (w, h) = PhotoUpright.IsSideways(orientation) ? (image.PixelHeight, image.PixelWidth) : (image.PixelWidth, image.PixelHeight);
             var scale = maxPx > 0 && Math.Max(w, h) > maxPx ? (double)maxPx / Math.Max(w, h) : 1.0;
 
             var transforms = new TransformGroup();
-            switch (orientation)
-            {
-                case 2: transforms.Children.Add(new ScaleTransform(-1, 1)); break;
-                case 3: transforms.Children.Add(new RotateTransform(180)); break;
-                case 4: transforms.Children.Add(new ScaleTransform(1, -1)); break;
-                case 5: transforms.Children.Add(new RotateTransform(90)); transforms.Children.Add(new ScaleTransform(-1, 1)); break;
-                case 6: transforms.Children.Add(new RotateTransform(90)); break;
-                case 7: transforms.Children.Add(new RotateTransform(270)); transforms.Children.Add(new ScaleTransform(-1, 1)); break;
-                case 8: transforms.Children.Add(new RotateTransform(270)); break;
-            }
+            foreach (var turn in PhotoUpright.Turns(orientation))
+                transforms.Children.Add(turn);
             if (scale < 1.0)
                 transforms.Children.Add(new ScaleTransform(scale, scale));
             if (transforms.Children.Count > 0)
@@ -74,30 +67,6 @@ internal sealed class WpfImageResizer : IImageResizer
         {
             return false;
         }
-    }
-
-    /// <summary>EXIF の向き（1〜8。なければ 1）。</summary>
-    private static int Orientation(BitmapFrame frame)
-    {
-        try
-        {
-            if (frame.Metadata is BitmapMetadata meta)
-            {
-                foreach (var query in new[] { "/app1/ifd/{ushort=274}", "/ifd/{ushort=274}" })
-                {
-                    if (meta.ContainsQuery(query) && meta.GetQuery(query) is { } v)
-                    {
-                        var o = Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture);
-                        return o is >= 1 and <= 8 ? o : 1;
-                    }
-                }
-            }
-        }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or FormatException
-            or InvalidCastException or System.Runtime.InteropServices.COMException)
-        {
-        }
-        return 1;
     }
 
     /// <summary>Bgra32 の画像を白の上に置いて、透明のない Bgr24 の画像にする（画面の部品を使わないので、どのスレッドでも動く）。</summary>

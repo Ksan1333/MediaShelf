@@ -573,7 +573,7 @@ public sealed partial class ShellViewModel : ObservableObject
         : IsInboxPage && !IsNarrowed
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
-                : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"
+                : "新着の整理は空です。登録したフォルダーのすぐ下の「@tmp」フォルダーに入れた作品が、ここに並びます（フォルダー画面で右クリックし「扱い › 新着の整理」を選んだフォルダーの作品も並びます）。"
             : IsAuthorView && !HasActiveFilter && string.IsNullOrWhiteSpace(SearchText) ? NoAuthorWorksText
             : IsFanMedia && CurrentMedia!.Folders.Count == 0
                 ? "ファンサイトのフォルダーがまだ選ばれていません。背景を右クリックして「このメディアの設定…」を開き、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"

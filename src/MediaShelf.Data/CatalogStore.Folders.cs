@@ -77,6 +77,47 @@ public sealed partial class CatalogStore
         command.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// relativePath のフォルダーが入っている、フォルダーの作品（そのフォルダー自身が作品のときも）。なければ null。
+    /// 作品の中にさらに作品があれば（前の走査の残り）、外側のもの。
+    /// </summary>
+    public string? FolderWorkAround(string rootId, string relativePath)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT source_path FROM works WHERE root_id = $root AND path_key = $key AND unit = 'folder' AND availability <> 'missing';");
+        command.Parameters.AddWithValue("$root", rootId);
+        var key = command.Parameters.Add("$key", SqliteType.Text);
+        for (var end = relativePath.IndexOf('\\'); ; end = relativePath.IndexOf('\\', end + 1))
+        {
+            key.Value = PathKey(end < 0 ? relativePath : relativePath[..end]);
+            if (command.ExecuteScalar() is string found)
+                return found;
+            if (end < 0)
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// フォルダーに「このフォルダーで 1 作品」を付ける（ほかの設定は変えない）。今の作品の分け方を保つためのものなので、
+    /// 走査し直す印（GetRootsScannedBeforeFormatChange）は付けない。
+    /// </summary>
+    public void KeepAsOneWork(string rootId, string relativePath)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO folder_settings (root_id, relative_path, path_key, grouping, updated_at)
+            VALUES ($root, $path, $key, $grouping, COALESCE((SELECT last_scan_at FROM library_roots WHERE id = $root), $now))
+            ON CONFLICT (root_id, path_key) DO UPDATE SET grouping = excluded.grouping;
+            """);
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$path", relativePath);
+        command.Parameters.AddWithValue("$key", PathKey(relativePath));
+        command.Parameters.AddWithValue("$grouping", FolderGrouping.Whole.ToText());
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     // ---- フォルダーの形式（v0.44.0） ----
 
     /// <summary>自分で作った形式（作った順）。用意した形式（FolderFormats.BuiltIn）は含まない。</summary>

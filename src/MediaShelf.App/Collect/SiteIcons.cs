@@ -67,6 +67,7 @@ public sealed class SiteIcons(string folder)
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache; // 同じ場所に取り直したら、新しいほうを出す
             image.DecodePixelWidth = 36; // 18px の表示で、高DPIでもぼやけない大きさ
             image.UriSource = new Uri(path);
             image.EndInit();

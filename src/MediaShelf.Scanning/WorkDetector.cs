@@ -41,6 +41,10 @@ public static partial class WorkDetector
     /// 音声の ZIP の名前が「RJ01234567」のように番号だけのときは、中の一番上のフォルダー（作品名）を題名にする。
     /// 番号は名前の読み取り（P11）で外部 ID として残る。
     /// </summary>
+    /// <summary>番号だけの名前（RJ01234567.zip など）の書庫。音声なら、中の作品のフォルダーの名前を題名にしている（ZipTitle）。</summary>
+    public static bool IsBareIdArchive(string path) =>
+        FileClassifier.Classify(path) == FileCategory.Archive && BareIdPattern().IsMatch(Path.GetFileNameWithoutExtension(path));
+
     private static string? ZipTitle(ScannedFile file, MediaKind kind) =>
         kind == MediaKind.Audio && file.Zip?.RootFolder is { Length: > 0 } inner
         && BareIdPattern().IsMatch(Path.GetFileNameWithoutExtension(file.Name))
@@ -208,8 +212,7 @@ public static partial class WorkDetector
             {
                 files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
                 var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
-                // このフォルダーで 1 作品にするのは音声の作品だけなので、絵のほうが多くても音声にする
-                var kind = grouping.Depth == FolderGrouping.Self && files.Any(f => f.Category == FileCategory.Audio) ? MediaKind.Audio : GroupedKind(files);
+                var kind = grouping.Depth == FolderGrouping.Self ? WholeKind(dir, files) : GroupedKind(files);
                 output.Add(new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name,
                     grouping.Depth == FolderGrouping.Leaf ? GroupedLeafReason : GroupedFolderReason, false, assets));
             }
@@ -225,6 +228,23 @@ public static partial class WorkDetector
     }
 
     /// <summary>巻を 1 つずつの zip で入れた作品のフォルダーの判定理由（ADR 0024）。</summary>
+    /// <summary>
+    /// 「このフォルダーで 1 作品」の種類。音声の作品と、名前を変えた・移した作品のフォルダーに付くので、ふつうの判定（TryFolderWork）と同じ順に見る。
+    /// 音声の作品は、絵のほうが多くても音声にする。
+    /// </summary>
+    private static MediaKind WholeKind(ScannedDirectory dir, IReadOnlyList<ScannedFile> files)
+    {
+        var inner = dir;
+        while (inner.Directories.Count == 1 && inner.Files.All(IsWrapperNoise))
+            inner = inner.Directories[0];
+        if (inner.Files.Any(f => f.Category == FileCategory.Executable))
+            return MediaKind.Game;
+        var (audio, video) = (files.Count(f => f.Category == FileCategory.Audio), files.Count(f => f.Category == FileCategory.Video));
+        if (video > 0 && video >= audio && dir.Files.Any(f => IsBrowserPage(f.Name)))
+            return MediaKind.Video;
+        return audio > 0 ? MediaKind.Audio : video > 0 ? MediaKind.Video : GroupedKind(files);
+    }
+
     public const string VolumeFolderReason = "巻を 1 つずつ入れたフォルダー";
 
     /// <summary>目印（<see cref="VolumeFolder.MarkerName"/>）のあるフォルダーで、すぐ下に巻の書庫があれば、フォルダーで 1 作品（漫画）。</summary>

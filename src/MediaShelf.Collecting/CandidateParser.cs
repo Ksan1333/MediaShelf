@@ -206,5 +206,5 @@ public static class CandidateParser
         }
     }
 
-    static string Shorten(string s) => s.Length <= 80 ? s : s[..80] + "…";
+    static string Shorten(string s) => s.Length <= 80 ? s : s.Cut(80) + "…";
 }

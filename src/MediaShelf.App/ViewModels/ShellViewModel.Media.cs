@@ -252,6 +252,7 @@ public partial class ShellViewModel
             return;
         var before = ScanFormats.From(_media);
         await Task.Run(() => _library.DeleteMediaDefinition(media.Id));
+        MoveMediaPlaces(media.Id, null);
         if (_mediaViews.Remove(media.Id))
             SaveSettings(); // v0.64.0: このメディアに覚えた表示も消す
         ReloadMedia();
@@ -373,7 +374,7 @@ public partial class ShellViewModel
             }
         }
         var before = id is null ? [] : _media.FirstOrDefault(m => m.Id == id)?.Folders.Select(f => f.RootId).ToList() ?? [];
-        var saved = await SaveMediaCoreAsync(id, request);
+        var saved = await SaveMediaCoreAsync(id, request, [.. newRoots.Select(r => r.Root!.Id)]);
         if (!saved)
         {
             // やめたら、作品のない新しい登録（まとめ直していないもの）は外す
@@ -393,7 +394,7 @@ public partial class ShellViewModel
         return true;
     }
 
-    private async Task<bool> SaveMediaCoreAsync(string? id, MediaEditRequest request)
+    private async Task<bool> SaveMediaCoreAsync(string? id, MediaEditRequest request, IReadOnlyCollection<string> newRoots)
     {
         var old = id is null ? null : _media.FirstOrDefault(m => m.Id == id);
         if ((id is not null && old is null) || ValidateMediaEdit(request, id) is not null)
@@ -407,6 +408,9 @@ public partial class ShellViewModel
         var excludedBefore = old?.ExcludedFolders ?? [];
         var newlyExcluded = excluded.Except(excludedBefore).ToList();
         var noLongerExcluded = excludedBefore.Except(excluded).Where(e => folders.Any(e.IsInside)).ToList();
+        // 足した対象フォルダーのうち、登録済みのフォルダーの中で、まだどのメディアでも走査していない所（新しい登録は、呼び出し側が走査する）
+        var unread = old?.Hidden == true || HasNoScanScope ? [] : folders.Except(old?.Folders ?? [])
+            .Where(f => !newRoots.Contains(f.RootId) && !_media.Any(m => !m.Hidden && m.Folders.Any(f.IsInside) && !m.ExcludedFolders.Any(f.IsInside))).ToList();
         var openAs = old is { IsBuiltin: true } ? old.OpenAs : request.OpenAs;
         var grouping = request.Folders is null && request.Extensions is null ? old?.Grouping
             : request.Grouping is { IsAuto: true } ? null : request.Grouping;
@@ -540,17 +544,18 @@ public partial class ShellViewModel
         {
             StatusText = _scanFinished ? $"{message}。作品にする形式（rar・epub など）が変わったので走査して反映しました" : $"{message}。{StatusText}";
         }
-        else if (noLongerExcluded.Count > 0)
-        {
-            // 除外をやめたフォルダーだけを走査して戻す
-            StatusText = message;
-            StatusText = await ScanAsync(FoldersByRoot(noLongerExcluded)) ? $"{message}。除外をやめたフォルダーを走査しました" : $"{message}。{StatusText}";
-        }
         else if (mergeTurnedOn && folders.Count > 0)
         {
             StatusText = message;
             await ScanAsync();
             StatusText = $"{message}。{StatusText}";
+        }
+        else if (noLongerExcluded.Count > 0 || unread.Count > 0)
+        {
+            // 除外をやめたフォルダーと、足したフォルダーだけを走査する
+            StatusText = message;
+            StatusText = await ScanAsync(FoldersByRoot(noLongerExcluded.Concat(unread)))
+                ? $"{message}。{(unread.Count > 0 ? "足した" : "除外をやめた")}フォルダーを走査しました" : $"{message}。{StatusText}";
         }
         else
         {

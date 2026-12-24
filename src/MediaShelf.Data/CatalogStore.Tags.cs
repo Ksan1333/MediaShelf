@@ -266,6 +266,7 @@ public sealed partial class CatalogStore
         var name = TagNames.Clean(newName);
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
+        RenameTagInRules(connection, transaction, TagNameOf(connection, transaction, tagId), name);
         using (var unalias = Command(connection, transaction, "DELETE FROM tag_aliases WHERE alias_key = $key AND tag_id = $id;"))
         {
             unalias.Parameters.AddWithValue("$key", TagNames.Key(name));
@@ -300,6 +301,7 @@ public sealed partial class CatalogStore
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var now = Utc(DateTime.UtcNow);
+        RenameTagInRules(connection, transaction, TagNameOf(connection, transaction, sourceId), TagNameOf(connection, transaction, targetId));
         foreach (var sql in new[]
         {
             "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) SELECT work_id, $target, added_at FROM work_tags WHERE tag_id = $source;",
