@@ -271,8 +271,7 @@ public sealed partial class ShellViewModel
         string Said(OpenResult result) => result == OpenResult.Opened ? $"「{title}」を開きました" : $"「{title}」を開けませんでした";
         if (folder is { Location.IsDisk: true })
         {
-            var disk = folder.Location.Path;
-            OpenInBackground(() => _opener.Open(disk), Said); // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
+            OpenPathInExplorer(folder.Location.Path, title);
             return;
         }
         if (folder?.Location.RootId is not { } rootId)
@@ -286,4 +285,8 @@ public sealed partial class ShellViewModel
         var path = Path.Combine(rootPath, folder.Location.Path);
         OpenInBackground(() => _opener.Open(path), Said);
     }
+
+    /// <summary>PC のフォルダーをエクスプローラーで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）。</summary>
+    internal void OpenPathInExplorer(string path, string title) =>
+        OpenInBackground(() => _opener.Open(path), result => result == OpenResult.Opened ? $"「{title}」を開きました" : $"「{title}」を開けませんでした");
 }

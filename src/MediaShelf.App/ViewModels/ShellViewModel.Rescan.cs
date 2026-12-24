@@ -342,28 +342,23 @@ public sealed partial class ShellViewModel
         await RescanInboxAsync();
     }
 
-    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。</summary>
+    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。2: 版のフォルダーを持つ音声作品も（2026-12-25）。</summary>
     private int _postRulesVersion;
 
-    public const int CurrentPostRulesVersion = 1;
+    public const int CurrentPostRulesVersion = 2;
 
     /// <summary>
-    /// 起動したとき: 1 枚ずつの作品になっている pixiv の作品があれば、そのフォルダーだけを一度走査し直して 1 作品にする。
-    /// つながっていないルートの分は、次の起動に持ち越す。
+    /// 起動したとき: 1 枚ずつの作品になっている pixiv の作品と、版のフォルダー（SEあり・なしなど）ごとに分かれている音声作品があれば、
+    /// そのフォルダーだけを一度走査し直して 1 作品にする。つながっていないルートの分は、次の起動に持ち越す。
     /// </summary>
-    public async Task GroupPixivPostsOnceAsync()
+    public async Task GroupSplitWorksOnceAsync()
     {
         if (_postRulesVersion >= CurrentPostRulesVersion || IsScanning || IsDetachedWindow)
             return;
         var works = _allWorks;
         var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
-        var folders = await Task.Run(() => works
-            .Where(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Image && w.Availability == Availability.Online && w.SourcePath.Contains("_p", StringComparison.Ordinal))
-            .Select(w => (w.RootId, Folder: Path.GetDirectoryName(w.SourcePath) ?? "", Saved: FolderFormats.PixivSaved(Path.GetFileNameWithoutExtension(w.SourcePath))))
-            .Where(x => x.Saved is not null)
-            .GroupBy(x => (x.RootId, x.Folder, x.Saved!.Value.Key))
-            .Where(g => g.Skip(1).Any())
-            .Select(g => (g.Key.RootId, g.Key.Folder)).Distinct()
+        var since = _postRulesVersion;
+        var folders = await Task.Run(() => (since < 1 ? SplitPixivPosts(works) : []).Concat(SplitAudioWorks(works)).Distinct()
             .GroupBy(x => x.RootId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(x => x.Folder)], StringComparer.Ordinal));
         var ready = folders.Where(f => online.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
@@ -371,13 +366,31 @@ public sealed partial class ShellViewModel
         {
             if (!await ScanAsync(ready))
                 return; // 次の起動で続ける
-            StatusText = "pixiv の何枚かの作品を、1 つの作品にまとめました。" + StatusText;
+            StatusText = "分かれていた作品を、1 つの作品にまとめました。" + StatusText;
         }
         if (ready.Count < folders.Count)
             return;
         _postRulesVersion = CurrentPostRulesVersion;
         SaveSettings();
     }
+
+    /// <summary>1 枚ずつの作品になっている pixiv の作品のフォルダー。</summary>
+    private static IEnumerable<(string RootId, string Folder)> SplitPixivPosts(IReadOnlyList<WorkSummary> works) =>
+        works.Where(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Image && w.Availability == Availability.Online && w.SourcePath.Contains("_p", StringComparison.Ordinal))
+            .Select(w => (w.RootId, Folder: Path.GetDirectoryName(w.SourcePath) ?? "", Saved: FolderFormats.PixivSaved(Path.GetFileNameWithoutExtension(w.SourcePath))))
+            .Where(x => x.Saved is not null)
+            .GroupBy(x => (x.RootId, x.Folder, x.Saved!.Value.Key))
+            .Where(g => g.Skip(1).Any())
+            .Select(g => (g.Key.RootId, g.Key.Folder));
+
+    /// <summary>版のフォルダーが 2 つ以上、別々の作品（1 曲ずつか、版ごと）になっているフォルダー。音楽フォルダーの曲は、1 曲ずつのまま。</summary>
+    private static IEnumerable<(string RootId, string Folder)> SplitAudioWorks(IReadOnlyList<WorkSummary> works) =>
+        works.Where(w => w.Kind == MediaKind.Audio && w.Availability == Availability.Online && w.Reason != MediaShelf.Scanning.WorkDetector.MusicTrackReason)
+            .Select(w => (w.RootId, Version: w.Unit == WorkUnit.File ? Path.GetDirectoryName(w.SourcePath) ?? "" : w.SourcePath)).Distinct()
+            .Where(x => MediaShelf.Scanning.WorkDetector.IsVersionFolder(Path.GetFileName(x.Version)))
+            .GroupBy(x => (x.RootId, Folder: Path.GetDirectoryName(x.Version) ?? ""))
+            .Where(g => g.Key.Folder.Length > 0 && g.Skip(1).Any())
+            .Select(g => (g.Key.RootId, g.Key.Folder));
 
     private static bool IsGroupedInboxFolder(WorkSummary work) => work.Unit == WorkUnit.Folder
         && work.Reason is MediaShelf.Scanning.WorkDetector.GroupedFolderReason or MediaShelf.Scanning.WorkDetector.GroupedLeafReason

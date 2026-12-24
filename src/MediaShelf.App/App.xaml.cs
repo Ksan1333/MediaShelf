@@ -259,7 +259,7 @@ public partial class App : Application
                 shell.StatusText = imported;
             // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
             await shell.ResumePendingRescansAsync();
-            await shell.GroupPixivPostsOnceAsync(); // 2026-12-20: 1 枚ずつの作品になっている pixiv の作品をまとめる
+            await shell.GroupSplitWorksOnceAsync(); // 2026-12-20: 1 枚ずつの pixiv の作品と、版ごとに分かれた音声作品（2026-12-25）をまとめる
             await shell.SplitGroupedInboxFoldersAsync(); // 2026-12-15: @tmp の作者のフォルダーが丸ごと 1 作品になっているものを、中身ごとの作品にする
             // 2026-11-22: 重複のごみ箱で移したのに、DB が使用中だった・途中で落ちたために DB に残ったファイルを、ライブラリから外す
             await shell.ReconcileRecycledDuplicatesAsync();

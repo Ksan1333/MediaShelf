@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
@@ -160,7 +162,7 @@ public static partial class WorkDetector
         }
         var canBeWork = !isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name);
         if (canBeWork && (TryFolderWork(dir, context.Formats)
-            ?? (templates is null ? TryAuthorAudioWork(dir) : TryPostFolder(dir, templates))) is { } work)
+            ?? (templates is null ? TryAuthorAudioWork(dir) ?? TryVersionedAudioWork(dir) : TryPostFolder(dir, templates))) is { } work)
         {
             output.Add(work);
             return;
@@ -572,6 +574,46 @@ public static partial class WorkDetector
             AuthorFolders.IsDlsiteFolder(parent) ? DlsiteAudioWorkReason : AuthorAudioWorkReason, false, assets);
     }
 
+    public const string VersionedAudioWorkReason = "版のフォルダー（SEあり・なし、mp3・wav など）を持つ音声作品";
+
+    /// <summary>
+    /// 「作品\01_SEあり\…」「作品\03_SEなし\…」のように、同じ曲の版のフォルダーが 2 つ以上並ぶフォルダーは、全体で 1 作品（音声）。
+    /// 版のフォルダーは「01_」で始まると分類用のフォルダーと同じ名前になり、中の曲・絵が 1 つずつの作品に分かれていた（2026-12-25 ユーザー指摘）。
+    /// 別々の作品が並ぶ棚をまとめないよう、フォルダーの名前が版を表すことと、曲がそろっていることの両方を見る。
+    /// </summary>
+    private static WorkCandidate? TryVersionedAudioWork(ScannedDirectory dir)
+    {
+        var versions = dir.Directories.Where(d => IsVersionFolder(d.Name))
+            .Select(d => d.Files.Where(f => f.Category == FileCategory.Audio)
+                .Select(f => Path.GetFileNameWithoutExtension(f.Name).Normalize(NormalizationForm.FormKC)).ToHashSet(StringComparer.OrdinalIgnoreCase))
+            .Where(tracks => tracks.Count >= 2).ToList();
+        if (!versions.Where((a, i) => versions.Skip(i + 1).Any(b => HaveSameTracks(a, b))).Any())
+            return null;
+        if (CountRecursive(dir, FileCategory.Executable, int.MaxValue) > 0
+            || CountRecursive(dir, FileCategory.Video, int.MaxValue) > CountRecursive(dir, FileCategory.Audio, int.MaxValue))
+            return null;
+        var files = new List<ScannedFile>();
+        CollectFiles(dir, files);
+        files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
+        var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, MediaKind.Audio, dir.Name, VersionedAudioWorkReason, false, assets);
+    }
+
+    /// <summary>版を表す名前のフォルダーか（「01_SEあり(推奨)」「03_SEなし」「WAV」）。</summary>
+    public static bool IsVersionFolder(string name) => VersionFolderPattern().IsMatch(name.Normalize(NormalizationForm.FormKC));
+
+    /// <summary>半分以上の曲が同じ名前か、曲の番号が全部そろっている（「1 おわり SEあり」と「1 おわり(SEなし)」）。</summary>
+    private static bool HaveSameTracks(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count(b.Contains) * 2 >= Math.Min(a.Count, b.Count))
+            return true;
+        var (left, right) = (Numbers(a), Numbers(b));
+        return left.Count == a.Count && right.Count == b.Count && left.SetEquals(right);
+
+        static HashSet<int> Numbers(HashSet<string> tracks) =>
+            [.. tracks.Select(t => TrackNumberPattern().Match(t)).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture))];
+    }
+
     public const string MusicTrackReason = "音楽フォルダーの曲";
 
     private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates,
@@ -710,6 +752,14 @@ public static partial class WorkDetector
 
     [GeneratedRegex(@"^(?:mp3|wav|flac|ogg|m4a|aac|opus|wma)", RegexOptions.IgnoreCase)]
     private static partial Regex FormatFolderPattern();
+
+    /// <summary>版を表すフォルダーの名前（SEあり・効果音なし・BGM 有り・mp3・WAV版 など）。</summary>
+    [GeneratedRegex(@"(?:SE|効果音|BGM|環境音|ノイズ|射精音)\s*\(?\s*(?:あり|アリ|なし|ナシ|有|無|抜|入)|(?<![A-Za-z])(?:mp3|wav|flac|ogg|m4a|aac|opus)(?![A-Za-z])", RegexOptions.IgnoreCase)]
+    private static partial Regex VersionFolderPattern();
+
+    /// <summary>曲の名前の始めの番号（「01 はじまり」「トラック1」）。</summary>
+    [GeneratedRegex(@"^\D{0,6}?([0-9]{1,3})(?![0-9])")]
+    private static partial Regex TrackNumberPattern();
 
     [GeneratedRegex(@"^(?:cover|jacket|folder|表紙|ジャケット)", RegexOptions.IgnoreCase)]
     private static partial Regex CoverPattern();

@@ -33,6 +33,9 @@ public sealed partial class ShellViewModel
                     if ((IsLoose(row.Work) ? row.Work.SourcePath : _library.FullPathOf(row.Work, _roots)) is { Length: > 0 } path)
                         paths.Add(path);
                     break;
+                case GroupCard { IsTreeFolder: true } or GroupCard { IsAlbum: true }: // エクスプローラーと同じく、フォルダーそのもの
+                    paths.AddRange(TreeFolderPaths([(GroupCard)item]));
+                    break;
                 case GroupCard:
                     foreach (var work in WorksInSelectedGroups())
                         if (_library.FullPathOf(work.Work, _roots) is { Length: > 0 } inside)
@@ -89,7 +92,7 @@ public sealed partial class ShellViewModel
     private Task PasteFromClipboardAsync() => PasteIntoAsync(null);
 
     /// <summary>クリップボードのファイル・フォルダーを入れる。into があればそのフォルダーへ（フォルダーの右クリックの「貼り付け」。2026-11-24）。</summary>
-    private async Task PasteIntoAsync(string? into)
+    internal async Task PasteIntoAsync(string? into)
     {
         if (FileClipboard.GetFiles() is not { } content)
         {

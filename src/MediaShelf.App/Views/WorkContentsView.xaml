@@ -303,9 +303,14 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="エクスプローラーで表示" CommandParameter="explorer" Command="{Binding FileActionCommand}" />
-                <MenuItem Header="パスをコピー" views:KeyTip.Id="file.copy-path" CommandParameter="copy-path" Command="{Binding FileActionCommand}">
+                <MenuItem Header="コピー" views:KeyTip.Id="file.copy" CommandParameter="copy" Command="{Binding FileActionCommand}" Visibility="{Binding CanCopySelected, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="パスをコピー" views:KeyTip.Id="file.copy-path" CommandParameter="copy-path" Command="{Binding FileActionCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator Visibility="{Binding CanChangeSelected, Converter={StaticResource BoolToVisibility}}" />

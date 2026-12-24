@@ -91,7 +91,7 @@ public sealed partial class ShellViewModel
 
     public string CardPinText => PlaceOf(_menuCard) is { } place ? PinTextOf(place) : IsPinned(MenuFolderPath) ? UnpinText : PinText;
 
-    private bool IsPinned(string? path) => path is not null && _pinned.Any(p => SamePath(p.Path, path));
+    internal bool IsPinned(string? path) => path is not null && _pinned.Any(p => SamePath(p.Path, path));
 
     private async Task TogglePinAsync(string path)
     {

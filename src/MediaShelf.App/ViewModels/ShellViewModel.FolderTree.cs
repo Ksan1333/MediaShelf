@@ -346,11 +346,18 @@ public sealed partial class ShellViewModel
         return [.. Works.Where(w => picked.Contains(w) || keys.Any(k => IsInTreeFolder(w.GroupLabel, k)))];
     }
 
+    /// <summary>フォルダーの階層のカード・曲をまとめたカードの、ディスクの上のフォルダー（つながっていないドライブのものは除く）。</summary>
+    private List<string> TreeFolderPaths(IEnumerable<GroupCard> cards) =>
+        [.. cards.Select(FolderKeyOf).OfType<string>()
+            .SelectMany(key => key.IndexOf(TreeRootMark) is >= 0 and var mark ? FolderIn(key[..mark], key[(mark + 1)..]) : [])];
+
+    private static string? FolderKeyOf(GroupCard card) => card.FolderKey ?? (card.IsAlbum ? AudioAlbum.Of(card.Rows[0].Work)?.Key : null);
+
     /// <summary>フォルダーの階層のカードの右クリック「エクスプローラーで開く」。</summary>
     [RelayCommand]
     private void RevealTreeFolder(GroupCard? card)
     {
-        if ((card?.FolderKey ?? (card is { IsAlbum: true } ? AudioAlbum.Of(card.Rows[0].Work)?.Key : null)) is not { } key || key.IndexOf(TreeRootMark) is not (var mark and >= 0))
+        if (card is null || FolderKeyOf(card) is not { } key || key.IndexOf(TreeRootMark) is not (var mark and >= 0))
             return;
         var rootId = key[..mark];
         var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);

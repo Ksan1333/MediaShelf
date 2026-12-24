@@ -137,7 +137,7 @@ public sealed partial class WorkContentsViewModel
         foreach (var name in new[]
         {
             nameof(Selected), nameof(SelectionText), nameof(IsOneSelected), nameof(CanPlaySelected), nameof(PlaySelectedText), nameof(CanShowSelected), nameof(CanShowSelectedBeside),
-            nameof(ShowBesideText), nameof(CanSeeWords), nameof(CanTranscribeSelected), nameof(TranscribeText), nameof(TranscribeEnglishText), nameof(CanChangeSelected), nameof(DeleteText),
+            nameof(ShowBesideText), nameof(CanCopySelected), nameof(CanSeeWords), nameof(CanTranscribeSelected), nameof(TranscribeText), nameof(TranscribeEnglishText), nameof(CanChangeSelected), nameof(DeleteText),
             nameof(CanRenameSelected), nameof(CanMakeSelectedDefault),
         })
             OnPropertyChanged(name);
@@ -170,6 +170,9 @@ public sealed partial class WorkContentsViewModel
     /// <summary>名前の変更・ごみ箱へ: ZIP の中のもの・保管フォルダーの作品は変えない。</summary>
     public bool CanChangeSelected => !Work.Work.IsKept && Selected.Count > 0 && Selected.All(n => PathOf(n) is not null);
 
+    /// <summary>コピー: ZIP の中のものは、ファイルとしては置けない。</summary>
+    public bool CanCopySelected => Selected.Any(n => PathOf(n) is not null);
+
     public bool CanRenameSelected => CanChangeSelected && One is { IsFolder: false };
 
     public string DeleteText => Selected.Count > 1 ? $"削除（ごみ箱へ、{Selected.Count:N0} 件）" : "削除（ごみ箱へ）";
@@ -191,7 +194,7 @@ public sealed partial class WorkContentsViewModel
 
     // ---- 右クリックの操作 ----
 
-    /// <summary>ファイルの操作（"delete"・"rename"・"reveal"・"explorer"・"copy-path"）をしてほしい。</summary>
+    /// <summary>ファイルの操作（"delete"・"rename"・"reveal"・"explorer"・"copy"・"copy-path"）をしてほしい。</summary>
     public event Action<string, IReadOnlyList<ContentNode>>? FileActionRequested;
 
     [RelayCommand]

@@ -108,11 +108,41 @@ public sealed class RescanTests : IDisposable
         var shell = Shell();
         var last = _library.GetRoots().Single().Root.LastScanAt;
 
-        await shell.GroupPixivPostsOnceAsync();
+        await shell.GroupSplitWorksOnceAsync();
 
         Assert.Equal(WorkUnit.Group, _library.ListWorks().Single(w => w.SourcePath.StartsWith("4_picture", StringComparison.Ordinal)).Unit);
-        Assert.StartsWith("pixiv の何枚かの作品を、1 つの作品にまとめました。", shell.StatusText);
+        Assert.StartsWith("分かれていた作品を、1 つの作品にまとめました。", shell.StatusText);
         Assert.Equal(last, _library.GetRoots().Single().Root.LastScanAt); // ルート全体は走査しない
+        Assert.Equal(ShellViewModel.CurrentPostRulesVersion, Settings.Load().PostRulesVersion);
+    }
+
+    /// <summary>版のフォルダーごとに 1 曲ずつの作品になっていた音声作品は、起動のときに一度だけまとめる。付けていたタグは残す（2026-12-25）。</summary>
+    [Fact]
+    public async Task AudioVersions_SplitIntoTracksBefore_AreGroupedOnce_AndKeepTheirTags()
+    {
+        Settings.Save(new ViewSettings(PostRulesVersion: 1));
+        string[] files = [@"01_SEあり\０　はじまり.wav", @"01_SEあり\１　おわり SEあり.wav", @"02_SEなし\０　はじまり.wav", @"02_SEなし\１　おわり.wav", @"05_イラスト\１.png"];
+        foreach (var file in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_rootPath, "6_voice", "架空の作品", file))!);
+            File.WriteAllBytes(Path.Combine(_rootPath, "6_voice", "架空の作品", file), [1, 2, 3]);
+        }
+        var store = new CatalogStore(new CatalogDatabase(_temp.Combine("data", "library.db")));
+        store.ApplyScan(RootId, [.. files.Select(f =>
+        {
+            var path = @"6_voice\架空の作品\" + f;
+            var isImage = f.EndsWith(".png", StringComparison.Ordinal);
+            return new WorkCandidate(path, WorkUnit.File, isImage ? MediaKind.Image : MediaKind.Audio, Path.GetFileNameWithoutExtension(f), "前の判定", false,
+                [new CandidateAsset(path, 3, DateTime.UtcNow, isImage ? AssetRole.Image : AssetRole.AudioTrack, 0)]);
+        })], [], DateTime.UtcNow, scope: ["6_voice"]);
+        var track = _library.ListWorks().First(w => w.SourcePath.EndsWith("はじまり.wav", StringComparison.Ordinal));
+        _library.SetFavorite([track], true);
+        var shell = Shell();
+
+        await shell.GroupSplitWorksOnceAsync();
+
+        var work = Assert.Single(_library.ListWorks(), w => w.SourcePath.StartsWith("6_voice", StringComparison.Ordinal) && w.Availability == Availability.Online);
+        Assert.Equal((WorkUnit.Folder, MediaKind.Audio, "架空の作品", true), (work.Unit, work.Kind, work.Title, work.IsFavorite));
         Assert.Equal(ShellViewModel.CurrentPostRulesVersion, Settings.Load().PostRulesVersion);
     }
 

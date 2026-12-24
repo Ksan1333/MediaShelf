@@ -231,6 +231,9 @@ public partial class WorkContentsView : UserControl
             case (ModifierKeys.Control, Key.A):
                 contents.PickAll();
                 return true;
+            case (ModifierKeys.Control, Key.C) when !isRepeat && contents.CanCopySelected:
+                contents.FileActionCommand.Execute("copy");
+                return true;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.C) when !isRepeat:
                 contents.FileActionCommand.Execute("copy-path");
                 return true;

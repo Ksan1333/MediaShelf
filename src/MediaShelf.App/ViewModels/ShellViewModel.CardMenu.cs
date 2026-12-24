@@ -69,9 +69,20 @@ public sealed partial class ShellViewModel
     /// </summary>
     public bool CardIsDiskFolder => MenuDiskFolder is not null;
 
-    /// <summary>「切り取り」「コピー」を出す（ドライブそのものは除く）。</summary>
-    public bool CardCanCopyFolder => MenuDiskFolder is { } folder
-        && System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(folder.Location.Path)).Length > 0;
+    /// <summary>「切り取り」「コピー」「パスをコピー」を出す（ドライブそのものは除く）。メディア別などのフォルダーの階層のカードも（2026-12-25 ユーザー希望）。</summary>
+    public bool CardCanCopyFolder => CardFolderPaths().Count > 0;
+
+    /// <summary>右クリックしたフォルダーと、一緒に選んだもののフルパス（フォルダーでなければ空。つながっていないドライブのものは除く）。</summary>
+    private List<string> CardFolderPaths()
+    {
+        var paths = _menuCard switch
+        {
+            FolderItem => MenuPaths(viewed: false),
+            GroupCard { IsTreeFolder: true } or GroupCard { IsAlbum: true } => TreeFolderPaths(Items.OfType<GroupCard>().Where(c => c.IsSelected).Append((GroupCard)_menuCard)),
+            _ => [],
+        };
+        return [.. paths.Where(p => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(p)).Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>「開く」を出す（見出しは押すと折りたたむだけで、開く先がない）。</summary>
     public bool CardCanOpen => _menuCard is not GroupHeaderRow;
@@ -343,8 +354,11 @@ public sealed partial class ShellViewModel
             case ("new-folder", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
                 await CreateDiskFolderAsync(folder.Location.Path);
                 break;
-            case ("cut" or "copy", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
-                CopyFolderToClipboard(folder.Location.Path, action == "cut");
+            case ("cut" or "copy", FolderItem or GroupCard):
+                PutOnClipboard(CardFolderPaths(), action == "cut");
+                break;
+            case ("copy-path", FolderItem or GroupCard) when CardFolderPaths() is { Count: > 0 } paths:
+                CopyPaths(paths);
                 break;
             case ("paste", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
                 await PasteIntoAsync(folder.Location.Path);

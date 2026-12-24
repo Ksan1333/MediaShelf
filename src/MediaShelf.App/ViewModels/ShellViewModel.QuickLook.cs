@@ -62,6 +62,7 @@ public sealed partial class ShellViewModel
             FolderItem { Location.IsDisk: true } folder => folder.Location.Path,
             WorkRow row when IsLoose(row.Work) => row.Work.SourcePath,
             WorkRow row => LibraryService.ResolveWorkPath(row.Work, _roots),
+            GroupCard card => TreeFolderPaths([card]).FirstOrDefault(), // フォルダーの階層のカード・曲をまとめたカード
             _ => null,
         };
     }
@@ -70,8 +71,12 @@ public sealed partial class ShellViewModel
     private void CopySelectedPaths()
     {
         if (SelectedPaths() is { Count: > 0 } paths)
-            Copy(string.Join(Environment.NewLine, paths), paths.Count == 1 ? "パス" : $"{paths.Count:N0} 件のパス");
+            CopyPaths(paths);
     }
+
+    /// <summary>パスの文字を、1 行に 1 つずつクリップボードに置く。</summary>
+    internal void CopyPaths(IReadOnlyList<string> paths) =>
+        Copy(string.Join(Environment.NewLine, paths), paths.Count == 1 ? "パス" : $"{paths.Count:N0} 件のパス");
 
     [RelayCommand]
     private async Task ShowSelectedPropertiesAsync()

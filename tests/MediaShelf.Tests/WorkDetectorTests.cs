@@ -56,6 +56,41 @@ public sealed class WorkDetectorTests
         Assert.Contains(work.Assets, a => a.Role == AssetRole.Cover);
     }
 
+    /// <summary>版のフォルダーの名前が「01_」で始まる作品（2026-12-25 ユーザー指摘。版ごとに 1 曲ずつ・絵も 1 枚ずつに分かれていた）。</summary>
+    [Fact]
+    public void AudioWork_WithNumberedVersionFolders_IsOneWork()
+    {
+        var works = WorkDetector.Detect(Tree(
+            @"6_voice\架空の作品\01_SEあり(推奨)　編集あり\０　はじまり.wav", @"6_voice\架空の作品\01_SEあり(推奨)　編集あり\１　おわり SEあり.wav",
+            @"6_voice\架空の作品\01_SEあり(推奨)　編集あり\別の版\０　はじまり.wav", @"6_voice\架空の作品\01_SEあり(推奨)　編集あり\別の版\１　おわり.wav",
+            @"6_voice\架空の作品\03_SEなし\０　はじまり.wav", @"6_voice\架空の作品\03_SEなし\１　おわり(SEなし).wav",
+            @"6_voice\架空の作品\05_イラスト\立ち絵\１.png", @"6_voice\架空の作品\06_台本\台本.txt", @"6_voice\架空の作品\お読みください.txt"));
+
+        var work = Assert.Single(works);
+        Assert.Equal((MediaKind.Audio, WorkUnit.Folder, @"6_voice\架空の作品", "架空の作品"), (work.Kind, work.Unit, work.SourcePath, work.Title));
+        Assert.Equal(WorkDetector.VersionedAudioWorkReason, work.Reason);
+        Assert.Equal(9, work.Assets.Count);
+    }
+
+    /// <summary>版の名前でないフォルダー・違う曲のフォルダー・動画の並ぶフォルダーは、外側でまとめない。</summary>
+    [Fact]
+    public void Folders_ThatAreNotVersionsOfTheSameTracks_AreNotGathered()
+    {
+        // 分類用のフォルダーに、別々の作品（曲の番号だけ同じ）が並ぶ
+        Assert.DoesNotContain(WorkDetector.Detect(Tree(
+            @"voice\棚\作品A\01 あ.mp3", @"voice\棚\作品A\02 い.mp3", @"voice\棚\作品B\01 う.mp3", @"voice\棚\作品B\02 え.mp3")), w => w.SourcePath == @"voice\棚");
+        // 版の名前でも、入っている曲が違う
+        Assert.DoesNotContain(WorkDetector.Detect(Tree(
+            @"voice\棚\01_SEあり\春.mp3", @"voice\棚\01_SEあり\夏.mp3", @"voice\棚\02_SEなし\秋.mp3", @"voice\棚\02_SEなし\冬.mp3")), w => w.SourcePath == @"voice\棚");
+        // 分類用のフォルダーそのものは、作品にしない
+        Assert.DoesNotContain(WorkDetector.Detect(Tree(
+            @"6_voice\01_SEあり\01 a.mp3", @"6_voice\01_SEあり\02 b.mp3", @"6_voice\02_SEなし\01 a.mp3", @"6_voice\02_SEなし\02 b.mp3")), w => w.SourcePath == "6_voice");
+        // 動画のほうが多い
+        Assert.DoesNotContain(WorkDetector.Detect(Tree(
+            @"v\棚\01_SEあり\01 a.mp3", @"v\棚\01_SEあり\02 b.mp3", @"v\棚\02_SEなし\01 a.mp3", @"v\棚\02_SEなし\02 b.mp3",
+            @"v\棚\動画\1.mp4", @"v\棚\動画\2.mp4", @"v\棚\動画\3.mp4", @"v\棚\動画\4.mp4", @"v\棚\動画\5.mp4")), w => w.SourcePath == @"v\棚");
+    }
+
     [Fact]
     public void MusicFolder_MakesOneWorkPerTrack_AndSkipsTheJacket()
     {

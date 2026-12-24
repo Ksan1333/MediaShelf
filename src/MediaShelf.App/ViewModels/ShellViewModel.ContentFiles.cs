@@ -15,8 +15,11 @@ public sealed partial class ShellViewModel
         var paths = TopPaths(nodes);
         switch (action)
         {
+            case "copy":
+                PutOnClipboard(paths, cut: false);
+                break;
             case "copy-path" when paths.Count > 0:
-                Copy(string.Join(Environment.NewLine, paths), "パス");
+                CopyPaths(paths);
                 break;
             case "reveal" when paths is [var only, ..]:
                 CloseContents();
