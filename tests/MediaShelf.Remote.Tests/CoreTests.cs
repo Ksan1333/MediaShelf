@@ -514,15 +514,48 @@ internal static class CoreTests
         Check.True(info.Contains("h264"), info);
     }
 
+    /// <summary>wav の軽い版（2026-12-24）: 続けて頼んだ曲を、前の曲をやめずに全部作る。元の 5 分の 1 より小さい M4A になる。</summary>
+    [Test]
+    public static async Task MakesLiteSoundsWithoutDroppingTheOthers()
+    {
+        Check.True(LiteSounds.IsFor("a.WAV") && LiteSounds.IsFor("a.flac") && !LiteSounds.IsFor("a.mp3") && !LiteSounds.IsFor("a.mp4"), "wav と flac だけ");
+        using var t = new TempDir();
+        var broken = t.Combine("broken.wav");
+        File.WriteAllBytes(broken, "not a sound"u8.ToArray());
+        var lite = new LiteSounds(t.Combine("lite-sounds"));
+        Check.True(lite.StartOrStatus(broken, null) is LiteStatus.Failed f && f.Message.Contains("ffmpeg"), "ffmpeg がない");
+        if (Samples.Ffmpeg is not { } ff) { Console.WriteLine("    （ffmpeg がないので確かめない）"); return; }
+        var tracks = Enumerable.Range(1, 4).Select(i => t.Combine($"{i}.wav")).ToList();
+        foreach (var (track, i) in tracks.Select((x, i) => (x, i)))
+            Check.Eq(await Ffmpeg.RunAsync(ff, ["-f", "lavfi", "-i", $"sine=frequency={440 + i}:duration=20:sample_rate=96000", "-ac", "2", "-c:a", "pcm_s24le", track], TimeSpan.FromMinutes(1)), null);
+        async Task<LiteStatus> Make(string track)
+        {
+            var status = lite.StartOrStatus(track, ff);
+            for (var i = 0; i < 600 && status is LiteStatus.Working; i++)
+            {
+                await Task.Delay(50);
+                status = lite.StartOrStatus(track, ff);
+            }
+            return status;
+        }
+        var made = await Task.WhenAll(tracks.Select(Make));
+        Check.True(made.All(s => s is LiteStatus.Ready { Size: > 0 } r && r.Size * 5 < new FileInfo(tracks[0]).Length), string.Join("・", made.Select(s => $"{s}")));
+        Check.True(tracks.All(track => lite.ReadyPath(track)!.EndsWith(".m4a", StringComparison.Ordinal)), "できた場所");
+        Check.True(await Make(broken) is LiteStatus.Failed, "読めない曲");
+        Check.Eq(Directory.GetFiles(lite.Dir, "*.part.m4a", SearchOption.AllDirectories).Length, 0);
+        Thumbs.ForgetAll(t.Path, [tracks[0]]); // 鍵をかけた作品のものは消す
+        Check.True(lite.ReadyPath(tracks[0]) is null && lite.ReadyPath(tracks[1]) is not null, "消したもの");
+    }
+
     // ---- 設定 ----
 
-    /// <summary>作り直せるものの片付けが、4 つの置き場所のどれにも届く。</summary>
+    /// <summary>作り直せるものの片付けが、5 つの置き場所のどれにも届く。</summary>
     [Test]
     public static async Task CachesAreTrimmed()
     {
         await using var e = await Env.StartAsync();
         var st = e.Server.State;
-        var dirs = new[] { (st.Thumbs.Dir, ".part.jpg"), (ShelfApi.PageSourceDir(st), ".part"), (Path.Combine(st.Options.CacheDir, "lite"), ".part.mp4") };
+        var dirs = new[] { (st.Thumbs.Dir, ".part.jpg"), (ShelfApi.PageSourceDir(st), ".part"), (Path.Combine(st.Options.CacheDir, "lite"), ".part.mp4"), (Path.Combine(st.Options.CacheDir, "lite-sounds"), ".part.m4a") };
         foreach (var (dir, part) in dirs)
         {
             Directory.CreateDirectory(Path.Combine(dir, "ab"));

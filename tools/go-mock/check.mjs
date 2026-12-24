@@ -455,6 +455,34 @@ try {
     await removeSaved('w3');
     return first?.changed && text.includes('架空の島') && again === null && !(await c.match(place));
   })()`) === true);
+  // 音声の軽い版（2026-12-24）：同じ曲の mp3 があれば wav は運ばず、wav だけの曲は PC が小さくしたものを、いくつか並べて受け取る
+  await check('同じ曲の mp3 と wav を見分ける', await js(`(async () => {
+    const { lightFiles } = await import('/js/lightaudio.js'), left = (...paths) => lightFiles(paths.map((path) => ({ path, name: path.split('/').at(-1) }))).map((f) => f.path).join();
+    return left('1_mp3/01.mp3', '2_WAV版/01.wav') === '1_mp3/01.mp3' && left('01_波-wav-SEあり.wav', '01_波-mp3-SEあり.mp3') === '01_波-mp3-SEあり.mp3'
+      && left('mp3/SEあり/01.mp3', 'wav/SEあり/01.wav', 'wav/SEなし/01.wav') === 'mp3/SEあり/01.mp3,wav/SEなし/01.wav' && left('mp3/01.mp3', 'wav/02.wav') === 'mp3/01.mp3,wav/02.wav' && left('01.wav', '絵.png') === '01.wav,絵.png';
+  })()`));
+  await js(`(async () => {
+    const { keepOffline } = await import('/js/saved.js'), { findWorks } = await import('/js/desk.js'), plain = window.fetch; let now = 0;
+    window.parts = { peak: 0, asked: [], fail: true, plain };
+    window.fetch = async (u, o) => {
+      if (!o?.headers?.['X-MediaShelf-Save']) return plain(u, o);
+      const at = new URL(u, location.href).pathname + ' ' + o.headers.Range; parts.asked.push(decodeURIComponent(new URL(u, location.href).searchParams.get('path')) + ' ' + at);
+      parts.peak = Math.max(parts.peak, ++now); try { await new Promise((r) => setTimeout(r, 80)); return parts.fail && at.includes('bytes=16777216') ? new Response('', { status: 404 }) : await plain(u, o); } finally { now--; }
+    };
+    keepOffline(await findWorks(['w3']));
+  })()`);
+  await until(`!!document.querySelector('.ask [data-r="ok"]')`);
+  await check('音声は、軽い版か全部かを選ぶ', /軽い版を保存（約 [\d.]+ MB）/.test(await text('.ask')) && (await text('.ask')).includes('元のまま全部保存'));
+  await js(`document.querySelector('.ask [data-r="ok"]').click()`);
+  await check('1 つが届かなければ、ほかも止めて理由を出す', await until(`(async () => { const q = (await import('/js/offline.js')).queue.get('w3'); return q?.state === 'error' && q.error.includes('404'); })()`, 15000));
+  await js(`parts.fail = false; parts.first = parts.asked.length; import('/js/offline.js').then((m) => m.resumeWifi())`);
+  await check('軽い版だけを、並べて受け取る', await until(`(async () => (await import('/js/offline.js')).saved.has('w3'))()`, 15000) && await js(`(async () => {
+    const { savedFiles } = await import('/js/offline.js'), files = await savedFiles('w3'), extra = files.find((f) => f.path.endsWith('おまけ.wav')), again = parts.asked.slice(parts.first);
+    const r = await fetch('/saved/w3/f/' + extra.i + '?' + new URLSearchParams({ size: extra.stored, part: 8 * 1048576, type: extra.type }), { headers: { Range: 'bytes=8388600-16777223' } }), b = new DataView(await r.arrayBuffer());
+    return files.filter((f) => f.open === 'audio').length === 4 && !files.some((f) => f.path.startsWith('wav/')) && extra.type === 'audio/mp4' && extra.stored === 20971643 && r.status === 206 && b.getUint32(0, true) === 8388600 && b.getUint32(b.byteLength - 4, true) === 16777220
+      && parts.peak >= 2 && parts.peak <= 4 && again.length === 1 && again[0].endsWith('bytes=16777216-25165823');
+  })()`));
+  await js(`(async () => { window.fetch = parts.plain; await (await import('/js/offline.js')).removeSaved('w3'); })()`);
   // 止まっている間に PC のファイルが変わった：前のかけらと混ぜない
   await check('変わったファイルのかけらを混ぜない', await js(`(async () => {
     const c = await caches.open('msgo-saved'), all = (await c.keys()).filter((r) => /\\/saved\\/[^/]+\\/f\\/\\d+\\/\\d+$/.test(new URL(r.url).pathname));

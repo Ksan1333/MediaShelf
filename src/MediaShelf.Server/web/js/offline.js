@@ -5,6 +5,7 @@
 // - 外出先（モバイル通信かもしれない）では、使う量を出して確かめてから始める（9.1）
 import { api, net, request, store } from './api.js';
 import { findWorks } from './desk.js';
+import { isHeavy, lightFiles, lightSize } from './lightaudio.js';
 
 const CACHE = 'msgo-saved';
 const MB = 1024 * 1024;
@@ -183,13 +184,29 @@ export const isPlayable = (name) => !!VIDEO[extOf(name)] && document.createEleme
 /** 入れたファイルのアドレス（Service Worker が答える） */
 export const savedUrl = (id, f) => `/saved/${encodeURIComponent(id)}/f/${f.i}?${qs({ size: f.stored, part: PART, type: f.type })}`;
 
-/** 保存の並びに足す。w は整理・生成結果の作品（file・size・v）か、公開フォルダーのファイル（id が「f:」で始まり、path を持つ）。もう足してあれば false */
-export async function enqueueMedia(w, { lite = false, wifi = false } = {}) {
+/** 音声の作品を保存するときに運ぶ量：全部（full）と、軽い版（light。同じ曲の mp3 があれば wav は運ばず、なければ PC が小さくする） */
+export async function soundSizes(w) {
+  const q = { state: 'running' };
+  const files = await filesOf(w, q).catch(async (e) => {   // 作品の番号は、PC が動いている間だけのもの。変わっていたら聞き直す
+    const [now] = e.status && !w.id.startsWith('f:') ? await findWorks([w.id]) : [];
+    if (!now?.file) throw e;
+    return filesOf(now, q);
+  });
+  return { full: files.reduce((n, f) => n + f.size, 0), light: lightSize(lightFiles(files)) };
+}
+
+/**
+ * 保存の並びに足す。w は整理・生成結果の作品（file・size・v）か、公開フォルダーのファイル（id が「f:」で始まり、path を持つ）。もう足してあれば false。
+ * light は音声の軽い版だけにする（bytes は運ぶ量の見当。分からなければ、ここで調べる）
+ */
+export async function enqueueMedia(w, { lite = false, light = false, bytes = null, wifi = false } = {}) {
   if (saved.has(w.id) || queue.get(w.id)) return false;
-  const room = await roomFor(w.size || 0);
+  const size = bytes ?? (light ? (await soundSizes(w)).light : w.size || 0);
+  const room = await roomFor(size);
   if (!room.ok) throw new Error(room.reason);
-  const { id, title, author, kind, file, size, v, added, path } = w;
-  queue.items.push({ id, title, size: size || 0, total: Math.max(1, size || 0), done: 0, state: wifi ? 'wifi' : 'waiting', lite, media: { id, title, author, kind, file, size, v, added, path } });
+  if (saved.has(w.id) || queue.get(w.id)) return false;   // 調べている間に、もう一度頼まれた
+  const { id, title, author, kind, file, v, added, path } = w;
+  queue.items.push({ id, title, size, total: Math.max(1, size), done: 0, state: wifi ? 'wifi' : 'waiting', lite, light, media: { id, title, author, kind, file, size: w.size, v, added, path } });
   queue.persist();
   try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
   changed();
@@ -212,6 +229,18 @@ async function filesIn(root, q, path = '', depth = 0) {
   return out;
 }
 
+/** 作品の中の、保存できるファイル */
+const filesOf = async (w, q) => (w.file.kind === 'dir' ? await filesIn(w.file.root, q) : [{ path: w.path ?? '', name: w.file.name, kind: w.file.kind, open: w.file.open, mime: w.file.mime, size: w.size || 0, modified: Date.parse(w.added) || null }].filter(usable));
+
+/** list を、いくつか並べて片付ける。1 つがだめなら、ほかも区切りのよい所でやめ、全部が止まってからその理由を投げる（消した後に、遅れて入れない） */
+async function together(groups, work) {
+  let broke = null;
+  const go = () => { if (broke) throw broke; };
+  const lane = async (rest) => { while (rest.length && !broke) { try { await work(rest.shift(), go); } catch (e) { broke ??= e; } } };
+  await Promise.all(groups.flatMap(([list, lanes]) => { const rest = [...list]; return Array.from({ length: Math.min(lanes, rest.length) }, () => lane(rest)); }));
+  go();
+}
+
 async function saveMedia(q) {
   const cache = await caches.open(CACHE);
   const base = `/saved/${encodeURIComponent(q.id)}`;
@@ -223,30 +252,36 @@ async function saveMedia(q) {
     if (!w?.file) throw new Error('PC に作品が見つかりません');
   }
   const root = w.file.root;
-  const files = w.file.kind === 'dir' ? await filesIn(root, q) : [{ path: w.path ?? '', name: w.file.name, kind: w.file.kind, open: w.file.open, mime: w.file.mime, size: w.size || 0, modified: Date.parse(w.added) || null }].filter(usable);
+  let files = await filesOf(w, q);
+  if (q.light) files = lightFiles(files);
   if (!files.length) throw new Error('この端末で開ける写真・動画・音声・文字が入っていません');
-  let before = 0;
-  const total = () => files.reduce((n, f) => n + (f.stored ?? f.size), 0);
-  for (const [i, f] of files.entries()) {
-    f.i = i;
-    const at = { root, path: f.path };
-    const tell = (bytes) => { q.total = Math.max(1, total()); q.done = before + bytes; changed(); };
+  const got = files.map(() => 0), sum = () => got.reduce((n, x) => n + x, 0);
+  files.forEach((f, i) => { f.i = i; });
+  const remade = (f) => f.kind === 'video' && (q.lite || !isPlayable(f.name)), small = (f) => !!q.light && f.open === 'audio' && isHeavy(f.name);
+  const one = async (f, go) => {
+    const i = f.i, at = { root, path: f.path };
+    const tell = (bytes) => { got[i] = bytes; q.total = Math.max(1, q.light ? lightSize(files) : files.reduce((n, x) => n + (x.stored ?? x.size), 0)); q.done = Math.min(sum(), q.total); changed(); };
     let url = `/api/file?${qs(at)}`;
     f.type = f.mime || 'application/octet-stream';
-    if (f.kind === 'video' && (q.lite || !isPlayable(f.name))) { await makeLite(q, at); url = `/api/lite?${qs(at)}`; f.type = 'video/mp4'; }
+    if (remade(f)) { await makeLite(q, at, go); url = `/api/lite?${qs(at)}`; f.type = 'video/mp4'; }
+    else if (small(f)) { f.stored = await makeLite(q, at, go, 700, () => !sum()); url = `/api/lite?${qs(at)}`; f.type = 'audio/mp4'; }
     else if (f.kind === 'video') f.type = VIDEO[extOf(f.name)];
     else if (f.kind === 'image' && ['heic', 'heif', 'tif', 'tiff', 'dng', 'avif'].includes(extOf(f.name))) { url = `/api/preview?${qs({ ...at, size: 2400 })}`; f.type = 'image/jpeg'; }
     else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
-    const got = await savePieces(q, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')));
-    f.stored = got.size;
+    const put = await savePieces(q, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')), go);
+    f.stored = put.size;
     if (f.kind === 'video' || f.open === 'audio') {   // PC で文字に起こしていれば、字幕も入れる（2026-12-21）
       const sub = await fetch(`/api/subtitles?${qs(at)}`, { credentials: 'same-origin' }).catch(() => null);
       if (sub?.ok) { await cache.put(`${base}/s/${i}`, sub); f.sub = true; }
     }
-    if (f.kind !== 'video' && got.type) f.type = got.type;   // PC が返した種類のまま出す
-    before += f.stored;
-  }
+    if (f.kind !== 'video' && put.type) f.type = put.type;   // PC が返した種類のまま出す
+    tell(f.stored);
+  };
+  // PC は動画を 1 つずつしか作り直さない（別のものを頼むと前をやめる）。曲は 3 つずつ作るので、受け取る 1 つを足して 4 つ並べる
+  await together([[files.filter(remade), 1], [files.filter(small), 4], [files.filter((f) => !remade(f) && !small(f)), 3]], one);
+  delete q.making;
   stopped(q);
+  const before = sum();
   const pic = await fetch(open ? `/api/thumb?${qs({ root, path: w.path, size: 320 })}` : `/api/desk/thumb?${qs({ id: q.id, v: w.v })}`, { credentials: 'same-origin' }).catch(() => null);
   if (pic?.ok) await cache.put(`${base}/thumb`, pic);
   stopped(q);
@@ -254,52 +289,70 @@ async function saveMedia(q) {
   saved.put({ id: q.id, kind: w.kind ?? 'other', title: w.title, author: w.author, tags: w.tags ?? [], v: w.v, root, size: before, savedAt: new Date().toISOString(), addedAt: w.added, single: w.file.kind !== 'dir', count: files.length });
 }
 
-/** PC に見られる形へ作り直してもらい、できるまで待つ */
-async function makeLite(q, at) {
+/** PC に見られる形へ作り直してもらい、できるまで待つ。できたものの大きさを返す。show が false を返す間は、進み具合を出さない（ほかの曲を受け取っていて、そちらの数字が動く） */
+async function makeLite(q, at, go, every = 1500, show = () => true) {
+  let size = null;
   for (let missed = 0; ;) {
-    stopped(q);
+    stopped(q); go();
     let r;
     try { r = await request('POST', 'lite', at); missed = 0; } catch (e) {   // 何分もかかるので、電波が一瞬切れただけなら聞き直す
       if ((e.status && e.status < 500) || ++missed > 5) throw e;
       await new Promise((res) => setTimeout(res, 3000));
       continue;
     }
-    if (r.status === 'ready') break;
-    if (r.status === 'failed') throw new Error(r.message || 'PC が動画を作り直せませんでした');
-    q.making = r.progress != null ? `${Math.round(r.progress * 100)}%` : '';
-    q.making ||= '…';
+    if (r.status === 'ready') { size = r.size ?? null; break; }
+    if (r.status === 'failed') throw new Error(r.message || 'PC が作り直せませんでした');
+    if (show()) q.making = r.progress != null ? `${Math.round(r.progress * 100)}%` : '…'; else delete q.making;
     changed();
-    await new Promise((res) => setTimeout(res, 1500));
+    await new Promise((res) => setTimeout(res, every));
   }
   delete q.making;
+  return size;
 }
 
 /** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す。stamp はどのファイルのかけらかの印（止まっている間に中身や並びが変わったら、前のかけらを使わない） */
-async function savePieces(q, cache, base, url, tell, stamp) {
+async function savePieces(q, cache, base, url, tell, stamp, go) {
+  const check = () => { stopped(q); go(); };
   const put = (n, blob, size) => { stopped(q); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp } })); };
-  let size = null, type = '';
-  for (let n = 0; size == null || n * PART < size; n++) {
-    stopped(q);
+  let size = null, type = '', whole = false, have = 0;
+  const arrived = (n) => tell(Math.min(size, have += Math.min(PART, size - n * PART)));
+  const piece = async (n) => {
+    check();
     const hit = await cache.match(`${base}/${n}`);
-    if (hit && hit.headers.get('X-Stamp') === stamp) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; tell(Math.min(size, (n + 1) * PART)); continue; }
-    const res = await fetchAgain(url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' } });
-    if (res.status === 416) return { size: 0, type };   // 空のファイル
-    type = res.headers.get('Content-Type') ?? '';
-    const blob = await res.blob();
-    if (res.status === 206) {
-      size = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? 0);
-      if (!size || blob.size !== Math.min(PART, size - n * PART)) throw new Error('途中までしか届きませんでした');
-      await put(n, blob, size);
-      tell(Math.min(size, (n + 1) * PART));
-    } else {
-      // 範囲を付けても全部が返ってきた（小さくした写真・文字など）
-      size = blob.size;
-      for (let k = 0; k * PART < size; k++) await put(k, blob.slice(k * PART, (k + 1) * PART), size);
-      tell(size);
-      break;
-    }
-  }
+    if (hit && hit.headers.get('X-Stamp') === stamp) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; arrived(n); return; }
+    await slot(async () => {
+      check();
+      // no-store：かけらは自分で入れるので、ブラウザーの控えには書かせない（同じものを 2 回書いて遅くなる）
+      const res = await fetchAgain(url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' }, cache: 'no-store' });
+      if (res.status === 416) { size ??= 0; return; }   // 空のファイル
+      type = res.headers.get('Content-Type') ?? '';
+      const blob = await res.blob();
+      if (res.status === 206) {
+        const all = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? 0);
+        if (!all || (size != null && size !== all) || blob.size !== Math.min(PART, all - n * PART)) throw new Error('途中までしか届きませんでした');
+        size = all;
+        await put(n, blob, size);
+        arrived(n);
+      } else {
+        // 範囲を付けても全部が返ってきた（小さくした写真・文字など）
+        size = blob.size; whole = true;
+        for (let k = 0; k * PART < size; k++) await put(k, blob.slice(k * PART, (k + 1) * PART), size);
+        tell(size);
+      }
+    });
+  };
+  await piece(0);   // 大きさは、1 つ目で分かる
+  const rest = Array.from({ length: whole ? 0 : Math.max(0, Math.ceil(size / PART) - 1) }, (_, k) => k + 1);
+  await together([[rest, AT_ONCE]], piece);
   return { size: size ?? 0, type };
+}
+/** 端末全体で、一度に受け取るかけらの数。1 つずつだと、端末に書いている間に通信が空く。増やしすぎるとメモリが足りなくなる（1 つ 8 MB） */
+const AT_ONCE = 4;
+let using = 0;
+const queued = [];
+async function slot(work) {
+  if (using >= AT_ONCE) await new Promise((go) => queued.push(go)); else using++;
+  try { return await work(); } finally { const next = queued.shift(); if (next) next(); else using--; }
 }
 /** 電波が一瞬切れただけなら、少し待って取り直す */
 async function fetchAgain(url, options = {}) {

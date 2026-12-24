@@ -163,7 +163,8 @@ internal static class ExplorerMenu
                 var now = await place.Run(() => _isReleased ? [] : _shell?.Read(submenu) ?? []);
                 same = now.Count == read.Count ? same + 1 : 0;
                 read = now;
-                if (_isReleased || read.Count > 0 && same >= 2 || tries == 0 && read.Count > 3)
+                // 少ししか入っていないときは、まだ集めている途中かもしれないので長めに待つ（PC が混んでいると「送る」が 2 つだけになった）
+                if (_isReleased || read.Count > 0 && same >= (read.Count > 3 ? 2 : 5) || tries == 0 && read.Count > 3)
                     break;
                 await Task.Delay(60);
             }

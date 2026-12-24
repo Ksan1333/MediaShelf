@@ -88,6 +88,7 @@ public sealed class RemoteState : IDisposable
     public Pairing Pairing { get; } = new();
     public Thumbs Thumbs { get; }
     public LiteVideos Lite { get; }
+    public LiteSounds LiteSounds { get; }
     public TailscalePlaces Places { get; }
     /// <summary>整理の作品を開くための、仮の公開フォルダー。</summary>
     public Desk.WorkPlaces Works { get; } = new();
@@ -107,6 +108,7 @@ public sealed class RemoteState : IDisposable
         _settings = RemoteSettings.Load(options.DataDir);
         Thumbs = new Thumbs(Path.Combine(options.CacheDir, "thumbs"), options.Resizer);
         Lite = new LiteVideos(Path.Combine(options.CacheDir, "lite"));
+        LiteSounds = new LiteSounds(Path.Combine(options.CacheDir, "lite-sounds"));
         Places = new TailscalePlaces(options.TailscaleStatus);
         Dates = new TakenDates(Db, options.LocalZone);
         ShelfService = options.Shelf is null ? null : new ShelfService(options.Shelf);
@@ -343,7 +345,7 @@ internal static class Maintenance
     private const long MB = 1024 * 1024;
 
     /// <summary>
-    /// 作り直せるもの（縮めた絵・縮める前のページ・動画の低画質版・撮影日時）を、上限の中に収める：長く使っていないものから消す。
+    /// 作り直せるもの（縮めた絵・縮める前のページ・動画の低画質版・曲の軽い版・撮影日時）を、上限の中に収める：長く使っていないものから消す。
     /// MediaRelay にはあったが、移したときに抜けていて、C ドライブに 6.7 GB たまっていた（2026-12-16）。
     /// </summary>
     public static void TrimCaches(RemoteState st)
@@ -353,6 +355,7 @@ internal static class Maintenance
             st.Thumbs.Prune(2048 * MB, 1600 * MB);
             Thumbs.PruneDir(ShelfApi.PageSourceDir(st), 500 * MB, 400 * MB, ".part");
             st.Lite.Prune();
+            st.LiteSounds.Prune();
             st.Db.PruneCache(200_000);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteError) { /* 使っている途中など。次の回に片付ける */ }

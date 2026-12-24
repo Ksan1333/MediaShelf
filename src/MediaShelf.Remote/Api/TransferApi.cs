@@ -119,7 +119,7 @@ internal static class TransferApi
         _ => new JsonObject { ["status"] = "failed", ["message"] = "?" },
     };
 
-    /// <summary>動画の低画質版を作り始める（できていれば ready）。画面は 1〜2 秒ごとに呼んで、進み具合（0〜1）を見る。</summary>
+    /// <summary>動画の低画質版か、wav・flac の曲の軽い版を作り始める（できていれば ready）。画面は 1〜2 秒ごとに呼んで、進み具合（0〜1）を見る。</summary>
     public static async Task<IResult> LiteStart(RemoteState st, HttpContext ctx)
     {
         Endpoints.Caller(st, ctx);
@@ -127,11 +127,11 @@ internal static class TransferApi
         var root = BrowseApi.FindRoot(st, Req.Long(req, "root") ?? throw ApiError.BadRequest("root を付けてください"));
         var p = root.Resolve(Req.Str(req, "path") ?? "");
         if (!System.IO.File.Exists(p)) throw ApiError.BadRequest("ファイルではありません");
-        if (MediaInfo.KindOf(p) != MediaKind.Video) throw ApiError.BadRequest("動画ではありません");
+        if (LiteSounds.IsFor(p)) return Endpoints.Json(LiteJson(st.LiteSounds.StartOrStatus(p, st.Ffmpeg())));
+        if (MediaInfo.KindOf(p) != MediaKind.Video) throw ApiError.BadRequest("動画か、wav・flac の曲ではありません");
         return Endpoints.Json(LiteJson(st.Lite.StartOrStatus(p, st.Ffmpeg())));
     }
 
-    /// <summary>できた低画質版の MP4（Range に対応）。まだなければ 404（not_ready）。</summary>
     /// <summary>
     /// PC で文字に起こした文を WebVTT で返す（動画の字幕。2026-12-21）。ファイルを見られる人だけ（/api/file と同じ確かめ方）。
     /// 起こしていなければ 404。起こし直すと変わるので、長くは覚えさせない。
@@ -170,15 +170,17 @@ internal static class TransferApi
         static string Time(int ms) => TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss\.fff", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>できた低画質版の MP4 か、曲の軽い版の M4A（Range に対応）。まだなければ 404（not_ready）。</summary>
     public static Task<IResult> LiteFile(RemoteState st, HttpContext ctx)
     {
         Endpoints.Caller(st, ctx);
         var (p, name) = ExistingFile(st, ctx);
-        var outPath = st.Lite.ReadyPath(p) ?? throw new ApiError(404, "not_ready", "低画質版はまだできていません");
+        var sound = LiteSounds.IsFor(p);
+        var outPath = (sound ? st.LiteSounds.ReadyPath(p) : st.Lite.ReadyPath(p)) ?? throw new ApiError(404, "not_ready", "低画質版はまだできていません");
         ctx.Response.Headers.CacheControl = ImageCache(ctx, 86_400);
-        ctx.Response.Headers.ContentDisposition = ContentDisposition("inline", $"{System.IO.Path.GetFileNameWithoutExtension(name)}（低画質）.mp4");
+        ctx.Response.Headers.ContentDisposition = ContentDisposition("inline", System.IO.Path.GetFileNameWithoutExtension(name) + (sound ? ".m4a" : "（低画質）.mp4"));
         TellSent(st, ctx, p);
-        return Task.FromResult(Results.File(outPath, "video/mp4", enableRangeProcessing: true));
+        return Task.FromResult(Results.File(outPath, sound ? "audio/mp4" : "video/mp4", enableRangeProcessing: true));
     }
 
     /// <summary>再生の部品は範囲を付けて少しずつ取りに来る。端末への保存（X-MediaShelf-Save）は、見たことにしない。</summary>

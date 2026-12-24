@@ -1222,9 +1222,22 @@ public sealed class PlaybackTests : IDisposable
 
         // サイドバーでマンガ: 再生をやめてビューアだけで開く
         var manga = Row(shell, "架空のまんが 第1巻");
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>(); // 次の知らせで上書きされても気づけるように、残しておく
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(shell.StatusText))
+                said.Enqueue(shell.StatusText);
+        };
         shell.ViewerCurrent = manga;
         // Viewer が入ったあとも左の一覧を揃えているので、開き終えた知らせまで待つ（ここでは続きが別のスレッドで動く）
-        await WaitUntil(() => shell.StatusText.StartsWith($"「{manga.Title}」", StringComparison.Ordinal) && shell.StatusText.Contains("開きました", StringComparison.Ordinal), "ビューア");
+        try
+        {
+            await WaitUntil(() => said.Any(s => s.StartsWith($"「{manga.Title}」", StringComparison.Ordinal) && s.Contains("開きました", StringComparison.Ordinal)), "ビューア");
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail($"開き終えた知らせが来ない: {string.Join(" / ", said)}（Viewer {(shell.Viewer is null ? "なし" : "あり")}、再生 {(shell.Player is null ? "なし" : "あり")}）");
+        }
         Assert.Null(shell.Player);
         Assert.True(shell.IsViewerFull);
         Assert.Contains(shell.ViewerItems, r => r.Title.Contains("架空アニメ", StringComparison.Ordinal)); // 動画も一覧に出す

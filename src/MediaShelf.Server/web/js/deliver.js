@@ -45,7 +45,7 @@ async function take(items) {
   let n = 0;
   for (const w of items) {
     if (!w.file || saved.has(w.id) || queue.get(w.id)) continue;
-    try { if (w.kind === 'manga' && await onShelf(w)) { await enqueue(w); n++; } else if (await enqueueMedia(w)) n++; } catch (e) { if (e.message !== told) toast(told = e.message); return false; }   // 上限など：次も同じ理由で入らない
+    try { if (w.kind === 'manga' && await onShelf(w)) { await enqueue(w); n++; } else if (await enqueueMedia(w, { light: w.kind === 'audio' })) n++; } catch (e) { if (e.message !== told) toast(told = e.message); return false; }   // 上限など：次も同じ理由で入らない
   }
   if (n) told = '';
   if (n) toast(`PC でできた ${n} 件を、この端末に保存します。`);

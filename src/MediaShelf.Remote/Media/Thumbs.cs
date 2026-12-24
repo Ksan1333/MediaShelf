@@ -105,7 +105,8 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
             foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).ToList())
                 TryDelete(file);
         var lite = new LiteVideos(Path.Combine(cacheDir, "lite"));
-        foreach (var made in files.Select(lite.MadeFrom).OfType<string>())
+        var sounds = new LiteSounds(Path.Combine(cacheDir, "lite-sounds"));
+        foreach (var made in files.SelectMany(f => new[] { lite.MadeFrom(f), sounds.MadeFrom(f) }).OfType<string>())
             TryDelete(made);
     }
 

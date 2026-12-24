@@ -15,6 +15,18 @@ namespace MediaShelf.App.Collect.Downloads;
 /// <summary>ASMR Online の音声作品の保存。</summary>
 public sealed partial class DownloadService
 {
+    /// <summary>1 つの作品の中で、一度に取るファイルの数。あまり取られていない作品は、置き場所が 1 本ごとの速さを抑えている（2026-12-24 に測った。1 本 20 MB/秒、4 本で 60〜70 MB/秒）。</summary>
+    const int AsmrOneTogether = 3;
+
+    /// <summary>ASMR Online の API とファイルを読む代わりに呼ぶ関数（テストで差し替える。アプリでは null）。</summary>
+    internal Func<string, CancellationToken, Task<string>>? AsmrOneText { get; init; }
+
+    /// <inheritdoc cref="AsmrOneText"/>
+    internal Func<string, string, Action<long>, CancellationToken, Task>? AsmrOneFile { get; init; }
+
+    Task<string> AsmrOneTextAsync(Func<string, string> url, CancellationToken ct) =>
+        AsmrOneText is { } fake ? fake(url(AsmrOne.ApiOrigins[0]), ct) : GetAsmrOneTextAsync(url, ct);
+
     /// <summary>
     /// ASMR Online の作品を保存する。作品の情報とファイルの一覧を API から読み（翻訳版で、ASMR Online に日本語版があれば日本語版）、
     /// ファイルはサイトのフォルダの構成のまま「保存先\作者^作者名\作品名\」に1つずつ置く。
@@ -24,12 +36,12 @@ public sealed partial class DownloadService
     async Task RunAsmrOneAsync(DownloadJob job)
     {
         var ct = job.Cancellation.Token;
-        string? partial = null;
+        var partials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? workFolder = null;
         try
         {
             job.Detail = "作品の情報を読み込んでいます…";
-            var work = AsmrOne.ParseWork(await GetAsmrOneTextAsync(o => AsmrOne.WorkInfoApi(o, job.Id), ct), job.Id)
+            var work = AsmrOne.ParseWork(await AsmrOneTextAsync(o => AsmrOne.WorkInfoApi(o, job.Id), ct), job.Id)
                 ?? throw new InvalidOperationException("ASMR Online に作品が見つかりませんでした。");
             var asked = work;
             if (asked.JapaneseMissing)
@@ -39,11 +51,11 @@ public sealed partial class DownloadService
                 return;
             }
             if (work.JapaneseId != work.Id)
-                work = AsmrOne.ParseWork(await GetAsmrOneTextAsync(o => AsmrOne.WorkInfoApi(o, asked.JapaneseId), ct), asked.JapaneseId)
+                work = AsmrOne.ParseWork(await AsmrOneTextAsync(o => AsmrOne.WorkInfoApi(o, asked.JapaneseId), ct), asked.JapaneseId)
                     ?? throw new InvalidOperationException($"日本語版（{asked.JapaneseId}）の情報を読めませんでした。");
             job.Title = work.Title;
             if (job.Thumbnail is null && work.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, work.ThumbnailUrl);
-            var files = AsmrOne.ParseTracks(await GetAsmrOneTextAsync(o => AsmrOne.TracksApi(o, work.Id), ct));
+            var files = AsmrOne.ParseTracks(await AsmrOneTextAsync(o => AsmrOne.TracksApi(o, work.Id), ct));
             if (files.Count == 0) throw new InvalidOperationException("ASMR Online にこの作品のファイルがありませんでした。");
 
             // サークルと声優を DLsite のアカウントとして記録する（作者に登録すると「作者」の画面でつながる。フォルダはサークルだけで決める）
@@ -69,40 +81,62 @@ public sealed partial class DownloadService
             job.State = DownloadState.Downloading;
             Raise(job.Source, job.Id);
             var total = files.Sum(f => f.Size);
-            long done = 0;
-            for (var i = 0; i < files.Count; i++)
+            var received = new long[files.Count];
+            int next = 0, finished = 0;
+            Exception? failed = null;
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct); // 1 つがだめなら、ほかも止める
+            // 画面のスレッドで進む（受け取りと書き込みは裏）ので、数の足し引きはぶつからない
+            async Task LaneAsync()
             {
-                ct.ThrowIfCancellationRequested();
-                var file = files[i];
-                var target = Path.GetFullPath(Path.Combine(folder, file.Path));
-                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // フォルダの外には書かない
-                job.Detail = $"{i + 1}/{files.Count} をダウンロードしています…（{Path.GetFileName(target)}）";
+                try
+                {
+                    while (next < files.Count)
+                    {
+                        stop.Token.ThrowIfCancellationRequested();
+                        var i = next++;
+                        await SaveAsync(i, files[i]);
+                        received[i] = files[i].Size;
+                        finished++;
+                        Tell();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failed ??= ex;
+                    stop.Cancel();
+                }
+            }
+            void Tell()
+            {
+                job.Progress = Math.Round(Math.Min(1, total > 0 ? received.Sum() / (double)total : finished / (double)files.Count) * 100, 1);
                 RaiseProgress(job);
+            }
+            async Task SaveAsync(int i, AsmrOneFile file)
+            {
+                var target = Path.GetFullPath(Path.Combine(folder, file.Path));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return; // フォルダの外には書かない
                 var saved = await DiskAsync(() =>
                 {
                     if (File.Exists(target) && (file.Size == 0 || new FileInfo(target).Length == file.Size)) return true;
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     return false;
                 });
-                if (saved)
-                {
-                    done += file.Size; // 前回までに取り終えたファイル
-                    continue;
-                }
+                if (saved) return; // 前回までに取り終えたファイル
+                job.Detail = $"{finished + 1}/{files.Count} をダウンロードしています…（{Path.GetFileName(target)}）";
+                RaiseProgress(job);
                 var part = target + ".part";
-                partial = part;
-                var before = done;
-                var index = i;
-                await DownloadAsmrOneFileAsync(file.Url, part, received =>
+                partials.Add(part);
+                await DownloadAsmrOneFileAsync(file.Url, part, bytes =>
                 {
-                    job.Progress = total > 0 ? Math.Round(Math.Min(1, (before + received) / (double)total) * 100, 1)
-                        : Math.Round(index * 100.0 / files.Count, 1);
-                    RaiseProgress(job);
-                }, ct);
+                    if (!partials.Contains(part)) return; // 終わったあとに届いた知らせ
+                    received[i] = bytes;
+                    Tell();
+                }, stop.Token);
                 await MoveFileAsync(part, target, overwrite: true);
-                partial = null;
-                done += file.Size;
+                partials.Remove(part);
             }
+            await Task.WhenAll(Enumerable.Range(0, AsmrOneTogether).Select(_ => LaneAsync()));
+            if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
 
             var name = Dlsite.FolderName(work.AsDlsite());
             var untidy = folder;
@@ -140,7 +174,7 @@ public sealed partial class DownloadService
         }
         finally
         {
-            await DeletePartialAsync(partial);
+            foreach (var part in partials) await DeletePartialAsync(part);
             await RemoveEmptyWorkFolderAsync(job, workFolder);
         }
     }
@@ -251,6 +285,11 @@ public sealed partial class DownloadService
     /// <summary>ASMR Online のファイルを1つ取って path に書く。受け取った大きさを report に知らせる。</summary>
     async Task DownloadAsmrOneFileAsync(string url, string path, Action<long> report, CancellationToken ct)
     {
+        if (AsmrOneFile is { } fake)
+        {
+            await fake(url, path, report, ct);
+            return;
+        }
         Task<HttpResponseMessage> Send(long from, CancellationToken token)
         {
             var request = new HttpRequestMessage(HttpMethod.Get, url);

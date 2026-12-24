@@ -635,6 +635,13 @@ internal static class ApiTests
         Check.Eq(r.Status, HttpStatusCode.OK);
         Check.True((string?)r.Json()["status"] is "working" or "failed", r.Text);
         Check.Eq((await e.Get("anon", $"/api/lite?root={root}&path=clip.mp4")).Status, HttpStatusCode.Unauthorized);
+        // wav・flac の曲も頼める（mp3 は、もう軽いので断る）
+        File.WriteAllBytes(e.Root.Combine("a.wav"), [1, 2, 3]);
+        File.WriteAllBytes(e.Root.Combine("a.mp3"), [1, 2, 3]);
+        Check.Eq((await e.Get(dev, $"/api/lite?root={root}&path=a.wav")).Status, HttpStatusCode.NotFound);
+        r = await e.Send(dev, "POST", "/api/lite", new JsonObject { ["root"] = root, ["path"] = "a.wav" });
+        Check.True(r.Status == HttpStatusCode.OK && (string?)r.Json()["status"] is "working" or "failed", r.Text);
+        Check.Eq((await e.Send(dev, "POST", "/api/lite", new JsonObject { ["root"] = root, ["path"] = "a.mp3" })).Status, HttpStatusCode.BadRequest);
     }
 
     [Test]

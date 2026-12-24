@@ -122,7 +122,7 @@ const isAwake = async () => {
 export function soundTools({ audio, el, restart }) {
   const levels = el.querySelector('.fa-level'), side = el.querySelector('.fa-side'), hint = el.querySelector('.fa-hint');
   let level = LEVELS.some(([l]) => l === store.get('audio.level', 100)) ? store.get('audio.level', 100) : 100;
-  let only = null, both = false, source = null, drop = null, looking = null, track = null, closed = false, tap = null;
+  let only = null, both = false, source = null, drop = null, looking = null, track = null, closed = false, tap = null, chosen = false;
   const wants = () => ({ level, both: both && !!only });
   const draw = () => {
     levels.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.level) === level)));
@@ -164,7 +164,7 @@ export function soundTools({ audio, el, restart }) {
     draw(); apply();
   });
   side.querySelector('button').addEventListener('click', () => {
-    both = !both;
+    both = !both; chosen = true;
     draw(); apply();
     if (track) request('POST', 'audio/side', { ...track, both }).catch(() => { /* 覚えられなくても、今は効いている */ });
   });
@@ -174,6 +174,7 @@ export function soundTools({ audio, el, restart }) {
     async track(where) {
       looking?.abort();
       const mine = looking = new AbortController();
+      if (track?.root !== where?.root || track?.path !== where?.path) chosen = false;
       track = where; only = null;
       draw();
       apply();
@@ -187,7 +188,8 @@ export function soundTools({ audio, el, restart }) {
         draw(); apply();
       } catch { /* 調べられなくても聞ける */ }
     },
-    saved(on) { both = on; draw(); if (only) apply(); },
+    /** PC が覚えている「両方から出す」。この曲で押したあとなら使わない（押す前の値が、遅れて届くことがある） */
+    saved(on) { if (chosen) return; both = on; draw(); if (only) apply(); },
     /** 再生を始めた：眠っていれば起こす（電話のあとなど） */
     playing() { if (source) wake(); },
     close() { closed = true; looking?.abort(); if (tap) document.removeEventListener('click', tap, { capture: true }); drop?.(); source = drop = null; ctx?.suspend().catch(() => {}); },

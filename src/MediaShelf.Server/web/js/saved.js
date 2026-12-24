@@ -5,7 +5,7 @@ import { kindIcon, KINDS, say } from './desk.js';
 import { fmtBytes, openSaved, savedEntries } from './files.js';
 import { icon } from './icons.js';
 import { actionSheet, applyPendingScroll, ask, awayBanner, bindBanner, bindPress, bindShelf, bookHtml, currentRoute, esc, savedAsItem, setScreen, startSaving } from './main.js';
-import { enqueueMedia, fmtSize, isPlayable, offlineSupported, pauseAll, prefs, queue, removeSaved, resumeWifi, saved } from './offline.js';
+import { enqueueMedia, fmtSize, isPlayable, offlineSupported, pauseAll, prefs, queue, removeSaved, resumeWifi, saved, soundSizes } from './offline.js';
 
 const V = { q: '', searching: false, kind: '' };
 const kindOf = (m) => m.kind ?? 'manga';   // 種類を覚える前に保存したものは漫画
@@ -46,8 +46,21 @@ export async function keepOffline(works) {
     if (todo.length && !books.length) await ask({ title: '保存できません', body: 'この端末で開けない種類のファイルか、まだ PC の棚に入っていない漫画です。漫画は、PC で漫画のフォルダーへ移すと保存できます。', cancel: '閉じる' });
     return;
   }
-  const size = media.reduce((n, w) => n + (w.size || 0), 0);
-  let wifi = false, lite = false;
+  let wifi = false, lite = false, light = false;
+  const sounds = media.filter((w) => w.kind === 'audio'), bytes = new Map(media.map((w) => [w, w.size || 0]));
+  if (sounds.length) {
+    const sizes = new Map();
+    say('大きさを調べています…');
+    try { for (const w of sounds) sizes.set(w, await soundSizes(w)); } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); return; }
+    const all = (key) => [...sizes.values()].reduce((n, s) => n + s[key], 0);
+    if (all('light') < all('full') * 0.9) {   // もう軽いものだけなら、聞かない
+      const r = await ask({ title: '音声の保存', body: '軽い版は、同じ曲の mp3 があれば wav を省き、wav しかない曲は PC が小さくして送ります。早く終わり、端末の空きも減りにくくなります。', ok: `軽い版を保存（約 ${fmtBytes(all('light'))}）`, alt: `元のまま全部保存（${fmtBytes(all('full'))}）` });
+      if (r === 'cancel') return;
+      light = r === 'ok';
+    }
+    for (const [w, s] of sizes) bytes.set(w, light ? s.light : s.full);
+  }
+  const size = [...bytes.values()].reduce((n, x) => n + x, 0);
   if (net.place !== 'home' && !net.wifiHere) {
     const r = await ask({ title: 'モバイル通信で保存しますか？', body: `外出先です。保存に約 ${fmtBytes(size)} を使います。モバイル通信なら、その分のデータ量がかかります。`, ok: 'それでも保存', alt: 'Wi-Fi になったら保存' });
     if (r === 'cancel') return;
@@ -59,7 +72,7 @@ export async function keepOffline(works) {
     lite = r === 'alt';
   }
   try {
-    for (const w of media) await enqueueMedia(w, { lite, wifi });
+    for (const w of media) await enqueueMedia(w, { lite, light: light && w.kind === 'audio', bytes: bytes.get(w), wifi });
     say(wifi ? 'Wi-Fi になったら保存します。' : `${media.length === 1 ? `「${media[0].title}」` : `${media.length} 件`}を保存しています。`, { label: '見る', run: () => { location.hash = '#/saved'; } });
   } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); }
 }

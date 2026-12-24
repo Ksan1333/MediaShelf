@@ -59,6 +59,7 @@ export function addWorkRoot(name, kind, layout = '') {
     addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の台本.txt', { kind: 'file' }); addFile(root, '', '架空の説明.txt', { kind: 'file' });
     addDir(root, '', 'wav', 3); addDir(root, '', 'mp3', 3);
     for (const n of ['02_架空の二曲目', '01_架空の一曲目', '03_架空の三曲目']) { audio('wav', `${n}.wav`); audio('mp3', `${n}.mp3`); }
+    addDir(root, '', 'おまけ', 1); audio('おまけ', '架空のおまけ.wav');   // wav しかない曲
   } else if (layout === 'game') {
     addFile(root, '', '架空のゲーム.exe', { kind: 'file' }); addDir(root, '', 'data', 3);
   } else if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); dir(root, '').get('架空のあとがき.txt').open = 'text'; }
@@ -188,7 +189,12 @@ export async function handleFiles(req, res, p, url, send) {
     const k = `${b.root}:${b.path}`;
     const n = (lite.get(k) ?? 0) + 1;
     lite.set(k, n);
+    if (/\.wav$/.test(b.path)) return send(res, 200, n >= 2 ? { status: 'ready', size: BIG.length } : { status: 'working', progress: 0.5 }), true;
     return send(res, 200, n >= 3 ? { status: 'ready' } : { status: 'working', progress: n * 0.3 }), true;
+  }
+  if (p === '/api/lite' && /\.wav$/.test(q.get('path') ?? '')) {   // PC が小さくした曲（中身は番号の並び。8 MB ずつ 3 つに分かれる）
+    const [from, to] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? 'bytes=0-0').slice(1).map(Number), end = Math.min(to, BIG.length - 1);
+    return send(res, 206, BIG.subarray(from, end + 1), 'audio/mp4', { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${end}/${BIG.length}` }), true;
   }
   if (p === '/api/lite') return send(res, 200, Buffer.alloc(16), 'video/mp4'), true;
   if (p === '/api/folder' && req.method === 'POST') {
