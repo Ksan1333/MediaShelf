@@ -1,5 +1,6 @@
 using System.IO;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Data;
 
 namespace MediaShelf.App.ViewModels;
@@ -122,6 +123,32 @@ public sealed partial class ShellViewModel
         }
         if (Is(SelectedNav?.Label))
             ReturnTo(nav);
+    }
+
+    /// <summary>名前の変わったメディア（前の名前 → 今の名前）の画面を覚えているタブと、その中のフォルダーのピン留めを、今の名前にする。</summary>
+    private void FollowRenamedMedia(Dictionary<string, string> renamed)
+    {
+        if (renamed.Count == 0)
+            return;
+        // 作者の画面は、メディアの名前の札で絞る
+        string? Tab(string page, string? group) =>
+            group is not null && page.StartsWith(AuthorFolders.Prefix, StringComparison.Ordinal) && renamed.TryGetValue(group, out var now) ? now : group;
+        _openGroup = Tab(SelectedNav?.Label ?? "", _openGroup);
+        foreach (var place in RememberedPlaces())
+        {
+            place.OpenGroup = Tab(place.NavLabel, place.OpenGroup);
+            if (!renamed.TryGetValue(place.NavLabel, out var to))
+                continue;
+            if (place.Place is { } shown)
+                Retitle(place, shown.Title == place.NavLabel ? to : shown.Title,
+                    shown.Path == place.NavLabel || shown.Path.StartsWith(place.NavLabel + " › ", StringComparison.Ordinal) ? to + shown.Path[place.NavLabel.Length..] : shown.Path);
+            place.NavLabel = to;
+        }
+        var places = _places.Select(p => p with { Page = renamed.GetValueOrDefault(p.Page, p.Page), Group = Tab(p.Page, p.Group) }).ToList();
+        if (places.SequenceEqual(_places))
+            return;
+        _places = places;
+        SaveSettings();
     }
 
     private void MoveFoldersInTabs(Func<string, string?> moved, Func<string, string?> movedKey)

@@ -182,6 +182,42 @@ public sealed class SidebarPartsTests : IDisposable
         return true;
     }
 
+    /// <summary>メディアの名前を変えても、その画面を開いていたタブ・戻るの場所・中のフォルダーのピン留めは、同じメディアのまま（残すとホームになり、ピン留めは消える）。</summary>
+    [Fact]
+    public void ARenamedMedia_IsFollowedByOpenTabsAndPins() => UiThread.Run(async () =>
+    {
+        var shell = CreateShell();
+        shell.ChooseFeaturesCommand.Execute("all");
+        await shell.RefreshPinnedAsync(force: true);
+        Assert.DoesNotContain(shell.DiskTree, n => n.Key == ShellViewModel.PinnedGroup);
+        var video = shell.NavItems.First(n => n.Media is { Hidden: false });
+        var old = video.Label;
+        shell.SelectedNav = video;
+        var tab = shell.ActiveTab;
+        shell.TogglePlace(new PinnedPlace(old, Group: "登録|架空の棚1", Name: "架空の棚1"));
+        Assert.Contains(shell.PinnedFolders, p => p.Header == "架空の棚1");
+        shell.TogglePlace(shell.PlaceOf(new AuthorMediaCard("架空の作者", old))!);
+        Assert.Contains(shell.PinnedFolders, p => p.Header == $"架空の作者（{old}）");
+        shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
+        shell.NewTabCommand.Execute(null);
+
+        shell.RenameMedia(video.Media!.Id, "架空のメディア", video.Media.Icon);
+        Assert.Contains(shell.PinnedFolders, p => p.Header == "架空の棚1");
+        Assert.Contains(shell.PinnedFolders, p => p.Header == "架空の作者（架空のメディア）");
+        shell.ActiveTab = tab;
+        shell.PageBackCommand.Execute(null);
+        Assert.Equal("架空のメディア", shell.SelectedNav!.Label);
+        Assert.Equal(video.Media.Id, shell.SelectedNav.Media?.Id);
+
+        // 戻るを使わず、その画面のままのタブ
+        shell.NewTabCommand.Execute(null);
+        shell.RenameMedia(video.Media.Id, old, video.Media.Icon);
+        Assert.Equal(old, tab.Title);
+        shell.ActiveTab = tab;
+        Assert.Equal(old, shell.SelectedNav!.Label);
+        Assert.Contains(shell.PinnedFolders, p => p.Header == "架空の棚1");
+    });
+
     /// <summary>タブの並びは 1 つだけで、ふだんは窓のいちばん上に横、設定で選ぶとサイドバーに縦。</summary>
     [Fact]
     public void TabList_LivesInTheSidebar_OrOnTop() => UiThread.Run(() =>

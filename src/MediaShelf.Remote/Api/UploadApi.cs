@@ -44,6 +44,18 @@ internal static class UploadApi
 
     public static string PartPath(string root, string id) => Path.Combine(UploadDir(root), id + ".part");
 
+    /// <summary>受け取りかけのファイルと、空になった隠しフォルダーを消す（公開をやめたとき）。消せないものは残す。</summary>
+    public static void DeleteParts(string root, IReadOnlyList<UploadRow> uploads)
+    {
+        if (uploads.Count == 0) return;
+        try
+        {
+            foreach (var u in uploads) File.Delete(PartPath(root, u.Id));
+            if (!Directory.EnumerateFileSystemEntries(UploadDir(root)).Any()) Directory.Delete(UploadDir(root));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     public static string Sha256File(string path)
     {
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1024 * 1024);

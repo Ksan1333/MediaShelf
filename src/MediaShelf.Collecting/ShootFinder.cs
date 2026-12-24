@@ -98,7 +98,7 @@ public sealed partial class ShootFinder(HttpMessageHandler? handler = null, Func
 
     private static string? TitleOf(string html) => Title().Match(html) is { Success: true } m
         && WebUtility.HtmlDecode(m.Groups[1].Value).Nfkc().Split(['|', '｜', '–', '—', '-', '【'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) is [var first, ..]
-        ? first.Length > 40 ? first[..40] : first : null;
+        ? first.Cut(40) : null;
 
     // ───────────── ページを読む ─────────────
 

@@ -66,8 +66,12 @@ public sealed partial class ShellViewModel
     /// <summary>なくなったメディアのピン留めを、まとめた先に付け替える（to が null なら外す）。</summary>
     private void MoveMediaPlaces(string from, string? to)
     {
-        if (_places.Exists(p => p.Media == from))
-            ChangePlaces([.. _places.Where(p => p.Media != from || to is not null).Select(p => p.Media == from ? p with { Media = to } : p)
+        // 中のフォルダーのピン留めは、メディアの画面の名前で覚えている
+        string? PageOf(string? id) => _nav.FirstOrDefault(n => n.Media?.Id == id && n.IsMedia)?.Label;
+        var (page, into) = (PageOf(from), to is null ? null : PageOf(to));
+        bool Is(PinnedPlace p) => p.Media == from || p.Page == page;
+        if (_places.Exists(Is))
+            ChangePlaces([.. _places.Where(p => !Is(p) || to is not null).Select(p => p.Media == from ? p with { Media = to } : p.Page == page && into is not null ? p with { Page = into } : p)
                 .DistinctBy(p => (p.Page, p.Media, p.Group))]);
     }
 

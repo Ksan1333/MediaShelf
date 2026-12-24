@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.Core.Model;
 
@@ -191,7 +192,7 @@ public static partial class ScriptAlign
     public static string Letters(string text)
     {
         var made = new StringBuilder(text.Length);
-        foreach (var c in text.Normalize(NormalizationForm.FormKC))
+        foreach (var c in text.Nfkc())
         {
             if (c is 'ー' || !char.IsLetterOrDigit(c))
                 continue;

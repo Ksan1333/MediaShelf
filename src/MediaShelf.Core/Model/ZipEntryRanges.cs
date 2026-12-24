@@ -133,16 +133,81 @@ public static class ZipEntryRanges
 /// <summary>ファイルの一部（offset から length バイト）だけを読む、途中へ飛べるストリーム（ほかのアプリの読み書き・削除は妨げない）。</summary>
 public sealed class FileRangeStream : Stream
 {
-    private readonly FileStream _file;
+    private readonly Lock _gate = new();
     private readonly long _offset;
     private readonly long _length;
+    /// <summary>開いたときのファイルの大きさと更新日時（手放している間に替わったファイルを読まない）。</summary>
+    private readonly (long Length, DateTime Written) _stamp;
+    /// <summary>手放している間は null（<see cref="HeldFiles"/>）。</summary>
+    private FileStream? _file;
+    private bool _disposed;
     private long _position;
 
     public FileRangeStream(string path, long offset, long length)
+        : this(path, offset, (long?)length)
     {
-        _file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+    }
+
+    private FileRangeStream(string path, long offset, long? length)
+    {
+        FilePath = path;
+        HeldFiles.Add(this);
+        try
+        {
+            _file = Open();
+            _stamp = StampOf(_file);
+        }
+        catch
+        {
+            HeldFiles.Remove(this);
+            throw;
+        }
         _offset = offset;
-        _length = length;
+        _length = length ?? _stamp.Length;
+    }
+
+    /// <summary>ファイルの全体を読む。</summary>
+    public static FileRangeStream Whole(string path) => new(path, 0, (long?)null);
+
+    /// <summary>今の場所（開いたままフォルダーを動かすと、動かした先になる）。</summary>
+    internal string FilePath { get; private set; }
+
+    private FileStream Open() => new(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+
+    private static (long, DateTime) StampOf(FileStream file) => (file.Length, File.GetLastWriteTimeUtc(file.SafeFileHandle));
+
+    /// <summary>ファイルを手放す（次に読むときに開き直す）。</summary>
+    internal void LetGo()
+    {
+        lock (_gate)
+        {
+            _file?.Dispose();
+            _file = null;
+        }
+    }
+
+    internal void Moved(string path)
+    {
+        lock (_gate)
+            FilePath = path;
+    }
+
+    /// <summary>手放していたファイルを開き直す。</summary>
+    private FileStream Reopen()
+    {
+        FileStream file;
+        try
+        {
+            file = Open();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException(ex.Message, ex);
+        }
+        if (StampOf(file) == _stamp)
+            return file;
+        file.Dispose();
+        throw new IOException($"「{Path.GetFileName(FilePath)}」は、読んでいる間に変わりました");
     }
 
     public override bool CanRead => true;
@@ -165,10 +230,22 @@ public sealed class FileRangeStream : Stream
             return 0;
         if (buffer.Length > left)
             buffer = buffer[..(int)left];
-        _file.Position = _offset + _position;
-        var read = _file.Read(buffer);
-        _position += read;
-        return read;
+        while (true)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_file is not null || !HeldFiles.IsMoving(FilePath))
+                {
+                    _file ??= Reopen();
+                    _file.Position = _offset + _position;
+                    var read = _file.Read(buffer);
+                    _position += read;
+                    return read;
+                }
+            }
+            HeldFiles.WaitWhileMoving(FilePath); // 鍵の外で待つ（動かす側がこのファイルを手放せるように）
+        }
     }
 
     public override long Seek(long offset, SeekOrigin origin)
@@ -193,7 +270,15 @@ public sealed class FileRangeStream : Stream
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-            _file.Dispose();
+        {
+            HeldFiles.Remove(this);
+            lock (_gate)
+            {
+                _disposed = true;
+                _file?.Dispose();
+                _file = null;
+            }
+        }
         base.Dispose(disposing);
     }
 }

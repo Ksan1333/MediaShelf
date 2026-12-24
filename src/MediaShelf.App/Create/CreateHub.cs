@@ -592,6 +592,11 @@ public sealed partial class CreateHub : ObservableObject
 
     public int ActiveDownloads => Downloads.Count(d => d.IsActive);
 
+    /// <summary>生成エンジンを止めると途中で終わるもの（なければ null）。止める・閉じる前に確かめる。</summary>
+    internal (string Now, string Lost)? Unfinished => Run.IsActive
+        ? (ActiveDownloads > 0 ? "生成とダウンロードの途中です。" : "生成中です。", "今の生成は途中で終わります。できた画像は残ります。")
+        : ActiveDownloads > 0 ? ("モデルか参考画像のダウンロード中です。", "ダウンロードは途中で止まります。もう一度ダウンロードすると続きから始まります。") : null;
+
     public void RaiseResults() => ResultsChanged?.Invoke();
 
     public void RaiseModels() => ModelsChanged?.Invoke();

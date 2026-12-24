@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.RegularExpressions;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.Core.Model;
 
@@ -106,7 +106,7 @@ public static partial class TrackVersions
     /// <summary>比べるための曲の名前: 拡張子と、版を表す言葉（SEなし・wav など）と、記号を除く。</summary>
     private static string NameOf(string path)
     {
-        var name = Path.GetFileNameWithoutExtension(path).Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        var name = Path.GetFileNameWithoutExtension(path).Nfkc().ToLowerInvariant();
         var bare = Marks().Replace(Words().Replace(name, ""), "");
         return bare.Length > 0 ? bare : name;
     }
@@ -122,7 +122,7 @@ public static partial class TrackVersions
     {
         var name = Path.GetFileNameWithoutExtension(file).Trim();
         var found = Leading().Match(name);
-        return found.Success && int.TryParse(found.Groups[1].Value.Normalize(NormalizationForm.FormKC), out var number) && name[found.Length..].Trim() is { Length: > 0 } rest
+        return found.Success && int.TryParse(found.Groups[1].Value.Nfkc(), out var number) && name[found.Length..].Trim() is { Length: > 0 } rest
             ? (number, rest) : (null, name);
     }
 

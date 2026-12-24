@@ -457,7 +457,7 @@ public partial class GeneratePage : UserControl, ICreatePage
             if (request is { } ready)
                 (request, why) = await _image.FillForQueueAsync(ready);
             var label = _image.State.Request.Trim() is { Length: > 0 } words ? words : _image.State.Body.Trim();
-            error = request is null ? why : await _hub.EnqueueAsync(request, label.Length > 60 ? label[..60] : label, at);
+            error = request is null ? why : await _hub.EnqueueAsync(request, Collecting.TextCut.Cut(label, 60), at);
         }
         _hub.RefreshQueue();
         _shell.StatusText = error is not null ? "予約に入れられませんでした: " + error : at is { } when ? $"{when:M/d H:mm} に生成する予約を入れました" : "予約に入れました。順番が来たら生成します";

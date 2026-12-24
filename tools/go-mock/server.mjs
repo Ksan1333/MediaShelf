@@ -246,7 +246,8 @@ createServer(async (req, res) => {
     if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));
     if (p === '/api/shelf/works') {
       const items = listItems({ ...Object.fromEntries(url.searchParams), folder: url.searchParams.getAll('folder') });
-      return send(res, 200, { items, next: null });
+      const from = Number(url.searchParams.get('offset') ?? 0), to = from + Number(url.searchParams.get('limit') ?? 200);
+      return send(res, 200, { items: items.slice(from, to), total: items.length, next: to < items.length ? String(to) : null });
     }
     if (p === '/api/shelf/recent') {
       const w = [...works.values()].filter((x) => x.progress).sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)[0];

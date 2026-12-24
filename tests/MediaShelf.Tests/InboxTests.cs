@@ -238,6 +238,30 @@ public sealed class InboxTests : IDisposable
         Assert.Contains("50_photo › @tmp › ほかの絵師 › まとめ", labels);
     }
 
+    /// <summary>別の登録フォルダー（別のドライブなど）の、同じ場所・同じ名前のフォルダーは、別のカードにする（1 枚にすると、消すときに両方が消える）。</summary>
+    [Fact]
+    public void InboxByFolder_TellsTheSamePlaceInTwoLibrariesApart()
+    {
+        var second = _temp.Combine("E", "もう 1 つ", "デモライブラリ");
+        foreach (var root in new[] { _library.GetRoots().Single().CurrentPath!, second })
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "50_photo", "@tmp", "まとめ")).FullName;
+            File.WriteAllBytes(Path.Combine(folder, "架空の写真.jpg"), [1, 2, 3]);
+        }
+        Assert.Null(_library.AddRoot(second).Error);
+        foreach (var root in _library.GetRoots())
+            _library.ScanRoot(root);
+        var shell = Shell();
+        ShowInbox(shell);
+
+        shell.SetInboxGroupingCommand.Execute("folder");
+
+        var cards = shell.Items.OfType<GroupCard>().Where(c => c.Label.EndsWith("まとめ", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.All(cards, c => Assert.Equal(1, c.Count));
+        Assert.Contains(cards, c => c.Label.StartsWith("デモライブラリ（", StringComparison.Ordinal) && c.Label.EndsWith(" › もう 1 つ） › 50_photo › @tmp › まとめ", StringComparison.Ordinal));
+    }
+
     /// <summary>2026-11-24 ユーザー指摘「新着を整理で削除できない」: カードを選んで Delete（右クリックの「ごみ箱へ」と同じ）で、中の作品をごみ箱へ。</summary>
     [Fact]
     public async Task InboxGroupCard_DeleteKey_RecyclesTheWorksInside()

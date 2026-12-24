@@ -45,7 +45,7 @@ public sealed partial class LibraryService
         try
         {
             if (Directory.Exists(full))
-                Directory.Move(full, target);
+                HeldFiles.MoveFolder(full, target);
             else
                 File.Move(full, target);
             return null;

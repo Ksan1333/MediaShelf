@@ -578,10 +578,12 @@ public sealed class CreatePageTests : IDisposable
         hub.OnEngineEvent("download-update", Of(new { key = "model:2", name = "架空の済み", state = "done", received = 10, total = 10, dest = "", message = (string?)null, modelId = 7, versionId = 9 }));
         hub.OnEngineEvent("upscale-queue", Of(new { current = 11, pending = new[] { 12 }, done = 0, failed = 0, dropped = 0, total = 2, waiting = (string?)null, error = (string?)null }));
         Assert.Equal(1, hub.ActiveDownloads);
+        Assert.Contains("ダウンロード中", hub.Unfinished?.Now); // 閉じる前に確かめる
         Assert.NotEmpty(shell.Activities);
 
         hub.LetGoOfWork();
         Assert.Equal(0, hub.ActiveDownloads);
+        Assert.Null(hub.Unfinished);
         Assert.True(hub.Downloads.Single(d => d.Key == "model:1").IsFailed);
         Assert.Equal("done", hub.Downloads.Single(d => d.Key == "model:2").State);
         Assert.Empty(shell.Activities);

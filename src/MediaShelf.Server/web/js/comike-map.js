@@ -390,7 +390,7 @@ class MapScreen {
         this.zoomAt(mid[0], mid[1], pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d);
         return;
       }
-      if (!start) return;
+      if (!start || pts.size > 1) return;   // 3 本目の指や手のひらが触れた
       const dx = p[0] - start.p[0], dy = p[1] - start.p[1];
       if (!moved && Math.hypot(dx, dy) < 8) return;
       moved = true;
@@ -404,6 +404,7 @@ class MapScreen {
     });
     const up = (e) => {
       if (!pts.delete(e.pointerId)) return;
+      if (pts.size > 1) { pinch = null; const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: this.z, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
       if (pts.size) { // 2 本指から 1 本になった：残った指から動かし直す
         pinch = null;
         const p = [...pts.values()][0];

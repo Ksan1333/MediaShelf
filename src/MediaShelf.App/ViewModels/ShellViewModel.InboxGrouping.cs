@@ -66,17 +66,23 @@ public sealed partial class ShellViewModel
         ?? AuthorFolders.Find(row.Work.SourcePath)?.Name
         ?? (row.Author is { Length: > 0 } author ? author : "作者なし");
 
-    /// <summary>フォルダーの名前ごとに、その名前のフォルダー（作品の親フォルダーの道筋）がいくつあるか。</summary>
-    private static Dictionary<string, int> InboxFolderNames(IEnumerable<WorkRow> rows) =>
-        rows.Select(r => System.IO.Path.GetDirectoryName(r.Work.SourcePath) ?? "").Distinct(StringComparer.OrdinalIgnoreCase)
-            .GroupBy(FolderName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+    /// <summary>フォルダーの名前ごとに、その名前のフォルダー（作品の親フォルダーの道筋）がいくつあるか。Shared は、別のドライブなど 2 つ以上の登録にある道筋。</summary>
+    private static (Dictionary<string, int> Names, HashSet<string> Shared) InboxFolderNames(IEnumerable<WorkRow> rows)
+    {
+        var parents = rows.Select(r => (r.Work.RootId, Parent: (System.IO.Path.GetDirectoryName(r.Work.SourcePath) ?? "").ToUpperInvariant())).Distinct().Select(p => p.Parent)
+            .GroupBy(p => p, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        return (parents.Keys.GroupBy(FolderName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase),
+            parents.Where(p => p.Value > 1).Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
 
     /// <summary>フォルダー別のカードの名前: 作品の入っているフォルダーの名前（同じ名前のフォルダーがほかにもあれば道筋。前は「ライブラリ › … 」の道筋で、カードでは頭しか見えなかった）。</summary>
-    private static string InboxFolderOf(WorkRow row, IReadOnlyDictionary<string, int> names)
+    private static string InboxFolderOf(WorkRow row, (Dictionary<string, int> Names, HashSet<string> Shared) folders)
     {
         var parent = System.IO.Path.GetDirectoryName(row.Work.SourcePath) ?? "";
         var name = FolderName(parent);
-        return names.TryGetValue(name, out var count) && count > 1 ? parent.Replace("\\", " › ") : name;
+        if (folders.Shared.Contains(parent))
+            return row.LocationLabel; // 別のドライブなどの同じ場所（1 枚にまとめると、消す・移すときに両方が動く）
+        return folders.Names.TryGetValue(name, out var count) && count > 1 ? parent.Replace("\\", " › ") : name;
     }
 
     private static string FolderName(string parent) => parent.Length == 0 ? "（いちばん上）" : System.IO.Path.GetFileName(parent);

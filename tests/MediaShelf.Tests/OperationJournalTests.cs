@@ -22,25 +22,29 @@ public sealed class OperationJournalTests : IDisposable
         // 移し終わるたびに「中断した操作」を探すために記録を全部読む。その間に次の移動が予定を書いても失敗しない
         var journal = new OperationJournal(_temp.Combine("journal", "operations.jsonl"));
         var moves = Moves(20);
-        for (var i = 0; i < 3000; i++)
-            journal.Append(new JournalEntry($"seed-{i}", DateTime.UtcNow, "move", "done", moves));
+        // 1 行だけ書いてもらい、残りはまとめて足す（1 行ごとにディスクへ書き切るのを 3,000 回待たない）
+        journal.Append(new JournalEntry("seed-0", DateTime.UtcNow, "move", "done", moves));
+        var seed = File.ReadAllText(journal.FilePath);
+        File.AppendAllText(journal.FilePath, string.Concat(Enumerable.Range(1, 2999).Select(i => seed.Replace("seed-0", $"seed-{i}"))));
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
-        var reads = 0;
+        using var longest = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (reads, appended) = (0, 0);
+        // どちらも、相手が 1 回は動くまで続ける（PC が混んでいると、片方が時間内に始まらないことがある。相手が失敗したら、30 秒でやめる）
         var reader = Task.Run(() =>
         {
-            while (!stop.IsCancellationRequested)
+            while (!stop.IsCancellationRequested || (Volatile.Read(ref appended) == 0 && !longest.IsCancellationRequested))
             {
                 journal.ReadAll();
                 reads++;
             }
         });
-        var appended = 0;
         var writer = Task.Run(() =>
         {
-            while (!stop.IsCancellationRequested)
+            while (!stop.IsCancellationRequested || (Volatile.Read(ref reads) == 0 && !longest.IsCancellationRequested))
             {
                 journal.Append(new JournalEntry($"new-{appended}", DateTime.UtcNow, "move", "planned", moves));
                 appended++;
+                Thread.Sleep(1); // アプリでは、次を書くまでにファイルの移動がはさまる（空けずに書き続けると、読む側に鍵が回らない）
             }
         });
 
@@ -52,21 +56,22 @@ public sealed class OperationJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task AnotherProgramOpeningTheJournalBriefly_TheMoveWaitsAndWrites()
+    public void AnotherProgramOpeningTheJournalBriefly_TheMoveWaitsAndWrites()
     {
         // ウイルス対策・バックアップのコピーなど、ほかのプログラムが一瞬だけ開いていることがある。少し待って書く
         var journal = new OperationJournal(_temp.Combine("journal", "operations.jsonl"));
         journal.Append(new JournalEntry("first", DateTime.UtcNow, "move", "done", Moves(1)));
         var held = new FileStream(journal.FilePath, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        var release = new Thread(() => // 専用のスレッド（混んでいると、スレッドプールでは始まるのが遅れる）
         {
-            await Task.Delay(150);
+            Thread.Sleep(150);
             held.Dispose();
         });
+        release.Start();
 
         journal.Append(new JournalEntry("second", DateTime.UtcNow, "move", "planned", Moves(1))); // 前はすぐ IOException
 
-        await release;
+        release.Join();
         Assert.Equal(["first", "second"], journal.ReadAll().Select(e => e.Id));
     }
 

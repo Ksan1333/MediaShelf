@@ -268,12 +268,12 @@ public sealed partial class ShellViewModel
         {
             media = _effectiveGroupBy is GroupBy.TopFolder or GroupBy.Tree ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
             var inboxAuthors = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Author;
-            var inboxFolders = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Folder ? InboxFolderNames(source) : null;
+            var inboxFolders = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Folder ? InboxFolderNames(source) : ((Dictionary<string, int>, HashSet<string>)?)null;
             foreach (var row in source)
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
-                    GroupBy.Folder when inboxFolders is not null => InboxFolderOf(row, inboxFolders),
+                    GroupBy.Folder when inboxFolders is not null => InboxFolderOf(row, inboxFolders.Value),
                     GroupBy.Folder => row.LocationLabel,
                     GroupBy.TopFolder when inboxAuthors => InboxAuthorOf(row),
                     GroupBy.TopFolder => TopFolderLabel(row, media),
@@ -424,7 +424,7 @@ public sealed partial class ShellViewModel
     {
         if (_rowCache.TryGetValue(work.Id, out var row))
             return row;
-        row = NewRow(work, _roots.FirstOrDefault(r => r.Root.Id == work.RootId));
+        row = NewRow(work, _roots.FirstOrDefault(r => r.Root.Id == work.RootId), _roots);
         TakeCarriedThumbnail(row);
         _rowCache[work.Id] = row;
         return row;

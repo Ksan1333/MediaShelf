@@ -19,9 +19,12 @@ public static class ZipNames
     /// <summary>UTF-8 の印がないエントリ名の文字コード（Shift_JIS）。</summary>
     public static Encoding NameEncoding => Fallback.Value;
 
-    public static ZipArchive OpenRead(string path)
+    public static ZipArchive OpenRead(string path) =>
+        OpenRead(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+    /// <summary>ストリームの ZIP を開く（閉じるとストリームも閉じる）。</summary>
+    internal static ZipArchive OpenRead(Stream stream)
     {
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         try
         {
             return new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, NameEncoding);

@@ -58,7 +58,7 @@ internal sealed partial class PhoneCreate
     /// <summary>スマホから届いた値。範囲の外・知らないものは、使える値に直す。</summary>
     internal GenerateState ReadSet(JsonObject j)
     {
-        static string Cut(string s) => s.Trim() is { Length: > 2000 } l ? l[..2000] : s.Trim();
+        static string Cut(string s) => Collecting.TextCut.Cut(s.Trim(), 2000);
         string Named(string key, string fallback) => Text(j, key) is var s && Word.IsMatch(s) ? s : fallback;
         var known = ImageForm.NegativePresetsOf(hub).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var (width, height) = ((int)Real(j, "width", 0, 4096, 0), (int)Real(j, "height", 0, 4096, 0));

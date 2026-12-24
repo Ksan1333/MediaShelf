@@ -1,4 +1,4 @@
-using Microsoft.Win32.SafeHandles;
+using MediaShelf.Core.Model;
 using PDFiumCore;
 using PDFiumCore.Delegates;
 
@@ -32,7 +32,7 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
     private static readonly Lock Gate = new();
     private static bool _initialized;
 
-    private readonly SafeFileHandle _file;
+    private readonly FileRangeStream _file;
     private readonly FpdfDocumentT _document;
     private readonly ReadingLimits _limits;
     // PDFium が呼び返す読み出しの関数。PDF を閉じるまで GC に回収させない
@@ -48,7 +48,7 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
     private const int GoToAction = 1; // PDFACTION_GOTO
     private const int MaxTextChars = 200_000;
 
-    private PdfPageSource(SafeFileHandle file, FpdfDocumentT document, ReadingLimits limits,
+    private PdfPageSource(FileRangeStream file, FpdfDocumentT document, ReadingLimits limits,
         Func_int___IntPtr_ulong_bytePtr_ulong getBlock, FPDF_FILEACCESS access, int pageCount)
     {
         _file = file;
@@ -64,41 +64,22 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
     public static PdfPageSource Open(string path, ReadingLimits? limits = null)
     {
         limits ??= ReadingLimits.Default;
-        SafeFileHandle file;
-        try
-        {
-            file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            throw new ReadingException($"「{Path.GetFileName(path)}」が見つかりません。再走査してください", ex);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new ReadingException($"「{Path.GetFileName(path)}」を開けませんでした: {ex.Message}", ex);
-        }
+        var file = PageFiles.OpenBook(path);
 
         Func_int___IntPtr_ulong_bytePtr_ulong getBlock = (_, position, buffer, size) =>
         {
             try
             {
                 var span = new Span<byte>(buffer, checked((int)size));
-                var read = 0;
-                while (read < span.Length)
-                {
-                    var n = RandomAccess.Read(file, span[read..], (long)position + read);
-                    if (n == 0)
-                        return 0;
-                    read += n;
-                }
-                return 1;
+                file.Position = (long)position; // PDFium を呼ぶのは 1 つずつ（Gate）なので、ほかの読み出しと混ざらない
+                return file.ReadAtLeast(span, span.Length, throwOnEndOfStream: false) == span.Length ? 1 : 0;
             }
             catch (Exception ex) when (ex is IOException or OverflowException or ObjectDisposedException)
             {
                 return 0; // PDFium には「読めなかった」と返す
             }
         };
-        var access = new FPDF_FILEACCESS { MFileLen = (ulong)RandomAccess.GetLength(file), MGetBlock = getBlock, MParam = IntPtr.Zero };
+        var access = new FPDF_FILEACCESS { MFileLen = (ulong)file.Length, MGetBlock = getBlock, MParam = IntPtr.Zero };
 
         lock (Gate)
         {

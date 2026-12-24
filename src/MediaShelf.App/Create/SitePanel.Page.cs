@@ -374,7 +374,7 @@ internal sealed partial class SitePanel
             var open = new Button
             {
                 Style = _parts.Style("Tile"), Content = Picture(i.Url, 320, 170, i.IsVideo), HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                ToolTip = i.Prompt.Length > 0 ? i.Prompt[..Math.Min(300, i.Prompt.Length)] : "プロンプトはありません",
+                ToolTip = i.Prompt.Length > 0 ? Collecting.TextCut.Cut(i.Prompt, 300) : "プロンプトはありません",
             };
             AutomationProperties.SetName(open, $"画像 #{i.ImageId} のページを開く");
             open.Click += (_, _) => Open(UrlOf(new SiteItem.Image(i.ImageId)));

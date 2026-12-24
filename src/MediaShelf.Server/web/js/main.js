@@ -159,7 +159,7 @@ async function refreshRecent() {
   const pod = document.querySelector('.nav .pod');
   if (!pod) return;
   if (!item) { pod.className = 'pod empty-pod'; pod.innerHTML = icon.play(26); pod.parentElement.setAttribute('aria-label', '最後に見たメディア（まだありません）'); return; }
-  const pct = item.media ? positionOf(item) : pctOf(progress.local(item.id) ?? item.progress, item.pages);
+  const pct = item.media ? positionOf(item) : pctOf(progress.of(item), item.pages);
   pod.className = 'pod';
   pod.innerHTML = `${item.media ? kindIcon(item.kind) : ''}<img src="${esc(item.media ? item.cover : coverUrl(item.cover))}" alt=""><span class="ring"><i style="width:${pct}%"></i></span>`;
   pod.querySelector('img').addEventListener('error', (e) => e.target.remove());
@@ -395,7 +395,7 @@ export const markSlot = (id) => `<span data-mark="${esc(id)}">${markHtml(id)}</s
 export function bookHtml(item) {
   const isSeries = item.type === 'series';
   shelfItems.set(keyOf(item), item);
-  const p = !isSeries ? (progress.local(item.id) ?? item.progress) : null;
+  const p = !isSeries ? progress.of(item) : null;
   const pct = isSeries ? item.percent : pctOf(p, item.pages);
   const st = isSeries ? item.state : !p ? 'unread' : p.finished ? 'finished' : 'reading';
   const badge = st === 'finished' ? '<span class="state done">読了</span>' : st === 'unread' && Date.now() - Date.parse(item.addedAt) < 7 * 864e5 ? '<span class="state new">新着</span>' : '';
@@ -541,7 +541,7 @@ function openMenu(key) {
   const it = shelfItems.get(key);
   if (!it) return;
   if (it.type === 'series') return seriesMenu(it);
-  const p = progress.local(it.id) ?? it.progress;
+  const p = progress.of(it);
   const reading = p && !p.finished && p.page > 0;
   const q = queue.get(it.id), m = saved.get(it.id);
   const actions = [
@@ -577,14 +577,14 @@ function seriesMenu(it) {
     { icon: icon.pages(20), label: '巻の一覧', run: () => { location.hash = `#/series/${encodeURIComponent(it.id)}`; } },
   ];
   if (net.canReadPc) {
-    actions.push({ icon: icon.download(20), label: '未読の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !(progress.local(v.id) ?? v.progress)?.finished && !saved.has(v.id) && !queue.get(v.id))) });
+    actions.push({ icon: icon.download(20), label: '未読の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !progress.of(v)?.finished && !saved.has(v.id) && !queue.get(v.id))) });
     actions.push({ icon: icon.download(20), label: '全部の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !saved.has(v.id) && !queue.get(v.id))) });
   }
   actionSheet({ ...it, sub: [it.author, `${it.count} 冊`, it.finishedCount ? `${it.finishedCount} 冊読了` : null].filter(Boolean).join('・') }, actions);
 }
 
 function continueHtml(item) {
-  const pct = pctOf(progress.local(item.id) ?? item.progress, item.pages);
+  const pct = pctOf(progress.of(item), item.pages);
   return `<a class="continue" href="#/resume"><span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>
     <span class="grow"><span class="k">続きから</span><span class="ct">${esc(item.title)}</span>
       <span class="prog"><i style="width:${pct}%"></i></span><span class="k">${pct}%</span></span>${icon.book(24)}</a>`;
@@ -722,10 +722,8 @@ async function loadShelf(root, body, quiet) {
   const q = view.searching ? view.shelfQuery.trim() : '';
   try {
     // 探すときは下のフォルダーも全部。たどるときはフォルダーの一覧と、ここにじかにある本
-    const [tree, list] = await Promise.all([
-      q ? null : api.folders(folder),
-      q || folder ? api.works({ sort: view.sort, filter: view.filter, ...(q ? { q } : {}), ...(folder ? { folder } : bases.length ? { folder: bases } : {}), ...(folder && !q ? { exact: '1' } : {}) }) : null,
-    ]);
+    const ask = { sort: view.sort, filter: view.filter, ...(q ? { q } : {}), ...(folder ? { folder } : bases.length ? { folder: bases } : {}), ...(folder && !q ? { exact: '1' } : {}) };
+    let [tree, list] = await Promise.all([q ? null : api.folders(folder), q || folder ? api.works(ask) : null]);
     if (stale()) return;
     if (folder && tree) {
       // 道は、メディアの対象フォルダーから下だけを出す
@@ -742,16 +740,33 @@ async function loadShelf(root, body, quiet) {
     if (!folder && !q && bases.length) folders = (await Promise.all(bases.map(async (id) => { const f = await api.folders(id).catch(() => null); return f && { id, name: f.path?.at(-1)?.name ?? media.name, count: f.here + f.folders.reduce((n, x) => n + x.count, 0) }; }))).filter(Boolean);
     let items = list?.items ?? [];
     // 登録したフォルダーが 1 つもない（古い PC）ときは、今までどおり全部を出す
-    if (!folder && !q && !folders.length) items = (await api.works({ sort: view.sort, filter: view.filter })).items;
+    if (!folder && !q && !folders.length) { list = await api.works(ask); items = list.items; }
     if (!recent && !q && view.filter === 'all') await refreshRecent();
     if (stale()) return;
     const cont = !q && (!folder || bases.includes(folder)) && view.filter === 'all' && recent && !recent.media ? continueHtml(recent) : '';
     const empty = !folders.length && !items.length;
     const count = root.querySelector('[data-count]');
-    if (count) count.textContent = `${(items.reduce((n, i) => n + (i.type === 'series' ? i.count ?? 1 : 1), 0) + folders.reduce((n, f) => n + (f.count ?? 0), 0)).toLocaleString()} 冊`;
+    if (count) count.textContent = `${(items.reduce((n, i) => n + (i.type === 'series' ? i.count ?? 1 : 1), 0) + folders.reduce((n, f) => n + (f.count ?? 0), 0)).toLocaleString()} 冊${list?.next ? '以上' : ''}`;
     body.innerHTML = empty && !cont
       ? `<div class="empty"><h2>${q || view.filter !== 'all' ? '当てはまる本がありません' : folder ? 'このフォルダーに本はありません' : 'PC の棚に漫画がありません'}</h2><p>${q ? '別の言葉で探してください。' : view.filter !== 'all' ? '絞り込みを「すべて」に戻してください。' : ''}</p></div>`
       : `${cont}<div class="shelf">${folders.map(folderHtml).join('')}${items.map(bookHtml).join('')}</div>`;
+    // 一度に届くのは 1,000 件まで。残りは押して続きに足す
+    const rest = (r) => {
+      if (!r?.next) return;
+      const foot = h(`<p style="text-align:center;margin:20px 0"><button class="btn">続きを出す（あと ${(r.total - Number(r.next)).toLocaleString()} 件）</button></p>`);
+      body.append(foot);
+      foot.firstElementChild.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try {
+          const more = await api.works({ ...ask, offset: r.next });
+          if (stale()) return;
+          foot.remove();
+          body.querySelector('.shelf').insertAdjacentHTML('beforeend', more.items.map(bookHtml).join(''));
+          rest(more);
+        } catch (err) { e.target.disabled = false; say(err.message); }
+      });
+    };
+    rest(list);
     applyPendingScroll();
   } catch {
     if (stale()) return;
@@ -770,7 +785,7 @@ async function showBundle(id) {
   try { [w, vols] = await Promise.all([api.work(id), volumesOf(id)]); } catch { root.querySelector('.note').textContent = '作品を読めませんでした。'; return; }
   if (!root.isConnected) return;
   if (!vols) { swapTo(`#/read/${encodeURIComponent(id)}`); return; }
-  const p = progress.local(w.id) ?? w.progress;
+  const p = progress.of(w);
   const cur = p && !p.finished ? vols.findIndex((v) => p.page >= v.first && p.page < v.first + v.count) : -1;
   const stateOf = (v, i) => (p?.finished || (p && p.page >= v.first + v.count) ? 'finished' : i === cur ? 'reading' : 'unread');
   const startOf = (v, i) => (i === cur ? p.page : v.first);
@@ -805,9 +820,9 @@ async function showSeries(id) {
   try { s = await api.series(id); } catch { root.querySelector('.note').textContent = net.canReadPc ? 'シリーズを読めませんでした。' : '外出先では、保存した巻を「保存済み」から開いてください。'; return; }
   if (!root.isConnected) return;
   const next = s.next && s.volumes.find((v) => v.id === s.next.id);
-  const nextP = next ? (progress.local(next.id) ?? next.progress) : null;
+  const nextP = next ? progress.of(next) : null;
   const nextText = !next ? '全巻読了' : nextP && !nextP.finished ? `続きを読む：${next.series.label}（${nextP.page + 1} ページ）` : `読む：${next.series.label}`;
-  const unsaved = s.volumes.filter((v) => !v.series.duplicate && !(progress.local(v.id) ?? v.progress)?.finished && !saved.has(v.id) && !queue.get(v.id));
+  const unsaved = s.volumes.filter((v) => !v.series.duplicate && !progress.of(v)?.finished && !saved.has(v.id) && !queue.get(v.id));
   root.innerHTML = `
     <div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a><h1 class="sr">${esc(s.title)}</h1></div>
     <div class="hero">
@@ -824,7 +839,7 @@ async function showSeries(id) {
   applyPendingScroll();
 }
 function volumeHtml(v, s) {
-  const p = progress.local(v.id) ?? v.progress;
+  const p = progress.of(v);
   const st = !p ? 'unread' : p.finished ? 'finished' : 'reading';
   const pct = pctOf(p, v.pages);
   shelfItems.set(`work:${v.id}`, { ...v, type: 'work', title: `${s.title} ${v.series.label}`, author: s.author });
@@ -843,7 +858,7 @@ async function showWork(id) {
   try { w = await api.work(id); } catch { root.querySelector('.note').textContent = '作品を読めませんでした。'; return; }
   if (!root.isConnected) return;
   const back = w.series && net.canReadPc ? `#/series/${encodeURIComponent(w.series.id)}` : '#/gallery';
-  const p = progress.local(w.id) ?? w.progress;
+  const p = progress.of(w);
   const reading = p && !p.finished && p.page > 0;
   root.innerHTML = `
     <div class="top"><a class="back" href="${back}" aria-label="戻る">${icon.back()}</a><h1 class="sr">${esc(w.title)}</h1></div>
@@ -862,6 +877,7 @@ async function showWork(id) {
     ${marks.bookmarks && (w.bookmarks ?? []).length ? `<h2 class="section-title">しおり</h2><div class="list">${w.bookmarks.map((b) => `<a class="item" href="#/read/${encodeURIComponent(w.id)}?p=${b}">${icon.bookmarkOn(20)}<span class="grow">${b + 1} ページ</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
     ${w.next ? `<h2 class="section-title">次の巻</h2><div class="list"><a class="item" href="#/work/${encodeURIComponent(w.next.id)}"><span class="grow">${esc(w.next.label)}</span>${icon.chevron(18)}</a></div>` : ''}`;
   root.querySelector('[data-slot]').replaceWith(saveSlot(w));
+  applyPendingScroll();
 }
 
 // ---------- 読む ----------

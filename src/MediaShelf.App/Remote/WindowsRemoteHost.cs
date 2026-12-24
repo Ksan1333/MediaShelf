@@ -24,16 +24,14 @@ internal sealed class WindowsRemoteHost(Func<int> port, Dispatcher dispatcher) :
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }).Task;
 
-    public bool Open(string path) => Explorer(path);
+    public bool Open(string path) => Explorer(Platform.ShellFileOpener.ExplorerAt(path));
 
-    public bool Reveal(string path) => Explorer("/select," + path);
+    public bool Reveal(string path) => Explorer(Platform.ShellFileOpener.ExplorerSelecting(path));
 
-    private static bool Explorer(string argument)
+    private static bool Explorer(ProcessStartInfo start)
     {
         try
         {
-            var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            start.ArgumentList.Add(argument);
             using var _ = Process.Start(start);
             return true;
         }

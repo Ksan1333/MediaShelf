@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
         var rows = new Dictionary<string, WorkRow>(works.Count);
         foreach (var work in works)
         {
-            var row = NewRow(work, byRoot.GetValueOrDefault(work.RootId));
+            var row = NewRow(work, byRoot.GetValueOrDefault(work.RootId), roots);
             _ = row.SortDateText; // 日付で並べる値も先に読んでおく
             rows[work.Id] = row;
         }
@@ -60,11 +60,11 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 作品の行を作る。裏のスレッドでも呼ぶ（PrepareRows）ので、作品・ルート・設定の値のほかは使わない。
     /// </summary>
-    private WorkRow NewRow(WorkSummary work, RootStatus? root)
+    private WorkRow NewRow(WorkSummary work, RootStatus? root, IReadOnlyList<RootStatus> roots)
     {
         var row = root is null
             ? new WorkRow(work, "?", RootState.Offline)
-            : new WorkRow(work, root.Root.DisplayName, root.State, _thumbnails is null ? null : RequestThumbnail, _thumbnailBudget);
+            : new WorkRow(work, RootNameIn(root, roots), root.State, _thumbnails is null ? null : RequestThumbnail, _thumbnailBudget);
         ApplyBlur(row);
         return row;
     }

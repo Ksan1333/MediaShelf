@@ -70,8 +70,12 @@ public partial class ShellViewModel
     private void ApplyMedia()
     {
         var selected = SelectedNav;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal); // Id → 前の名前
         foreach (var old in _nav.Where(n => n.IsMedia).ToList())
+        {
+            names[old.Media!.Id] = old.Label;
             _nav.Remove(old);
+        }
         var at = _nav.ToList().FindIndex(n => n.Label == MediaHubLabel) + 1;
         _matchers = _media.Select(m => new MediaMatcher(m)).ToList();
         foreach (var matcher in _matchers)
@@ -79,6 +83,7 @@ public partial class ShellViewModel
             var media = matcher.Media;
             _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
         }
+        FollowRenamedMedia(_media.Where(m => names.TryGetValue(m.Id, out var old) && old != m.Name).ToDictionary(m => names[m.Id], m => m.Name, StringComparer.Ordinal));
         RefreshMediaRows();
         RefreshMediaFilters(); // 2026-11-13: 絞り込みバーの「メディア」も足した・隠したメディアに合わせる
         ResetMediaTree(); // 2026-11-13: メディア別の左のツリーも

@@ -20,8 +20,7 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
         ProcessStartInfo info;
         if (Directory.Exists(fullPath))
         {
-            info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            info.ArgumentList.Add(fullPath);
+            info = ExplorerAt(fullPath);
         }
         else if (!File.Exists(fullPath))
         {
@@ -83,9 +82,24 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
     {
         if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
             return OpenResult.NotFound;
-        // explorer は「/select,"パス"」を 1 つの引数として解釈する（ArgumentList の引用符付けでは選べない）。パスに " は含まれない
-        return Start(new ProcessStartInfo("explorer.exe", "/select,\"" + fullPath + "\"") { UseShellExecute = false });
+        return Start(ExplorerSelecting(fullPath));
     }
+
+    /// <summary>エクスプローラーで場所を開く。explorer は「,」を引数の区切りとして読むので、「,」の入ったパスは引用符で囲む（囲まないと別の場所が開く）。</summary>
+    public static ProcessStartInfo ExplorerAt(string place)
+    {
+        if (place.Contains(','))
+            return new("explorer.exe", "\"" + place + "\"") { UseShellExecute = false };
+        var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+        info.ArgumentList.Add(place);
+        return info;
+    }
+
+    /// <summary>
+    /// エクスプローラーで開いて、そのファイル・フォルダーを選ぶ。explorer は「/select,"パス"」を 1 つの引数として解釈する
+    /// （ArgumentList の引用符付けでは選べない）。パスに " は含まれない。
+    /// </summary>
+    public static ProcessStartInfo ExplorerSelecting(string fullPath) => new("explorer.exe", "/select,\"" + fullPath + "\"") { UseShellExecute = false };
 
     public OpenResult OpenWith(string fullPath)
     {

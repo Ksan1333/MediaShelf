@@ -276,7 +276,7 @@ public sealed class KilnStore
 
     public bool SetMarks(long id, IEnumerable<string> marks)
     {
-        var list = marks.Select(m => m.Trim()).Where(m => m.Length > 0).Select(m => m.Length > 40 ? m[..40] : m).Distinct().ToArray();
+        var list = marks.Select(m => m.Trim()).Where(m => m.Length > 0).Select(m => m.Length > 40 ? m[..(char.IsHighSurrogate(m[39]) ? 39 : 40)] : m).Distinct().ToArray();
         return Exec("UPDATE images SET marks=@2 WHERE id=@1", id, list.Length > 0 ? Text(list) : null) == 1;
     }
 

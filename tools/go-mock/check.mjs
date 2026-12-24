@@ -100,6 +100,32 @@ try {
   await go('#/gallery?q='); await until(`document.querySelector('.search input')`); await type('星図');
   await check('全部のメディアから探す', await until(`document.querySelectorAll('.dwork').length > 3 && [...document.querySelectorAll('.dwork .t')].every((x) => x.textContent.includes('星図'))`));
 
+  await js(`window.realFetch = fetch; window.fetch = (u, o) => realFetch(String(u).replace('limit=1000', 'limit=3'), o)`);
+  await go('#/gallery?m=m2'); await until(`document.querySelector('.shelf-folder')`); await js(`document.querySelector('[data-act="search"]').click()`); await type('の');
+  await until(`document.querySelectorAll('.shelf .book').length === 3`);
+  await js(`document.querySelector('.body p .btn')?.click()`);
+  await check('棚の本が一度に届く数より多ければ、続きを出せる', await until(`document.querySelectorAll('.shelf .book').length === 6`) && await js(`new Set([...document.querySelectorAll('.shelf .book')].map((b) => b.dataset.key)).size === 6`));
+  await js(`window.fetch = realFetch; document.querySelector('[data-act="search"]').click()`);
+
+  // ---------- 続きから：この端末の古い記録より、PC の新しい記録 ----------
+  const mine = (id, day) => js(`localStorage.setItem('msgo.p.${id}', JSON.stringify({ page: 2, finished: false, pages: 28, updatedAt: '2026-${day}T00:00:00Z' }))`);   // 仮の PC の記録は 11 月の終わり
+  const action = async (id) => { await go('#/settings'); await go(`#/work/${id}`); await until(`document.querySelector('.actions .btn')`); return text('.actions .btn'); };
+  await mine('w7', '11-01'); await mine('w20', '11-01');
+  await check('PC で読み終えた・先まで読んだ漫画は、PC の記録で出す', (await action('w7')).includes('もう一度読む') && (await action('w20')).includes('21 ページ'));
+  await mine('w20', '12-10');
+  await check('この端末のほうが新しければ、この端末の記録で出す', (await action('w20')).includes('3 ページ'));
+  await js(`localStorage.removeItem('msgo.p.w7'); localStorage.removeItem('msgo.p.w20')`);
+
+  // ---------- 新着の整理：絞っていたメディアの、最後の作品を片づけた ----------
+  await go('#/desk'); await until(`document.querySelector('.dwork')`);
+  await js(`document.querySelector('[data-act="view"]').click()`); await js(`document.querySelector('.ask [data-v="m4"]').click()`); await js(`document.querySelector('.ask [data-close]').click()`);
+  await until(`document.querySelector('.view-btn')?.textContent.startsWith('音声')`);
+  const askDesk = (op, args) => js(`fetch('/api/desk/${op}', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${args}) }).then((r) => r.json())`);
+  const moved = await askDesk('move', `{ ids: [...document.querySelectorAll('.dwork')].map((x) => x.dataset.id), path: '架空' }`);
+  await go('#/settings'); await go('#/desk');
+  await check('ほかのメディアの新着が残っていれば、「すべて」に戻して出す', await until(`document.querySelectorAll('.dwork').length > 3 && document.querySelector('.view-btn').textContent.startsWith('すべて')`));
+  await askDesk('undo', JSON.stringify({ label: moved.undo }));
+
   // ---------- 作者別 ----------
   await go('#/authors'); await until(`document.querySelector('.dwork')`);
   await check('作者別の一覧', (await js(`document.querySelectorAll('.dwork').length`)) === 60 && (await text('.dgrid')).includes('未登録'));
@@ -510,6 +536,9 @@ try {
   await menu(`.dwork[data-id="${movie}"]`); await item('この端末から消す'); await js(`document.querySelector('.ask [data-r="ok"]').click()`); await sleep(500);
   await check('端末から消す', (await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`)) === kept - 1 && (await js(`caches.open('msgo-saved').then(async (c) => (await c.keys()).filter((r) => r.url.includes('/saved/${movie}/')).length)`)) === 0);
   await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav')`);
+  await go('#/saved/w8'); await until(`document.querySelector('.list.rows .item')`); await js(`document.querySelector('.list.rows .item').click()`);
+  await check('起動してすぐ（フォルダーの画面を開く前）、保存した絵を開く', await until(`document.querySelector('.fv-img')?.naturalWidth > 0`));
+  await js(`history.back()`); await sleep(300);
 
   await go('#/files'); await until(`document.querySelector('.list.files')`);
   await check('公開フォルダーの一覧に作品を出さない', (await js(`document.querySelectorAll('.list.files .item').length`)) === 2);
@@ -541,6 +570,7 @@ try {
   await check('一度に 60 枚より多くできても、全部端末に届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).filter((k) => k.startsWith('gen:')).length >= 75`, 40000));
   // 保存できない間（空きがない・一瞬つながらない）は、受け取り終わりにしない
   const askMade = `(localStorage.setItem('msgo.wanted', JSON.stringify([{ type: 'create', at: Math.floor(Date.now() / 1000) - 300, asked: Date.now() - 20000 }])), document.dispatchEvent(new Event('visibilitychange')))`;
+  await until(`JSON.parse(localStorage.getItem('msgo.queue') ?? '[]').length === 0 && JSON.parse(localStorage.getItem('msgo.wanted') ?? '[]').length === 0`, 20000);   // 75 件目のあとも届いている途中のことがある
   const deliveredBefore = await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`);
   await js(`(async () => { await fetch('/api/mock/made?add=2'); window.realRoom = navigator.storage.estimate; Object.defineProperty(navigator.storage, 'estimate', { configurable: true, value: async () => { window.askedRoom = true; return { quota: 1, usage: 1 }; } }); ${askMade}; })()`);
   await until(`window.askedRoom`, 10000); await sleep(600);
@@ -565,6 +595,26 @@ try {
   await check('サイドバーには出さない（新着の整理は残る）', (await js(`[...document.querySelectorAll('.drawer a')].map((a) => a.dataset.place).filter((k) => ['collect', 'create', 'results', 'inbox'].includes(k)).join()`)) === 'inbox');
   await features('');
   await check('入れ直すと元に戻る', (await js(`document.querySelectorAll('.nav [aria-disabled]').length`)) === 0);
+
+  // ---------- 本の画面：2 本指で拡大している間に、3 本目の指が触れた ----------
+  await go('#/read/w3'); await until(`document.querySelector('.reader .spread img')?.naturalWidth > 0`);
+  const touch = (type, ...at) => send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
+  const placed = () => js(`document.querySelector('.reader .spread:not(.leaving)').style.transform`);
+  await touch('touchStart', [150, 400]); await touch('touchStart', [150, 400], [250, 400]); await touch('touchMove', [100, 400], [300, 400]); await sleep(80);
+  const zoomed = await placed();
+  await touch('touchStart', [100, 400], [300, 400], [200, 650]); await touch('touchMove', [100, 400], [300, 400], [215, 670]); await sleep(80);
+  await check('拡大中に 3 本目の指が触れても、絵が飛ばない', /scale\(2/.test(zoomed) && (await placed()) === zoomed);
+  await touch('touchEnd'); await go('#/settings');
+
+  // ---------- 即売会（仮の PC にはないので、返事だけを作る） ----------
+  await js(`(() => { window.realFetch = fetch; window.board = { event: 'c1', title: '架空の即売会', dataVersion: null, allCount: 0, events: [{ id: 'c1', title: '架空の即売会', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }],
+    circles: [{ id: 1, day: 1, hall: 'e1', place: '東ア01a', name: '架空サークル', author: '灯台工房', genre: '創作', mark: 'want', cut: 'v1' }] };
+    window.fetch = (u, o) => { const p = String(u); return p === '/api/comike' || p.startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : p.startsWith('/api/comike/') ? Promise.resolve(new Response('', { status: 500 })) : realFetch(u, o); }; })()`);
+  await go('#/comike'); await until(`document.querySelector('.crow')`);
+  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('1 件はまだです')`));
+  await go('#/settings'); await js(`board.events.push({ id: 'c2', title: '架空の催し', days: '' })`); await go('#/comike');
+  await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
+  await js(`window.fetch = realFetch`);
 
   // ---------- 外出先 ----------
   await fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: '{"place":"away"}' });

@@ -86,7 +86,10 @@ public sealed class RemoteDb : IDisposable
             status TEXT NOT NULL,
             detail TEXT
         );
-        CREATE INDEX IF NOT EXISTS history_at ON history(at DESC)
+        CREATE INDEX IF NOT EXISTS history_at ON history(at DESC);
+        CREATE TABLE IF NOT EXISTS removed_roots(
+            id INTEGER PRIMARY KEY
+        )
         """;
 
     private readonly SqliteConnection _c;
@@ -112,8 +115,16 @@ public sealed class RemoteDb : IDisposable
 
     public RemoteRoot? Root(long id) => _c.QueryFirst("SELECT id, name, path, writable FROM roots WHERE id = ?", RootOf, id);
 
+    /// <summary>
+    /// 公開する。外したフォルダーの番号は使い回さない（スマホは、保存したファイル・続きの位置を「番号とパス」で覚えているので、
+    /// 使い回すと、前のフォルダーの同じ名前のファイルと取り違える）。
+    /// </summary>
     public long AddRoot(string name, string path, bool writable)
-        => _c.Insert("INSERT INTO roots(name, path, writable, created_at) VALUES (?, ?, ?, ?)", name, path, writable, NowMs());
+        => _c.Insert("""
+            INSERT INTO roots(id, name, path, writable, created_at) VALUES (
+                1 + MAX((SELECT IFNULL(MAX(id), 0) FROM roots), (SELECT IFNULL(MAX(id), 0) FROM removed_roots), (SELECT IFNULL(MAX(root_id), 0) FROM history)),
+                ?, ?, ?, ?)
+            """, name, path, writable, NowMs());
 
     public bool UpdateRoot(long id, string? name, bool? writable)
     {
@@ -126,7 +137,11 @@ public sealed class RemoteDb : IDisposable
     public bool RemoveRoot(long id)
     {
         _c.Execute("DELETE FROM media_cache WHERE root_id = ?", id);
-        return _c.Execute("DELETE FROM roots WHERE id = ?", id) > 0;
+        _c.Execute("DELETE FROM uploads WHERE root_id = ?", id);
+        if (_c.Execute("DELETE FROM roots WHERE id = ?", id) == 0)
+            return false;
+        _c.Execute("INSERT OR IGNORE INTO removed_roots(id) VALUES (?)", id);
+        return true;
     }
 
     // ---- 端末 ----
@@ -188,6 +203,8 @@ public sealed class RemoteDb : IDisposable
     public UploadRow? FindUpload(long deviceId, long rootId, string dir, string name, string sha256)
         => _c.QueryFirst($"SELECT {UploadCols} FROM uploads WHERE device_id = ? AND root_id = ? AND dir = ? AND name = ? AND sha256 = ?",
             UploadOf, deviceId, rootId, dir, name, sha256);
+
+    public List<UploadRow> UploadsOf(long rootId) => _c.Query($"SELECT {UploadCols} FROM uploads WHERE root_id = ?", UploadOf, rootId);
 
     public void RemoveUpload(string id) => _c.Execute("DELETE FROM uploads WHERE id = ?", id);
 

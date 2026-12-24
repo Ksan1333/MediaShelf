@@ -610,6 +610,15 @@ public sealed class ShellFileOpenerTests : IDisposable
     }
 
     [Fact]
+    public void FolderWithComma_IsQuoted()
+    {
+        // explorer は「,」を引数の区切りとして読む。囲まないと別の場所が開く
+        Directory.CreateDirectory(_temp.Combine("赤,青"));
+        Assert.Equal(OpenResult.Opened, Opener().Open(_temp.Combine("赤,青")));
+        Assert.Equal("\"" + _temp.Combine("赤,青") + "\"", Assert.Single(_started).Arguments);
+    }
+
+    [Fact]
     public void Reveal_SelectsItemInExplorer_EvenForExecutables()
     {
         var path = _temp.WriteFile(@"作品 & 名前\Game.exe", "NOT-A-REAL-EXE");

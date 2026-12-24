@@ -75,12 +75,12 @@ async function showList() {
   // 前に読んだ一覧があれば、すぐ出してから新しくする
   if (comike.board) drawList();
   else setScreen(`${head()}<p class="note">読み込んでいます…</p>`);
-  const before = comike.board ? JSON.stringify(comike.board.circles) : '';
+  const before = comike.board ? JSON.stringify(comike.board) : '';
   const ok = await loadBoard();
   if (!onList()) return;
   if (!ok) { drawNothing(); return; }
   chooseDay();
-  if (JSON.stringify(comike.board.circles) !== before) drawList(!!before);
+  if (JSON.stringify(comike.board) !== before) drawList(!!before);
   else showState();
   saveForVenue().then(saveGuide);
   sendChanges();
@@ -106,7 +106,8 @@ function stateText() {
   const s = comike.saving, info = savedInfo();
   const parts = [s?.total ? `端末に保存しています（${s.done} / ${s.total}）`
     : !offlineSupported ? 'このアドレスでは端末に保存できません。会場で見るには https://…ts.net のアドレスで開いてください'
-      : !info ? '' : net.canReadComike ? `端末に保存済み${info.pictures ? '' : '（絵は除く）'}。電波がなくても見られます` : `端末に保存した ${when(info.at)} の内容です`];
+      : !info ? '' : !net.canReadComike ? `端末に保存した ${when(info.at)} の内容です`
+        : info.missed ? `端末に保存しました（${info.missed.toLocaleString()} 件はまだです。もう一度開くと続けます）` : `端末に保存済み${info.pictures ? '' : '（絵は除く）'}。電波がなくても見られます`];
   if (undelivered()) parts.push(`PC にまだ送っていない変更が ${undelivered()} 件あります（つながったら送ります）`);
   return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts].filter(Boolean).join('・');
 }

@@ -175,6 +175,7 @@ export async function saveForVenue() {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    missed += todo.length;   // 電波が切れて、頼まずにやめた分
     // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない（ほかの回の分は、そのまま残す）
     const other = (p) => { const e = new URLSearchParams(p.split('?')[1] ?? '').get('event'); return !!e && e !== b.event && (b.events ?? []).some((x) => x.id === e); };
     if (pictures) for (const p of [...comike.files]) if (!want.has(p) && !other(p)) { await cache.delete(p); comike.files.delete(p); }

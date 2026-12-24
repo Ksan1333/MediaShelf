@@ -74,10 +74,10 @@ public sealed class ArchiveReader : IDisposable
     {
         var format = ArchiveFormats.Detect(path);
         if (format == ArchiveFormat.Zip)
-            return new ArchiveReader(format, ZipNames.OpenRead(path));
+            return new ArchiveReader(format, ZipNames.OpenRead(FileRangeStream.Whole(path)));
         if (format is not (ArchiveFormat.Rar or ArchiveFormat.SevenZip))
             throw new InvalidDataException($"「{Path.GetFileName(path)}」は読める書庫（ZIP・RAR・7z）ではありません");
-        return OpenSharp(format, () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return OpenSharp(format, () => FileRangeStream.Whole(path));
     }
 
     /// <summary>

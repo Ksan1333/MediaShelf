@@ -336,7 +336,7 @@ public partial class PromptsPage : UserControl, ICreatePage
     };
 
     /// <summary>一覧の 1 行に出す分だけ（改行があると、行が高くなる）。</summary>
-    private static string OneLine(string text) => (text.Length > 160 ? text[..160] : text).ReplaceLineEndings(" ");
+    private static string OneLine(string text) => Collecting.TextCut.Cut(text, 160).ReplaceLineEndings(" ");
 
     private static IEnumerable<string> TagsOf(PromptRow row) => row.Data switch
     {

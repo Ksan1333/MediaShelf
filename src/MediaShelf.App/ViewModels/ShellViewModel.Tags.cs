@@ -543,6 +543,8 @@ public sealed partial class ShellViewModel
         if (!_dialogs.Confirm("タグを削除", $"タグ「{info.Name}」を {info.Count:N0} 件の作品から外して削除します。作品とファイルはそのままです。", details, "削除"))
             return;
         await Task.Run(() => _library.DeleteTag(info));
+        if (_places.Exists(p => p.Page == TagViewPrefix + info.Name))
+            ChangePlaces([.. _places.Where(p => p.Page != TagViewPrefix + info.Name)]);
         StatusText = $"タグ「{info.Name}」を削除しました";
         await MergeTaggedAsync(info);
     }

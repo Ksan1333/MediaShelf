@@ -178,6 +178,11 @@ const pending = new Map(store.get('pending', []));
 let timer = null;
 export const progress = {
   local(id) { return store.get(`p.${id}`, null); },
+  /** この端末の記録と、PC から届いた作品の記録のうち、新しいほう（まだ PC に送れていなければ、この端末のもの） */
+  of(item) {
+    const mine = this.local(item.id), theirs = item.progress;
+    return mine && theirs && !pending.has(item.id) && Date.parse(theirs.updatedAt) > Date.parse(mine.updatedAt) ? theirs : mine ?? theirs;
+  },
   set(id, page, finished, pages) {
     const v = { page, finished, pages, updatedAt: new Date().toISOString() };
     store.set(`p.${id}`, v);

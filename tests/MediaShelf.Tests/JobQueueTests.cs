@@ -17,6 +17,74 @@ public sealed class JobQueueTests
         public void Delete(string id) { lock (_rows) _rows.Remove(id); }
     }
 
+    /// <summary>書いた順を覚える置き場所。Before は、書く直前に割り込む（別のスレッドの動きを、いちばん悪いところに合わせる）。</summary>
+    private sealed class OrderedStore : IJobStore
+    {
+        private readonly List<JobRecord> _written = [];
+        public Action<JobRecord>? Before { get; set; }
+        public JobRecord[] Written { get { lock (_written) return [.. _written]; } }
+        public IReadOnlyList<JobRecord> Load() => [];
+        public void Save(JobRecord job)
+        {
+            Before?.Invoke(job);
+            lock (_written)
+                _written.Add(job);
+        }
+
+        public void Delete(string id) { }
+
+        /// <summary>この状態が書かれるまで待つ（来なければ、少しであきらめる）。</summary>
+        public void WaitFor(JobState state) => SpinWait.SpinUntil(() => Written.Any(r => r.State == state), 500);
+    }
+
+    [Fact]
+    public async Task AnotherJobEndsWhileOneIsAdded_TheFinishedOneIsNotLeftAsWaiting()
+    {
+        // 足した記録を書く前に、別の作業の終わりが列を並べ直すと、その場で始まって先に終わることがある
+        var store = new OrderedStore();
+        await using var queue = new JobQueue(store);
+        store.Before = record =>
+        {
+            if (record.State != JobState.Waiting)
+                return;
+            _ = Task.Run(queue.Refresh);
+            store.WaitFor(JobState.Done);
+        };
+
+        var job = queue.AddOnce("短い作業", JobPriority.Started, _ => Task.CompletedTask, "tags", "印");
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(JobState.Done, store.Written[^1].State); // 「待っている」が最後に残ると、次に開いたときにもう一度始まる
+    }
+
+    [Fact]
+    public async Task StoppedWhileKeepingItsPlace_StaysStopped()
+    {
+        var store = new OrderedStore();
+        await using var queue = new JobQueue(store);
+        BackgroundJob? job = null;
+        store.Before = record =>
+        {
+            if (record.Mark != "2")
+                return;
+            _ = Task.Run(() => queue.Stop(job!));
+            store.WaitFor(JobState.Stopped);
+        };
+        var added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        job = queue.AddOnce("長い作業", JobPriority.Started, async turns =>
+        {
+            await added.Task;
+            turns.Keep("2");
+            await Task.Delay(Timeout.Infinite, turns.Cancel); // 止められるまで終わらない
+        }, "tags", "1");
+        added.SetResult();
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(30));
+        SpinWait.SpinUntil(() => store.Written.Any(r => r.State == JobState.Stopped), 5000);
+
+        Assert.Equal(JobState.Stopped, store.Written[^1].State); // 止めた作業が、次に開いたときに動き出さない
+    }
+
     /// <summary>1 つずつ手で進める作業。Entered は読み始めた数、Release で 1 つ読み終える。</summary>
     private sealed class Steps(int count, params JobResource[] resources)
     {

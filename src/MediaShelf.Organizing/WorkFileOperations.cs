@@ -201,7 +201,8 @@ public static class WorkFileOperations
         var id = Guid.NewGuid().ToString("D");
         var moves = plan.Paths.Select(p => new PlannedMove(p, "")).ToList();
         journal.Append(new JournalEntry(id, DateTime.UtcNow, "recycle", "planned", moves));
-        var error = recycleBin.MoveToRecycleBin(plan.Paths.Select(p => Path.Combine(plan.RootPath, p)).ToList());
+        List<string> paths = [.. plan.Paths.Select(p => Path.Combine(plan.RootPath, p))];
+        var error = HeldFiles.While(paths, () => recycleBin.MoveToRecycleBin(paths));
         if (error is null && plan.Paths.Any(p => Exists(Path.Combine(plan.RootPath, p))))
             error = "ごみ箱へ移せなかったファイルがあります";
         journal.Append(new JournalEntry(id, DateTime.UtcNow, "recycle", error is null ? "done" : "failed", moves, error));
@@ -288,7 +289,7 @@ public static class WorkFileOperations
     private static void MoveRaw(string from, string to)
     {
         if (Directory.Exists(from))
-            Directory.Move(from, to);
+            HeldFiles.MoveFolder(from, to);
         else
             File.Move(from, to, overwrite: false);
     }

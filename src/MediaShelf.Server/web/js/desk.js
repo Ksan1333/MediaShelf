@@ -251,6 +251,8 @@ export async function showWorks(part, params, keepScroll = false) {
       body.querySelector('[data-act="again"]').addEventListener('click', () => again());
       return;
     }
+    // 選んでいたメディアの作品がもうない（最後の 1 件を移した・消した）：ほかのメディアの分が「ありません」に見えないように、「すべて」に戻す
+    if ((inbox || part === 'author') && media && !r.media.some((m) => m.id === media)) { S[inbox ? 'inboxMedia' : 'authorMedia'] = ''; again(); return; }
     draw(r);
     count();
     if (more) return;

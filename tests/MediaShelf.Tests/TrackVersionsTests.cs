@@ -28,6 +28,15 @@ public sealed class TrackVersionsTests
         Assert.Equal("wav: 0 | mp3: 1", Shape("01 朝.wav", @"mp3\01 朝.mp3"));
     }
 
+    [Fact]
+    public void ATrackNameCutInsideAnEmoji_DoesNotStopTheList()
+    {
+        // Windows のファイル名には、絵文字の途中で切れたもの（片割れのサロゲート）がありうる
+        var versions = TrackVersions.Of(["mp3\\01_はじめに\uD83C.mp3", "mp3\\02_おわりに.mp3", "wav\\01_はじめに\uD83C.wav", "wav\\02_おわりに.wav"]);
+        Assert.Equal(2, versions.Count);
+        Assert.NotEmpty(ScriptAlign.Letters("はじめに\uD83C"));
+    }
+
     [Theory]
     [InlineData("01_はじめに.mp3", 1, "はじめに")]
     [InlineData("#3.耳かき.wav", 3, "耳かき")]

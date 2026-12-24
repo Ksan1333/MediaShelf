@@ -606,7 +606,7 @@ public sealed partial class Store
         NormalizeTags((text ?? "").Split([' ', '　', ',', '、', '，', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
 
     static List<string> NormalizeTags(IEnumerable<string> tags) =>
-        tags.Select(t => t.Trim().TrimStart('#', '＃')).Where(t => t.Length > 0).Select(t => t.Length > 40 ? t[..40] : t)
+        tags.Select(t => t.Trim().TrimStart('#', '＃')).Where(t => t.Length > 0).Select(t => t.Cut(40))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

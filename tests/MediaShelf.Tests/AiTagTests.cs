@@ -271,6 +271,7 @@ public sealed class AiTagTests : IDisposable
         // 1 枚だけ付け終えて閉じた
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.First(w => w.Work.Id == images[0].Id));
         Assert.Single(tagger.Seen);
+        SpinWait.SpinUntil(() => _library.Jobs.Load() is [{ State: MediaShelf.Core.Jobs.JobState.Done }], 10_000); // 記録は裏で書く
         var ended = Assert.Single(_library.Jobs.Load());
         Assert.Equal((MediaShelf.Core.Jobs.JobState.Done, null), (ended.State, ended.Mark));
         var now = DateTime.UtcNow;

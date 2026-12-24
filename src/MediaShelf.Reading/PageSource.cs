@@ -49,7 +49,7 @@ public sealed class ZipPageSource : IPageSource
 
     public IReadOnlyList<string> Pages { get; }
 
-    public static ZipPageSource Open(string path, ReadingLimits? limits = null) => Open(PageFiles.OpenRead(path), limits);
+    public static ZipPageSource Open(string path, ReadingLimits? limits = null) => Open(PageFiles.OpenBook(path), limits);
 
     /// <summary>途中へ飛べるストリームの ZIP を開く（まとめた ZIP の中の巻。閉じるとストリームも閉じる）。</summary>
     public static ZipPageSource Open(Stream stream, ReadingLimits? limits = null)
@@ -142,11 +142,17 @@ public sealed class FilePageSource(IReadOnlyList<string> paths, IReadOnlyList<st
 internal static class PageFiles
 {
     /// <summary>読み取り専用で開く（ほかのアプリの読み書き・名前の変更は妨げない）。</summary>
-    public static FileStream OpenRead(string path)
+    public static FileStream OpenRead(string path) =>
+        Open(path, p => new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+    /// <summary>本を閉じるまで開いたままにするファイルを開く（フォルダーを動かす間だけ手放せる。<see cref="HeldFiles"/>）。</summary>
+    public static FileRangeStream OpenBook(string path) => Open(path, FileRangeStream.Whole);
+
+    private static T Open<T>(string path, Func<string, T> open)
     {
         try
         {
-            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return open(path);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {

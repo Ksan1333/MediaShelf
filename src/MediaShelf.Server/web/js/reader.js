@@ -52,7 +52,7 @@ class Reader {
     const server = work.progress;
     let start = page;
     if (start == null) {
-      const p = local ?? server;
+      const p = this.offers(local, server) ? local : progress.of(work);
       start = p && !p.finished ? p.page : 0;
     }
     if (start < 0) start = this.count - 1;   // 前の巻から戻ってきた：最後のページから
@@ -61,7 +61,7 @@ class Reader {
     this.vols = Array.isArray(meta.volumes) && meta.volumes.length > 1 ? meta.volumes : null;
     this.vi = this.vols ? Math.max(0, this.vols.findIndex((v) => this.page >= v.first && this.page < v.first + v.count)) : 0;
     // PC の方が新しく、先まで読んでいれば聞く（Kindle の同期と同じ）
-    if (page == null && local && server && Date.parse(server.updatedAt) > Date.parse(local.updatedAt) && server.page > local.page && !server.finished) {
+    if (page == null && this.offers(local, server)) {
       this.syncOffer = server.page;
       this.hold = true;   // 答えるか、ページを送るまで、今のページを記録しない（PC の進んだ記録を、古いページで上書きしないように）
     }
@@ -69,6 +69,9 @@ class Reader {
     this.zoom = { s: 1, x: 0, y: 0 };
     this.ended = false;
   }
+
+  /** PC のほうが新しく、先のページまで読んでいる（読み終えてはいない） */
+  offers(local, server) { return local && server && Date.parse(server.updatedAt) > Date.parse(local.updatedAt) && server.page > local.page && !server.finished; }
 
   // 読んでいる巻のページの範囲（まとめた書庫でなければ全部）
   get lo() { return this.vols ? this.vols[this.vi].first : 0; }
@@ -367,7 +370,7 @@ class Reader {
         this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch.s * d / pinch.d);
         return;
       }
-      if (!start) return;
+      if (!start || pts.size > 1) return;   // 3 本目の指や手のひらが触れた：ほかの指の所を元に動かさない
       const dx = e.clientX - start.x, dy = e.clientY - start.y;
       if (Math.hypot(dx, dy) > 10) moved = true;
       if (this.zoom.s > 1 && moved) {

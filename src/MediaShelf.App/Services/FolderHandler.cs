@@ -288,9 +288,7 @@ public static class FolderArgument
     {
         try
         {
-            var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            info.ArgumentList.Add(place);
-            Process.Start(info)?.Dispose();
+            Process.Start(Platform.ShellFileOpener.ExplorerAt(place))?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

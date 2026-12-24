@@ -214,7 +214,7 @@ internal sealed class CreateSettings
         Row(rows, "生成が終わってから止めるまで", "動いている間は、次の生成をすぐに始められます", host);
         Row(rows, "今すぐ止める", "ComfyUIもいっしょに止まり、GPUのメモリが空きます", _parts.Button("止める", async () =>
         {
-            if (_hub.Run.IsActive && !_shell.ConfirmCreate("生成中です。生成エンジンを止めますか？", "今の生成は途中で終わります。", [], "止める"))
+            if (_hub.Unfinished is var (now, lost) && !_shell.ConfirmCreate(now + "生成エンジンを止めますか？", lost, [], "止める"))
                 return;
             await _hub.Engine.StopAsync(TimeSpan.FromSeconds(15));
             _shell.StatusText = "生成エンジンを止めました";

@@ -173,7 +173,7 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
     {
         var bad = Path.GetInvalidFileNameChars();
         var id = string.Concat(name.Nfkc().Where(c => !bad.Contains(c) && !char.IsWhiteSpace(c) && c != '#')).Trim('.');
-        if (id.Length > 40) id = id[..40];
+        id = id.Cut(40).TrimEnd('.');
         if (id.Length == 0 || Comike.IsComike(id) || DeviceName().IsMatch(id)) id = "催し" + id;
         var free = id;
         for (var i = 2; Directory.Exists(Path.Combine(root, free)); i++) free = $"{id}-{i}";

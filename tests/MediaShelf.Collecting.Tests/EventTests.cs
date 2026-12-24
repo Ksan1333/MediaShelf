@@ -237,6 +237,14 @@ public class EventTests
         Assert.Equal("架空オンリー5-2", finder.NewId("架空オンリー5"));
         Assert.StartsWith("催し", finder.NewId("C120")); // コミケの回とは混ぜない
         Assert.StartsWith("催し", finder.NewId("CON"));
+        // 40 字で切った所が「.」や絵文字の真ん中だと、作ったフォルダーの名前と違ってしまう
+        foreach (var name in new[] { new string('あ', 39) + ".5 春の回", new string('あ', 39) + "🍑春の回" })
+        {
+            var cut = finder.NewId(name);
+            Directory.CreateDirectory(Path.Combine(root, cut));
+            Assert.Contains(cut, new DirectoryInfo(root).EnumerateDirectories().Select(d => d.Name));
+            Assert.Equal(cut, System.Text.Encoding.UTF8.GetString(System.Text.Encoding.UTF8.GetBytes(cut)));
+        }
         Assert.StartsWith("催し", finder.NewId("../.."));
 
         await Assert.ThrowsAsync<FormatException>(() => finder.AddFromPageAsync(new("x", []) { ListUrl = "https://fiction.example/empty" }, CancellationToken.None));

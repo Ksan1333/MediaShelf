@@ -171,6 +171,9 @@ internal static class AdminApi
 
     private static Task<IResult> RemoveRoot(RemoteState st, long id)
     {
+        // 受け取りかけのファイルを、フォルダーに残さない
+        if (st.Db.Root(id) is { } root)
+            UploadApi.DeleteParts(root.Path, st.Db.UploadsOf(id));
         if (!st.Db.RemoveRoot(id)) throw ApiError.NotFound("公開フォルダーが見つかりません");
         return Ok();
     }

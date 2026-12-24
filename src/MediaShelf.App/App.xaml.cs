@@ -181,7 +181,7 @@ public partial class App : Application
         Task? stopping = null;
         MainWindow.Closing += (_, args) =>
         {
-            if (create.Run.IsActive && !shell.ConfirmCreate("生成中です。MediaShelf を閉じますか？", "今の生成は途中で終わります。できた画像は残ります。", [], "閉じる"))
+            if (create.Unfinished is var (now, lost) && !shell.ConfirmCreate(now + "MediaShelf を閉じますか？", lost, [], "閉じる"))
             {
                 args.Cancel = true;
                 return;

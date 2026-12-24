@@ -227,7 +227,16 @@ public sealed partial class ShellViewModel
     {
         var mark = key.IndexOf(TreeRootMark);
         var rootId = mark < 0 ? key : key[..mark];
-        return _roots.FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName ?? "?";
+        return _roots.FirstOrDefault(r => r.Root.Id == rootId) is { } root ? RootNameIn(root, _roots) : "?";
+    }
+
+    /// <summary>登録したフォルダーの名前。同じ名前のものがほかにもあれば、「動画（E:）」のように場所も付ける。</summary>
+    private static string RootNameIn(RootStatus root, IReadOnlyList<RootStatus> roots)
+    {
+        var name = root.Root.DisplayName;
+        var path = root.CurrentPath ?? (root.Root.LastMountPath is { } mount ? System.IO.Path.Combine(mount, root.Root.RelativeRoot) : null);
+        return roots.Any(r => r.Root.Id != root.Root.Id && string.Equals(r.Root.DisplayName, name, StringComparison.OrdinalIgnoreCase))
+            && System.IO.Path.GetDirectoryName(path) is { Length: > 0 } parent ? $"{name}（{parent.TrimEnd('\\').Replace("\\", " › ")}）" : name;
     }
 
     /// <summary>1 つ上のフォルダー（ルートの上は null）。</summary>

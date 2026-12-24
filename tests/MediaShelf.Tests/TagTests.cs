@@ -566,8 +566,13 @@ public sealed class TagTests : IDisposable
         shell.TagSearchText = "sf";
         Assert.Equal("ジャンル:SF", Assert.Single(shell.VisibleTagItems).Name);
 
+        var (gone, kept) = (shell.PlaceOf(Tag("原作:東方"))!, shell.PlaceOf(Tag("ジャンル:SF"))!);
+        shell.TogglePlace(gone);
+        shell.TogglePlace(kept);
         await shell.DeleteTagCommand.ExecuteAsync(Tag("原作:東方"));
         Assert.DoesNotContain(shell.TagItems, t => t.Name == "原作:東方");
+        Assert.False(shell.IsPinned(gone)); // なくなったタグのピン留めも外れる
+        Assert.True(shell.IsPinned(kept));
     }
 
     [Fact]

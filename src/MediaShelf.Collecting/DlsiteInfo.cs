@@ -83,7 +83,7 @@ public static partial class DlsiteLookup
         var title = NameOf(name);
         var bare = Bare(title);
         var words = string.Join(' ', Mark().Split(NewReleases.FoldTitle(bare).Length >= ShortestBare ? bare : title).Where(w => w.Length > 0));
-        return words.Length > 80 ? words[..80].Trim() : words;
+        return words.Cut(80).Trim();
     }
 
     /// <summary>音声の作品を題名で探すページ（floor は home か maniax）。</summary>

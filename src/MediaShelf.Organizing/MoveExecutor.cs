@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.Organizing;
 
@@ -158,7 +159,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(move.To)!);
                 if (Directory.Exists(move.From))
-                    Directory.Move(move.From, move.To);
+                    HeldFiles.MoveFolder(move.From, move.To);
                 else
                     File.Move(move.From, move.To, overwrite: false);
                 done.Add(move);
@@ -172,7 +173,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 try
                 {
                     if (Directory.Exists(done[i].To))
-                        Directory.Move(done[i].To, done[i].From);
+                        HeldFiles.MoveFolder(done[i].To, done[i].From);
                     else
                         File.Move(done[i].To, done[i].From, overwrite: false);
                 }
@@ -244,7 +245,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             try
             {
                 if (Directory.Exists(move.From))
-                    FileMarks.DeleteFolder(move.From);
+                    HeldFiles.While([move.From], () => { FileMarks.DeleteFolder(move.From); return true; });
                 else
                     FileMarks.DeleteFile(move.From);
             }

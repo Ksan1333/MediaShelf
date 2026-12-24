@@ -151,8 +151,8 @@ public sealed class JobQueue : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_closing, this);
             job = new(Guid.NewGuid().ToString("N"), kind, name, priority, onlyWhenAway, ++_order, _time.GetUtcNow().UtcDateTime) { Mark = mark };
             _jobs.Add(job);
+            Save(job);
         }
-        _store?.Save(job.ToRecord());
         Arrange();
         return job;
     }
@@ -169,8 +169,8 @@ public sealed class JobQueue : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_closing, this);
             job = new(Guid.NewGuid().ToString("N"), kind, name, priority, false, ++_order, _time.GetUtcNow().UtcDateTime) { Run = run, Mark = mark };
             _jobs.Add(job);
+            Save(job);
         }
-        Save(job.ToRecord(), job);
         Arrange();
         return job;
     }
@@ -191,10 +191,14 @@ public sealed class JobQueue : IAsyncDisposable
         return [.. taken.Select(j => j.ToRecord())];
     }
 
-    private void Save(JobRecord record, BackgroundJob job)
+    /// <summary>
+    /// 残す。<see cref="_gate"/> の中で呼ぶ（状態を変えた順に書く。外で書くと、「終わった」のあとに「待っている」を書いて、
+    /// 次に開いたときにもう一度始まることがある）。置き場所の側は、書くのを裏に回して待たせない。
+    /// </summary>
+    private void Save(BackgroundJob job)
     {
         if (job.Run is null || job.Kind.Length > 0)
-            _store?.Save(record);
+            _store?.Save(job.ToRecord());
     }
 
     public IReadOnlyList<BackgroundJob> Jobs
@@ -275,12 +279,12 @@ public sealed class JobQueue : IAsyncDisposable
                 return;
             (job.State, job.Reason, job.NeedsRun) = (JobState.Stopped, null, false);
             job.UpdatedUtc = _time.GetUtcNow().UtcDateTime;
+            Save(job);
         }
         job.Stop.Cancel();
         lock (_gate)
             if (!_running.ContainsKey(job.Id))
                 job.Ended.TrySetResult(); // まだ始まっていなかった
-        Save(job.ToRecord(), job);
         Arrange();
     }
 
@@ -420,7 +424,6 @@ public sealed class JobQueue : IAsyncDisposable
                     (job.HoldsTurn, job.Waiter) = (false, null);
             }
         }
-        JobRecord? record = null;
         lock (_gate)
         {
             _running.Remove(job.Id);
@@ -428,11 +431,9 @@ public sealed class JobQueue : IAsyncDisposable
             if (!_closing && !job.IsEnded)
             {
                 (job.State, job.Reason, job.UpdatedUtc) = (state, reason, _time.GetUtcNow().UtcDateTime);
-                record = job.ToRecord();
+                Save(job);
             }
         }
-        if (record is not null)
-            Save(record, job);
         job.Ended.TrySetResult();
         Arrange();
     }
@@ -476,17 +477,15 @@ public sealed class JobQueue : IAsyncDisposable
 
     internal void Update(BackgroundJob job, Action<BackgroundJob> change, bool save)
     {
-        JobRecord record;
         lock (_gate)
         {
             if (job.IsEnded)
                 return;
             change(job);
             job.UpdatedUtc = _time.GetUtcNow().UtcDateTime;
-            record = job.ToRecord();
+            if (save)
+                Save(job);
         }
-        if (save)
-            Save(record, job);
         Changed?.Invoke();
     }
 

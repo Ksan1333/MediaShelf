@@ -126,7 +126,7 @@ public static partial class FolderFormats
     public static (string Key, int Page)? PixivSaved(string stem) =>
         PixivSavedPattern().Match(stem) is { Success: true } m ? (m.Groups["key"].Value, int.Parse(m.Groups["page"].Value, CultureInfo.InvariantCulture)) : null;
 
-    [GeneratedRegex(@"^(?<key>(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-.*\S)_p(?<page>\d{1,4})$")]
+    [GeneratedRegex(@"^(?<key>(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-.*\S)_p(?<page>[0-9]{1,4})$")]
     private static partial Regex PixivSavedPattern();
 
     [GeneratedRegex(@"^(?<pre>.+?)_?\((?<id>\d{5,12})_p(?<page>\d{1,4})\)$")]

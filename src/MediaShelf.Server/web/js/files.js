@@ -142,8 +142,9 @@ function parseFilesHash() {
 const onFiles = () => /^#\/files\b/.test(location.hash);
 const byName = (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true, sensitivity: 'base' });
 const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
-const pathOf = (e) => e.path ?? relJoin(e.dir ?? S.loc.path, e.name);
-const rootOf = (e) => e.root ?? S.loc.root;   // 整理から開いたものは、作品ごとに番号が違う
+// フォルダーの画面をまだ開いていないとき（保存したものを開いたなど）は、S.loc がない
+const pathOf = (e) => e.path ?? relJoin(e.dir ?? S.loc?.path ?? '', e.name);
+const rootOf = (e) => e.root ?? S.loc?.root ?? 0;   // 整理から開いたものは、作品ごとに番号が違う
 
 /** 公開フォルダーが 1 つだけなら、その番号 */
 export const soleRoot = () => (S.roots?.length === 1 ? S.roots[0].id : 0);
@@ -968,7 +969,7 @@ function openAudio() {
   wakeIfUsed();
   const v = viewer, e = v.files[v.i];
   const owner = e.src ? null : works.get(rootOf(e))?.work;   // フォルダーの作品なら、題名と作品の絵を使う（mp3 などの下のフォルダーには絵がないことが多い）
-  const art = jacketOf(e), dir = e.album ?? owner?.title ?? ((e.dir ?? S.loc.path) || rootById(S.loc.root)?.name || '');
+  const art = jacketOf(e), dir = e.album ?? owner?.title ?? ((e.dir ?? S.loc?.path) || rootById(S.loc?.root)?.name || '');
   const artUrl = e.art ?? (art ? thumbUrl(rootOf(art), pathOf(art), art, 640) : owner ? deskThumb(owner) : null);
   v.el.classList.add('faudio');
   v.el.innerHTML = `${viewerTop(baseName(dir))}

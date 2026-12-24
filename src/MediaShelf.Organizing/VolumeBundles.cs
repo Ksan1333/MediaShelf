@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -291,9 +292,10 @@ public static partial class VolumeBundles
     {
         if (RangePattern().Matches(stem).LastOrDefault() is not { } range)
             return null;
-        var first = int.Parse(range.Groups["a"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var last = int.Parse(range.Groups["b"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (last <= first || last - first > 50)
+        // 全角の数字（「０２-０４」）の範囲もある
+        if (!int.TryParse(range.Groups["a"].Value.Normalize(NormalizationForm.FormKC), out var first)
+            || !int.TryParse(range.Groups["b"].Value.Normalize(NormalizationForm.FormKC), out var last)
+            || last <= first || last - first > 50)
             return null;
         var normalized = paths.Select(p => p.Replace('\\', '/').Trim('/')).ToList();
         var prefix = "";

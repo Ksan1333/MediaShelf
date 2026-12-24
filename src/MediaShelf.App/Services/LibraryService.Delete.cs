@@ -30,7 +30,7 @@ public sealed partial class LibraryService
             return "ごみ箱が使えません";
         if (recycleBin.CheckAvailable(full) is { } unavailable)
             return unavailable;
-        var error = recycleBin.MoveToRecycleBin([full]);
+        var error = HeldFiles.While([full], () => recycleBin.MoveToRecycleBin([full]));
         if (error is null && (File.Exists(full) || Directory.Exists(full)))
             error = "ごみ箱へ移せませんでした";
         return error;
@@ -203,7 +203,7 @@ public sealed partial class LibraryService
         try
         {
             if (Directory.Exists(full))
-                Directory.Move(full, target);
+                HeldFiles.MoveFolder(full, target);
             else
                 File.Move(full, target);
             return (null, target);

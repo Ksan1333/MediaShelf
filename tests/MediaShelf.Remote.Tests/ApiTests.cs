@@ -644,6 +644,23 @@ internal static class ApiTests
         Check.Eq((await e.Send(dev, "POST", "/api/lite", new JsonObject { ["root"] = root, ["path"] = "a.mp3" })).Status, HttpStatusCode.BadRequest);
     }
 
+    /// <summary>スマホは、保存したファイル・続きの位置を「番号とパス」で覚えている。</summary>
+    [Test]
+    public static async Task RemovedFolderNumberIsNotReused_AndItsUnfinishedUploadsAreDeleted()
+    {
+        await using var e = await Env.StartAsync();
+        var (root, token) = await e.Setup(true);
+        var init = (await e.Send(Env.Dev(token), "POST", "/api/upload/init", new JsonObject { ["root"] = root, ["name"] = "x.bin", ["size"] = 3, ["sha256"] = Samples.Sha("abc"u8.ToArray()), ["modified"] = 0 })).Json();
+        var id = (string)init["id"]!;
+        Check.True(File.Exists(Path.Combine(e.Root.Path, RemotePaths.UploadDir, id + ".part")));
+        Check.Eq((await e.Send("owner", "DELETE", $"/api/admin/roots/{root}", new JsonObject())).Status, HttpStatusCode.OK);
+        Check.False(Directory.Exists(Path.Combine(e.Root.Path, RemotePaths.UploadDir)));
+        Check.True(e.Server.State.Db.Upload(id) is null);
+        using var other = new TempDir();
+        var added = (await e.Send("owner", "POST", "/api/admin/roots", new JsonObject { ["path"] = other.Path })).Json();
+        Check.True((long)added["id"]! > root, added.ToJsonString());
+    }
+
     [Test]
     public static async Task StaleUploadsAreCleanedAtStart()
     {

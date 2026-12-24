@@ -787,6 +787,7 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.Equal([("Kakuu_Hon_02", "x/第02巻"), ("Kakuu_Hon_03", "x/第03巻")], VolumeBundles.SplitFolders(["x/第02巻/001.png", "x/第03巻/001.png"], "Kakuu_Hon_02-03"));
         // フォルダーが範囲の巻の数より少ない: 元の名前とフォルダーの名前
         Assert.Equal([("Kakuu_Hon_02-04 - 上", "上"), ("Kakuu_Hon_02-04 - 下", "下")], VolumeBundles.SplitFolders(["上/001.png", "下/001.png"], "Kakuu_Hon_02-04"));
+        Assert.Equal([("架空の本 02", "上"), ("架空の本 03", "下")], VolumeBundles.SplitFolders(["上/001.png", "下/001.png"], "架空の本 ０２-０３"));
     }
 
     [Fact]
