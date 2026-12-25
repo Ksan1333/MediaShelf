@@ -1,6 +1,7 @@
 using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -251,6 +252,84 @@ public sealed class FolderTreeTests : IDisposable
         await shell.UndoCommand.ExecuteAsync(null);
         Assert.True(File.Exists(Path.Combine(book, "架空の本 単品.pdf")));
         Assert.Contains("架空の本 単品", Shown(shell));
+    });
+
+    private const string VoiceMedia = "架空の音声";
+
+    /// <summary>音声のフォルダー: 「架空の作品」は、版のフォルダーの曲が 1 曲ずつの作品に分かれたままの状態（split）か、まだ走査していない状態。</summary>
+    private RootStatus VoiceLibrary(bool split)
+    {
+        var rootPath = _temp.Combine("E", "Library");
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        void Write(string relative)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(rootPath, relative))!);
+            File.WriteAllBytes(Path.Combine(rootPath, relative), [1, 2, 3]);
+        }
+        Write(@"6_voice\作者^架空B\別の作品\1 はじめ.wav");
+        Write(@"6_voice\作者^架空B\別の作品\2 おわり.wav");
+        Write(@"6_voice\作者^架空C\ほかの作品\1 はじめ.wav");
+        Write(@"6_voice\作者^架空C\ほかの作品\2 おわり.wav");
+        _library.AddRoot(rootPath);
+        var root = Assert.Single(_library.GetRoots());
+        _library.ScanRoot(root);
+        string[] tracks = [@"01_SEあり\1 はじめ.wav", @"01_SEあり\2 おわり.wav", @"02_SEなし\1 はじめ.wav", @"02_SEなし\2 おわり.wav"];
+        foreach (var track in tracks)
+            Write(@"6_voice\架空の作品\" + track);
+        if (split)
+            new CatalogStore(new CatalogDatabase(_temp.Combine("data", "library.db"))).ApplyScan(root.Root.Id, [.. tracks.Select(t =>
+                new WorkCandidate(@"6_voice\架空の作品\" + t, WorkUnit.File, MediaKind.Audio, Path.GetFileNameWithoutExtension(t), "前の判定", false,
+                    [new CandidateAsset(@"6_voice\架空の作品\" + t, 3, DateTime.UtcNow, AssetRole.AudioTrack, 0)]))], [], DateTime.UtcNow, scope: [@"6_voice\架空の作品"]);
+        _library.AddMediaDefinition(VoiceMedia, "headphones", MediaKind.Audio, ["wav"], [new MediaFolder(root.Root.Id, "6_voice")], null);
+        return root;
+    }
+
+    /// <summary>
+    /// 2026-12-25 ユーザー指摘「まとめてもらった音声が、またフォルダ扱いになってます」: 一覧を開いたあとで 1 作品にまとまったフォルダーは、
+    /// 作品のカードだけにする（まとまる前に読んだ本物のフォルダーのカードを残さない）。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FolderThatBecameAWork_IsNotShownAsAFolderToo(bool split) => UiThread.Run(async () =>
+    {
+        var root = VoiceLibrary(split);
+        var shell = Shell();
+        OpenMedia(shell, VoiceMedia);
+        await shell.TreeFoldersLoading;
+        Assert.Equal(["架空の作品/", "作者^架空B/", "作者^架空C/"], Shown(shell));
+
+        _library.ScanRoot(root);
+        shell.Reload();
+        await shell.TreeFoldersLoading;
+
+        Assert.Equal(["作者^架空B/", "作者^架空C/", "架空の作品"], Shown(shell));
+    });
+
+    /// <summary>まとまる前のフォルダー（か、その下の版のフォルダー）に入っていたら、作品のあるフォルダーへ戻す。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsideAFolderThatBecameAWork_GoesUpToTheWork(bool deeper) => UiThread.Run(async () =>
+    {
+        var root = VoiceLibrary(split: false);
+        var shell = Shell();
+        OpenMedia(shell, VoiceMedia);
+        await shell.TreeFoldersLoading;
+        shell.OpenItemCommand.Execute(Card(shell, "架空の作品"));
+        await shell.TreeFoldersLoading;
+        if (deeper)
+        {
+            shell.OpenItemCommand.Execute(Card(shell, "01_SEあり"));
+            await shell.TreeFoldersLoading;
+        }
+        Assert.Equal(deeper ? "01_SEあり" : "架空の作品", Crumbs(shell)[^1]);
+
+        _library.ScanRoot(root);
+        shell.Reload();
+        await shell.TreeFoldersLoading;
+
+        Assert.Equal(["作者^架空B/", "作者^架空C/", "架空の作品"], Shown(shell));
     });
 
     /// <summary>メディア別の区切りは、どの階層からでもメディアのカードの一覧へ戻る（1 つずつ戻らない）。</summary>

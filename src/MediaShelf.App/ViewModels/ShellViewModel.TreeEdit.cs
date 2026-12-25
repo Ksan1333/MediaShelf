@@ -48,15 +48,42 @@ public sealed partial class ShellViewModel
         }
         foreach (var key in disk)
         {
-            if (!children.ContainsKey(key))
+            if (!children.ContainsKey(key) && !FolderWorkKeys().Contains(key)) // 読んだあとで 1 作品にまとまったフォルダーは、作品のカードだけ
                 yield return (new GroupCard(TreeFolderName(key), 0, 0, null, null) { FolderKey = key }, []);
         }
     }
 
     /// <summary>空のフォルダーなど作品のないフォルダーでも、本物のフォルダーとして知っているか（入ったままにする）。</summary>
     private bool IsKnownTreeFolder(string key) =>
-        _treeDiskFolders.ContainsKey(key)
-        || (TreeParentKey(key) is { } parent && _treeDiskFolders.TryGetValue(parent, out var list) && list.Contains(key, StringComparer.OrdinalIgnoreCase));
+        !IsInsideFolderWork(key)
+        && (_treeDiskFolders.ContainsKey(key)
+            || (TreeParentKey(key) is { } parent && _treeDiskFolders.TryGetValue(parent, out var list) && list.Contains(key, StringComparer.OrdinalIgnoreCase)));
+
+    private HashSet<string> _folderWorkKeys = [];
+    private IReadOnlyList<WorkSummary>? _folderWorkKeysOf;
+
+    /// <summary>フォルダーで 1 作品になっているフォルダー（フォルダーの階層と同じ表し方）。作品の一覧が変わったら作り直す。</summary>
+    private HashSet<string> FolderWorkKeys()
+    {
+        if (!ReferenceEquals(_folderWorkKeysOf, _allWorks))
+        {
+            _folderWorkKeys = _allWorks.Where(w => w.Unit == WorkUnit.Folder && w.Availability == Availability.Online)
+                .Select(w => w.RootId + TreeRootMark + w.SourcePath.Replace('/', '\\').Trim('\\')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _folderWorkKeysOf = _allWorks;
+        }
+        return _folderWorkKeys;
+    }
+
+    /// <summary>フォルダーが、フォルダーで 1 作品になっているもの（かその中）か。</summary>
+    private bool IsInsideFolderWork(string key)
+    {
+        for (var at = key; at is not null; at = TreeParentKey(at))
+        {
+            if (FolderWorkKeys().Contains(at))
+                return true;
+        }
+        return false;
+    }
 
     private async Task LoadTreeDiskFoldersAsync(string key)
     {
