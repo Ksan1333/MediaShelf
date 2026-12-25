@@ -1,6 +1,6 @@
 # はじめの準備（試し）
 
-作品を「まとまり」のカードに分けた形を試す画面。サイドバーの「ツール」のいちばん下。**ファイルは動かさず、ライブラリの DB も変えない。** 決めたことは data の `library-setup.json` に残す（`LibrarySetupChoices`）。設定の「機能 › ツール」で切れる（新しく入れた人は切、前から使っている人は入）。Go にはない。
+作品を「まとまり」のカードに分けた形を試す画面。サイドバーの「ツール」のいちばん下。**ファイルは動かさず、ライブラリの DB も変えない。** 決めたことは data の `library-setup.json` に残す（`LibrarySetupChoices`）。設定の「機能 › ツール」で切れる（新しく入れた人は切、前から使っている人は入）。Go にはない。本番にする形は `docs/design/features/bundles.md`。
 
 ## 画面（`LibrarySetupPage`・`LibrarySetupViewModel`）
 
