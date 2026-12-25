@@ -41,7 +41,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
     private readonly Dictionary<string, IReadOnlyList<WorkSummary>> _read = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SetupQuestionRow> _questionRows = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _unsure = new(StringComparer.OrdinalIgnoreCase);
-    private readonly SetupMoreRow _more;
+    private readonly SetupMoreRow _large, _shared, _more;
     private CancellationTokenSource _reading = new();
     private LibrarySetupChoices _choices = new();
     private IReadOnlyList<WorkSummary>? _works;
@@ -49,25 +49,31 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
     private BundlePlanner? _planner;
     private BundlePlan? _plan;
     private KindSorter? _kinds;
-    private BundleFolder? _looking;
+    private Looking? _looking;
     private Bundle? _inside;
     private int _round;
 
     public LibrarySetupViewModel(LibrarySetupHost host)
     {
         _host = host;
-        _more = new SetupMoreRow(new RelayCommand(() =>
-        {
-            _more!.IsOpen = !_more.IsOpen;
-            ShowQuestions();
-        }));
+        (_large, _shared, _more) = (NewMore(), NewMore(), NewMore());
         if (host.Reader is { } reader)
             reader.Changed += OnReading;
+
+        SetupMoreRow NewMore() => new(row =>
+        {
+            row.IsOpen = !row.IsOpen;
+            ShowQuestions();
+        });
     }
 
     /// <summary>フォルダーを読み、出さないものを除き、名前の付け方を見つけた所まで（分け方を変えても使い回す）。</summary>
     private sealed record Sorted(IReadOnlyList<string> Sources, IReadOnlyList<BundleItem> Items, IReadOnlyList<SkipSuggestion> Skips, IReadOnlyList<(string Path, int Count)> OwnSkips,
         IReadOnlyList<BundleFolder> Tree, NameRules Rules, IReadOnlyList<PlainPlace> Places);
+
+    /// <summary>右に出すカードを絞っているもの（フォルダー 1 つ・大きいカード 1 枚・人 1 人）。</summary>
+    /// <param name="Key"><see cref="SetupQuestionRow.Path"/> と同じ。</param>
+    private sealed record Looking(string Key, string Title, Func<Bundle, bool> Holds);
 
     // ---- 段 ----
 
@@ -197,6 +203,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         (_sorting, _nameRows, _spots, _shownKinds, LinesTitle, LinesCount) = (null, new Dictionary<string, (NameMeaning, string, IReadOnlyList<BundleFolder>)>(), new Dictionary<string, KindSpot>(), (null, ""), "", "");
         Parts.Clear();
         _questionRows.Clear();
+        ShowGrowth();
         ShowCards();
     }
 
@@ -290,7 +297,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
     {
         Step = step;
         SearchText = "";
-        (_looking, _inside) = (null, null);
+        (_looking, _inside, OnlyNew) = (null, null, false);
         var hadFixed = _part is not null && _hasFixed;
         (_part, _hasFixed) = (null, false);
         RaisePart();
@@ -299,6 +306,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         ShowLines();
         ShowSplits();
         ShowQuestions();
+        ShowGrowth();
         ShowFilters();
         ShowCards();
         Save(_choices with { Step = step });
@@ -503,9 +511,12 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         var meanings = sorted.Places.Where(p => p.Guess != NameMeaning.None).ToDictionary(p => p.Key, p => p.Guess);
         foreach (var (key, meaning) in _choices.Meanings)
             meanings[key] = meaning;
-        var choices = new BundleChoices(meanings, new Dictionary<string, FolderChoice>(_choices.Parts, StringComparer.OrdinalIgnoreCase));
+        var choices = new BundleChoices(meanings, new Dictionary<string, FolderChoice>(_choices.Parts, StringComparer.OrdinalIgnoreCase))
+        {
+            Shape = new() { EvensSizes = _choices.EvensSizes, JoinsPeople = _choices.JoinsPeople, Spans = _choices.Spans, Apart = _choices.Apart },
+        };
         var (kinds, places) = _host.Kinds?.Invoke() ?? ([], []);
-        IReadOnlyList<BundleKind> all = [.. kinds, .. _choices.AddedKinds.Select(n => new BundleKind(AddedKey(n), n, null))];
+        IReadOnlyList<BundleKind> all = [.. kinds, .. _choices.AddedKinds.Select(id => new BundleKind(AddedKey(id), AddedName(id), null))];
         var kindChoices = _choices.Kinds;
         var (planner, plan, sorter, spots) = await Task.Run(() =>
         {
@@ -523,10 +534,12 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
             return;
         (_planner, _plan, _kinds, _divided) = (planner, plan, sorter, divided);
         // 分け直しても、見ているフォルダーと開いているまとまりはそのまま
-        _looking = _looking is { } look ? plan.Questions.FirstOrDefault(q => q.Folder.Path == look.Path)?.Folder : null;
+        _looking = _looking is { } look && (plan.Questions.Any(q => q.Folder.Path == look.Key) || plan.Large.Any(l => LookOf(l).Key == look.Key) || plan.Shared.Any(s => LookOf(s).Key == look.Key)) ? look : null;
         _inside = _inside is { } inside ? plan.Bundles.FirstOrDefault(b => b.Key == inside.Key) : null;
         ShowMeanings();
         ShowKinds([.. spots.Select(s => s.Spot)], s => spots.First(x => x.Spot == s).Counts, sorted);
+        ShowOwnKinds();
+        ShowGrowth();
         ShowFilters();
         if (_sorting is null || !SortRows.Contains(_sorting))
             ShowLines();
@@ -643,8 +656,6 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
 
     private const string ContentsLabel = "中身で決める";
 
-    private static string AddedKey(string name) => "own:" + name;
-
     private void ShowKinds(IReadOnlyList<KindSpot> spots, Func<KindSpot, IReadOnlyList<KeyValuePair<string, int>>> countsOf, Sorted sorted)
     {
         var sorter = _kinds!;
@@ -707,22 +718,6 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         _ = PlanAsync();
     }
 
-    [RelayCommand]
-    private Task AddKindAsync()
-    {
-        if (AskKindName() is not { } name)
-            return Task.CompletedTask;
-        Save(_choices with { AddedKinds = [.. _choices.AddedKinds, name] });
-        return PlanAsync();
-    }
-
-    private string? AskKindName()
-    {
-        var names = (_kinds?.Kinds ?? []).Select(k => k.Name).ToList();
-        return _host.Dialogs.PromptText("種類を足す", "この画面で使う種類の名前を入れてください。どんな作品でも入れられます。", "", "足す", [],
-                text => string.IsNullOrWhiteSpace(text) ? "名前を入れてください" : names.Contains(text.Trim(), StringComparer.CurrentCultureIgnoreCase) ? "同じ名前の種類があります" : null)?.Trim();
-    }
-
     // ---- 右の行 ----
 
     private void Fill(SetupLineRow line)
@@ -776,29 +771,42 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         var questions = _plan?.Questions ?? [];
         foreach (var question in questions.Where(q => q.IsUnsure))
             _unsure.Add(question.Folder.Path);
-        var ordered = questions.OrderByDescending(q => q.Folder.Total).ToList();
+        var ordered = questions.OrderByDescending(IsNewPlace).ThenByDescending(q => q.Folder.Total).ToList();
         var first = ordered.Where(q => _unsure.Contains(q.Folder.Path)).Select(RowOf).ToList(); // 選んだあとも、押した行は上に残す
         var rest = ordered.Where(q => !_unsure.Contains(q.Folder.Path)).ToList();
         _more.Text = first.Count > 0 ? $"ほかの {rest.Count:N0} か所" : $"{rest.Count:N0} か所の分け方";
-        List<SetupPartRow> rows = [.. first];
+        List<SetupPartRow> rows = [.. ShapeRows(), .. first, .. LargeRows(), .. SharedRows()];
         if (rest.Count > 0)
             rows.Add(_more);
         if (_more.IsOpen)
             rows.AddRange(rest.Select(RowOf));
         Sync(Parts, rows);
+        foreach (var hidden in _questionRows.Where(r => !rows.Contains(r.Value)).Select(r => r.Key).ToList())
+            _questionRows.Remove(hidden);
         OnPropertyChanged(nameof(FootNote));
-        OnPropertyChanged(nameof(HasNoParts));
 
         SetupQuestionRow RowOf(FolderQuestion question)
         {
-            if (!_questionRows.TryGetValue(question.Folder.Path, out var row))
-                _questionRows[question.Folder.Path] = row = new SetupQuestionRow(question.Folder.Path, PlaceOf(question.Folder), new RelayCommand(() => LookAt(question.Folder.Path)));
+            var row = RowFor(LookOf(question.Folder), PlaceOf(question.Folder));
             Fill(row, question);
             return row;
         }
     }
 
-    public bool HasNoParts => Parts.Count == 0 && !IsBusy;
+    /// <summary>左の 1 行（出ていなければ作る）。</summary>
+    private SetupQuestionRow RowFor(Looking look, string title)
+    {
+        if (!_questionRows.TryGetValue(look.Key, out var row) || row.Title != title)
+            _questionRows[look.Key] = row = new SetupQuestionRow(look.Key, title, new RelayCommand(() => LookAt(look)));
+        row.IsLooking = _looking?.Key == look.Key;
+        return row;
+    }
+
+    private static Looking LookOf(BundleFolder folder)
+    {
+        var path = folder.Path; // 行は残るので、前の作品の一覧をつかんだままにしない
+        return new(path, $"「{folder.Name}」の中", b => b.Places.Any(p => IsInside(p.Path, path)));
+    }
 
     /// <summary>「作品 › 漫画」（入れたフォルダーからの道筋）。</summary>
     private static string PlaceOf(BundleFolder folder) => folder.Parent is { } up ? PlaceOf(up) + " › " + folder.Name : folder.Name;
@@ -807,9 +815,8 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
     {
         var folder = question.Folder;
         var chosen = _choices.Parts.GetValueOrDefault(folder.Path);
-        (row.IsUnsure, row.Badge) = (question.IsUnsure, question.IsUnsure ? "迷いました" : question.IsChosen ? "自分で選びました" : "");
+        (row.IsUnsure, row.Badge) = (question.IsUnsure, question.IsUnsure ? "迷いました" : question.IsChosen ? OwnBadge : "");
         row.Count = $"カード {question.Bundles:N0} 枚";
-        row.IsLooking = _looking?.Path == folder.Path;
         var names = string.Join("・", folder.Folders.Values.OrderBy(f => f.Name, NaturalStringComparer.Instance).Take(2).Select(f => $"「{f.Name}」"));
         var inside = folder.Folders.Count > 0 ? $"{names}{(folder.Folders.Count > 2 ? "など" : "と")} {folder.Folders.Count:N0} 個のフォルダー" : "";
         if (folder.Folders.Count is 1 or 2)
@@ -831,9 +838,9 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
             .. question.Depths.Select(d => Way(LabelOf(d), chosen?.Depth == d, () => Choose(folder, new(d, chosen?.Loose))))];
         row.HasLoose = question.Loose is not null;
         row.LooseWays = question.Loose is null ? [] : [.. question.Looses.Select(m => Way(LabelOf(m), question.Loose == m, () => Choose(folder, new(chosen?.Depth, m))))];
-
-        static SetupWay Way(string label, bool selected, Action choose) => new(label, null, choose) { IsSelected = selected };
     }
+
+    private static SetupWay Way(string label, bool selected, Action choose) => new(label, null, choose) { IsSelected = selected };
 
     private static string LabelOf(FolderDepth depth) => depth switch
     {
@@ -858,17 +865,23 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
             parts.Remove(folder.Path);
         else
             parts[folder.Path] = choice;
-        Save(_choices with { Parts = parts });
-        (_looking, _inside) = (folder, null);
+        Chose(_choices with { Parts = parts }, LookOf(folder));
+    }
+
+    /// <summary>左の行で選んだことを残し、分け直す。右は、変えた所の分だけにする。</summary>
+    private void Chose(LibrarySetupChoices choices, Looking? look)
+    {
+        Save(choices);
+        (_looking, _inside) = (look, null);
         _ = PlanAsync();
     }
 
-    private void LookAt(string path)
+    /// <summary>右を、この行の分だけにする。もう一度押すと、全部に戻す。</summary>
+    private void LookAt(Looking look)
     {
-        _looking = _looking?.Path == path ? null : _plan?.Questions.FirstOrDefault(q => q.Folder.Path == path)?.Folder;
-        _inside = null;
+        (_looking, _inside) = (_looking?.Key == look.Key ? null : look, null);
         foreach (var row in _questionRows.Values)
-            row.IsLooking = _looking?.Path == row.Path;
+            row.IsLooking = _looking?.Key == row.Path;
         ShowCards();
     }
 
@@ -924,9 +937,11 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
 
     private void ShowFilters()
     {
-        var cards = _divided?.Cards ?? new Dictionary<string, int>();
-        var shown = _choices.ShownKind is { } last && cards.ContainsKey(last) ? last : null;
-        KindFilters = [new SetupWay($"すべて {_plan?.Bundles.Count ?? 0:N0}", null, () => Narrow(null)) { IsSelected = shown is null },
+        var (cards, count) = OnlyNew ? NewCards() : (_divided?.Cards ?? new Dictionary<string, int>(), _plan?.Bundles.Count ?? 0);
+        var shown = _choices.ShownKind is { } last && _divided?.Cards.ContainsKey(last) == true ? last : null;
+        if (shown is not null && !cards.ContainsKey(shown))
+            cards = new Dictionary<string, int>(cards) { [shown] = 0 }; // 選んである札は、0 でも消さない
+        KindFilters = [new SetupWay($"すべて {count:N0}", null, () => Narrow(null)) { IsSelected = shown is null },
             .. (_kinds?.Kinds ?? []).Where(k => cards.ContainsKey(k.Key)).Select(k => new SetupWay($"{k.Name} {cards[k.Key]:N0}", null, () => Narrow(k.Key)) { IsSelected = shown == k.Key })];
         ShowPartFilters();
     }
@@ -940,12 +955,13 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         ShowCards();
     }
 
-    /// <summary>選んだ種類（と、その中で絞ったもの）の作品だけのまとまり（1 つもなければ null）。</summary>
+    /// <summary>選んだ種類（と、その中で絞ったもの・増えた分）の作品だけのまとまり（1 つもなければ null）。</summary>
     private Bundle? InKind(Bundle bundle)
     {
-        if (ShownKind is not { } kind)
+        var kind = ShownKind;
+        if (kind is null && !OnlyNew)
             return bundle;
-        List<BundleItem> items = [.. bundle.Items.Where(i => KindOf(i) == kind && _narrowedTo.All(s => s.Contains(i)))];
+        List<BundleItem> items = [.. bundle.Items.Where(i => (kind is null || KindOf(i) == kind && _narrowedTo.All(s => s.Contains(i))) && (!OnlyNew || IsNew(i)))];
         return items.Count == 0 ? null : items.Count == bundle.Items.Count ? bundle : bundle with { Items = items };
     }
 
@@ -970,16 +986,17 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         }
         if (_inside is { } whole && InKind(whole) is { } inside)
             return ([.. inside.Items.Where(i => Matches(i.Name)).Select(CardOf)], inside.Title, SetupCard.CountOf(inside.Items));
-        var bundles = _looking is { } look ? plan.Bundles.Where(b => IsInside(b.Place.Path, look.Path)) : plan.Bundles;
-        List<SetupCard> cards = [.. bundles.Where(b => Matches($"{b.Title} {b.Person} {b.Period}")).Select(InKind).OfType<Bundle>().Select(CardOf)];
-        return (cards, _looking is { } at ? $"「{at.Name}」の中" : ShownKind is { } kind ? _kinds?.Find(kind)?.Name ?? "" : IsResult ? "全部" : "できあがり", $"まとまり {cards.Count:N0} 枚");
+        var bundles = _looking is { } look ? plan.Bundles.Where(look.Holds) : plan.Bundles;
+        List<SetupCard> cards = [.. bundles.Where(b => Matches($"{b.Title} {b.Person} {b.Period}")).Select(b => (Whole: b, Shown: InKind(b))).Where(b => b.Shown is not null).Select(b => CardOf(b.Shown!, BadgeOf(b.Whole, b.Shown!)))];
+        var name = ShownKind is { } kind ? _kinds?.Find(kind)?.Name ?? "" : IsResult ? "全部" : "できあがり";
+        return (cards, _looking is { } at ? at.Title : !OnlyNew ? name : ShownKind is null ? "増えた分" : $"{name}（増えた分）", $"まとまり {cards.Count:N0} 枚");
 
         bool Matches(string text) => words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase));
     }
 
-    private SetupCard CardOf(Bundle bundle)
+    private SetupCard CardOf(Bundle bundle, string badge)
     {
-        return new SetupCard(bundle.Title, Note, $"{bundle.Title}\n{bundle.Place.Path}", () => CoversOf(bundle.Items), bundle, null);
+        return new SetupCard(bundle.Title, Note, $"{bundle.Title}\n{string.Join('\n', bundle.Places.Select(p => p.Path))}", () => CoversOf(bundle.Items), bundle, null) { Badge = badge };
 
         string Note()
         {
@@ -995,7 +1012,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         }
     }
 
-    private SetupCard CardOf(BundleItem item) => new(item.Name, () => item.Date.ToString("yyyy/M/d", System.Globalization.CultureInfo.InvariantCulture), item.Name, () => CoversOf([item]), null, item);
+    private SetupCard CardOf(BundleItem item) => new(item.Name, () => item.Date.ToString("yyyy/M/d", System.Globalization.CultureInfo.InvariantCulture), item.Name, () => CoversOf([item]), null, item) { Badge = IsNew(item) ? NewLabel : "" };
 
     /// <summary>絵にする作品（はじめ・なか・終わりから 4 つ。同じ絵が並ばないように、離れた所から取る）。</summary>
     private IReadOnlyList<WorkRow> CoversOf(IReadOnlyList<BundleItem> items) =>
@@ -1027,7 +1044,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
         else if (_inside is not null)
             _inside = null;
         else if (_looking is { } look)
-            LookAt(look.Path);
+            LookAt(look);
         SearchText = "";
         ShowCards();
     }
@@ -1035,7 +1052,7 @@ public sealed partial class LibrarySetupViewModel : ObservableObject
     /// <summary>画面書き出し・テスト用: 迷わなかった所も開いておく。</summary>
     internal void OpenRest()
     {
-        if (!_more.IsOpen)
-            _more.Toggle.Execute(null);
+        foreach (var more in new[] { _large, _shared, _more }.Where(m => !m.IsOpen))
+            more.Toggle.Execute(null);
     }
 }

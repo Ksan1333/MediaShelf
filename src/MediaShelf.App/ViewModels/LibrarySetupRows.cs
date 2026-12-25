@@ -147,9 +147,9 @@ public sealed partial class SetupLineRow(BundleFolder folder, string? read, Func
 public abstract partial class SetupPartRow : ObservableObject;
 
 /// <summary>「ほかの N か所」。押すと下に出す・しまう。</summary>
-public sealed partial class SetupMoreRow(ICommand toggle) : SetupPartRow
+public sealed partial class SetupMoreRow(Action<SetupMoreRow> toggle) : SetupPartRow
 {
-    public ICommand Toggle { get; } = toggle;
+    public ICommand Toggle => field ??= new RelayCommand(() => toggle(this));
 
     [ObservableProperty]
     public partial string Text { get; set; } = "";
@@ -158,7 +158,33 @@ public sealed partial class SetupMoreRow(ICommand toggle) : SetupPartRow
     public partial bool IsOpen { get; set; }
 }
 
-/// <summary>分け方を選べるフォルダー 1 つ。</summary>
+/// <summary>「カードのそろえ方」。全部のカードに効く決まりを、入り切りする。</summary>
+public sealed class SetupShapeRow(IReadOnlyList<SetupSwitch> switches) : SetupPartRow
+{
+    public IReadOnlyList<SetupSwitch> Switches { get; } = switches;
+}
+
+/// <summary>入り切り 1 つと、その結果。</summary>
+public sealed partial class SetupSwitch(string label, Action toggle) : ObservableObject
+{
+    public string Label { get; } = label;
+
+    public ICommand Toggle { get; } = new RelayCommand(toggle);
+
+    [ObservableProperty]
+    public partial bool IsOn { get; set; }
+
+    /// <summary>今どうなっているか。</summary>
+    [ObservableProperty]
+    public partial string Note { get; set; } = "";
+
+    /// <summary>効くものがなければ出さない。</summary>
+    [ObservableProperty]
+    public partial bool IsShown { get; set; } = true;
+}
+
+/// <summary>分け方を選べるもの 1 つ（フォルダー・大きいカード・2 か所以上にいる人）。</summary>
+/// <param name="path">フォルダーのパスか、大きいカード・人の Key。</param>
 public sealed partial class SetupQuestionRow(string path, string title, ICommand look) : SetupPartRow
 {
     public string Path { get; } = path;
@@ -195,6 +221,9 @@ public sealed partial class SetupQuestionRow(string path, string title, ICommand
     public partial bool HasLoose { get; set; }
 }
 
+/// <summary>自分で足した種類 1 つ。押すと、名前を変えるか消すかを選ぶ。</summary>
+public sealed record SetupOwnKind(string Name, IReadOnlyList<SetupWay> Ways) : ISetupChoice;
+
 /// <summary>「できあがり」の 1 枚（まとまりか、その中の作品）。絵と説明は、画面に出たときに作る。</summary>
 public sealed class SetupCard(string title, Func<string> note, string tip, Func<IReadOnlyList<WorkRow>> covers, Bundle? bundle, BundleItem? item)
 {
@@ -212,11 +241,14 @@ public sealed class SetupCard(string title, Func<string> note, string tip, Func<
 
     public BundleItem? Item { get; } = item;
 
+    /// <summary>前に確かめたあとに増えたもの（「＋12」か「新しい」。なければ空）。</summary>
+    public string Badge { get; init; } = "";
+
     /// <summary>分かれ方を直す札（「さらに分ける」で中を見ているときだけ）。</summary>
     public SetupFix? Fix { get; internal set; }
 
     /// <summary>同じ作品の、同じ並びのカードか。</summary>
-    internal bool IsSame(SetupCard other) => Item == other.Item && Title == other.Title && Fix is null
+    internal bool IsSame(SetupCard other) => Item == other.Item && Title == other.Title && Badge == other.Badge && Fix is null
         && (Bundle?.Items ?? []).SequenceEqual(other.Bundle?.Items ?? [], ReferenceEqualityComparer.Instance);
 
     /// <summary>種類の数え方（「動画 12 本」）。</summary>

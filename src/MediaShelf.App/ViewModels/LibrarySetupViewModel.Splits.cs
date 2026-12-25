@@ -212,7 +212,7 @@ public sealed partial class LibrarySetupViewModel
         }
         ShowSplitRows(divided, sorter);
 
-        SetupSortRow NewRow(BundleKind kind) => new(kind.Key, kind.Name, "", SetupLineRow.FilesOf(Spread(divided.Splitter.Entered(kind.Key), 3)), [],
+        SetupSortRow NewRow(BundleKind kind) => new(kind.Key, kind.Name, "", SetupLineRow.FilesOf(Spread(divided.Splitter.Entered(kind.Key), 3)), WaysOfOwn(kind.Key),
             () => CoversOf(_divided?.Splitter.Entered(kind.Key) ?? []), () => [], LookAtKind);
     }
 
@@ -306,10 +306,8 @@ public sealed partial class LibrarySetupViewModel
             .. sorter.Kinds.Where(k => k != kind && share.Items.Any(i => k.Holds(i.Kind))).Select(k => new SetupWay($"「{k.Name}」へ入れる", null, () => Send(k.Key)) { IsSelected = now == k.Key }),
             new SetupWay("新しい種類を作る…", "名前を付けて、そこへ入れます", () =>
             {
-                if (AskKindName() is not { } name)
-                    return;
-                Save(_choices with { AddedKinds = [.. _choices.AddedKinds, name] });
-                Send(AddedKey(name), isNew: true);
+                if (AddKind() is { } added)
+                    Send(added, isNew: true);
             })];
 
         void Send(string? to, bool isNew = false) => ChangeSplit(row, r =>
@@ -334,15 +332,20 @@ public sealed partial class LibrarySetupViewModel
         var isOn = rules.Any(r => r.By == by);
         SaveRules(key, isOn ? [.. rules.Where(r => r.By != by)] : [.. rules, new SplitRule(by) { Goes = Splits.Suggest(by, kind, sorter.Kinds) }]);
         _stopped.Remove((key, by));
-        if (isOn && _asked.Remove((key, by)))
-        {
-            // やめた基準のために、裏で読み続けない
-            if (_asked.Count == 0)
-                StopReading();
-            else if (Splits.Of(by).Needs is { } trait && _splitRows.TryGetValue((key, by), out var row))
-                _host.Reader?.Drop([.. row.Unread.Select(i => i.Tag).OfType<WorkSummary>().Select(w => (w, trait))]);
-        }
+        if (isOn)
+            Unask(key, by);
         _ = DivideAsync();
+    }
+
+    /// <summary>やめた基準のために、裏で読み続けない。</summary>
+    private void Unask(string kind, SplitBy by)
+    {
+        if (!_asked.Remove((kind, by)))
+            return;
+        if (_asked.Count == 0)
+            StopReading();
+        else if (Splits.Of(by).Needs is { } trait && _splitRows.TryGetValue((kind, by), out var row))
+            _host.Reader?.Drop([.. row.Unread.Select(i => i.Tag).OfType<WorkSummary>().Select(w => (w, trait))]);
     }
 
     private void ChangeSplit(SetupSplitRow row, Func<SplitRule, SplitRule> change, bool hasNewKind = false)
@@ -601,7 +604,7 @@ public sealed partial class LibrarySetupViewModel
 
     private void ShowPartFilters()
     {
-        if (ShownKind is not { } kind || _divided is not { } divided)
+        if (OnlyNew || ShownKind is not { } kind || _divided is not { } divided)
         {
             (PartFilters, _narrowedTo) = ([], []);
             return;

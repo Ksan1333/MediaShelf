@@ -14,11 +14,16 @@ internal static class DemoLibrarySetup
 {
     private static readonly string[] Folders = [@"E:\作品", @"D:\写真", @"C:\ダウンロード"];
 
-    public static LibrarySetupViewModel Create(IDialogService dialogs)
+    /// <summary>ここまでに登録した作品は、もう確かめたことにする（「増えた分」の見本）。</summary>
+    private static readonly DateTime Seen = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <param name="grows">前に確かめたあとに増えた作品も入れる。</param>
+    public static LibrarySetupViewModel Create(IDialogService dialogs, bool grows = false)
     {
         var rows = new Dictionary<string, WorkRow>();
-        return new LibrarySetupViewModel(new LibrarySetupHost(dialogs, () => [], () => [], work => rows.TryGetValue(work.Id, out var row) ? row : rows[work.Id] = Row(work),
-            (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i))], _ => { }, null,
+        WorkSummary[] library = [Work(@"E:\", "見本.mp4", Seen, 0) with { CreatedAt = Seen }];
+        return new LibrarySetupViewModel(new LibrarySetupHost(dialogs, () => [], () => library, work => rows.TryGetValue(work.Id, out var row) ? row : rows[work.Id] = Row(work),
+            (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i)), .. grows ? New(folder).Select((p, i) => Work(folder, p, Seen, i) with { CreatedAt = Seen.AddDays(1) }) : []], _ => { }, null,
             () => ([new("dojin", "同人誌", MediaKind.Manga), new("show", "アニメ", MediaKind.Video), new("fan", "ファンサイト", null), new("book", "商業誌", MediaKind.Manga), new("picture", "画像", MediaKind.Image, true), new("video", "動画", MediaKind.Video, true), new("audio", "音声", MediaKind.Audio, true)],
                 [new(@"E:\作品\漫画", "dojin"), new(@"E:\作品\アニメ", "show")]), new DemoSplitReader()));
     }
@@ -33,14 +38,26 @@ internal static class DemoLibrarySetup
             "setup-names" => LibrarySetupStep.Names,
             "setup-kinds" => LibrarySetupStep.Kinds,
             "setup-split" or "setup-split-start" or "setup-split-reading" or "setup-split-part" or "setup-split-result" => LibrarySetupStep.Splits,
-            "setup-check" or "setup-check-rest" => LibrarySetupStep.Check,
-            "setup-result" or "setup-inside" or "setup-kind" => LibrarySetupStep.Result,
+            "setup-check" or "setup-check-rest" or "setup-check-shape" => LibrarySetupStep.Check,
+            "setup-result" or "setup-inside" or "setup-kind" or "setup-grown" or "setup-grown-only" => LibrarySetupStep.Result,
             _ => LibrarySetupStep.Folders,
         });
+        if (dialog == "setup-kinds")
+            foreach (var name in new[] { "旅の写真", "見本の種類" })
+                await setup.AddKindAsync(name);
+        if (dialog == "setup-grown-only")
+            setup.ToggleNewCommand.Execute(null);
+        if (dialog == "setup-check-shape")
+        {
+            foreach (var more in setup.Parts.OfType<SetupMoreRow>().SkipLast(1).ToList())
+                more.Toggle.Execute(null);
+            setup.Parts.OfType<SetupQuestionRow>().First(r => r.Title.Contains("散歩", StringComparison.Ordinal)).Ways[2].Choose.Execute(null);
+            await setup.Working;
+        }
         if (dialog == "setup-check-rest")
         {
             setup.OpenRest();
-            ((SetupQuestionRow)setup.Parts[0]).Ways[1].Choose.Execute(null);
+            setup.Parts.OfType<SetupQuestionRow>().First().Ways[1].Choose.Execute(null);
             await setup.Working;
         }
         if (dialog == "setup-names")
@@ -55,6 +72,12 @@ internal static class DemoLibrarySetup
 
     private static async Task SplitAsync(LibrarySetupViewModel setup, string dialog)
     {
+        if (dialog == "setup-split-start")
+        {
+            await setup.AddKindAsync("旅の写真"); // 自分で足した種類は、ここでも名前を変えられる
+            setup.KindRows.First(r => r.Title.Contains("散歩", StringComparison.Ordinal)).Ways.First(w => w.Label == "旅の写真").Choose.Execute(null);
+            await setup.Working;
+        }
         setup.SplitKinds.First(k => k.Title == "同人誌").Look.Execute(null);
         await setup.Working;
         if (dialog == "setup-split-start")
@@ -101,6 +124,7 @@ internal static class DemoLibrarySetup
                 .. Many(4, i => $@"漫画\@@商業\架空の単行本 {i:00}.zip"),
                 .. Many(9, i => $@"漫画\つばめ堂\fantia\投稿の絵 {i:00}.jpg"),
                 .. Many(6, i => $@"漫画\artist_見本の工房\fan\お礼の絵 {i:00}.jpg"),
+                .. new[] { "架空の絵描き", "見本の工房", "例の画房" }.SelectMany((a, n) => Many(7 + n, i => $@"イラスト\artist_{a}\{a}の絵 {i:00}.jpg")),
                 .. new[] { "風景", "工作", "乗り物", "料理" }.SelectMany((g, n) => Many(2 + n, i => $@"動画\genre={g}\{g}の記録 第{"一二三四五六"[i - 1]}夜.mp4")),
                 .. new[] { "星の駅", "海の塔", "森の市", "空の井戸" }.SelectMany(s => Many(6, i => $@"アニメ\推し_{s}\{s} {i:00}.mkv")),
                 .. new[] { "みなとの灯台", "雪の日の朝", "山小屋の一日", "夜汽車の旅", "海辺の朝" }.Select((t, i) => ($@"録りだめ\{t}.mp4", day.AddDays(-i))),
@@ -109,6 +133,7 @@ internal static class DemoLibrarySetup
             [
                 .. new[] { (2026, 7, "島めぐり", 41), (2026, 3, "焼き物の教室", 18), (2025, 2, "雪まつり", 26), (2025, 10, "紅葉の山", 33), (2024, 5, "森の散歩", 15), (2024, 11, "港の朝市", 22) }
                     .SelectMany(e => Many(e.Item4, i => $@"{e.Item1}\{e.Item1}-{e.Item2:00}-08 {e.Item3}\IMG_{i:0000}.jpg", new DateTime(e.Item1, e.Item2, 8))),
+                .. Enumerable.Range(0, 1240).Select(i => ($@"散歩の記録\IMG_{i:0000}.jpg", new DateTime(2024, 1, 1, 9, 0, 0).AddDays(i * i / 1600.0))),
                 .. Many(60, i => $@".thumbnails\{i}.jpg"),
                 .. Many(9, i => $@"書類の控え\紙{i}.jpg"),
                 .. Many(4, i => $@"控え\古い紙{i}.jpg"),
@@ -123,6 +148,18 @@ internal static class DemoLibrarySetup
             ],
         };
     }
+
+    /// <summary>あとから増えた作品（今までの人・新しい人・新しいできごと・迷う所）。</summary>
+    private static IEnumerable<string> New(string folder) => folder switch
+    {
+        @"E:\作品" =>
+        [
+            @"漫画\artist_架空の絵描き\架空の絵描きの本 13.zip", @"漫画\artist_架空の絵描き\架空の絵描きの本 14.zip", @"漫画\朝顔工房\朝顔工房の小さな本 05.zip",
+            .. Enumerable.Range(1, 3).Select(i => $@"漫画\artist_例の新人\例の新人の本 {i:00}.zip"), @"もらいもの\霧の港.mp4", @"もらいもの\丘の風車.mp4", @"もらいもの\古い時計.mp4",
+        ],
+        @"D:\写真" => [.. Enumerable.Range(1, 24).Select(i => $@"2026\2026-08-30 花火の夜\IMG_{i:0000}.jpg")],
+        _ => [],
+    };
 
     private static WorkSummary Work(string folder, string path, DateTime date, int index)
     {

@@ -34,7 +34,14 @@ public enum BundleOrigin
 /// <param name="Meaning">フォルダーの名前の意味。</param>
 /// <param name="Period">上の年のフォルダー（「2024」の中のできごとなら「2024」）。</param>
 public sealed record Bundle(string Key, string Title, BundleOrigin Origin, NameMeaning Meaning, string? Person, string? Period, BundleFolder Place,
-    IReadOnlyList<BundleItem> Items);
+    IReadOnlyList<BundleItem> Items)
+{
+    /// <summary>作品の入っているフォルダー全部（同じ人をまとめたときは 2 つ以上）。</summary>
+    public IReadOnlyList<BundleFolder> Places { get => field ?? [Place]; init; }
+
+    /// <summary>大きいカードを分けたものなら、分ける前の Key。</summary>
+    public string? Whole { get; init; }
+}
 
 /// <summary>フォルダーのどの深さを 1 枚のカードにするか。</summary>
 public enum FolderDepth
@@ -68,7 +75,14 @@ public sealed record PlainPlace(BundleFolder Folder, string Symbol, NameMeaning 
     public string Key => BundleChoices.PlaceKey(Folder, Symbol);
 }
 
-public sealed record BundlePlan(IReadOnlyList<Bundle> Bundles, IReadOnlyList<FolderQuestion> Questions);
+public sealed record BundlePlan(IReadOnlyList<Bundle> Bundles, IReadOnlyList<FolderQuestion> Questions)
+{
+    /// <summary>多すぎて、分けたか、分けるか選べるカード（多い順）。</summary>
+    public IReadOnlyList<LargeBundle> Large { get; init; } = [];
+
+    /// <summary>2 枚以上に分かれていた人（多い順）。</summary>
+    public IReadOnlyList<SharedPerson> Shared { get; init; } = [];
+}
 
 /// <summary>使う人が決めたこと。</summary>
 /// <param name="Meanings">フォルダー 1 つ（<see cref="FolderKey"/>）・名前の付け方（<see cref="NameRule.Key"/>）・並ぶ所（<see cref="PlaceKey"/>）の意味。1 つずつ選んだものが勝つ。</param>
@@ -76,6 +90,8 @@ public sealed record BundlePlan(IReadOnlyList<Bundle> Bundles, IReadOnlyList<Fol
 public sealed record BundleChoices(IReadOnlyDictionary<string, NameMeaning> Meanings, IReadOnlyDictionary<string, FolderChoice> Folders)
 {
     public static BundleChoices None { get; } = new(new Dictionary<string, NameMeaning>(), new Dictionary<string, FolderChoice>());
+
+    public BundleShape Shape { get; init; } = new();
 
     public static string FolderKey(string path) => "folder:" + path;
 
@@ -89,6 +105,8 @@ public sealed record BundleChoices(IReadOnlyDictionary<string, NameMeaning> Mean
 /// </summary>
 public sealed class BundlePlanner
 {
+    private static readonly BundleShape Unmerged = new() { EvensSizes = false };
+
     private readonly IReadOnlyList<BundleFolder> _roots;
     private readonly NameRules _rules;
     private readonly BundleChoices _choices;
@@ -112,7 +130,8 @@ public sealed class BundlePlanner
         var questions = new List<FolderQuestion>();
         foreach (var root in _roots.Where(r => r.Total > 0))
             Visit(root, Below.Auto, bundles, questions);
-        return new(bundles, questions);
+        return BundleShaper.Shape(bundles, questions, _choices.Shape,
+            b => b.Origin == BundleOrigin.Folder && b.Places.Count == 1 && _choices.Folders.GetValueOrDefault(b.Place.Path)?.Depth == FolderDepth.One);
     }
 
     /// <summary>
@@ -184,7 +203,15 @@ public sealed class BundlePlanner
         }
         var mode = folder.Items.Count == 0 ? (LooseMode?)null : choice?.Loose ?? LooseMode.Names;
         if (mode is { } loose)
-            bundles.AddRange(LooseItems.Split(folder.Items, loose).Select((g, i) => new Bundle($"{folder.Path}|{loose}|{i}|{g.Title}", g.Title, g.Origin, NameMeaning.None, g.Person, null, folder, g.Items)));
+        {
+            var keys = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var group in LooseItems.Split(folder.Items, loose, _choices.Shape))
+            {
+                var key = $"{folder.Path}|{group.Origin}|{group.Title}";
+                var same = keys[key] = keys.GetValueOrDefault(key) + 1;
+                bundles.Add(new(same == 1 ? key : $"{key}|{same}", group.Title, group.Origin, NameMeaning.None, group.Person, null, folder, group.Items));
+            }
+        }
 
         // すぐ下のフォルダーがみな「その中のフォルダーごと」なら、1 つずつ聞かずにここで 1 回だけ聞く
         var children = folder.Folders.Values.ToList();
@@ -322,6 +349,6 @@ public sealed class BundlePlanner
             || MeaningOf(folder).Meaning != NameMeaning.None || FolderNames.IsPeriod(folder.Name) || FolderNames.IsEvent(folder.Name))
             return false;
         var beside = folder.Parent!.Folders.Values.Count(f => f != folder && f.Folders.Count == 0 && f.Items.Count >= 3);
-        return beside < 4 && LooseItems.Split(folder.Items, LooseMode.Names).Count() * 10 >= folder.Items.Count * 6;
+        return beside < 4 && LooseItems.Split(folder.Items, LooseMode.Names, Unmerged).Count() * 10 >= folder.Items.Count * 6;
     }
 }

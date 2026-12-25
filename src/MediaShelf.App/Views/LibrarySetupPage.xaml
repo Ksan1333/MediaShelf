@@ -87,12 +87,33 @@
                     <DataTrigger Binding="{Binding IsOpen}" Value="True"><Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" /></DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
+            <!-- カードのそろえ方。どのカードにも効くので、いちばん上に置く -->
+            <DataTemplate DataType="{x:Type vm:SetupShapeRow}">
+                <Border Style="{StaticResource Card}" Padding="16,12,16,6">
+                    <StackPanel>
+                        <TextBlock Margin="0,0,0,8" FontSize="14" FontWeight="SemiBold" Text="カードのそろえ方" />
+                        <ItemsControl Focusable="False" ItemsSource="{Binding Switches}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:SetupSwitch}">
+                                    <CheckBox Margin="0,0,0,8" VerticalContentAlignment="Center" IsChecked="{Binding IsOn, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding Label}"
+                                              Visibility="{Binding IsShown, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel Margin="8,0,0,0">
+                                            <TextBlock TextWrapping="Wrap" Text="{Binding Label}" />
+                                            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="{Binding Note}" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:SetupQuestionRow}">
                 <Border x:Name="Box" Style="{StaticResource Card}" BorderThickness="1" BorderBrush="Transparent" Padding="15,11,15,6">
                     <StackPanel>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource ChoiceButton}" FontSize="13" Padding="10,3" Margin="8,0,0,0" Content="{Binding Count}"
-                                    Tag="{Binding IsLooking}" Command="{Binding Look}" ToolTip="右に、このフォルダーの分だけを出します。もう一度押すと、全部に戻ります" AutomationProperties.Name="{Binding Title}" />
+                                    Tag="{Binding IsLooking}" Command="{Binding Look}" ToolTip="右に、この行の分だけを出します。もう一度押すと、全部に戻ります" AutomationProperties.Name="{Binding Title}" />
                             <Border x:Name="BadgeBox" DockPanel.Dock="Right" Style="{StaticResource Badge}" VerticalAlignment="Top" Margin="8,3,0,0"><TextBlock x:Name="BadgeText" FontSize="13" Text="{Binding Badge}" /></Border>
                             <TextBlock FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title}" />
                         </DockPanel>
@@ -264,9 +285,15 @@
                 <Button Style="{StaticResource CardButton}"
                         Command="{Binding DataContext.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Title}">
                     <StackPanel>
-                        <views:BundleArt Height="{Binding ArtHeight, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" Covers="{Binding Covers}" ClipToBounds="True"
-                                         RevealOnHover="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" />
-                        <TextBlock Margin="6,4,6,0" FontSize="14" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <Grid>
+                            <views:BundleArt Height="{Binding ArtHeight, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" Covers="{Binding Covers}" ClipToBounds="True"
+                                             RevealOnHover="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" />
+                            <!-- 前に確かめたあとに増えた分 -->
+                            <Border x:Name="NewBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" Padding="8,1" CornerRadius="10" Background="{DynamicResource AccentBrush}">
+                                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="White" Text="{Binding Badge}" />
+                            </Border>
+                        </Grid>
+                        <TextBlock Margin="6,4,6,0" FontSize="14" MaxHeight="40" Text="{Binding Title}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                         <TextBlock Margin="6,0,6,6" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Note}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Button>
@@ -292,6 +319,7 @@
                 </StackPanel>
                 <DataTemplate.Triggers>
                     <DataTrigger Binding="{Binding Fix}" Value="{x:Null}"><Setter TargetName="FixPart" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Badge}" Value=""><Setter TargetName="NewBadge" Property="Visibility" Value="Collapsed" /></DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
             <DataTemplate DataType="{x:Type views:SetupCardLine}">
@@ -310,8 +338,13 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 段 -->
+        <!-- 段（全部を見る画面では、カードを広く見せるために出さない） -->
         <ItemsControl ItemsSource="{Binding Steps}" Focusable="False" ItemsPanel="{StaticResource Wrap}">
+            <ItemsControl.Style>
+                <Style TargetType="ItemsControl">
+                    <Style.Triggers><DataTrigger Binding="{Binding IsResult}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                </Style>
+            </ItemsControl.Style>
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:SetupStepRow}">
                     <StackPanel Orientation="Horizontal" Margin="0,0,26,6">
@@ -423,8 +456,22 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <DockPanel Margin="0,0,14,0">
-                <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="16,8" Style="{StaticResource GhostButton}" Content="種類を足す…" Command="{Binding AddKindCommand}"
-                        ToolTip="この画面だけで使う種類を足します" Visibility="{Binding IsKinds, Converter={StaticResource BoolToVisibility}}" />
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding IsKinds, Converter={StaticResource BoolToVisibility}}">
+                    <Button DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,10,0" Padding="16,8" Style="{StaticResource GhostButton}" Content="種類を足す…" Command="{Binding AddKindCommand}" ToolTip="この画面だけで使う種類を足します" />
+                    <!-- 足した種類。押すと、名前を変えるか消すかを選ぶ -->
+                    <ItemsControl VerticalAlignment="Center" Focusable="False" ItemsSource="{Binding OwnKinds}" ItemsPanel="{StaticResource Wrap}" AutomationProperties.Name="自分で足した種類">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:SetupOwnKind}">
+                                <Button Style="{StaticResource FilterButton}" Margin="0,2,6,2" Padding="10,4" Click="OnChooseOne" ToolTip="名前を変えるか、消します" AutomationProperties.Name="{Binding Name, StringFormat={}{0} の名前を変えるか消す}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontSize="13" MaxWidth="180" TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
+                                        <TextBlock Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
                 <ListBox x:Name="SortList" Style="{StaticResource PlainList}" ItemsSource="{Binding SortRows}" AutomationProperties.Name="まとめて選ぶ" />
             </DockPanel>
             <DockPanel Grid.Column="1">
@@ -471,6 +518,26 @@
                         <Run FontSize="15" FontWeight="SemiBold" Text="{Binding CardsTitle, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding CardsCount, Mode=OneWay}" />
                     </TextBlock>
                 </DockPanel>
+                <!-- 前に確かめたあとに増えた分（全部を見る画面で、増えたときだけ） -->
+                <Border DockPanel.Dock="Top" CornerRadius="12" Padding="16,10" Margin="0,0,0,10" Background="{DynamicResource SurfaceBrush}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers><DataTrigger Binding="{Binding GrownText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Margin="0,0,8,0" Content="迷った所を選ぶ" Command="{Binding AskNewCommand}" ToolTip="どう分けるかを選ぶ段へ戻ります"
+                                    Visibility="{Binding HasNewAsks, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Margin="0,0,8,0" Content="{Binding NewLabelNow}" Command="{Binding ToggleNewCommand}" ToolTip="増えた作品だけのカードと、全部のカードを切り替えます" />
+                            <Button Style="{StaticResource PrimaryButton}" FontSize="13" Padding="14,6" Content="確かめた" Command="{Binding ConfirmGrownCommand}" ToolTip="この知らせと「新しい」の印を消します。次は、このあとに増えた分を知らせます" />
+                        </WrapPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding GrownText}" />
+                            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="{Binding GrownNote}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <!-- 種類で絞る（全部を見る画面だけ） -->
                 <ItemsControl DockPanel.Dock="Top" Margin="0,0,0,6" Focusable="False" ItemsSource="{Binding KindFilters}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}"
                               Visibility="{Binding IsResult, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="種類で絞る" />

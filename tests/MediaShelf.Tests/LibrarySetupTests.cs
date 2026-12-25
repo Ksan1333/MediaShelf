@@ -112,12 +112,13 @@ public sealed class LibrarySetupTests : IDisposable
         // できあがり: 迷った所は上に出し、選ぶと右がすぐ変わる
         setup.NextCommand.Execute(null);
         Assert.Equal("仮名 架空 見本 録りだめ", Titles(setup));
-        var unsure = Assert.IsType<SetupQuestionRow>(setup.Parts[0]);
+        Assert.IsType<SetupShapeRow>(setup.Parts[0]);
+        var unsure = Assert.IsType<SetupQuestionRow>(setup.Parts[1]);
         Assert.Equal(("作品 › 録りだめ", true, "迷いました"), (unsure.Title, unsure.IsUnsure, unsure.Badge));
-        Assert.IsType<SetupMoreRow>(setup.Parts[1]);
+        Assert.IsType<SetupMoreRow>(setup.Parts[2]);
         unsure.Ways.Single(w => w.Label == "1 つずつ").Choose.Execute(null);
         await setup.Working;
-        Assert.Same(unsure, setup.Parts[0]); // 選んだあとも、押した行は動かさない
+        Assert.Same(unsure, setup.Parts[1]); // 選んだあとも、押した行は動かさない
         Assert.Equal((false, "自分で選びました", true), (unsure.IsUnsure, unsure.Badge, unsure.IsLooking));
         Assert.Equal(("あさ ひる よる", "「録りだめ」の中", true), (Titles(setup), setup.CardsTitle, setup.IsNarrowed));
         setup.WidenCommand.Execute(null);

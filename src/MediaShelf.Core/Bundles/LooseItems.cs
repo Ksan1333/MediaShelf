@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using MediaShelf.Core.Model;
 
@@ -29,20 +28,18 @@ internal static partial class LooseItems
     /// <summary>名前からまとまらなかった作品が、これより多ければ月ごとにする（少なければ 1 つずつ）。</summary>
     private const int EachLimit = 30;
 
-    /// <summary>1 か月がこれより多ければ、日ごとに分ける。</summary>
-    private const int MonthLimit = 300;
-
-    public static IEnumerable<LooseGroup> Split(IReadOnlyList<BundleItem> items, LooseMode mode) => mode switch
+    /// <param name="shape">少ない月をまとめるか・多い月を日ごとに分ける数。</param>
+    public static IEnumerable<LooseGroup> Split(IReadOnlyList<BundleItem> items, LooseMode mode, BundleShape shape) => mode switch
     {
         LooseMode.Each => items.Select(One),
         LooseMode.Kinds => items.GroupBy(i => i.Kind).OrderByDescending(g => g.Count()).Select(g => new LooseGroup(KindName(g.Key), BundleOrigin.Kind, null, [.. g])),
-        LooseMode.Months => ByMonth(items, byKind: false),
-        _ => ByName(items),
+        LooseMode.Months => ByMonth(items, shape, byKind: false),
+        _ => ByName(items, shape),
     };
 
     private static LooseGroup One(BundleItem item) => new(item.Name, BundleOrigin.Single, null, [item]);
 
-    private static List<LooseGroup> ByName(IReadOnlyList<BundleItem> items)
+    private static List<LooseGroup> ByName(IReadOnlyList<BundleItem> items, BundleShape shape)
     {
         var found = new List<LooseGroup>();
         var rest = new List<BundleItem>();
@@ -58,8 +55,8 @@ internal static partial class LooseItems
         }
         var pictures = rest.Where(i => i.Kind == MediaKind.Image).ToList();
         var others = rest.Where(i => i.Kind != MediaKind.Image).ToList();
-        found.AddRange(others.Count <= EachLimit ? others.Select(One) : ByMonth(others, byKind: true));
-        found.AddRange(pictures.Count <= 2 ? pictures.Select(One) : ByMonth(pictures, byKind: true));
+        found.AddRange(others.Count <= EachLimit ? others.Select(One) : ByMonth(others, shape, byKind: true));
+        found.AddRange(pictures.Count <= 2 ? pictures.Select(One) : ByMonth(pictures, shape, byKind: true));
         return found;
     }
 
@@ -96,17 +93,14 @@ internal static partial class LooseItems
         return stem == plain || stem.Length < 2 || CameraPattern().IsMatch(plain) ? null : stem;
     }
 
-    private static IEnumerable<LooseGroup> ByMonth(IReadOnlyList<BundleItem> items, bool byKind) =>
-        items.GroupBy(i => (Kind: byKind ? i.Kind : (MediaKind?)null, i.Date.Year, i.Date.Month)).OrderByDescending(g => (g.Key.Year, g.Key.Month))
-            .SelectMany(g =>
-            {
-                var what = byKind ? $"の{KindName(g.Key.Kind!.Value)}" : "";
-                var month = g.ToList();
-                return month.Count <= MonthLimit
-                    ? [new LooseGroup(string.Create(CultureInfo.InvariantCulture, $"{g.Key.Year}年{g.Key.Month}月{what}"), BundleOrigin.Month, null, month)]
-                    : month.GroupBy(i => i.Date.Day).OrderByDescending(d => d.Key)
-                        .Select(d => new LooseGroup(string.Create(CultureInfo.InvariantCulture, $"{g.Key.Year}年{g.Key.Month}月{d.Key}日{what}"), BundleOrigin.Month, null, [.. d]));
-            });
+    private static IEnumerable<LooseGroup> ByMonth(IReadOnlyList<BundleItem> items, BundleShape shape, bool byKind) => byKind
+        ? items.GroupBy(i => i.Kind).OrderByDescending(g => g.Count()).SelectMany(g => ByMonth([.. g], shape, $"の{KindName(g.Key)}"))
+        : ByMonth(items, shape, "");
+
+    /// <summary>まとめても 2 件までしかないものは、日付ではなく作品の名前で出す。</summary>
+    private static IEnumerable<LooseGroup> ByMonth(IReadOnlyList<BundleItem> items, BundleShape shape, string what) =>
+        DateGroups.Split(items, DateUnit.Month, DateUnit.Day, shape.Most, shape.LeastNow)
+            .SelectMany(g => g.Items.Count <= 2 && shape.EvensSizes ? g.Items.Select(One) : [new LooseGroup(g.Label + what, BundleOrigin.Month, null, g.Items)]);
 
     public static string KindName(MediaKind kind) => kind switch
     {

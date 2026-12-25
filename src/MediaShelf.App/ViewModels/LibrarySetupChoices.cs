@@ -22,8 +22,11 @@ public sealed record LibrarySetupChoices
     /// <summary>種類（<see cref="KindSorter"/> の Key → 種類の Key）。</summary>
     public IReadOnlyDictionary<string, string> Kinds { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>自分で足した種類の名前。</summary>
+    /// <summary>自分で足した種類（足したときの名前。付け直した名前は <see cref="KindNames"/>）。</summary>
     public IReadOnlyList<string> AddedKinds { get; init; } = [];
+
+    /// <summary>自分で足した種類 → 付け直した名前。</summary>
+    public IReadOnlyDictionary<string, string> KindNames { get; init; } = new Dictionary<string, string>();
 
     /// <summary>種類の Key → さらに分ける基準（使う順）。</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<SplitRule>> Splits { get; init; } = new Dictionary<string, IReadOnlyList<SplitRule>>();
@@ -35,6 +38,21 @@ public sealed record LibrarySetupChoices
     public string? ShownKind { get; init; }
 
     public IReadOnlyDictionary<string, FolderChoice> Parts { get; init; } = new Dictionary<string, FolderChoice>();
+
+    /// <summary>大きいカードを日付で分け、少ない月を年にまとめる。</summary>
+    public bool EvensSizes { get; init; } = true;
+
+    /// <summary>別々のフォルダーにある同じ人を、1 枚にまとめる。</summary>
+    public bool JoinsPeople { get; init; } = true;
+
+    /// <summary>大きいカードの Key → 選んだ分け方。</summary>
+    public IReadOnlyDictionary<string, BundleSpan> Spans { get; init; } = new Dictionary<string, BundleSpan>();
+
+    /// <summary>まとめずに、別々のままにする人。</summary>
+    public IReadOnlyList<string> Apart { get; init; } = [];
+
+    /// <summary>ここまでに登録した作品は、もう確かめた（null は、まだ「この形で見る」を押していない）。</summary>
+    public DateTime? SeenUntil { get; init; }
 
     public LibrarySetupStep Step { get; init; } = LibrarySetupStep.Folders;
 
