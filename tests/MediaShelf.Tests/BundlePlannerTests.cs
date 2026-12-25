@@ -112,9 +112,11 @@ public sealed class BundlePlannerTests
     public void KnownAuthors_MakeTheMarkAPerson()
     {
         string[] folders = ["[mika] 題名ア", "[noel] 題名イ", "[oto] 題名ウ", "[ren] 題名エ"];
-        var rule = Assert.Single(Plan(folders.Select(f => $@"{f}\1.zip"), people: ["mika", "noel"]).Rules.Rules);
-        Assert.Equal((NameMeaning.Person, 4, 4), (rule.Guess, rule.Folders, rule.Works));
-        Assert.Equal(["mika", "noel", "oto", "ren"], rule.Values);
+        var (plan, rules, planner) = Plan(folders.Select(f => $@"{f}\1.zip"), people: ["mika", "noel"]);
+        var rule = Assert.Single(rules.Rules);
+        Assert.Equal((NameMeaning.Person, 4, 4), (rule.Guess, rule.Folders.Count, rule.Works));
+        Assert.Equal(["mika", "noel", "oto", "ren"], rule.Folders.Select(f => planner.MeaningOf(f).Reading!.Value));
+        Assert.Equal(4, plan.Bundles.Count);
         Assert.Equal(["例の会", "例の絵師"], NameRules.PeopleOf("(架空市) [例の会 (例の絵師)] 題名.zip"));
         Assert.Empty(NameRules.PeopleOf("[2024] 題名"));
     }
@@ -141,10 +143,93 @@ public sealed class BundlePlannerTests
     {
         string[] paths = [.. new[] { "mika", "noel", "oto", "ren", "sora" }.SelectMany(p => Numbers(1, 3, i => $@"漫画\{p}\題{i}.zip"))];
         var place = Assert.Single(Plan(paths).Planner.PlainPlaces(new HashSet<string> { "mika", "noel" }));
-        Assert.Equal(("漫画", NameMeaning.Person, 5, 15), (place.Folder.Name, place.Guess, place.Folders, place.Works));
+        Assert.Equal(("漫画", NameMeaning.Person, 5, 15), (place.Folder.Name, place.Guess, place.Folders.Count, place.Works));
 
         var chosen = Plan(paths, BundleChoices.None with { Meanings = new Dictionary<string, NameMeaning> { [BundleChoices.PlaceKey(place.Folder)] = NameMeaning.Person } }).Plan;
         Assert.Equal(["mika", "noel", "oto", "ren", "sora"], chosen.Bundles.Select(b => b.Person));
+    }
+
+    /// <summary>
+    /// 作者の並びに混ざった「@@商業」は、記号ごとに別に聞く（2026-12-25 ユーザー「こういう時に選択できない」）。
+    /// 1 つずつ選んだ意味は、付け方や所の意味より勝つ。
+    /// </summary>
+    [Fact]
+    public void MarkedFolderAmongPeople_IsAskedApart_AndEachFolderCanDiffer()
+    {
+        string[] paths = [.. new[] { "mika", "noel", "oto", "ren", "sora", "商業", "@@商業", "作者^aki", "作者^ume" }.SelectMany(p => Numbers(1, 3, i => $@"漫画\{p}\題{p}{i}.zip"))];
+        var (_, rules, planner) = Plan(paths);
+        Assert.Equal(["作者^aki", "作者^ume"], Assert.Single(rules.Rules).Folders.Select(f => f.Name));
+        var places = planner.PlainPlaces(new HashSet<string> { "mika", "noel" });
+        Assert.Equal([("", NameMeaning.Person, 6), ("@@", NameMeaning.Tag, 1)], places.Select(p => (p.Symbol, p.Guess, p.Folders.Count)));
+
+        BundlePlan With(params (string Key, NameMeaning Meaning)[] chosen) => Plan(paths, BundleChoices.None with { Meanings = chosen.ToDictionary(x => x.Key, x => x.Meaning) }).Plan;
+        string[] People(BundlePlan plan) => [.. plan.Bundles.Select(b => b.Person ?? "-").Distinct().Order(StringComparer.Ordinal)];
+        // 印のない「商業」は、並びを人にしても分類のまま
+        Assert.Equal(["-", "aki", "mika", "noel", "oto", "ren", "sora", "ume"], People(With((places[0].Key, NameMeaning.Person))));
+        Assert.Contains("@@商業", People(With((places[1].Key, NameMeaning.Person))));
+        var own = With((places[0].Key, NameMeaning.Person), (BundleChoices.FolderKey(Path.Combine(Root, "漫画", "oto")), NameMeaning.Tag), (BundleChoices.FolderKey(Path.Combine(Root, "漫画", "作者^aki")), NameMeaning.Work));
+        Assert.Equal(["-", "mika", "noel", "ren", "sora", "ume"], People(own));
+        Assert.Contains(own.Bundles, x => x.Title == "aki" && x.Meaning == NameMeaning.Work);
+    }
+
+    private static readonly BundleKind[] Shelves =
+    [
+        new("book", "漫画", MediaKind.Manga, true), new("dojin", "架空の同人誌", MediaKind.Manga), new("fan", "ファンサイト", null), new("picture", "画像", MediaKind.Image, true), new("show", "番組", MediaKind.Video),
+    ];
+
+    private static string Counts(KindSorter sorter, IReadOnlyList<BundleFolder> roots) =>
+        string.Join("・", roots.SelectMany(r => r.AllItems()).CountBy(i => sorter.Find(sorter.KindOf(i))!.Name).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} {c.Value}"));
+
+    /// <summary>種類は 1 作品ごと。近いフォルダーの決まりが勝ち、入れられない中身は外の決まりか中身に従う。</summary>
+    [Fact]
+    public void Kinds_FollowTheNearestFolder_AndTheContents()
+    {
+        string[] paths =
+        [
+            @"本棚\作者A\本1.zip", @"本棚\作者A\絵1.png", @"本棚\作者A\動く絵.mp4", @"本棚\作者A\fantia\絵2.png", @"本棚\作者A\fantia\動く絵2.mp4", @"本棚\作者B\fan\絵3.png", @"本棚\@@商業\本2.zip",
+            @"番組\あ.mp4", @"番組\い.zip", @"未整理\う.mp4", @"未整理\え.zip", @"未整理\ファンタジー\お.zip",
+        ];
+        (string, string)[] places = [("本棚", "dojin"), ("番組", "show")];
+        var tree = BundleTree.Build([Root], [.. paths.Select(p => Item(p))]);
+        KindSorter New(params (string Key, string Kind)[] choices) =>
+            new(tree, Shelves, [.. places.Select(p => new KindPlace(Path.Combine(Root, p.Item1), p.Item2)), new(Path.Combine(Root, "商業誌"), "book")], choices.ToDictionary(c => c.Key, c => c.Kind));
+        string At(string folder) => Path.Combine(Root, folder);
+
+        var plain = New();
+        // 「商業」は、商業誌のフォルダーを対象にしている「漫画」へ。「ファンタジー」は言葉とみなさない
+        Assert.Equal("ファンサイト 3・動画 2・架空の同人誌 2・漫画 4・番組 1", Counts(plain, tree));
+        Assert.Equal(["未整理:Contents:", "本棚:Media:架空の同人誌", "番組:Media:番組", "ファンサイト:Word:ファンサイト", "商業誌:Word:漫画"],
+            plain.Spots().Select(s => $"{s.Word ?? s.Folders[0].Name}:{s.Reason}:{s.Kind?.Name}"));
+        Assert.Equal([2, 1], plain.Spots().Where(s => s.Word is not null).Select(s => s.Folders.Count));
+        Assert.Equal("漫画・架空の同人誌・ファンサイト", string.Join("・", plain.Spots()[^1].Kinds.Select(k => k.Name))); // 入れられない種類は選ばせない
+
+        // 選ぶ: 言葉ごと・フォルダーごと・1 つだけ・中身で決める
+        Assert.Equal("ファンサイト 1・動画 3・架空の同人誌 3・漫画 4・番組 1", Counts(New((KindSorter.FolderKey(At(@"本棚\作者A\fantia")), "dojin")), tree));
+        Assert.Equal("ファンサイト 3・動画 2・架空の同人誌 1・漫画 5・番組 1", Counts(New((KindSorter.FolderKey(At(@"本棚\作者B")), "book"), (KindSorter.FolderKey(At(@"本棚\作者A")), "book"), (KindSorter.WordKey("商業誌"), "dojin")), tree));
+        Assert.Equal("ファンサイト 3・動画 3・漫画 5・画像 1", Counts(New((KindSorter.FolderKey(At("本棚")), KindSorter.ByContents), (KindSorter.FolderKey(At("番組")), KindSorter.ByContents)), tree));
+    }
+
+    /// <summary>写真ばかりのフォルダーが「番組」の対象にもなっているだけなら、「番組」とは出さない。メディアのフォルダーの中だけを入れても、外の決まりが効く。</summary>
+    [Fact]
+    public void Kinds_IgnoreMediaThatHoldsAlmostNothing_AndLookAboveTheRoot()
+    {
+        var tree = BundleTree.Build([Root], [.. Numbers(1, 20, i => $@"写真\{i}.jpg").Append(@"写真\動く写真.mp4").Append(@"絵\{x}.png").Select(p => Item(p))]);
+        var sorter = new KindSorter(tree, Shelves, [new(Path.Combine(Root, "写真"), "show"), new(@"E:\", "dojin"), new(Path.Combine(Root, "写真", "外す"), "show", true)], new Dictionary<string, string>());
+        Assert.Equal((null, KindReason.Contents), sorter.Of(tree[0].Folders["写真"]));
+        Assert.Equal("架空の同人誌 21・番組 1", Counts(sorter, tree)); // 絵は、上の E: 全体の決まり
+        Assert.Equal("架空の同人誌", sorter.Of(tree[0].Folders["絵"]).Kind!.Name);
+    }
+
+    /// <summary>メディアを決めていなくても、名前の言葉から種類を足す。使わない種類は並べない。</summary>
+    [Fact]
+    public void Kinds_AreSuggestedFromWords_WithoutAnyMedia()
+    {
+        string[] paths = [@"同人誌\あ.zip", @"商業\い.zip", @"作者A\fanbox\う.png", @"絵\え.png", "お.mp3"];
+        var tree = BundleTree.Build([Root], [.. paths.Select(p => Item(p))]);
+        var sorter = new KindSorter(tree, [], [], new Dictionary<string, string>());
+        Assert.Equal("ファンサイト 1・同人誌 1・商業誌 1・画像 1・音声 1", Counts(sorter, tree));
+        Assert.Equal(["ファンサイト", "同人誌", "商業誌", "画像", "音声"], sorter.Kinds.Select(k => k.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(6, sorter.Spots().Count); // すぐ下の 4 つと、じかの作品がある入れたフォルダー自身と、「fanbox」
     }
 
     /// <summary>形だけでは決められない所は「迷いました」にして聞き、選んだとおりに分ける。</summary>

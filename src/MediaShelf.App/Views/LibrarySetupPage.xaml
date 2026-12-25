@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels">
-    <!-- はじめの準備（試し）（2026-12-25 ユーザー決定）。入れるフォルダー → 出さないフォルダー → 名前の付け方 → できあがり。見せるだけで、ファイルもライブラリも変えない -->
+    <!-- はじめの準備（試し）（2026-12-25 ユーザー決定）。入れるフォルダー → 出さないフォルダー → 名前の付け方 → 種類 → できあがり。見せるだけで、ファイルもライブラリも変えない -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -113,6 +113,59 @@
                     <DataTrigger Binding="{Binding IsLooking}" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
+            <!-- 左の札。押すと、右にそのフォルダーを出す -->
+            <DataTemplate DataType="{x:Type vm:SetupSortRow}">
+                <Border x:Name="Box" Style="{StaticResource Card}" BorderThickness="1" BorderBrush="Transparent" Padding="0">
+                    <StackPanel>
+                        <Button Style="{StaticResource CardButton}" Command="{Binding Look}" ToolTip="右に、このフォルダーを出します" AutomationProperties.Name="{Binding Title}">
+                            <DockPanel Margin="13,11,13,8">
+                                <views:BundleArt DockPanel.Dock="Left" Width="92" Height="64" Margin="0,0,12,0" VerticalAlignment="Top" ClipToBounds="True" Covers="{Binding Covers}"
+                                                 RevealOnHover="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" />
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" VerticalAlignment="Top" Background="{DynamicResource WarningFillBrush}" Visibility="{Binding IsUnsure, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock FontSize="13" Foreground="Black" Text="迷いました" />
+                                        </Border>
+                                        <TextBlock TextWrapping="Wrap"><Run FontSize="15" FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Count, Mode=OneWay}" /></TextBlock>
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" MaxHeight="37" TextTrimming="CharacterEllipsis" Text="{Binding Examples, StringFormat=中のファイル：{0}}" ToolTip="{Binding Examples}" />
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="{Binding Why}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                        <ItemsControl Margin="13,0,7,6" Focusable="False" ItemsSource="{Binding Ways}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}" />
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsLooking}" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" /></DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+            <!-- 右の 1 行（フォルダー 1 つ） -->
+            <DataTemplate DataType="{x:Type vm:SetupLineRow}">
+                <Border Style="{StaticResource Card}" Margin="0,0,0,6" Padding="10,8" ToolTip="{Binding Tip}">
+                    <DockPanel>
+                        <views:BundleArt DockPanel.Dock="Left" Width="92" Height="64" Margin="0,0,12,0" VerticalAlignment="Top" ClipToBounds="True" Covers="{Binding Covers}"
+                                         RevealOnHover="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" />
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Name}" />
+                            <TextBlock Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Note}" />
+                            <TextBlock Style="{StaticResource Note}" MaxHeight="37" TextTrimming="CharacterEllipsis" Text="{Binding Files}" />
+                            <Button Style="{StaticResource FilterButton}" HorizontalAlignment="Left" Margin="0,5,0,0" Padding="10,3" Click="OnChooseOne" ToolTip="このフォルダーだけ変えます" AutomationProperties.Name="{Binding Name, StringFormat={}{0} を変える}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="Chosen" FontSize="13" Text="{Binding Chosen}" />
+                                    <TextBlock Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsOwn}" Value="True">
+                        <Setter TargetName="Chosen" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                        <Setter TargetName="Chosen" Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:SetupCard}">
                 <Button Style="{StaticResource CardButton}" Margin="0,0,12,12" Width="{Binding CardWidth, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}"
                         Command="{Binding DataContext.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Title}">
@@ -169,11 +222,14 @@
             <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" FontSize="14" Text="{Binding Lead}" />
         </StackPanel>
 
-        <!-- 1〜3 段目 -->
+        <!-- 1・2 段目 -->
         <ScrollViewer x:Name="StepScroll" Grid.Row="2" Focusable="False" VerticalScrollBarVisibility="Auto">
             <ScrollViewer.Style>
                 <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
-                    <Style.Triggers><DataTrigger Binding="{Binding ShowsCards}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowsCards}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                        <DataTrigger Binding="{Binding ShowsSorting}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    </Style.Triggers>
                 </Style>
             </ScrollViewer.Style>
             <Grid Margin="0,0,8,0">
@@ -239,65 +295,32 @@
                     </ItemsControl>
                     <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="16,9" Content="ほかにも出さないフォルダーを選ぶ…" Command="{Binding AddSkipsCommand}" />
                 </StackPanel>
-
-                <Grid>
-                    <Grid.Style>
-                        <Style TargetType="Grid">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers><DataTrigger Binding="{Binding Step}" Value="{x:Static vm:LibrarySetupStep.Names}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
-                        </Style>
-                    </Grid.Style>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="2*" MaxWidth="420" />
-                    </Grid.ColumnDefinitions>
-                    <ItemsControl ItemsSource="{Binding Names}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:SetupNameRow}">
-                                <Border Style="{StaticResource Card}" Padding="16,12,16,6">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="12,0,0,0" Text="{Binding Count}" />
-                                            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{DynamicResource WarningFillBrush}" Visibility="{Binding IsUnsure, Converter={StaticResource BoolToVisibility}}">
-                                                <TextBlock FontSize="13" Foreground="Black" Text="迷いました" />
-                                            </Border>
-                                            <TextBlock FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title}" />
-                                        </DockPanel>
-                                        <TextBlock Style="{StaticResource Note}" Margin="0,3,0,0" Text="{Binding Examples, StringFormat=例：{0}}" />
-                                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" Text="{Binding Why}" />
-                                        <ItemsControl Focusable="False" ItemsSource="{Binding Ways}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Border Grid.Column="1" VerticalAlignment="Top" Margin="16,0,0,8" CornerRadius="12" Padding="16,12,16,14" Background="{DynamicResource Surface2Brush}">
-                        <StackPanel>
-                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="こう読み取ります" />
-                            <ItemsControl ItemsSource="{Binding Readings}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:SetupReading}">
-                                        <StackPanel Margin="0,12,0,0">
-                                            <TextBlock FontWeight="SemiBold" Text="{Binding Label}" />
-                                            <TextBlock Style="{StaticResource Note}" Margin="0,1,0,6" Text="{Binding What}" />
-                                            <ItemsControl Focusable="False" ItemsSource="{Binding Names}" ItemsPanel="{StaticResource Wrap}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border CornerRadius="8" Padding="10,3" Margin="0,0,6,6" Background="{DynamicResource Surface3Brush}"><TextBlock FontSize="13" TextTrimming="CharacterEllipsis" Text="{Binding}" /></Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-                </Grid>
             </Grid>
         </ScrollViewer>
 
-        <!-- 4 段目（左で分け方を選び、右にできあがり）と、全部を見る画面（できあがりだけ） -->
+        <!-- 3・4 段目（左でまとめて選び、右のフォルダーで 1 つずつ変える） -->
+        <Grid Grid.Row="2" Visibility="{Binding ShowsSorting, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Margin="0,0,14,0">
+                <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="16,8" Style="{StaticResource GhostButton}" Content="種類を足す…" Command="{Binding AddKindCommand}"
+                        ToolTip="この画面だけで使う種類を足します" Visibility="{Binding IsKinds, Converter={StaticResource BoolToVisibility}}" />
+                <ListBox x:Name="SortList" Style="{StaticResource PlainList}" ItemsSource="{Binding SortRows}" AutomationProperties.Name="まとめて選ぶ" />
+            </DockPanel>
+            <DockPanel Grid.Column="1">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBox DockPanel.Dock="Right" Width="150" Margin="10,0,0,0" Style="{StaticResource SearchBox}" Tag="名前で探す" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" AutomationProperties.Name="フォルダーを名前で探す" />
+                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding LinesTitle}">
+                        <Run FontSize="15" FontWeight="SemiBold" Text="{Binding LinesTitle, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding LinesCount, Mode=OneWay}" />
+                    </TextBlock>
+                </DockPanel>
+                <ListBox x:Name="LineList" Style="{StaticResource PlainList}" ItemsSource="{Binding Lines}" AutomationProperties.Name="フォルダーを 1 つずつ選ぶ" />
+            </DockPanel>
+        </Grid>
+
+        <!-- できあがり（左で分け方を選び、右にカード）と、全部を見る画面（カードだけ） -->
         <DockPanel Grid.Row="2" Visibility="{Binding ShowsCards, Converter={StaticResource BoolToVisibility}}">
             <ListBox DockPanel.Dock="Left" Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={x:Static views:SetupPartsWidth.Instance}}" Margin="0,0,14,0"
                      Style="{StaticResource PlainList}" ItemsSource="{Binding Parts}" Visibility="{Binding ShowsParts, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="分け方" />
@@ -311,6 +334,9 @@
                         <Run FontSize="15" FontWeight="SemiBold" Text="{Binding CardsTitle, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding CardsCount, Mode=OneWay}" />
                     </TextBlock>
                 </DockPanel>
+                <!-- 種類で絞る（全部を見る画面だけ） -->
+                <ItemsControl DockPanel.Dock="Top" Margin="0,0,0,6" Focusable="False" ItemsSource="{Binding KindFilters}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}"
+                              Visibility="{Binding IsResult, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="種類で絞る" />
                 <ListBox x:Name="CardList" Style="{StaticResource PlainList}" SizeChanged="OnCardsSizeChanged" AutomationProperties.Name="できあがり" />
             </DockPanel>
         </DockPanel>

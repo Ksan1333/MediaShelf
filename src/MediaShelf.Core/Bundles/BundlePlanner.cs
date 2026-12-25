@@ -61,19 +61,25 @@ public sealed record FolderChoice(FolderDepth? Depth = null, LooseMode? Loose = 
 public sealed record FolderQuestion(BundleFolder Folder, FolderDepth? Depth, IReadOnlyList<FolderDepth> Depths, LooseMode? Loose, IReadOnlyList<LooseMode> Looses,
     bool IsUnsure, bool IsChosen, int Bundles);
 
-/// <summary>名前に印のないフォルダーが並ぶ所（「漫画」の中の 48 フォルダーは何の名前か）。</summary>
-public sealed record PlainPlace(BundleFolder Folder, NameMeaning Guess, IReadOnlyList<string> Examples, int Folders, int Works);
+/// <summary>付け方の決まりがないフォルダーが並ぶ所（「漫画」の中の 48 フォルダーは何の名前か）。「@@商業」のように記号を付けて分けたものは、記号ごとに別の所とする。</summary>
+/// <param name="Symbol">頭の記号（なければ空）。</param>
+public sealed record PlainPlace(BundleFolder Folder, string Symbol, NameMeaning Guess, IReadOnlyList<BundleFolder> Folders, int Works)
+{
+    public string Key => BundleChoices.PlaceKey(Folder, Symbol);
+}
 
 public sealed record BundlePlan(IReadOnlyList<Bundle> Bundles, IReadOnlyList<FolderQuestion> Questions);
 
 /// <summary>使う人が決めたこと。</summary>
-/// <param name="Meanings">名前の付け方（<see cref="NameRule.Key"/>）か、並ぶ所（<see cref="PlaceKey"/>）の意味。</param>
+/// <param name="Meanings">フォルダー 1 つ（<see cref="FolderKey"/>）・名前の付け方（<see cref="NameRule.Key"/>）・並ぶ所（<see cref="PlaceKey"/>）の意味。1 つずつ選んだものが勝つ。</param>
 /// <param name="Folders">フォルダーのパス → 分け方。</param>
 public sealed record BundleChoices(IReadOnlyDictionary<string, NameMeaning> Meanings, IReadOnlyDictionary<string, FolderChoice> Folders)
 {
     public static BundleChoices None { get; } = new(new Dictionary<string, NameMeaning>(), new Dictionary<string, FolderChoice>());
 
-    public static string PlaceKey(BundleFolder folder) => "place:" + folder.Path;
+    public static string FolderKey(string path) => "folder:" + path;
+
+    public static string PlaceKey(BundleFolder folder, string symbol = "") => "place:" + folder.Path + (symbol.Length > 0 ? "|" + symbol : "");
 }
 
 /// <summary>
@@ -90,7 +96,7 @@ public sealed class BundlePlanner
     private readonly Dictionary<BundleFolder, bool> _shelves = [];
     private readonly Dictionary<BundleFolder, bool> _looks = [];
     private readonly Dictionary<BundleFolder, double> _alike = [];
-    private readonly Dictionary<BundleFolder, NameReading?> _readings = [];
+    private readonly Dictionary<BundleFolder, (NameReading? Reading, NameMeaning Meaning)> _meanings = [];
 
     public BundlePlanner(IReadOnlyList<BundleFolder> roots, NameRules rules, BundleChoices choices)
     {
@@ -109,7 +115,10 @@ public sealed class BundlePlanner
         return new(bundles, questions);
     }
 
-    /// <summary>名前に印のないフォルダーが 5 つ以上並ぶ所（作品の多い順）。写真の年や月、種類の名前は数えない。</summary>
+    /// <summary>
+    /// 付け方の決まりがないフォルダーが 5 つ以上並ぶ所（作品の多い順）。写真の年や月、種類の名前は数えない。
+    /// 記号を付けたものは、その記号のものが 1 つだけでも別に聞く（作者の名前の中に「@@商業」が 1 つだけあるときなど）。
+    /// </summary>
     public IReadOnlyList<PlainPlace> PlainPlaces(IReadOnlySet<string> people)
     {
         var found = new List<PlainPlace>();
@@ -117,10 +126,17 @@ public sealed class BundlePlanner
         {
             var bare = folder.Folders.Values.Where(f => _rules.Read(f.Name) is null && IsReal(f) && !FolderNames.IsGeneric(f.Name) && !FolderNames.IsEvent(f.Name)
                 && !(f.Name.Length > 0 && char.IsAsciiDigit(f.Name[0]))).ToList();
-            if (bare.Count < 5 || !IsShelf(folder) || bare.SelectMany(f => f.AllItems()).Take(200).Count(i => i.IsShot) * 2 > Math.Min(200, bare.Sum(f => f.Total)))
+            if (bare.Count == 0 || !IsShelf(folder) || bare.SelectMany(f => f.AllItems()).Take(200).Count(i => i.IsShot) * 2 > Math.Min(200, bare.Sum(f => f.Total)))
                 continue;
-            var hits = bare.Count(f => people.Contains(NameRules.PersonKey(f.Name)));
-            found.Add(new(folder, hits * 10 >= bare.Count * 3 ? NameMeaning.Person : NameMeaning.None, [.. bare.Select(f => f.Name).Take(3)], bare.Count, bare.Sum(f => f.Total)));
+            foreach (var group in bare.GroupBy(f => NameRules.SymbolOf(f.Name)))
+            {
+                var same = group.ToList();
+                if (same.Count < (group.Key.Length > 0 && folder.Folders.Count >= 5 ? 1 : 5))
+                    continue;
+                var hits = same.Count(f => people.Contains(NameRules.PersonKey(f.Name)));
+                found.Add(new(folder, group.Key, hits * 10 >= same.Count * 3 ? NameMeaning.Person : same.All(f => KindWords.Of(f.Name) is not null) ? NameMeaning.Tag : NameMeaning.None,
+                    same, same.Sum(f => f.Total)));
+            }
         }
         return [.. found.OrderByDescending(p => p.Works)];
     }
@@ -213,14 +229,27 @@ public sealed class BundlePlanner
             meaning == NameMeaning.Person ? reading?.Value ?? folder.Name : null, period, folder, [.. folder.AllItems()]);
     }
 
-    private (NameReading? Reading, NameMeaning Meaning) MeaningOf(BundleFolder folder)
+    /// <summary>このフォルダーの名前の読み方と意味。</summary>
+    public (NameReading? Reading, NameMeaning Meaning) MeaningOf(BundleFolder folder)
     {
-        if (!_readings.TryGetValue(folder, out var reading))
-            _readings[folder] = reading = folder.Parent is null ? null : _rules.Read(folder.Name);
+        if (!_meanings.TryGetValue(folder, out var found))
+            _meanings[folder] = found = Find(folder);
+        return found;
+    }
+
+    private (NameReading?, NameMeaning) Find(BundleFolder folder)
+    {
+        var reading = folder.Parent is null ? null : _rules.Read(folder.Name);
+        if (_choices.Meanings.TryGetValue(BundleChoices.FolderKey(folder.Path), out var own))
+            return (reading, own);
         if (reading is not null)
             return (reading, _choices.Meanings.TryGetValue(reading.Rule, out var chosen) ? chosen : _rules.Rules.First(r => r.Key == reading.Rule).Guess);
-        return (null, folder.Parent is { } up && IsReal(folder) && !FolderNames.IsGeneric(folder.Name)
-            ? _choices.Meanings.GetValueOrDefault(BundleChoices.PlaceKey(up)) : NameMeaning.None);
+        if (folder.Parent is not { } up || !IsReal(folder) || FolderNames.IsGeneric(folder.Name))
+            return (null, NameMeaning.None);
+        // 「商業」「fantia」は、作者の名前に混ざっていても分類
+        var (symbol, isKind) = (NameRules.SymbolOf(folder.Name), KindWords.Of(folder.Name) is not null);
+        return (null, isKind && symbol.Length == 0 ? NameMeaning.Tag
+            : _choices.Meanings.TryGetValue(BundleChoices.PlaceKey(up, symbol), out var place) ? place : isKind ? NameMeaning.Tag : NameMeaning.None);
     }
 
     /// <summary>中のフォルダー（か作品）を 1 枚ずつ並べる入れ物か。false なら、このフォルダーで 1 枚。</summary>

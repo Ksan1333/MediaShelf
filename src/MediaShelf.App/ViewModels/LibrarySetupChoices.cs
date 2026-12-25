@@ -19,6 +19,15 @@ public sealed record LibrarySetupChoices
 
     public IReadOnlyDictionary<string, NameMeaning> Meanings { get; init; } = new Dictionary<string, NameMeaning>();
 
+    /// <summary>種類（<see cref="KindSorter"/> の Key → 種類の Key）。</summary>
+    public IReadOnlyDictionary<string, string> Kinds { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>自分で足した種類の名前。</summary>
+    public IReadOnlyList<string> AddedKinds { get; init; } = [];
+
+    /// <summary>全部を見る画面で、最後に選んだ種類（null は「すべて」）。</summary>
+    public string? ShownKind { get; init; }
+
     public IReadOnlyDictionary<string, FolderChoice> Parts { get; init; } = new Dictionary<string, FolderChoice>();
 
     public LibrarySetupStep Step { get; init; } = LibrarySetupStep.Folders;

@@ -26,9 +26,8 @@ public sealed record NameReading(string Rule, string Value, string Title);
 /// <param name="Key">覚えるときの名前。</param>
 /// <param name="Label">画面に出す形。</param>
 /// <param name="Guess">先に選んでおく意味（手がかりがなければ None）。</param>
-/// <param name="Values">読み取った名前（重なりなし。見つけた順）。</param>
-public sealed record NameRule(string Key, string Label, NameMeaning Guess, string Why, int Folders, int Works, IReadOnlyList<string> Examples,
-    IReadOnlyList<string> Values);
+/// <param name="Folders">この付け方のフォルダー。</param>
+public sealed record NameRule(string Key, string Label, NameMeaning Guess, string Why, IReadOnlyList<BundleFolder> Folders, int Works);
 
 /// <summary>
 /// フォルダーの名前の付け方を見つける。人によって違うので（「作者^」「artist_」「[名前] 題名」）、決まった形を当てはめず、
@@ -74,8 +73,7 @@ public sealed partial class NameRules
                     ? (NameMeaning.Person, "作者として知っている名前が多くありました。")
                     : (NameMeaning.None, "名前からは決められませんでした。");
             }
-            found.Add(new(group.Key, first.Label, guess, why, items.Count, items.Sum(x => x.Folder.Total),
-                [.. items.Select(x => x.Folder.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(3)], values));
+            found.Add(new(group.Key, first.Label, guess, why, [.. items.Select(x => x.Folder)], items.Sum(x => x.Folder.Total)));
         }
         return new([.. found.OrderByDescending(r => r.Works).ThenBy(r => r.Key, StringComparer.Ordinal)]);
     }
@@ -84,6 +82,9 @@ public sealed partial class NameRules
     public static IReadOnlyList<string> PeopleOf(string fileName) => FileAuthorPattern().Match(FolderNames.Normalize(fileName)) is { Success: true } m && !NumberOnly().IsMatch(m.Groups[1].Value)
         ? [.. m.Groups[1].Value.Split('(', ')').Select(p => p.Trim()).Where(p => p.Length >= 2)]
         : [];
+
+    /// <summary>名前の頭の記号（「@@商業」の「@@」。なければ空）。</summary>
+    public static string SymbolOf(string name) => SymbolPattern().Match(FolderNames.Fold(name.Trim())) is { Success: true } m ? m.Groups[1].Value : "";
 
     public static string PersonKey(string name) => FolderNames.Normalize(name).ToLowerInvariant();
 

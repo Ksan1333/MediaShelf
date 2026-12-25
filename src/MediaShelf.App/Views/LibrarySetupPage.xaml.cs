@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Views;
@@ -52,6 +53,18 @@ public partial class LibrarySetupPage : UserControl
             Arrange();
         else if (e.PropertyName == nameof(LibrarySetupViewModel.Step))
             StepScroll.ScrollToTop();
+        else if (e.PropertyName == nameof(LibrarySetupViewModel.LinesTitle) && LineList.Items.Count > 0)
+            LineList.ScrollIntoView(LineList.Items[0]);
+    }
+
+    /// <summary>フォルダー 1 つの意味か種類を選ぶメニュー（押したときに作る）。</summary>
+    private void OnChooseOne(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        var menu = new ContextMenu { Style = (Style)FindResource("DarkContextMenu"), PlacementTarget = button, Placement = PlacementMode.Bottom };
+        foreach (var way in ((SetupLineRow)button.DataContext).Ways)
+            menu.Items.Add(new MenuItem { Header = way.Label, ToolTip = way.Help, IsChecked = way.IsSelected, Command = way.Choose });
+        menu.IsOpen = true;
     }
 
     private void OnCardsSizeChanged(object sender, SizeChangedEventArgs e)

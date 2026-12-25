@@ -1,5 +1,6 @@
 using System.IO;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Bundles;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Scanning;
@@ -19,7 +20,21 @@ public sealed partial class ShellViewModel
     public LibrarySetupViewModel LibrarySetup { get => field ??= NewLibrarySetup(); internal set; }
 
     private LibrarySetupViewModel NewLibrarySetup() => new(new LibrarySetupHost(_dialogs, () => _roots, () => _allWorks, SetupCoverOf, OpenSetupWorkAsync,
-        ReadOutside, text => StatusText = text, _dataDirectory is { } data ? Path.Combine(data, "library-setup.json") : null));
+        ReadOutside, text => StatusText = text, _dataDirectory is { } data ? Path.Combine(data, "library-setup.json") : null, SetupKinds));
+
+    /// <summary>今のメディア（隠したものは除く）を、種類とその対象フォルダーとして渡す。</summary>
+    private (IReadOnlyList<BundleKind>, IReadOnlyList<KindPlace>) SetupKinds()
+    {
+        var media = _media.Where(m => !m.Hidden).ToList();
+        return ([.. media.Select(m => new BundleKind(m.Id, m.Name, m.BuiltinKey == BuiltinMedia.Fan ? null : m.OpenAs, m.IsBuiltin && m.BuiltinKey != BuiltinMedia.Fan))],
+            [.. media.SelectMany(m => Places(m.Id, m.Folders, false).Concat(Places(m.Id, m.ExcludedFolders, true)))]);
+
+        IEnumerable<KindPlace> Places(string kind, IReadOnlyList<MediaFolder> folders, bool excluded) =>
+            from folder in folders
+            let root = _roots.FirstOrDefault(r => r.Root.Id == folder.RootId)?.CurrentPath
+            where root is not null
+            select new KindPlace(Path.Combine(root, folder.RelativePath.Replace('/', '\\').Trim('\\')), kind, excluded);
+    }
 
     /// <summary>画面を出している間だけ、開いたときとライブラリが変わったときに数え直す。</summary>
     private void RefreshLibrarySetup()

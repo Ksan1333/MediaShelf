@@ -18,7 +18,9 @@ internal static class DemoLibrarySetup
     {
         var rows = new Dictionary<string, WorkRow>();
         return new LibrarySetupViewModel(new LibrarySetupHost(dialogs, () => [], () => [], work => rows.TryGetValue(work.Id, out var row) ? row : rows[work.Id] = Row(work),
-            (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i))], _ => { }, null));
+            (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i))], _ => { }, null,
+            () => ([new("dojin", "同人誌", MediaKind.Manga), new("show", "アニメ", MediaKind.Video), new("fan", "ファンサイト", null), new("picture", "画像", MediaKind.Image, true), new("video", "動画", MediaKind.Video, true), new("audio", "音声", MediaKind.Audio, true)],
+                [new(@"E:\作品\漫画", "dojin"), new(@"E:\作品\アニメ", "show")])));
     }
 
     public static async Task ShowAsync(LibrarySetupViewModel setup, string dialog)
@@ -29,8 +31,9 @@ internal static class DemoLibrarySetup
         {
             "setup-skips" => LibrarySetupStep.Skips,
             "setup-names" => LibrarySetupStep.Names,
+            "setup-kinds" => LibrarySetupStep.Kinds,
             "setup-check" or "setup-check-rest" => LibrarySetupStep.Check,
-            "setup-result" or "setup-inside" => LibrarySetupStep.Result,
+            "setup-result" or "setup-inside" or "setup-kind" => LibrarySetupStep.Result,
             _ => LibrarySetupStep.Folders,
         });
         if (dialog == "setup-check-rest")
@@ -39,6 +42,10 @@ internal static class DemoLibrarySetup
             ((SetupQuestionRow)setup.Parts[0]).Ways[1].Choose.Execute(null);
             await setup.Working;
         }
+        if (dialog == "setup-names")
+            setup.Names.Last(n => n.Title.Contains("漫画", StringComparison.Ordinal)).Look.Execute(null);
+        if (dialog == "setup-kind")
+            setup.KindFilters[1].Choose.Execute(null);
         if (dialog == "setup-inside")
             await setup.OpenCardCommand.ExecuteAsync(setup.Cards.First(c => c.Bundle is { Items.Count: > 5 }));
     }
@@ -52,6 +59,10 @@ internal static class DemoLibrarySetup
             @"E:\作品" =>
             [
                 .. new[] { "架空の絵描き", "仮名の書き手", "見本の工房" }.SelectMany((a, n) => Many(12 - n * 3, i => $@"漫画\artist_{a}\{a}の本 {i:00}.zip")),
+                .. new[] { "青い鳥の会", "朝顔工房", "雨の日文庫", "つばめ堂", "丸い月" }.SelectMany((a, n) => Many(3 + n, i => $@"漫画\{a}\{a}の小さな本 {i:00}.zip")),
+                .. Many(4, i => $@"漫画\@@商業\架空の単行本 {i:00}.zip"),
+                .. Many(9, i => $@"漫画\つばめ堂\fantia\投稿の絵 {i:00}.jpg"),
+                .. Many(6, i => $@"漫画\artist_見本の工房\fan\お礼の絵 {i:00}.jpg"),
                 .. new[] { "風景", "工作", "乗り物", "料理" }.SelectMany((g, n) => Many(2 + n, i => $@"動画\genre={g}\{g}の記録 第{"一二三四五六"[i - 1]}夜.mp4")),
                 .. new[] { "星の駅", "海の塔", "森の市", "空の井戸" }.SelectMany(s => Many(6, i => $@"アニメ\推し_{s}\{s} {i:00}.mkv")),
                 .. new[] { "みなとの灯台", "雪の日の朝", "山小屋の一日", "夜汽車の旅", "海辺の朝" }.Select((t, i) => ($@"録りだめ\{t}.mp4", day.AddDays(-i))),

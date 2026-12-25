@@ -12,6 +12,9 @@ public enum LibrarySetupStep
     Folders = 1,
     Skips,
     Names,
+
+    /// <summary>種類（漫画・同人誌・ファンサイトなど）。</summary>
+    Kinds,
     Check,
 
     /// <summary>決めた分け方で全部を見る。</summary>
@@ -62,52 +65,79 @@ public sealed partial class SetupWay(string label, string? help, Action choose) 
     public ICommand Choose { get; } = new RelayCommand(choose);
 }
 
-/// <summary>名前の付け方 1 つ（「作者^○○」）か、印のない名前が並ぶ所 1 つ。</summary>
-public sealed partial class SetupNameRow : ObservableObject
+/// <summary>
+/// 「名前の付け方」「種類」の左の 1 枚。付け方・所・フォルダーごとにまとめて選び、右の <see cref="SetupLineRow"/> で 1 つずつ変える
+/// （2026-12-25 ユーザー「こういう時に選択できない」「中のファイル例とか見えないとなんだっけってなっちゃう」）。
+/// </summary>
+public sealed partial class SetupSortRow(string key, string title, string count, string examples, IReadOnlyList<SetupWay> ways, Func<IReadOnlyList<WorkRow>> covers,
+    Func<IReadOnlyList<SetupLineRow>> lines, Action<SetupSortRow> look) : ObservableObject
 {
-    public SetupNameRow(string key, string title, string count, string examples, string why, NameMeaning guess, IReadOnlyList<string> names, IReadOnlyList<string> raw,
-        Action<SetupNameRow, NameMeaning> choose)
-    {
-        (Key, Title, Count, Examples, Why, Guess, Names, Raw) = (key, title, count, examples, why, guess, names, raw);
-        Ways = [.. LibrarySetupViewModel.Meanings.Select(m => new SetupWay(m.Label, m.What, () => choose(this, m.Meaning)))];
-    }
+    private IReadOnlyList<WorkRow>? _covers;
+    private IReadOnlyList<SetupLineRow>? _lines;
 
-    public string Key { get; }
+    public string Key { get; } = key;
 
-    public string Title { get; }
+    public string Title { get; } = title;
 
-    public string Count { get; }
+    public string Count { get; } = count;
 
-    public string Examples { get; }
+    /// <summary>中のファイルの名前。</summary>
+    public string Examples { get; } = examples;
 
-    public string Why { get; }
+    public IReadOnlyList<SetupWay> Ways { get; } = ways;
 
-    public NameMeaning Guess { get; }
+    public IReadOnlyList<WorkRow> Covers => _covers ??= covers();
 
-    /// <summary>読み取った名前（初めの何個か）と、元のフォルダーの名前。</summary>
-    public IReadOnlyList<string> Names { get; }
+    /// <summary>右に並べるフォルダー（初めて見たときに作る）。</summary>
+    public IReadOnlyList<SetupLineRow> Lines => _lines ??= lines();
 
-    public IReadOnlyList<string> Raw { get; }
+    public ICommand Look => field ??= new RelayCommand(() => look(this));
 
-    public IReadOnlyList<SetupWay> Ways { get; }
+    /// <summary>なぜそう選んであるか・1 つずつ変えた数。</summary>
+    [ObservableProperty]
+    public partial string Why { get; set; } = "";
 
     /// <summary>言葉や知っている名前からは決められず、まだ選んでもいない。</summary>
     [ObservableProperty]
     public partial bool IsUnsure { get; set; }
 
-    public NameMeaning Meaning { get; private set; }
-
-    public void Show(NameMeaning meaning, bool isChosen)
-    {
-        Meaning = meaning;
-        IsUnsure = Guess == NameMeaning.None && !isChosen;
-        for (var i = 0; i < Ways.Count; i++)
-            Ways[i].IsSelected = LibrarySetupViewModel.Meanings[i].Meaning == meaning;
-    }
+    /// <summary>右に、このフォルダーを出している。</summary>
+    [ObservableProperty]
+    public partial bool IsLooking { get; set; }
 }
 
-/// <summary>「こう読み取ります」の 1 かたまり。</summary>
-public sealed record SetupReading(string Label, string What, IReadOnlyList<string> Names);
+/// <summary>右の 1 行（フォルダー 1 つ）。絵・数・ファイルの名前は、画面に出たときに作る。</summary>
+public sealed partial class SetupLineRow(BundleFolder folder, string? read, Func<BundleFolder, IReadOnlyList<WorkRow>> covers, Func<SetupLineRow, IReadOnlyList<SetupWay>> ways) : ObservableObject
+{
+    private IReadOnlyList<WorkRow>? _covers;
+    private string? _note;
+    private string? _files;
+
+    public BundleFolder Folder { get; } = folder;
+
+    public string Name => Folder.Name;
+
+    public string Tip => Folder.Path;
+
+    public string Note => _note ??= (read is null || read == Folder.Name ? "" : $"名前は「{read}」・") + SetupCard.CountOf(Folder.AllItems());
+
+    public string Files => _files ??= FilesOf(Folder.AllItems());
+
+    public IReadOnlyList<WorkRow> Covers => _covers ??= covers(Folder);
+
+    /// <summary>押したときに出す選択肢。</summary>
+    public IReadOnlyList<SetupWay> Ways => ways(this);
+
+    /// <summary>今の意味か種類。</summary>
+    [ObservableProperty]
+    public partial string Chosen { get; set; } = "";
+
+    /// <summary>まとめて選んだものとは別に、これだけ選んだ。</summary>
+    [ObservableProperty]
+    public partial bool IsOwn { get; set; }
+
+    internal static string FilesOf(IEnumerable<BundleItem> items) => string.Join("、", items.Take(4).Select(i => i.Name));
+}
 
 /// <summary>「できあがり」の左の 1 行（問いか、「ほかの N か所」の見出し）。</summary>
 public abstract partial class SetupPartRow : ObservableObject;
