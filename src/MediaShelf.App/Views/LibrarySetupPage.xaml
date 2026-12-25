@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels">
-    <!-- はじめの準備（試し）（2026-12-25 ユーザー決定）。入れるフォルダー → 出さないフォルダー → 名前の付け方 → 種類 → できあがり。見せるだけで、ファイルもライブラリも変えない -->
+    <!-- はじめの準備（試し）（2026-12-25 ユーザー決定）。入れるフォルダー → 出さないフォルダー → 名前の付け方 → 種類 → さらに分ける → できあがり。見せるだけで、ファイルもライブラリも変えない -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -166,8 +166,102 @@
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
+            <!-- 選んだ基準 1 つ（境目や言葉・読んだ具合・分かれたもの） -->
+            <DataTemplate DataType="{x:Type vm:SetupShareRow}">
+                <DockPanel Margin="0,8,0,0">
+                    <views:BundleArt DockPanel.Dock="Left" Width="92" Height="64" Margin="0,0,12,0" VerticalAlignment="Top" ClipToBounds="True" Covers="{Binding Covers}"
+                                     RevealOnHover="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" />
+                    <StackPanel>
+                        <TextBlock TextTrimming="CharacterEllipsis"><Run FontWeight="SemiBold" Text="{Binding Label, Mode=OneWay}" /><Run Text="  " /><Run FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Count, Mode=OneWay}" /></TextBlock>
+                        <TextBlock Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Files}" />
+                        <WrapPanel Margin="0,5,0,0">
+                            <Button Style="{StaticResource FilterButton}" Margin="0,0,6,0" Padding="10,3" Click="OnChooseOne" ToolTip="ここに分かれたものを、どの種類に入れるかを選びます" AutomationProperties.Name="{Binding Label, StringFormat={}{0} の入れ先}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="Chosen" FontSize="13" Text="{Binding Chosen}" />
+                                    <TextBlock Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource FilterButton}" Margin="0" Padding="10,3" FontSize="13" Content="中を見る" Command="{Binding Look}" ToolTip="分かれたものを全部見て、違うものを直します" AutomationProperties.Name="{Binding Label, StringFormat={}{0} の中を見る}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </DockPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsMoved}" Value="True">
+                        <Setter TargetName="Chosen" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                        <Setter TargetName="Chosen" Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+            <DataTemplate x:Key="WordChip" DataType="{x:Type vm:SetupWay}">
+                <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Padding="10,4" Command="{Binding Choose}" ToolTip="{Binding Help}" AutomationProperties.Name="{Binding Label, StringFormat={}{0} を外す}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontSize="13" Text="{Binding Label}" />
+                        <TextBlock Margin="8,0,0,0" FontSize="9" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
+                    </StackPanel>
+                </Button>
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:SetupSplitRow}">
+                <Border Style="{StaticResource Card}" Padding="15,11,15,13">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource GhostButton}" FontSize="13" Padding="10,3" Margin="8,0,0,0" Content="やめる" Command="{Binding Remove}" ToolTip="この基準で分けるのをやめます" AutomationProperties.Name="{Binding Title, StringFormat={}{0} で分けるのをやめる}" />
+                            <StackPanel>
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Title}" />
+                                <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="{Binding Help}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasEdge, Converter={StaticResource BoolToVisibility}}">
+                            <TextBox Width="84" Style="{StaticResource SearchBox}" Tag="" HorizontalContentAlignment="Right" views:SearchIcon.Glyph="" Text="{Binding EdgeText, UpdateSourceTrigger=PropertyChanged, Delay=600}" LostKeyboardFocus="OnEdgeLeft" AutomationProperties.Name="{Binding EdgeUnit}" />
+                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding EdgeUnit}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,8,0,0" Visibility="{Binding HasWords, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl Focusable="False" ItemsSource="{Binding Words}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WordChip}" />
+                            <DockPanel LastChildFill="False">
+                                <TextBox Width="220" Style="{StaticResource SearchBox}" Tag="{Binding WordHint}" views:SearchIcon.Glyph="&#xE710;" Text="{Binding NewWord, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding WordHint}">
+                                    <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding AddWord}" /></TextBox.InputBindings>
+                                </TextBox>
+                                <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Padding="12,4" FontSize="13" Content="足す" Command="{Binding AddWord}" />
+                            </DockPanel>
+                            <StackPanel x:Name="Offers" Margin="0,8,0,0">
+                                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,5" Text="よく出てくるもの" />
+                                <ItemsControl Focusable="False" ItemsSource="{Binding Suggestions}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <!-- 読んだ具合 -->
+                        <Border x:Name="StatusBox" Margin="0,9,0,0" Padding="11,8" CornerRadius="8" Background="{DynamicResource Surface2Brush}">
+                            <DockPanel>
+                                <Button x:Name="ReadButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Padding="12,5" FontSize="13" Style="{StaticResource PrimaryButton}" Content="{Binding ReadLabel}" Command="{Binding Read}" />
+                                <Button x:Name="FixButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Padding="12,5" FontSize="13" Style="{StaticResource PrimaryButton}" Content="{Binding FixLabel}" Command="{Binding FixAction}" />
+                                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Padding="12,5" FontSize="13" Style="{StaticResource GhostButton}" Content="止める" Command="{Binding Stop}" ToolTip="ここまでに見た分は残ります"
+                                        Visibility="{Binding IsReading, Converter={StaticResource BoolToVisibility}}" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding Status}" />
+                                    <ProgressBar Margin="0,6,0,0" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="{Binding IsReading, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="{Binding Title}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <ItemsControl Focusable="False" ItemsSource="{Binding Shares}" />
+                        <TextBlock x:Name="OutsideText" Style="{StaticResource Note}" Margin="0,8,0,0" Text="{Binding Outside}" />
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Status}" Value=""><Setter TargetName="StatusBox" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    <DataTrigger Binding="{Binding ReadLabel}" Value=""><Setter TargetName="ReadButton" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    <DataTrigger Binding="{Binding FixLabel}" Value=""><Setter TargetName="FixButton" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Outside}" Value=""><Setter TargetName="OutsideText" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Suggestions.Count}" Value="0"><Setter TargetName="Offers" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+            <!-- 見出しと、その札 -->
+            <DataTemplate DataType="{x:Type vm:SetupWayGroup}">
+                <DockPanel>
+                    <TextBlock Width="104" Margin="0,6,8,0" VerticalAlignment="Top" Style="{StaticResource Note}" Text="{Binding Label}" />
+                    <ItemsControl Focusable="False" ItemsSource="{Binding Ways}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}" AutomationProperties.Name="{Binding Label}" />
+                </DockPanel>
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:SetupCard}">
-                <Button Style="{StaticResource CardButton}" Margin="0,0,12,12" Width="{Binding CardWidth, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}"
+                <StackPanel Margin="0,0,12,12" Width="{Binding CardWidth, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}">
+                <Button Style="{StaticResource CardButton}"
                         Command="{Binding DataContext.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Title}">
                     <StackPanel>
                         <views:BundleArt Height="{Binding ArtHeight, RelativeSource={RelativeSource AncestorType=views:LibrarySetupPage}}" Covers="{Binding Covers}" ClipToBounds="True"
@@ -176,6 +270,29 @@
                         <TextBlock Margin="6,0,6,6" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Note}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Button>
+                <!-- 分かれ方を直す札（「さらに分ける」で中を見ているときだけ） -->
+                <ContentControl x:Name="FixPart" Focusable="False" Margin="6,0,0,0" Content="{Binding Fix}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate DataType="{x:Type vm:SetupFix}">
+                            <Button HorizontalAlignment="Left" Style="{StaticResource FilterButton}" Margin="0" Padding="10,3" Click="OnChooseOne" ToolTip="違うときは、ここで直します" AutomationProperties.Name="{Binding Label, StringFormat={}今は {0}。直す}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="Chosen" FontSize="13" Text="{Binding Label}" />
+                                    <TextBlock Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                                </StackPanel>
+                            </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsOwn}" Value="True">
+                                    <Setter TargetName="Chosen" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                    <Setter TargetName="Chosen" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Fix}" Value="{x:Null}"><Setter TargetName="FixPart" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </DataTemplate.Triggers>
             </DataTemplate>
             <DataTemplate DataType="{x:Type views:SetupCardLine}">
                 <ItemsControl Focusable="False" ItemsSource="{Binding Cards}">
@@ -229,6 +346,7 @@
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding ShowsCards}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                         <DataTrigger Binding="{Binding ShowsSorting}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                        <DataTrigger Binding="{Binding IsSplits}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                     </Style.Triggers>
                 </Style>
             </ScrollViewer.Style>
@@ -320,6 +438,25 @@
             </DockPanel>
         </Grid>
 
+        <!-- 5 段目（左で種類を選び、右で基準を選ぶ） -->
+        <Grid Grid.Row="2" Visibility="{Binding ShowsSplits, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+            <ListBox x:Name="SplitKindList" Margin="0,0,14,0" Style="{StaticResource PlainList}" ItemsSource="{Binding SplitKinds}" AutomationProperties.Name="種類" />
+            <ScrollViewer x:Name="SplitScroll" Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Margin="0,0,0,8" TextWrapping="Wrap"><Run FontSize="15" FontWeight="SemiBold" Text="{Binding SplitTitle, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding SplitCount, Mode=OneWay}" /></TextBlock>
+                    <ItemsControl Focusable="False" ItemsSource="{Binding SplitChoices}" />
+                    <Border Margin="0,6,0,0" Visibility="{Binding HasNoSplits, Converter={StaticResource BoolToVisibility}}" CornerRadius="12" Padding="16,12" Background="{DynamicResource SurfaceBrush}">
+                        <TextBlock Style="{StaticResource Note}" Text="基準を押すと、どう分かれるかがここに出ます。2 つ以上選ぶと、上から順に使います。分かれたものは、別の種類へ入れるか、同じ種類のまま最後の画面で絞り込めます。" />
+                    </Border>
+                    <ItemsControl x:Name="SplitList" Margin="0,6,0,0" Focusable="False" ItemsSource="{Binding SplitRows}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
         <!-- できあがり（左で分け方を選び、右にカード）と、全部を見る画面（カードだけ） -->
         <DockPanel Grid.Row="2" Visibility="{Binding ShowsCards, Converter={StaticResource BoolToVisibility}}">
             <ListBox DockPanel.Dock="Left" Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={x:Static views:SetupPartsWidth.Instance}}" Margin="0,0,14,0"
@@ -337,6 +474,7 @@
                 <!-- 種類で絞る（全部を見る画面だけ） -->
                 <ItemsControl DockPanel.Dock="Top" Margin="0,0,0,6" Focusable="False" ItemsSource="{Binding KindFilters}" ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource WayButton}"
                               Visibility="{Binding IsResult, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="種類で絞る" />
+                <ItemsControl DockPanel.Dock="Top" Margin="0,0,0,4" Focusable="False" ItemsSource="{Binding PartFilters}" Visibility="{Binding IsResult, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="種類の中を絞る" />
                 <ListBox x:Name="CardList" Style="{StaticResource PlainList}" SizeChanged="OnCardsSizeChanged" AutomationProperties.Name="できあがり" />
             </DockPanel>
         </DockPanel>

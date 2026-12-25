@@ -10,6 +10,9 @@ namespace MediaShelf.Scanning;
 /// </summary>
 public sealed class DirectoryWalker(IZipInspector zipInspector)
 {
+    /// <summary>書庫の目録を読む部品（読んだものは覚えていて、変わっていなければ開き直さない）。</summary>
+    public IZipInspector Archives => zipInspector;
+
     private static readonly EnumerationOptions Options = new()
     {
         RecurseSubdirectories = false,

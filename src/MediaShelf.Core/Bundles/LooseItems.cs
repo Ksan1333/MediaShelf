@@ -88,6 +88,14 @@ internal static partial class LooseItems
         return new(BundleOrigin.Series, plain);
     }
 
+    /// <summary>「星の駅 03」→「星の駅」（番号で終わらない名前・カメラの連番は null）。</summary>
+    internal static string? NumberedStem(string name)
+    {
+        var plain = FolderNames.Fold(name.Trim());
+        var stem = TailPattern().Replace(plain, "").Trim(' ', '_', '-', '　');
+        return stem == plain || stem.Length < 2 || CameraPattern().IsMatch(plain) ? null : stem;
+    }
+
     private static IEnumerable<LooseGroup> ByMonth(IReadOnlyList<BundleItem> items, bool byKind) =>
         items.GroupBy(i => (Kind: byKind ? i.Kind : (MediaKind?)null, i.Date.Year, i.Date.Month)).OrderByDescending(g => (g.Key.Year, g.Key.Month))
             .SelectMany(g =>

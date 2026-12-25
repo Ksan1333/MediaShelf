@@ -19,8 +19,8 @@ internal static class DemoLibrarySetup
         var rows = new Dictionary<string, WorkRow>();
         return new LibrarySetupViewModel(new LibrarySetupHost(dialogs, () => [], () => [], work => rows.TryGetValue(work.Id, out var row) ? row : rows[work.Id] = Row(work),
             (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i))], _ => { }, null,
-            () => ([new("dojin", "同人誌", MediaKind.Manga), new("show", "アニメ", MediaKind.Video), new("fan", "ファンサイト", null), new("picture", "画像", MediaKind.Image, true), new("video", "動画", MediaKind.Video, true), new("audio", "音声", MediaKind.Audio, true)],
-                [new(@"E:\作品\漫画", "dojin"), new(@"E:\作品\アニメ", "show")])));
+            () => ([new("dojin", "同人誌", MediaKind.Manga), new("show", "アニメ", MediaKind.Video), new("fan", "ファンサイト", null), new("book", "商業誌", MediaKind.Manga), new("picture", "画像", MediaKind.Image, true), new("video", "動画", MediaKind.Video, true), new("audio", "音声", MediaKind.Audio, true)],
+                [new(@"E:\作品\漫画", "dojin"), new(@"E:\作品\アニメ", "show")]), new DemoSplitReader()));
     }
 
     public static async Task ShowAsync(LibrarySetupViewModel setup, string dialog)
@@ -32,6 +32,7 @@ internal static class DemoLibrarySetup
             "setup-skips" => LibrarySetupStep.Skips,
             "setup-names" => LibrarySetupStep.Names,
             "setup-kinds" => LibrarySetupStep.Kinds,
+            "setup-split" or "setup-split-start" or "setup-split-reading" or "setup-split-part" or "setup-split-result" => LibrarySetupStep.Splits,
             "setup-check" or "setup-check-rest" => LibrarySetupStep.Check,
             "setup-result" or "setup-inside" or "setup-kind" => LibrarySetupStep.Result,
             _ => LibrarySetupStep.Folders,
@@ -44,10 +45,46 @@ internal static class DemoLibrarySetup
         }
         if (dialog == "setup-names")
             setup.Names.Last(n => n.Title.Contains("漫画", StringComparison.Ordinal)).Look.Execute(null);
+        if (dialog.StartsWith("setup-split", StringComparison.Ordinal))
+            await SplitAsync(setup, dialog);
         if (dialog == "setup-kind")
             setup.KindFilters[1].Choose.Execute(null);
         if (dialog == "setup-inside")
             await setup.OpenCardCommand.ExecuteAsync(setup.Cards.First(c => c.Bundle is { Items.Count: > 5 }));
+    }
+
+    private static async Task SplitAsync(LibrarySetupViewModel setup, string dialog)
+    {
+        setup.SplitKinds.First(k => k.Title == "同人誌").Look.Execute(null);
+        await setup.Working;
+        if (dialog == "setup-split-start")
+            return;
+        async Task Toggle(string label)
+        {
+            setup.SplitChoices.SelectMany(g => g.Ways).First(w => w.Label == label).Choose.Execute(null);
+            await setup.Working;
+        }
+        await Toggle("ページ数");
+        await Toggle("エロかどうか");
+        if (dialog == "setup-split")
+        {
+            await Toggle("名前の言葉");
+            setup.SplitRows[^1].NewWord = "小さな本";
+            setup.SplitRows[^1].AddWord.Execute(null);
+            await setup.Working;
+        }
+        if (dialog == "setup-split-reading")
+            setup.SplitRows[1].Read.Execute(null);
+        if (dialog == "setup-split-part")
+        {
+            setup.SplitRows[1].Shares[1].Look.Execute(null);
+            setup.Cards[1].Fix!.Ways[0].Choose.Execute(null);
+        }
+        if (dialog == "setup-split-result")
+        {
+            setup.GoTo(LibrarySetupStep.Result);
+            setup.KindFilters.First(k => k.Label.StartsWith("同人誌", StringComparison.Ordinal)).Choose.Execute(null);
+        }
     }
 
     private static IEnumerable<(string Path, DateTime Date)> Files(string folder)
@@ -59,7 +96,8 @@ internal static class DemoLibrarySetup
             @"E:\作品" =>
             [
                 .. new[] { "架空の絵描き", "仮名の書き手", "見本の工房" }.SelectMany((a, n) => Many(12 - n * 3, i => $@"漫画\artist_{a}\{a}の本 {i:00}.zip")),
-                .. new[] { "青い鳥の会", "朝顔工房", "雨の日文庫", "つばめ堂", "丸い月" }.SelectMany((a, n) => Many(3 + n, i => $@"漫画\{a}\{a}の小さな本 {i:00}.zip")),
+                .. new[] { "青い鳥の会", "朝顔工房", "雨の日文庫", "つばめ堂", "丸い月" }.SelectMany((a, n) => Many(3 + n, i => $@"漫画\{a}\{a}の小さな本 {i:00}{(n % 2 == 0 ? " [DL版]" : "")}.zip")),
+                .. Many(2, i => $@"漫画\朝顔工房\架空の長い本 {i:00}.zip"),
                 .. Many(4, i => $@"漫画\@@商業\架空の単行本 {i:00}.zip"),
                 .. Many(9, i => $@"漫画\つばめ堂\fantia\投稿の絵 {i:00}.jpg"),
                 .. Many(6, i => $@"漫画\artist_見本の工房\fan\お礼の絵 {i:00}.jpg"),

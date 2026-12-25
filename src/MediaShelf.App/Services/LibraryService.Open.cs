@@ -23,44 +23,9 @@ public sealed partial class LibraryService
     /// </summary>
     public (IPageSource? Source, string? Error) OpenBook(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {
-        if (RootPathOf(work, roots) is not { } rootPath)
-            return (null, "ドライブが接続されていません");
         try
         {
-            if (work.Unit == WorkUnit.File)
-            {
-                var path = Path.Combine(rootPath, work.SourcePath);
-                WaitForRewriting(path);
-                // 待つ間に、まとめた zip を作品のフォルダーにほどいた
-                if (!File.Exists(path) && Latest(work) is { Unit: WorkUnit.Folder } now)
-                    return OpenBook(now, roots);
-                return FileClassifier.Classify(work.SourcePath) switch
-                {
-                    // ZIP・RAR・7z（2026-11-28。ADR 0009）
-                    FileCategory.Archive => (BookArchive.Open(path), null),
-                    FileCategory.Pdf => (PdfPageSource.Open(path), null),
-                    _ => (null, "この形式はまだアプリ内で開けません"),
-                };
-            }
-            // 巻を 1 つずつ入れたフォルダー（ADR 0024）は、まとめた zip と同じ 1 冊として開く
-            if (IsVolumeFolder(work))
-            {
-                var folder = Path.Combine(rootPath, work.SourcePath);
-                WaitForRewriting(folder);
-                return Directory.Exists(folder) ? (NestedArchivePageSource.OpenFiles(VolumeBundles.VolumeFiles(folder)), null)
-                    : (null, "フォルダーが見つかりません。再走査してください");
-            }
-            // ファンサイトの投稿は、画像・ZIP の中・動画を並びのまま 1 つのページの並びにする（2026-11-13。PostPageSource）
-            if (IsPost(work) && PostPageFiles(work) is { Count: > 0 } postFiles
-                && postFiles.Any(p => FileClassifier.Classify(p) is FileCategory.Archive or FileCategory.Video))
-                return (PostPageSource.Open(postFiles.Select(p => Path.Combine(rootPath, p)).ToList()), null);
-            var images = AssetPaths(work)
-                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
-                .Order(NaturalStringComparer.Instance)
-                .ToList();
-            return images.Count == 0
-                ? (null, "フォルダーの中に画像がありません")
-                : (new FilePageSource(images.Select(p => Path.Combine(rootPath, p)).ToList()), null);
+            return OpenPages(work, roots);
         }
         catch (ReadingException ex)
         {
@@ -70,6 +35,47 @@ public sealed partial class LibraryService
         {
             return (null, $"読めません: {ex.Message}");
         }
+    }
+
+    /// <summary><see cref="OpenBook"/> と同じ。壊れている・使用中なら投げる。</summary>
+    private (IPageSource? Source, string? Error) OpenPages(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (RootPathOf(work, roots) is not { } rootPath)
+            return (null, "ドライブが接続されていません");
+        if (work.Unit == WorkUnit.File)
+        {
+            var path = Path.Combine(rootPath, work.SourcePath);
+            WaitForRewriting(path);
+            // 待つ間に、まとめた zip を作品のフォルダーにほどいた
+            if (!File.Exists(path) && Latest(work) is { Unit: WorkUnit.Folder } now)
+                return OpenPages(now, roots);
+            return FileClassifier.Classify(work.SourcePath) switch
+            {
+                // ZIP・RAR・7z（2026-11-28。ADR 0009）
+                FileCategory.Archive => (BookArchive.Open(path), null),
+                FileCategory.Pdf => (PdfPageSource.Open(path), null),
+                _ => (null, "この形式はまだアプリ内で開けません"),
+            };
+        }
+        // 巻を 1 つずつ入れたフォルダー（ADR 0024）は、まとめた zip と同じ 1 冊として開く
+        if (IsVolumeFolder(work))
+        {
+            var folder = Path.Combine(rootPath, work.SourcePath);
+            WaitForRewriting(folder);
+            return Directory.Exists(folder) ? (NestedArchivePageSource.OpenFiles(VolumeBundles.VolumeFiles(folder)), null)
+                : (null, "フォルダーが見つかりません。再走査してください");
+        }
+        // ファンサイトの投稿は、画像・ZIP の中・動画を並びのまま 1 つのページの並びにする（2026-11-13。PostPageSource）
+        if (IsPost(work) && PostPageFiles(work) is { Count: > 0 } postFiles
+            && postFiles.Any(p => FileClassifier.Classify(p) is FileCategory.Archive or FileCategory.Video))
+            return (PostPageSource.Open(postFiles.Select(p => Path.Combine(rootPath, p)).ToList()), null);
+        var images = AssetPaths(work)
+            .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
+            .Order(NaturalStringComparer.Instance)
+            .ToList();
+        return images.Count == 0
+            ? (null, "フォルダーの中に画像がありません")
+            : (new FilePageSource(images.Select(p => Path.Combine(rootPath, p)).ToList()), null);
     }
 
     /// <summary>巻を 1 つずつの zip で入れた作品のフォルダーか（ADR 0024）。</summary>

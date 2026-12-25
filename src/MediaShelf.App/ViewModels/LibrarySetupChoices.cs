@@ -25,6 +25,12 @@ public sealed record LibrarySetupChoices
     /// <summary>自分で足した種類の名前。</summary>
     public IReadOnlyList<string> AddedKinds { get; init; } = [];
 
+    /// <summary>種類の Key → さらに分ける基準（使う順）。</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<SplitRule>> Splits { get; init; } = new Dictionary<string, IReadOnlyList<SplitRule>>();
+
+    /// <summary>作品の ID → 自動で分けた結果を、自分で直したもの。</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<SplitBy, string>> Fixes { get; init; } = new Dictionary<string, IReadOnlyDictionary<SplitBy, string>>();
+
     /// <summary>全部を見る画面で、最後に選んだ種類（null は「すべて」）。</summary>
     public string? ShownKind { get; init; }
 

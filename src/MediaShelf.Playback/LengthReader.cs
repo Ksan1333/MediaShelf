@@ -36,12 +36,30 @@ public sealed class LengthReader : IDisposable
     }
 
     /// <summary>長さ（秒）。読めなければ null。</summary>
-    public double? Read(string path, CancellationToken cancel)
+    public double? Read(string path, CancellationToken cancel) => WaveSeconds(path)
+        ?? (Load(path, cancel) && double.TryParse(LibMpv.Property(_handle, "duration"), CultureInfo.InvariantCulture, out var seconds) && seconds > 0 ? seconds : null);
+
+    /// <summary>動画の大きさ（見える向き）。映像がない・読めないなら null。映像は 1 コマも作らないので速い。</summary>
+    public (int Width, int Height)? ReadSize(string path, CancellationToken cancel)
     {
-        if (WaveSeconds(path) is { } wave)
-            return wave;
-        if (_handle == 0)
+        if (!Load(path, cancel))
             return null;
+        for (var i = 0; i < Number("track-list/count"); i++)
+        {
+            var track = $"track-list/{i}/";
+            var (width, height) = (Number(track + "demux-w"), Number(track + "demux-h"));
+            if (LibMpv.Property(_handle, track + "type") == "video" && LibMpv.Property(_handle, track + "albumart") != "yes" && width > 0 && height > 0)
+                return Number(track + "demux-rotation") is 90 or 270 ? (height, width) : (width, height);
+        }
+        return null;
+
+        int Number(string name) => int.TryParse(LibMpv.Property(_handle, name), CultureInfo.InvariantCulture, out var value) ? value : 0;
+    }
+
+    private bool Load(string path, CancellationToken cancel)
+    {
+        if (_handle == 0)
+            return false;
         LibMpv.Command(_handle, wait: true, ["loadfile", path]);
         var until = DateTime.UtcNow + Patience;
         var started = false;
@@ -54,13 +72,13 @@ public sealed class LengthReader : IDisposable
                     started = true;
                     break;
                 case LibMpv.EventId.FileLoaded when started:
-                    return double.TryParse(LibMpv.Property(_handle, "duration"), CultureInfo.InvariantCulture, out var seconds) && seconds > 0 ? seconds : null;
+                    return true;
                 case LibMpv.EventId.EndFile when started: // 前の曲の終わりは、始まりより先に届く
                 case LibMpv.EventId.Shutdown:
-                    return null;
+                    return false;
             }
         }
-        return null;
+        return false;
     }
 
     /// <summary>wav は先頭に長さが書いてあるので、そこだけを読む（mpv で開くと、混んでいるディスクで 5 倍かかる）。wav でなければ null。</summary>

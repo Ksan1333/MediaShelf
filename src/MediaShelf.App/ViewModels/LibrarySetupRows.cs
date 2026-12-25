@@ -15,6 +15,9 @@ public enum LibrarySetupStep
 
     /// <summary>種類（漫画・同人誌・ファンサイトなど）。</summary>
     Kinds,
+
+    /// <summary>種類の中を、選んだ基準でさらに分ける。</summary>
+    Splits,
     Check,
 
     /// <summary>決めた分け方で全部を見る。</summary>
@@ -79,7 +82,8 @@ public sealed partial class SetupSortRow(string key, string title, string count,
 
     public string Title { get; } = title;
 
-    public string Count { get; } = count;
+    [ObservableProperty]
+    public partial string Count { get; set; } = count;
 
     /// <summary>中のファイルの名前。</summary>
     public string Examples { get; } = examples;
@@ -107,7 +111,7 @@ public sealed partial class SetupSortRow(string key, string title, string count,
 }
 
 /// <summary>右の 1 行（フォルダー 1 つ）。絵・数・ファイルの名前は、画面に出たときに作る。</summary>
-public sealed partial class SetupLineRow(BundleFolder folder, string? read, Func<BundleFolder, IReadOnlyList<WorkRow>> covers, Func<SetupLineRow, IReadOnlyList<SetupWay>> ways) : ObservableObject
+public sealed partial class SetupLineRow(BundleFolder folder, string? read, Func<BundleFolder, IReadOnlyList<WorkRow>> covers, Func<SetupLineRow, IReadOnlyList<SetupWay>> ways) : ObservableObject, ISetupChoice
 {
     private IReadOnlyList<WorkRow>? _covers;
     private string? _note;
@@ -207,6 +211,13 @@ public sealed class SetupCard(string title, Func<string> note, string tip, Func<
     public Bundle? Bundle { get; } = bundle;
 
     public BundleItem? Item { get; } = item;
+
+    /// <summary>分かれ方を直す札（「さらに分ける」で中を見ているときだけ）。</summary>
+    public SetupFix? Fix { get; internal set; }
+
+    /// <summary>同じ作品の、同じ並びのカードか。</summary>
+    internal bool IsSame(SetupCard other) => Item == other.Item && Title == other.Title && Fix is null
+        && (Bundle?.Items ?? []).SequenceEqual(other.Bundle?.Items ?? [], ReferenceEqualityComparer.Instance);
 
     /// <summary>種類の数え方（「動画 12 本」）。</summary>
     public static string CountOf(IEnumerable<BundleItem> items) => string.Join("・", items.GroupBy(i => i.Kind).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key switch

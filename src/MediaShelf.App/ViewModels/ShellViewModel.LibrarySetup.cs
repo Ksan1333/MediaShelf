@@ -20,7 +20,9 @@ public sealed partial class ShellViewModel
     public LibrarySetupViewModel LibrarySetup { get => field ??= NewLibrarySetup(); internal set; }
 
     private LibrarySetupViewModel NewLibrarySetup() => new(new LibrarySetupHost(_dialogs, () => _roots, () => _allWorks, SetupCoverOf, OpenSetupWorkAsync,
-        ReadOutside, text => StatusText = text, _dataDirectory is { } data ? Path.Combine(data, "library-setup.json") : null, SetupKinds));
+        ReadOutside, text => StatusText = text, _dataDirectory is { } data ? Path.Combine(data, "library-setup.json") : null, SetupKinds, SplitReader));
+
+    private SplitReading SplitReader => field ??= new(this);
 
     /// <summary>今のメディア（隠したものは除く）を、種類とその対象フォルダーとして渡す。</summary>
     private (IReadOnlyList<BundleKind>, IReadOnlyList<KindPlace>) SetupKinds()

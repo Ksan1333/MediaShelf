@@ -82,6 +82,18 @@ public sealed partial class CatalogStore
         return result;
     }
 
+    /// <summary>覚えた画像の大きさ（キーはパスを大文字にしたもの）。</summary>
+    public IReadOnlyDictionary<string, (long Size, int Width, int Height)> GetImageSizes()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT path_key, size_bytes, width, height FROM image_vectors;");
+        using var reader = command.ExecuteReader();
+        var sizes = new Dictionary<string, (long, int, int)>(StringComparer.Ordinal);
+        while (reader.Read())
+            sizes[reader.GetString(0)] = (reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3));
+        return sizes;
+    }
+
     public void SaveImageVectors(IReadOnlyCollection<StoredImageVector> vectors)
     {
         if (vectors.Count == 0)

@@ -81,7 +81,7 @@ public sealed class LibrarySetupTests : IDisposable
         // 1 段目: 登録したフォルダーから始まる
         Assert.Equal([_temp.Combine("E", "作品")], setup.Folders.Select(f => f.Path));
         Assert.Equal("動画 8 本", setup.Folders[0].Note);
-        Assert.Equal(["入れるフォルダー", "出さないフォルダー", "名前の付け方", "種類", "できあがり"], setup.Steps.Select(s => s.Label));
+        Assert.Equal(["入れるフォルダー", "出さないフォルダー", "名前の付け方", "種類", "さらに分ける", "できあがり"], setup.Steps.Select(s => s.Label));
 
         // 2 段目: 「@tmp」は候補に挙げるだけで、印は自分で付ける
         setup.NextCommand.Execute(null);
@@ -104,6 +104,10 @@ public sealed class LibrarySetupTests : IDisposable
         setup.NextCommand.Execute(null);
         Assert.Equal((LibrarySetupStep.Kinds, true), (setup.Step, setup.IsKinds));
         Assert.All(setup.KindRows, r => Assert.Equal("中身で決める", Chosen(r)));
+
+        // さらに分ける段: 何も選ばずに通り過ぎられる
+        setup.NextCommand.Execute(null);
+        Assert.Equal((LibrarySetupStep.Splits, true, true), (setup.Step, setup.ShowsSplits, setup.HasNoSplits));
 
         // できあがり: 迷った所は上に出し、選ぶと右がすぐ変わる
         setup.NextCommand.Execute(null);
@@ -269,11 +273,14 @@ public sealed class LibrarySetupTests : IDisposable
         Assert.StartsWith("動画 4 本・画像 1 枚（ライブラリには登録していません", setup.Folders[0].Note, StringComparison.Ordinal);
         Assert.True(Assert.Single(setup.Skips).IsOn); // 縮小した写しには、先に印
         setup.NextCommand.Execute(null);
-        Assert.Equal(["入れるフォルダー", "出さないフォルダー", "種類", "できあがり"], setup.Steps.Select(s => s.Label)); // 付け方が見つからなければ、その段は出ない
+        Assert.Equal(["入れるフォルダー", "出さないフォルダー", "種類", "さらに分ける", "できあがり"], setup.Steps.Select(s => s.Label)); // 付け方が見つからなければ、その段は出ない
         setup.NextCommand.Execute(null);
         Assert.Equal(LibrarySetupStep.Kinds, setup.Step);
         setup.NextCommand.Execute(null);
+        Assert.Equal(LibrarySetupStep.Splits, setup.Step);
+        setup.NextCommand.Execute(null);
         Assert.Equal((LibrarySetupStep.Check, "ひとつだけ 星の駅"), (setup.Step, Titles(setup)));
+        setup.BackCommand.Execute(null);
         setup.BackCommand.Execute(null);
         setup.BackCommand.Execute(null);
         Assert.Equal(LibrarySetupStep.Skips, setup.Step);
