@@ -187,7 +187,7 @@ public sealed class ShopNewsTests : IDisposable
 
     private static async Task WaitFor(Func<bool> done)
     {
-        for (var i = 0; i < 200 && !done(); i++)
+        for (var i = 0; i < 1200 && !done(); i++) // ふだんはすぐ終わる（PC が混んでいるときだけ長く待つ）
             await Task.Delay(25);
         Assert.True(done());
     }

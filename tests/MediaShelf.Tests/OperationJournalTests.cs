@@ -29,16 +29,16 @@ public sealed class OperationJournalTests : IDisposable
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
         using var longest = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var (reads, appended) = (0, 0);
-        // どちらも、相手が 1 回は動くまで続ける（PC が混んでいると、片方が時間内に始まらないことがある。相手が失敗したら、30 秒でやめる）
-        var reader = Task.Run(() =>
+        // ほかのテストが裏の処理を使い切っていても始まるように、専用のスレッドで動かす。どちらも、相手が 1 回は動くまで続ける（PC が混んでいると、片方が時間内に始まらないことがある。相手が失敗したら、30 秒でやめる）
+        var reader = Task.Factory.StartNew(() =>
         {
             while (!stop.IsCancellationRequested || (Volatile.Read(ref appended) == 0 && !longest.IsCancellationRequested))
             {
                 journal.ReadAll();
                 reads++;
             }
-        });
-        var writer = Task.Run(() =>
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var writer = Task.Factory.StartNew(() =>
         {
             while (!stop.IsCancellationRequested || (Volatile.Read(ref reads) == 0 && !longest.IsCancellationRequested))
             {
@@ -46,7 +46,7 @@ public sealed class OperationJournalTests : IDisposable
                 appended++;
                 Thread.Sleep(1); // アプリでは、次を書くまでにファイルの移動がはさまる（空けずに書き続けると、読む側に鍵が回らない）
             }
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         await Task.WhenAll(reader, writer); // 前は書く側が IOException（別のプロセスが使用中）で終わった
 

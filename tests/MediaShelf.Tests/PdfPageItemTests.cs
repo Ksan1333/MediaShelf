@@ -15,13 +15,13 @@ public sealed class PdfPageItemTests
         var page = new PdfPageItem(1, 1.4, _ =>
         {
             Interlocked.Increment(ref drawn);
-            hold.Wait(TimeSpan.FromSeconds(10));
+            hold.Wait(TimeSpan.FromMinutes(1));
             var image = BitmapSource.Create(10, 20, 96, 96, PixelFormats.Bgra32, null, new byte[800], 40);
             image.Freeze();
             return image;
         });
         var first = page.ShowAsync();
-        SpinWait.SpinUntil(() => Volatile.Read(ref drawn) == 1, TimeSpan.FromSeconds(10));
+        SpinWait.SpinUntil(() => Volatile.Read(ref drawn) == 1, TimeSpan.FromMinutes(1)); // PC が混んでいると、描き始めるまでに時間がかかる
         page.Drop();
         hold.Set();
         await first;

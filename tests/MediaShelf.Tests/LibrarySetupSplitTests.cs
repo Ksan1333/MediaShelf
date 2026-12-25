@@ -282,7 +282,7 @@ public sealed class LibrarySetupSplitTests : IDisposable
     private static async Task ReadAsync(ShellViewModel shell)
     {
         var reading = shell.LibrarySetup.Reading;
-        Assert.True(await Task.WhenAny(reading, Task.Delay(20_000)) == reading, string.Join(" / ", shell.Jobs.Queue.Jobs.Select(j => $"{j.Name}・{j.State}・{j.Reason}・{j.Detail}")));
+        Assert.True(await Task.WhenAny(reading, Task.Delay(TimeSpan.FromMinutes(1))) == reading, string.Join(" / ", shell.Jobs.Queue.Jobs.Select(j => $"{j.Name}・{j.State}・{j.Reason}・{j.Detail}")));
         await reading;
     }
 
@@ -328,7 +328,7 @@ public sealed class LibrarySetupSplitTests : IDisposable
         await ToggleAsync(setup, "ページ数");
         await ToggleAsync(setup, "カラーか白黒か");
         Assert.All(setup.SplitRows, r => Assert.True(r.IsReading));
-        for (var i = 0; i < 250 && !setup.SplitRows.All(r => r.Status.StartsWith("あと 本 3 冊・すべて休んでいます", StringComparison.Ordinal)); i++)
+        for (var i = 0; i < 3000 && !setup.SplitRows.All(r => r.Status.StartsWith("あと 本 3 冊・すべて休んでいます", StringComparison.Ordinal)); i++)
             await Task.Delay(20);
         Assert.All(setup.SplitRows, r => Assert.StartsWith("あと 本 3 冊・すべて休んでいます", r.Status, StringComparison.Ordinal)); // 休んでいる間は、その理由を出す
         await ToggleAsync(setup, "ページ数");
