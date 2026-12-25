@@ -164,6 +164,26 @@ public sealed class ShopNewsStoreTests : IDisposable
         Assert.Equal(["040010000001"], ShopNewsStore.Fresh(["040030000005"], [Item("040010000001"), Item("040030000004")]).Select(i => i.Id));
     }
 
+    /// <summary>記録のファイルをほかのソフト（ウイルス対策など）がつかんでいても、見つけた品をなくさない。</summary>
+    [Fact]
+    public void WhileTheFileIsHeld_NothingIsLost()
+    {
+        new ShopNewsStore(File).Put(Page, "a", [Item("10")], Now);
+        ShopNewsStore store;
+        using (new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            // 前の品を読めない: 「もうあった品」と決めつけず、次の回に読み直す
+            store = new(File);
+            Assert.Empty(store.Put(Page, "a", [Item("11"), Item("10")], Now.AddDays(1)));
+            Assert.True(store.IsDue(Page.Url, Now.AddDays(1)));
+        }
+        using (new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Assert.Equal(["11"], store.Put(Page, "a", [Item("11"), Item("10")], Now.AddDays(1)).Select(i => i.Item.Id)); // 書けなくても、手元には残る
+        Assert.Empty(new ShopNewsStore(File).Items(Now.AddDays(1)));
+        store.Put(Page, "a", [Item("11"), Item("10")], Now.AddDays(2));
+        Assert.Equal("11", Assert.Single(new ShopNewsStore(File).Items(Now.AddDays(2))).Item.Id); // 次に書くときに、合わせて書く
+    }
+
     [Fact]
     public void ABrokenFile_IsKeptAside_AndStartsOver()
     {

@@ -22,6 +22,8 @@ dotnet build MediaShelf.slnx -c Release
 dotnet test  MediaShelf.slnx -c Release
 ```
 
+テストの間にアプリが画面に出さずに記録した失敗は、`%TEMP%\MediaShelf.Tests\log` に 3 日残る（全部を同時に回したときだけ落ちるテストの理由を読むため）。
+
 データの救出のテストで読むディスクの複製（`tests/MediaShelf.Recovery.Tests/Fixtures/ntfs-live.zip`）は、管理者の PowerShell で `tools\make-recovery-fixture.ps1` を動かして作り直す。
 
 ### スマホから見る（MediaShelf.Remote）のテスト

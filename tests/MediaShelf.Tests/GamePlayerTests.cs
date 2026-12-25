@@ -133,17 +133,19 @@ public sealed class GamePlayerTests
     public async Task Keys_ArePressedOnce_AndLetGoWhenTheRepeatsStop()
     {
         var window = new FakeWindow();
-        var player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5));
+        // PC が混んでいると、次の押し直しまでに 1.5 秒を超えることがある
+        var player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5), keyHold: TimeSpan.FromMinutes(5));
         Assert.Equal(PlayResult.Done, await player.InputAsync("w1", new PlayInput([new PlayKey("z", true)], null), CancellationToken.None));
         Assert.Equal(PlayResult.Done, await player.InputAsync("w1", new PlayInput([new PlayKey("z", true)], new PlayPointer("down", 0.5, 0.25)), CancellationToken.None));
         lock (window.Keys) Assert.Equal([("z", true)], window.Keys);   // 押し直しで重ねて押さない
         Assert.Equal(["down:0.5:0.25"], window.Pointer);
         Assert.True(window.Focused >= 2);   // キーは前にある窓に届くので、毎回ゲームを前に出す
-        await player.InputAsync("w1", new PlayInput([new PlayKey("x", true)], null), CancellationToken.None);
         await player.InputAsync("w1", new PlayInput([new PlayKey("z", false)], null), CancellationToken.None);
         lock (window.Keys) Assert.Equal(("z", false), window.Keys[^1]);
         // x の押し直しが届かない（回線が切れた）：しばらくして離す
-        await WaitAsync(() => { lock (window.Keys) return window.Keys.Contains(("x", false)); }, TimeSpan.FromSeconds(5));
+        player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5));
+        await player.InputAsync("w1", new PlayInput([new PlayKey("x", true)], null), CancellationToken.None);
+        await WaitAsync(() => { lock (window.Keys) return window.Keys.Contains(("x", false)); });
     }
 
     [Fact]
@@ -247,7 +249,7 @@ public sealed class GamePlayerTests
 
     private static async Task WaitAsync(Func<bool> done, TimeSpan? limit = null)
     {
-        var until = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(5));
+        var until = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(30)); // ふだんはすぐ終わる（PC が混んでいるときだけ長く待つ）
         while (!done())
         {
             Assert.True(DateTime.UtcNow < until, "待ちきれませんでした");

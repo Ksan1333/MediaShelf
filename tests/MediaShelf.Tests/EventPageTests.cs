@@ -265,7 +265,7 @@ public sealed class EventPageTests : IDisposable
         Assert.Empty(shell.EventsOf(link.CreatorId));
         var (again, _) = new EventWatcher(_library.Data, new NoWeb()).Link();
         Assert.DoesNotContain(again.Links, l => l.CreatorId == link.CreatorId);
-        for (var i = 0; i < 100 && !_library.Store.GetSetting("event_links_seen")!.Contains(DemoComike.OtherEvent, StringComparison.Ordinal); i++)
+        for (var i = 0; i < 1500 && _library.Store.GetSetting("event_links_seen")?.Contains(DemoComike.OtherEvent, StringComparison.Ordinal) != true; i++) // 裏で書くので、まだないこともある
             await Task.Delay(20);
         Assert.Equal(attending, again.SeenCount.Count == 0 ? attending : again.SeenCount[DemoComike.OtherEvent]);
     }

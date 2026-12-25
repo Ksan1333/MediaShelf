@@ -80,6 +80,8 @@ public sealed class ShopNewsStore
         lock (_gate)
         {
             Load();
+            if (!_loaded)
+                return []; // 前の品が分からないまま覚えると、新しい品まで「もうあった」ことになる。次の回に読み直す
             var before = _checks.GetValueOrDefault(page.Key)?.Known;
             var fresh = Fresh(before, items).Where(i => !_items.Exists(k => (k.Item.Shop, k.Item.Id) == (i.Shop, i.Id)))
                 .Select(i => new ShopNewsItem(i, account, now)).ToList();
@@ -136,11 +138,7 @@ public sealed class ShopNewsStore
 
     private void Save()
     {
-        if (!_loaded)
-            return; // まだ読めない。書くと前の記録を消してしまう
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(new FileShape([.. _checks.Values], _items), Json));
-        File.Move(temp, _path, overwrite: true);
+        if (_loaded) // まだ読めないときに書くと、前の記録を消してしまう
+            KeptText.TryWrite(_path, JsonSerializer.Serialize(new FileShape([.. _checks.Values], _items), Json));
     }
 }

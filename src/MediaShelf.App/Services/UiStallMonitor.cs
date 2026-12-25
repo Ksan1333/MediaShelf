@@ -151,7 +151,7 @@ public sealed class UiStallMonitor : IDisposable
                 _write(Describe(waited, UiActivity.Latest(), sentAt, GC.GetTotalPauseDuration() - pauseAtSend, GC.CollectionCount(2) - gen2AtSend, null, ongoing: true));
                 nextStill += _stillEvery;
             }
-            if (Volatile.Read(ref _report) is { } line)
+            if (Volatile.Read(ref _report) is { } line && !_stop.WaitOne(0)) // 返事と「止める」が重なったら、止めるほうに従う
                 _write(line); // ファイルに書くのは裏のスレッドで
             if (_stop.WaitOne(_interval))
                 return;

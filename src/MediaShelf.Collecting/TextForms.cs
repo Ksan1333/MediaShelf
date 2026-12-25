@@ -23,7 +23,7 @@ public static class TextCut
         text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 }
 
-/// <summary>書き足しながら使う小さなファイルの読み方。</summary>
+/// <summary>書き足しながら使う小さなファイルの読み方と書き方。</summary>
 internal static class KeptText
 {
     /// <summary>読めたか（ファイルがなければ読めたことにして null）。ほかのプログラムが一時つかんでいるだけなら、少し待って読み直す。</summary>
@@ -39,6 +39,29 @@ internal static class KeptText
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 text = null;
+                if (attempt >= 4) return false;
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 書きかけで止まっても壊れないよう、別の名前に書いてから置き換える。ほかのプログラムが一時つかんでいるだけなら、少し待って書き直す。
+    /// </summary>
+    /// <returns>書けたか。書けなければ、呼ぶ側は手元に覚えたまま、次に書くときに合わせて書く。</returns>
+    public static bool TryWrite(string path, string text)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path + ".tmp", text);
+                File.Move(path + ".tmp", path, overwrite: true);
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
                 if (attempt >= 4) return false;
                 Thread.Sleep(50);
             }

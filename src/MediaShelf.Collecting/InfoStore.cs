@@ -64,7 +64,7 @@ public abstract class InfoStore<T> where T : class
         lock (_gate) return [.. _all.Values];
     }
 
-    /// <summary>覚えて、ファイルに書く（書きかけで止まっても壊れないよう、別の名前に書いてから置き換える）。</summary>
+    /// <summary>覚えて、ファイルに書く。</summary>
     public void Put(T info)
     {
         lock (_gate)
@@ -73,10 +73,7 @@ public abstract class InfoStore<T> where T : class
             _all[_keyOf(info)!] = info;
             if (!_loaded)
                 return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Dictionary<string, List<T>> { [_list] = [.. _all.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => i.Value)] }, Json));
-            File.Move(temp, _path, overwrite: true);
+            KeptText.TryWrite(_path, JsonSerializer.Serialize(new Dictionary<string, List<T>> { [_list] = [.. _all.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => i.Value)] }, Json));
         }
     }
 }

@@ -441,7 +441,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.True(shell.IsPhoneBusy); // 窓を出さない本体を、途中で終わらせない
         Assert.True((bool)(await Hear(true)).Json["hearing"]!); // 2 度押しても、1 回だけ
         hold.Set();
-        for (var i = 0; i < 400 && (shell.IsTranscribing || shell.IsPhoneBusy); i++)
+        for (var i = 0; i < 2000 && (shell.IsTranscribing || shell.IsPhoneBusy); i++) // ふだんはすぐ終わる（PC が混んでいるときだけ長く待つ）
             await Task.Delay(25);
         Assert.False((bool)(await Hear(false)).Json["hearing"]!);
         Assert.False(shell.IsPhoneBusy);

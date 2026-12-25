@@ -45,21 +45,11 @@ public sealed class CatalogDatabase
     /// <param name="caller">開いた処理の名前（「DB が使用中」で書けなかったとき、開いたままの処理として crash.log に出す）。</param>
     public SqliteConnection Open([CallerMemberName] string caller = "")
     {
-        var connection = new SqliteConnection(ConnectionString);
-        connection.Open();
-        try
-        {
-            // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: ファイルをメモリに写して読む（1.7 GB の DB で、索引で引く読み出しが 5〜7 倍速くなった。
-            // 読むたびの OS の呼び出しがなくなるため）。DB はいつも C: の作業用の場所にあるので、ドライブが外れて読めなくなることはない
-            // 2026-11-19: 256MB に抑えることを試したが、自分のライブラリの写しで作品の一覧の読み出しが 1.8 秒 → 6.1 秒と遅くなったのでやめた。
-            // 写したページは OS がいつでも捨てられるファイルのキャッシュで、プライベートのメモリは増えない（ワーキングセットに数えられるだけ）
-            Execute(connection, $"PRAGMA busy_timeout = {Math.Min(5000, BusyWaitSeconds * 500)}; PRAGMA mmap_size = {MmapSize};");
-        }
-        catch
-        {
-            connection.Dispose();
-            throw;
-        }
+        // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: ファイルをメモリに写して読む（1.7 GB の DB で、索引で引く読み出しが 5〜7 倍速くなった。
+        // 読むたびの OS の呼び出しがなくなるため）。DB はいつも C: の作業用の場所にあるので、ドライブが外れて読めなくなることはない
+        // 2026-11-19: 256MB に抑えることを試したが、自分のライブラリの写しで作品の一覧の読み出しが 1.8 秒 → 6.1 秒と遅くなったのでやめた。
+        // 写したページは OS がいつでも捨てられるファイルのキャッシュで、プライベートのメモリは増えない（ワーキングセットに数えられるだけ）
+        var connection = SqliteOpening.Open(ConnectionString, $"PRAGMA busy_timeout = {Math.Min(5000, BusyWaitSeconds * 500)}; PRAGMA mmap_size = {MmapSize};");
         Track(connection, caller);
         return connection;
     }

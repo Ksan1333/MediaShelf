@@ -355,7 +355,7 @@ public sealed class NewReleaseStore
         lock (_gate) return [.. _checks.Values];
     }
 
-    /// <summary>結果を覚えて、ファイルに書く（書きかけで止まっても壊れないよう、別の名前に書いてから置き換える）。</summary>
+    /// <summary>結果を覚えて、ファイルに書く。</summary>
     public void Put(SeriesCheck check)
     {
         lock (_gate)
@@ -364,10 +364,7 @@ public sealed class NewReleaseStore
             _checks[check.Key] = check;
             if (!_loaded)
                 return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new FileShape([.. _checks.Values.OrderBy(c => c.Key, StringComparer.Ordinal)]), Json));
-            File.Move(temp, _path, overwrite: true);
+            KeptText.TryWrite(_path, JsonSerializer.Serialize(new FileShape([.. _checks.Values.OrderBy(c => c.Key, StringComparer.Ordinal)]), Json));
         }
     }
 }

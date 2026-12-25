@@ -15,7 +15,7 @@ namespace MediaShelf.App.Remote;
 /// そのプロセス（と子のプロセス）の音だけを拾う。撮るのは、端末が絵を頼んでいる間だけ（5 秒頼まれなければ止める）。絵が変わらなければ送らない。
 /// キーは押している間、端末が 0.5 秒おきに押し直しを送る。届かなくなったら（回線が切れたなど）1.5 秒で離す（押しっぱなしにしない）。
 /// </summary>
-internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null, TimeSpan? interval = null) : IGamePlay
+internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null, TimeSpan? interval = null, TimeSpan? keyHold = null) : IGamePlay
 {
     /// <summary>窓・入力・音の操作（テストで差し替える）。</summary>
     internal sealed record Windows(
@@ -70,6 +70,7 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
 
     private readonly Windows _windows = windows ?? Real;
     private readonly TimeSpan _interval = interval ?? TimeSpan.FromMilliseconds(40);
+    private readonly TimeSpan _keyHold = keyHold ?? KeyHold;
     private readonly ConcurrentDictionary<string, Session> _sessions = new(StringComparer.Ordinal);
 
     /// <summary>絵の番号（窓が替わっても増え続ける。起動し直したゲームの絵の番号が、前の絵より小さくならないように）。</summary>
@@ -348,7 +349,7 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
                         if (DateTime.UtcNow - _asked > Idle)
                             return;
                         (side, quality) = (_side, _quality);
-                        ReleaseStale(DateTime.UtcNow - KeyHold);
+                        ReleaseStale(DateTime.UtcNow - owner._keyHold);
                     }
                     if (!windows.IsAlive(Hwnd))
                     {

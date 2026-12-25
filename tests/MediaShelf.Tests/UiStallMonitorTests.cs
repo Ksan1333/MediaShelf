@@ -159,6 +159,7 @@ public sealed class UiStallMonitorTests
             await Task.Delay(100);
             monitor.Dispose();
             await Task.Delay(150);
+            lines.Clear(); // PC が混んでいると、止める前に本当に待たされた分が残っている
             Thread.Sleep(800);
             await Task.Delay(200);
         });
