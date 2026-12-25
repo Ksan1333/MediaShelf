@@ -40,6 +40,7 @@ public partial class ShellViewModel
         RemoteLabel => Feature.Phone,
         ComikeLabel or EventNewsLabel or ShootLabel or ShootNewsLabel or EventGuideLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,
+        LibrarySetupLabel => Feature.LibrarySetup,
         WatchLabel => Feature.Watch,
         ShrinkLabel => Feature.Shrink,
         RecommendLabel => Feature.Recommend,

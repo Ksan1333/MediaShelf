@@ -179,13 +179,13 @@ public sealed class CollectIntakeTests : IDisposable
         shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
         shell.ShowHome();
         await shell.Home.Loading;
-        Assert.Equal("1 件", shell.Home.Cards[0].Title);
+        Assert.Equal("1 件", shell.Home.Cards.Single(c => c.Page == "新着の整理").Title);
 
         await shell.TakeInSavedAsync([Write(@"@tmp\架空の本 2.zip")]);
         await shell.WhenSavedTakenIn();
         await shell.Home.Loading;
 
-        Assert.Equal("2 件", shell.Home.Cards[0].Title);
+        Assert.Equal("2 件", shell.Home.Cards.Single(c => c.Page == "新着の整理").Title);
     });
 
     private sealed class NullOpener : IFileOpener

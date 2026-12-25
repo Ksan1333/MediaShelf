@@ -18,6 +18,7 @@ public enum Feature
     Transcripts,
     Shrink,
     Collections,
+    LibrarySetup,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -47,6 +48,8 @@ public sealed class FeatureFlags
         new(Feature.Transcripts, "transcripts", "動画と音声を文字に起こす", true, false),
         new(Feature.Shrink, "shrink", "容量を減らす", false, false),
         new(Feature.Collections, "collections", "コレクション", true, false),
+        // 試しの画面（2026-12-25）。新しい人には出さず、今使っている人がすぐ試せるように入で始める
+        new(Feature.LibrarySetup, "library-setup", "はじめの準備（試し）", false, true),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

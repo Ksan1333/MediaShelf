@@ -1,0 +1,116 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.Diagnostics;
+
+/// <summary>「はじめの準備（試し）」の見本。フォルダーも作品もすべて架空で、ディスクには何も作らない。</summary>
+internal static class DemoLibrarySetup
+{
+    private static readonly string[] Folders = [@"E:\作品", @"D:\写真", @"C:\ダウンロード"];
+
+    public static LibrarySetupViewModel Create(IDialogService dialogs)
+    {
+        var rows = new Dictionary<string, WorkRow>();
+        return new LibrarySetupViewModel(new LibrarySetupHost(dialogs, () => [], () => [], work => rows.TryGetValue(work.Id, out var row) ? row : rows[work.Id] = Row(work),
+            (_, _, _) => Task.CompletedTask, (folder, _, _) => [.. Files(folder).Select((f, i) => Work(folder, f.Path, f.Date, i))], _ => { }, null));
+    }
+
+    public static async Task ShowAsync(LibrarySetupViewModel setup, string dialog)
+    {
+        await setup.ShowAsync();
+        await setup.AddAsync(Folders);
+        setup.GoTo(dialog switch
+        {
+            "setup-skips" => LibrarySetupStep.Skips,
+            "setup-names" => LibrarySetupStep.Names,
+            "setup-check" or "setup-check-rest" => LibrarySetupStep.Check,
+            "setup-result" or "setup-inside" => LibrarySetupStep.Result,
+            _ => LibrarySetupStep.Folders,
+        });
+        if (dialog == "setup-check-rest")
+        {
+            setup.OpenRest();
+            ((SetupQuestionRow)setup.Parts[0]).Ways[1].Choose.Execute(null);
+            await setup.Working;
+        }
+        if (dialog == "setup-inside")
+            await setup.OpenCardCommand.ExecuteAsync(setup.Cards.First(c => c.Bundle is { Items.Count: > 5 }));
+    }
+
+    private static IEnumerable<(string Path, DateTime Date)> Files(string folder)
+    {
+        var day = new DateTime(2026, 8, 3);
+        IEnumerable<(string, DateTime)> Many(int count, Func<int, string> path, DateTime? date = null) => Enumerable.Range(1, count).Select(i => (path(i), (date ?? day).AddHours(-i)));
+        return folder switch
+        {
+            @"E:\作品" =>
+            [
+                .. new[] { "架空の絵描き", "仮名の書き手", "見本の工房" }.SelectMany((a, n) => Many(12 - n * 3, i => $@"漫画\artist_{a}\{a}の本 {i:00}.zip")),
+                .. new[] { "風景", "工作", "乗り物", "料理" }.SelectMany((g, n) => Many(2 + n, i => $@"動画\genre={g}\{g}の記録 第{"一二三四五六"[i - 1]}夜.mp4")),
+                .. new[] { "星の駅", "海の塔", "森の市", "空の井戸" }.SelectMany(s => Many(6, i => $@"アニメ\推し_{s}\{s} {i:00}.mkv")),
+                .. new[] { "みなとの灯台", "雪の日の朝", "山小屋の一日", "夜汽車の旅", "海辺の朝" }.Select((t, i) => ($@"録りだめ\{t}.mp4", day.AddDays(-i))),
+            ],
+            @"D:\写真" =>
+            [
+                .. new[] { (2026, 7, "島めぐり", 41), (2026, 3, "焼き物の教室", 18), (2025, 2, "雪まつり", 26), (2025, 10, "紅葉の山", 33), (2024, 5, "森の散歩", 15), (2024, 11, "港の朝市", 22) }
+                    .SelectMany(e => Many(e.Item4, i => $@"{e.Item1}\{e.Item1}-{e.Item2:00}-08 {e.Item3}\IMG_{i:0000}.jpg", new DateTime(e.Item1, e.Item2, 8))),
+                .. Many(60, i => $@".thumbnails\{i}.jpg"),
+                .. Many(9, i => $@"書類の控え\紙{i}.jpg"),
+                .. Many(4, i => $@"控え\古い紙{i}.jpg"),
+            ],
+            _ =>
+            [
+                .. Many(12, i => $"夜の観測所 {i:00}.mp4"),
+                .. Many(3, i => $"[例の漫画家] 雨の図書館 {i}.zip"),
+                .. Many(48, i => $"IMG_{i:0000}.jpg", new DateTime(2026, 8, 20)),
+                .. Many(33, i => $"IMG_9{i:000}.jpg", new DateTime(2026, 7, 20)),
+                ("ひとりごと.mp3", day),
+            ],
+        };
+    }
+
+    private static WorkSummary Work(string folder, string path, DateTime date, int index)
+    {
+        var kind = Path.GetExtension(path) switch { ".mp4" or ".mkv" => MediaKind.Video, ".mp3" => MediaKind.Audio, ".zip" => MediaKind.Manga, _ => MediaKind.Image };
+        var full = Path.Combine(folder, path);
+        return new WorkSummary(full, "demo", full, WorkUnit.File, kind, Path.GetFileNameWithoutExtension(path), AgeRating.General, false, null, Availability.Online, 1_000_000 + index, date.ToUniversalTime())
+        {
+            Facts = kind == MediaKind.Image ? [new NameFact(NameFields.ShotAt, date.ToString("s", System.Globalization.CultureInfo.InvariantCulture), "demo")] : [],
+        };
+    }
+
+    private static WorkRow Row(WorkSummary work)
+    {
+        var row = new WorkRow(work, "見本", RootState.Online);
+        if (work.Kind != MediaKind.Audio)
+            row.SetThumbnail(Picture(work.SourcePath));
+        return row;
+    }
+
+    /// <summary>名前から色と形を決めた、架空の絵。</summary>
+    private static BitmapSource Picture(string name)
+    {
+        var seed = name.Aggregate(17, (h, c) => unchecked(h * 31 + c)) & 0x7FFFFFFF;
+        var random = new Random(seed);
+        Color[] skies = [Color.FromRgb(0x1F, 0x2F, 0x57), Color.FromRgb(0x8C, 0xC6, 0xD8), Color.FromRgb(0xF0, 0xA3, 0x6B), Color.FromRgb(0xBF, 0xD8, 0xC2), Color.FromRgb(0x4A, 0x3F, 0x5C), Color.FromRgb(0xE9, 0xDC, 0xC9)];
+        Color[] hills = [Color.FromRgb(0x2E, 0x4A, 0x7D), Color.FromRgb(0x2F, 0x7E, 0x9B), Color.FromRgb(0x2F, 0x6B, 0x4F), Color.FromRgb(0xA6, 0x5A, 0x3A), Color.FromRgb(0x5B, 0x6E, 0x4F)];
+        var visual = new DrawingVisual();
+        using (var draw = visual.RenderOpen())
+        {
+            draw.DrawRectangle(new SolidColorBrush(skies[random.Next(skies.Length)]), null, new Rect(0, 0, 320, 220));
+            draw.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xFF, 0xE9, 0xB0)), null, new Point(random.Next(40, 280), random.Next(35, 90)), 22, 22);
+            for (var i = 0; i < 3; i++)
+                draw.DrawEllipse(new SolidColorBrush(hills[random.Next(hills.Length)]), null, new Point(random.Next(0, 320), 230), random.Next(90, 190), random.Next(50, 110));
+        }
+        var bitmap = new RenderTargetBitmap(320, 220, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+}

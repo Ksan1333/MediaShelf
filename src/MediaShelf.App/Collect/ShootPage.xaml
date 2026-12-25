@@ -146,7 +146,7 @@
                 </Button>
             </WrapPanel>
         </DockPanel>
-        <TextBlock x:Name="ErrorText" Grid.Row="1" Margin="2,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>
+        <TextBlock x:Name="ErrorText" Grid.Row="1" Margin="2,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
         <ListBox x:Name="List" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Focusable="False" SizeChanged="OnListSizeChanged">
             <ListBox.ItemContainerStyle>

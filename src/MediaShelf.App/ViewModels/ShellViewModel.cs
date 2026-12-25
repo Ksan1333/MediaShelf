@@ -92,6 +92,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>データの救出（2026-12-19。RecoveryPage）。</summary>
     public bool IsRecovery => Label == ShellViewModel.RecoveryLabel;
 
+    /// <summary>はじめの準備（2026-12-25。LibrarySetupPage）。</summary>
+    public bool IsLibrarySetup => Label == ShellViewModel.LibrarySetupLabel;
+
     /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
     public bool IsCreate => (Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel) && Label != ShellViewModel.CreateSitesLabel;
 
@@ -200,6 +203,7 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-12-19 ユーザー決定: データの救出。今ある行の位置を変えないように、最後に足す
             new("ツール", RecoveryLabel, "\uE95E", null),
             new("ツール", StatsLabel, "\uE9D2", null), // 2026-12-20
+            new("ツール", LibrarySetupLabel, "\uE7B8", null), // 2026-12-25
             new("", BackupLabel, "\uE895", null, Host: CareLabel),
             new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
@@ -354,7 +358,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsShoot: false, IsEventGuide: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsShoot: false, IsEventGuide: false, IsRecovery: false, IsLibrarySetup: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 

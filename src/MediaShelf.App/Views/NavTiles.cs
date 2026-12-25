@@ -89,7 +89,7 @@ public static class NavTiles
         "ダウンロード" => Color.FromRgb(0xE8, 0x44, 0x5A),
         "要確認" => Color.FromRgb(0xFF, 0x8A, 0x80),
         // イベント：緑
-        "即売会" => Color.FromRgb(0x2F, 0xC6, 0x5A),
+        "即売会" or ViewModels.ShellViewModel.EventNewsLabel => Color.FromRgb(0x2F, 0xC6, 0x5A),
         "撮影会" or "登録した人が出る撮影会" => Color.FromRgb(0x55, 0xCF, 0x58),
         "お役立ち情報" => Color.FromRgb(0x88, 0xDB, 0x58),
         // ツール：紫（お手入れの中の画面も）
@@ -97,6 +97,7 @@ public static class NavTiles
         "スマホから見る" => Color.FromRgb(0xC5, 0x68, 0xF0),
         "データの救出" => Color.FromRgb(0xB2, 0x66, 0xFA),
         "記録" => Color.FromRgb(0x9D, 0x6B, 0xFF),
+        ViewModels.ShellViewModel.LibrarySetupLabel => Color.FromRgb(0x95, 0x6C, 0xFF), // 2026-12-25
         "バックアップ" => Color.FromRgb(0x8F, 0x7B, 0xFF),
         "重複" => Color.FromRgb(0xA3, 0x74, 0xFF),
         "掃除" => Color.FromRgb(0xB5, 0x7C, 0xF7),
@@ -137,6 +138,20 @@ public static class NavTiles
         string label => ColorOfScreen(label),
         _ => Gray,
     };
+
+    /// <summary>
+    /// 色の順に並べるときの位置（2026-12-25 ユーザー指定「ホーム画面の並びが色で並んでないので色で並ぶようにしてほしい」）。
+    /// 左の一覧の見出しと同じ、青 → 緑 → 橙 → 赤 → 紫の順。灰色は最後。
+    /// </summary>
+    public static double RainbowOrder(object? value)
+    {
+        var c = ColorOf(value);
+        double max = Math.Max(c.R, Math.Max(c.G, c.B)), min = Math.Min(c.R, Math.Min(c.G, c.B)), range = max - min;
+        if (range < 24)
+            return 360;
+        var hue = 60 * (max == c.R ? (c.G - c.B) / range : max == c.G ? 2 + (c.B - c.R) / range : 4 + (c.R - c.G) / range);
+        return (240 - hue + 720) % 360; // 240 = 青と紫の境（バックアップの青紫は、紫のほうへ入れる）
+    }
 
     /// <summary>NavItem・MediaRow・MediaDefinition・画面の名前から札の地のブラシを作る。</summary>
     public static readonly IValueConverter Brush = new TileConverter();

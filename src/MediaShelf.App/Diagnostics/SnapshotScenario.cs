@@ -465,6 +465,8 @@ public static class SnapshotScenario
                     return MediaShelf.Playback.VideoFrames.Extract(sample, positions, outputs, 320, cancel);
                 },
             };
+            if (options.Page == ShellViewModel.LibrarySetupLabel)
+                shell.LibrarySetup = DemoLibrarySetup.Create(new WpfDialogService()); // 2026-12-25。架空のフォルダー
             // 2026-12-23: フォルダーのほかのピン留め（メディア・作者・タグ）
             if (!welcome)
                 shell.ChangePlaces([.. shell.NavItems.Where(n => n.Media is { Hidden: false }).Take(1).Select(n => new PinnedPlace(ShellViewModel.MediaHubLabel, n.Media!.Id)),
@@ -694,6 +696,8 @@ public static class SnapshotScenario
                         shell.ShowSearchTier("Texts");
                     shell.LoadSearchThumbnails();
                 }
+                if (shell.IsLibrarySetupPage)
+                    Wait(DemoLibrarySetup.ShowAsync(shell.LibrarySetup, options.Dialog ?? ""));
                 if (shell.IsStatsPage)
                 {
                     Wait(shell.StatsLoading);

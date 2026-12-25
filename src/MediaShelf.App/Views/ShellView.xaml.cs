@@ -93,6 +93,8 @@ public partial class ShellView : UserControl
                     CollectionsHost.Content ??= new CollectionsPage();
                 if (shell.IsStatsPage)
                     StatsHost.Content ??= new StatsPage();
+                if (shell.IsLibrarySetupPage)
+                    LibrarySetupHost.Content ??= new LibrarySetupPage();
                 if (shell.IsSearchResults)
                     SearchHost.Content ??= new SearchResultsPage();
                 if (shell.IsRemotePage)
@@ -430,6 +432,8 @@ public partial class ShellView : UserControl
             SearchHost.Content ??= new SearchResultsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsStatsPage) && shell.IsStatsPage)
             StatsHost.Content ??= new StatsPage();
+        if (e.PropertyName == nameof(ShellViewModel.IsLibrarySetupPage) && shell.IsLibrarySetupPage)
+            LibrarySetupHost.Content ??= new LibrarySetupPage();
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)

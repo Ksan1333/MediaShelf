@@ -24,6 +24,7 @@
 | おすすめ | `recommend.md` |
 | コレクション・鍵付きのコレクション | `collections.md` |
 | 見た・読んだ記録 | `stats.md` |
+| はじめの準備（試し）・作品をまとまりに分ける決まり | `library-setup.md` |
 | 書類の中身・画像の意味で探す・文字起こし | `search.md` |
 | 設定・ガイド | `settings.md` |
 | スマホから見る（MediaShelf Go）・作る・イベント（即売会・撮影会・お役立ち情報） | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |

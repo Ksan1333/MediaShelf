@@ -181,6 +181,9 @@
             <!-- データの救出（2026-12-19）: 中身は RecoveryPage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="RecoveryHost" Focusable="False" Visibility="{Binding IsRecoveryPage, Converter={StaticResource BoolToVisibility}}" />
 
+            <!-- はじめの準備（2026-12-25）: 中身は LibrarySetupPage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="LibrarySetupHost" Focusable="False" Visibility="{Binding IsLibrarySetupPage, Converter={StaticResource BoolToVisibility}}" />
+
             <!-- 作る（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデル・GPU の温度。中身は Create/ の画面。初めて開いたときに ShellView.Create.cs で作る -->
             <ContentControl x:Name="CreateHost" Focusable="False" Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
 

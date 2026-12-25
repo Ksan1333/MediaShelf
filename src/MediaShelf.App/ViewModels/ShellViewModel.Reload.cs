@@ -212,6 +212,7 @@ public sealed partial class ShellViewModel
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
         RefreshRecommend();
+        RefreshLibrarySetup();
         RefreshCollections();
         RefreshStats();
         IndexContentSoon(TimeSpan.FromMinutes(5));

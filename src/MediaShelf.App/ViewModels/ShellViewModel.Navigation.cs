@@ -110,6 +110,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsShootPage));
         OnPropertyChanged(nameof(IsEventGuidePage));
         OnPropertyChanged(nameof(IsRecoveryPage));
+        OnPropertyChanged(nameof(IsLibrarySetupPage));
+        RefreshLibrarySetup();
         RaiseCreate();
         OnPropertyChanged(nameof(IsCollectPage));
         OnPropertyChanged(nameof(CollectPageName));

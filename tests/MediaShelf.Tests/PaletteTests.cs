@@ -21,6 +21,23 @@ public sealed class PaletteTests
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
+    /// <summary>XAML で使う色の名前が、色の表にある（2026-12-25。ない名前を書いても止まらず、注意の文がふつうの色で出ていた）。</summary>
+    [Fact]
+    public void EveryBrushNameInTheScreens_IsInThePalette()
+    {
+        var app = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "MediaShelf.App"));
+        var palette = new Palette(light: false, Skin.Of(Skin.All[0].Id));
+        var files = Directory.EnumerateFiles(app, "*.xaml", SearchOption.AllDirectories).Where(f => !f.Contains(@"\obj\") && !f.Contains(@"\bin\")).ToDictionary(f => f, File.ReadAllText);
+        Assert.True(files.Count > 50);
+        var own = files.Values.Concat(Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(@"\obj\")).Select(File.ReadAllText))
+            .SelectMany(t => System.Text.RegularExpressions.Regex.Matches(t, @"(?:x:Key=""|Resources\["")(\w+Brush)""")).Select(m => m.Groups[1].Value).ToHashSet();
+        var unknown = files.SelectMany(f => System.Text.RegularExpressions.Regex.Matches(f.Value, @"\{DynamicResource (\w+Brush)\}").Select(m => (File: Path.GetFileName(f.Key), Name: m.Groups[1].Value)))
+            .Distinct().Where(x => !palette.Contains(x.Name) && !own.Contains(x.Name)).Select(x => $"{x.File}: {x.Name}").ToList();
+        Assert.True(unknown.Count == 0, string.Join("\n", unknown));
+
+        static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+    }
+
     public static TheoryData<bool, string> Looks()
     {
         var data = new TheoryData<bool, string>();

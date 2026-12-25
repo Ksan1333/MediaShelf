@@ -125,7 +125,7 @@ public sealed class HomeTests : IDisposable
         // 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」: タグの一覧は、設定の「タグ」から開く
         Assert.Equal(["フォルダー", "メディア別", "作者別", "おすすめ", "コレクション"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
         // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
-        Assert.Equal(["お手入れ", "スマホから見る", "データの救出", "記録"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["お手入れ", "スマホから見る", "データの救出", "記録", "はじめの準備（試し）"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
         Assert.Equal(["サイト", "新着の整理"], shown.Where(n => n.Section == "集める").Select(n => n.Label)); // 2026-12-17 ユーザー指定「新着の整理は集めるの３つ目に」
@@ -244,8 +244,8 @@ public sealed class HomeTests : IDisposable
     {
         var shell = Shell();
         shell.ShowHome();
-        Assert.Equal(["サイト", "新着の整理", "作者別", "生成", "お手入れ", "スマホから見る"], shell.Home.Shortcuts.Select(n => n.Label));
-        Assert.Equal(["新着の整理", "ダウンロード", "生成結果", "バックアップ"], shell.Home.Cards.Select(c => c.Page));
+        Assert.Equal(["作者別", "生成", "サイト", "新着の整理", "お手入れ", "スマホから見る"], shell.Home.Shortcuts.Select(n => n.Label));
+        Assert.Equal(["生成結果", "新着の整理", "ダウンロード", "バックアップ"], shell.Home.Cards.Select(c => c.Page));
         foreach (var label in shell.Home.Shortcuts.Select(n => n.Label).Concat(shell.Home.Cards.Select(c => c.Page)).Append("要確認"))
         {
             shell.ShowHome();
@@ -254,6 +254,19 @@ public sealed class HomeTests : IDisposable
         }
         return Task.CompletedTask;
     });
+
+    /// <summary>アイコンもカードも、左の一覧の見出しと同じ色の順（青 → 緑 → 橙 → 赤 → 紫）に並び、色のないカードはない（2026-12-25 ユーザー指定）。</summary>
+    [Fact]
+    public void Colours_GoInTheOrderOfTheSidebar()
+    {
+        string[] cards = [ShellViewModel.SeriesCandidatesLabel, ShellViewModel.DlsiteCandidatesLabel, ShellViewModel.EventNewsLabel, ShellViewModel.AlbumsLabel, ShellViewModel.ShootNewsLabel,
+            ShellViewModel.ResultsLabel, ShellViewModel.NewReleasesLabel, "新着の整理", ShellViewModel.DownloadsLabel, ShellViewModel.ShopNewsLabel, ShellViewModel.BackupLabel];
+        Assert.Equal(cards, cards.Reverse().OrderBy(App.Views.NavTiles.RainbowOrder));
+        Assert.All(cards, c => Assert.True(App.Views.NavTiles.RainbowOrder(c) < 360, c));
+        string[] sections = ["フォルダー", "コレクション", "即売会", "お役立ち情報", "生成", "モデル", "サイト", "お手入れ", "記録"];
+        Assert.Equal(sections, sections.Reverse().OrderBy(App.Views.NavTiles.RainbowOrder));
+        Assert.Equal(360, App.Views.NavTiles.RainbowOrder("設定")); // 灰色は最後
+    }
 
     [Fact]
     public void EmptyLibrary_HomeWelcomes() => UiThread.Run(async () =>

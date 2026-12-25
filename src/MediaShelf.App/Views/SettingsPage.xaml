@@ -137,6 +137,7 @@
                             <views:SettingsRow Header="残した記録" Note="{Binding RecordsText}">
                                 <Button Style="{StaticResource GhostButton}" Content="消す…" Command="{Binding ClearRecordsCommand}" AutomationProperties.Name="見た記録を消す" />
                             </views:SettingsRow>
+                            <views:SettingsSwitch Content="はじめの準備（試し）" Note="作品をまとまりに分けた形を試す（ファイルとライブラリは変えない）" IsChecked="{Binding Features[library-setup].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="検索" Words="機能 入れる 切る 中身 全文 意味 画像 モデル OCR 文字起こし 字幕 whisper">

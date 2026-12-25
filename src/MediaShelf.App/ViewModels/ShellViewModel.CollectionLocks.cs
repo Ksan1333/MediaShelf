@@ -190,6 +190,8 @@ public partial class ShellViewModel
             shell.SearchContentsAgain();
             shell.RefreshRecommend();
             shell.RefreshStats();
+            shell.LibrarySetup.Forget(); // 隠した作品を「はじめの準備」のカードに残さない
+            shell.RefreshLibrarySetup();
         }
     }
 

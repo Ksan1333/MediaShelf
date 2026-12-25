@@ -1,0 +1,53 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using MediaShelf.Core.Bundles;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>「はじめの準備」で決めたこと（data の library-setup.json）。ライブラリの DB には何も書かない。</summary>
+public sealed record LibrarySetupChoices
+{
+    /// <summary>入れるフォルダー（null はまだ選んでいない: 登録したフォルダーから始める）。</summary>
+    public IReadOnlyList<string>? Folders { get; init; }
+
+    /// <summary>候補になくても出さないフォルダー。</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = [];
+
+    /// <summary>先に印を付けた候補のうち、印を外したもの。</summary>
+    public IReadOnlyList<string> Shown { get; init; } = [];
+
+    public IReadOnlyDictionary<string, NameMeaning> Meanings { get; init; } = new Dictionary<string, NameMeaning>();
+
+    public IReadOnlyDictionary<string, FolderChoice> Parts { get; init; } = new Dictionary<string, FolderChoice>();
+
+    public LibrarySetupStep Step { get; init; } = LibrarySetupStep.Folders;
+
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+
+    private static readonly Lock Gate = new();
+
+    /// <summary>ないか読めなければ、初めの形。</summary>
+    public static LibrarySetupChoices Load(string? path)
+    {
+        try
+        {
+            if (path is not null && File.Exists(path))
+                return JsonSerializer.Deserialize<LibrarySetupChoices>(File.ReadAllText(path), Options) ?? new();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+        return new();
+    }
+
+    public void Save(string path)
+    {
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(this, Options));
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+    }
+}

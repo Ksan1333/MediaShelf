@@ -27,8 +27,8 @@ public sealed partial class HomeViewModel : ObservableObject
         Cards = Shown(Describe(_numbers, null, DateTime.UtcNow));
     }
 
-    /// <summary>よく使う画面（左の一覧の項目と同じ名前・アイコン・色）。</summary>
-    public IReadOnlyList<NavItem> Shortcuts => [.. ShortcutLabels.Where(_shell.CanShowPage).Select(label => _shell.NavItems.First(n => n.Label == label))];
+    /// <summary>よく使う画面（左の一覧の項目と同じ名前・アイコン・色。色の順に並べる）。</summary>
+    public IReadOnlyList<NavItem> Shortcuts => [.. ShortcutLabels.Where(_shell.CanShowPage).Select(label => _shell.NavItems.First(n => n.Label == label)).OrderBy(Views.NavTiles.RainbowOrder)];
 
     [ObservableProperty]
     public partial IReadOnlyList<HomeCard> Cards { get; private set; }
@@ -64,9 +64,9 @@ public sealed partial class HomeViewModel : ObservableObject
             Cards = cards;
     }
 
-    /// <summary>切った機能のカードは出さない（新刊・題名の候補は、画面を持たないのでいつも出す）。</summary>
+    /// <summary>切った機能のカードは出さない（新刊・題名の候補は、画面を持たないのでいつも出す）。色の順に並べる。</summary>
     private IReadOnlyList<HomeCard> Shown(IReadOnlyList<HomeCard> cards) =>
-        [.. cards.Where(c => ShellViewModel.FeatureOf(c.Page) is not { } feature || _shell.IsFeatureOn(feature))];
+        [.. cards.Where(c => ShellViewModel.FeatureOf(c.Page) is not { } feature || _shell.IsFeatureOn(feature)).OrderBy(c => Views.NavTiles.RainbowOrder(c.Page))];
 
     /// <summary>機能を入れた・切ったとき。</summary>
     internal void RaiseFeatures()
@@ -75,11 +75,11 @@ public sealed partial class HomeViewModel : ObservableObject
         Show();
     }
 
-    /// <summary>アイコンの色を変えたとき（描き直す）。</summary>
+    /// <summary>アイコンの色を変えたとき（並べ直して描き直す）。</summary>
     internal void RaiseColors()
     {
         OnPropertyChanged(nameof(Shortcuts));
-        Cards = [.. Cards];
+        Cards = Shown(Cards);
     }
 
     /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>

@@ -84,7 +84,7 @@
         <!-- 検索欄は、開いたときに画面の上の検索バーの場所へ移す -->
         <DockPanel x:Name="NavPane">
             <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Style="{StaticResource SearchBox}" Tag="作品・企業・人の名前、持ち物など" TextChanged="OnSearchChanged"/>
-            <TextBlock x:Name="ErrorText" DockPanel.Dock="Bottom" Margin="11,8,4,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>
+            <TextBlock x:Name="ErrorText" DockPanel.Dock="Bottom" Margin="11,8,4,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
             <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="OnPageChanged" views:SelectOnPress.IsEnabled="True"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="ページの目次"/>
         </DockPanel>
@@ -97,7 +97,7 @@
                 <StackPanel>
                     <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock x:Name="MetaText" Style="{StaticResource Sub}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="NoPicturesText" FontSize="14" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>
+                    <TextBlock x:Name="NoPicturesText" FontSize="14" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
                 </StackPanel>
             </DockPanel>
             <Grid>
