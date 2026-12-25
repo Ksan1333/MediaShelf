@@ -48,12 +48,15 @@ public sealed class WorksCacheTests : IDisposable
         return shell;
     }
 
-    /// <summary>裏で書くキャッシュのファイルができるまで待つ。</summary>
-    private async Task WaitForCacheAsync(DateTime after)
+    /// <summary>キャッシュのファイルを書いた時刻（なければ null）。</summary>
+    private DateTime? CacheStamp => File.Exists(CacheFile) ? File.GetLastWriteTimeUtc(CacheFile) : null;
+
+    /// <summary>裏で書くキャッシュのファイルが、前のもの（書かせる前の <see cref="CacheStamp"/>）から書き換わるまで待つ。</summary>
+    private async Task WaitForCacheAsync(DateTime? before)
     {
-        for (var i = 0; i < 200 && !(File.Exists(CacheFile) && File.GetLastWriteTimeUtc(CacheFile) >= after); i++)
+        for (var i = 0; i < 200 && (CacheStamp is not { } now || now == before); i++)
             await Task.Delay(50);
-        Assert.True(File.Exists(CacheFile));
+        Assert.NotEqual(before, CacheStamp);
         await Task.Delay(100); // 書き終わり（一時ファイルから置き換える）
     }
 
@@ -102,7 +105,7 @@ public sealed class WorksCacheTests : IDisposable
     public void AMissingFolder_IsNotShownFromTheCache_AndComesBackLater() => UiThread.Run(async () =>
     {
         var folder = _library.GetRoots().Single().CurrentPath!;
-        var started = DateTime.UtcNow.AddSeconds(-2);
+        var started = CacheStamp;
         var first = Shell();
         await first.ReloadAsync();
         await WaitForCacheAsync(started);
@@ -115,7 +118,7 @@ public sealed class WorksCacheTests : IDisposable
         Assert.Empty(second.LibraryWorks);
         Assert.True(second.HasMissingFolders);
         File.Delete(CacheFile); // なくなっているあいだの一覧で書き直させる
-        started = DateTime.UtcNow.AddSeconds(-2);
+        started = CacheStamp;
         var third = Shell();
         await third.ReloadAsync();
         await WaitForCacheAsync(started);
@@ -137,7 +140,7 @@ public sealed class WorksCacheTests : IDisposable
     {
         var first = Shell();
         Assert.False(await first.ShowCachedLibraryAsync()); // まだキャッシュがない
-        var started = DateTime.UtcNow.AddSeconds(-2);
+        var started = CacheStamp;
         await first.ReloadAsync();
         await WaitForCacheAsync(started);
         var count = first.Roots.Single().WorkCount;
@@ -165,7 +168,7 @@ public sealed class WorksCacheTests : IDisposable
         third.SelectedNav = third.NavItems.Single(n => n.Label == "動画");
         // 2026-11-22: メディアはフォルダーの階層で開く（いちばん上はフォルダーのカード）ので、作品の行は一覧の作品から探す
         Assert.False(third.Works.Single(r => r.Work.Id == video.Id).Work.IsFavorite); // キャッシュは前のまま
-        var changed = DateTime.UtcNow.AddSeconds(-2);
+        var changed = CacheStamp;
         await third.ReloadAsync();
         Assert.True(third.Works.Single(r => r.Work.Id == video.Id).Work.IsFavorite); // 読み直したら差し替える
         await WaitForCacheAsync(changed);
@@ -180,7 +183,7 @@ public sealed class WorksCacheTests : IDisposable
     public void SecondStart_SkipsTheFullRead_OnlyWhileTheDatabaseIsUnchanged() => UiThread.Run(async () =>
     {
         var first = Shell();
-        var started = DateTime.UtcNow.AddSeconds(-2);
+        var started = CacheStamp;
         await first.ReloadAsync();
         await WaitForCacheAsync(started);
         Assert.Equal(1, first.FullLoadCount);
@@ -210,7 +213,7 @@ public sealed class WorksCacheTests : IDisposable
         }
         var changed = Shell();
         Assert.True(await changed.ShowCachedLibraryAsync());
-        var written = DateTime.UtcNow.AddSeconds(-2);
+        var written = CacheStamp;
         await changed.ReloadAsync();
         Assert.Equal(1, changed.FullLoadCount);
         changed.SelectedNav = changed.NavItems.Single(n => n.Label == "動画");

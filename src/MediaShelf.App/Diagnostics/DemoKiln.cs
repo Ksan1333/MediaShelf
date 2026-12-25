@@ -34,6 +34,7 @@ public static class DemoKiln
         using var stream = typeof(DemoKiln).Assembly.GetManifestResourceStream("MediaShelf.kiln-schema.sql")!;
         using var reader = new StreamReader(stream);
         using var db = Open(folder);
+        Run(db, "PRAGMA journal_mode = WAL;"); // 本物（生成エンジンが開いたもの）と同じく、読んでいる間も書ける
         Run(db, reader.ReadToEnd());
     }
 
