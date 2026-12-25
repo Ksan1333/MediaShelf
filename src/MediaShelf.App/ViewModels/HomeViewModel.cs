@@ -13,7 +13,10 @@ public sealed record HomeCard(string Page, string Glyph, string Title, string De
 public sealed partial class HomeViewModel : ObservableObject
 {
     private static readonly string[] ShortcutLabels =
-        [ShellViewModel.SitesLabel, "新着の整理", ShellViewModel.AuthorsLabel, ShellViewModel.GenerateLabel, ShellViewModel.CareLabel, ShellViewModel.RemoteLabel];
+    [
+        ShellViewModel.AuthorsLabel, ShellViewModel.ComikeLabel, ShellViewModel.ShootLabel, ShellViewModel.EventGuideLabel, ShellViewModel.GenerateLabel,
+        ShellViewModel.SitesLabel, "新着の整理", ShellViewModel.CareLabel, ShellViewModel.StatsLabel,
+    ];
 
     private readonly ShellViewModel _shell;
 

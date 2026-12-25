@@ -93,12 +93,12 @@
                 <ItemsControl x:Name="HomeShortcuts" Margin="0,40,0,0" ItemsSource="{Binding Home.Shortcuts}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel HorizontalAlignment="Center" />
+                            <views:EvenRows />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource HomeButton}" Width="118" Padding="4,12"
+                            <Button Style="{StaticResource HomeButton}" Width="108" Padding="4,12"
                                     Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Label}">
                                 <StackPanel>
                                     <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"

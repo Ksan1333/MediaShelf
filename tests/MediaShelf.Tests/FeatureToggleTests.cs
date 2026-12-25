@@ -41,6 +41,9 @@ public sealed class FeatureToggleTests : IDisposable
         Assert.DoesNotContain(Sidebar(shell), l => l is "生成" or "生成結果" or "プロンプト" or "モデル");
         Assert.DoesNotContain(shell.Home.Shortcuts, n => n.Label == "生成");
         Assert.DoesNotContain(shell.Home.Cards, c => c.Page == "生成結果");
+        Assert.Equal(3, shell.Home.Shortcuts.Count(n => n.Label is "即売会" or "撮影会" or "お役立ち情報"));
+        Assert.True(shell.SetFeature(Feature.Comike, false));
+        Assert.DoesNotContain(shell.Home.Shortcuts, n => n.Label is "即売会" or "撮影会" or "お役立ち情報");
         Assert.DoesNotContain(shell.SettingsTree, n => n.Key == "作る");
         shell.OpenCreatePage("生成");
         Assert.True(shell.SelectedNav!.IsHome);
@@ -71,7 +74,7 @@ public sealed class FeatureToggleTests : IDisposable
     }
 
     [Fact]
-    public async Task Phone_StopsTheServer_AndRestoresAutostartLater()
+    public void Phone_StopsTheServer_AndRestoresAutostartLater() => UiThread.Run(async () => // 本物と同じく、続きは画面のスレッドで動く
     {
         var calls = new List<string>();
         PhoneServerSwitch Server() => new(() => false, () => { calls.Add("off"); return true; }, autostart => calls.Add($"on:{autostart}"));
@@ -85,7 +88,7 @@ public sealed class FeatureToggleTests : IDisposable
         again.SetFeature(Feature.Phone, true);
         await again.FeatureStopping;
         Assert.Equal(["off", "on:True"], calls);
-    }
+    });
 
     [Fact]
     public void NewUser_ChoosesOnce()

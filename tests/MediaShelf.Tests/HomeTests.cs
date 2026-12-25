@@ -244,7 +244,7 @@ public sealed class HomeTests : IDisposable
     {
         var shell = Shell();
         shell.ShowHome();
-        Assert.Equal(["作者別", "生成", "サイト", "新着の整理", "お手入れ", "スマホから見る"], shell.Home.Shortcuts.Select(n => n.Label));
+        Assert.Equal(["作者別", "即売会", "撮影会", "お役立ち情報", "生成", "サイト", "新着の整理", "お手入れ", "記録"], shell.Home.Shortcuts.Select(n => n.Label));
         Assert.Equal(["生成結果", "新着の整理", "ダウンロード", "バックアップ"], shell.Home.Cards.Select(c => c.Page));
         foreach (var label in shell.Home.Shortcuts.Select(n => n.Label).Concat(shell.Home.Cards.Select(c => c.Page)).Append("要確認"))
         {
@@ -252,6 +252,26 @@ public sealed class HomeTests : IDisposable
             shell.OpenHomeLinkCommand.Execute(label);
             Assert.Equal(label == "ダウンロード" ? "サイト" : label, shell.SelectedNav.Label); // ダウンロードは、サイトの右の欄
         }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>よく使う画面のアイコンは、1 段に入らなければ、どの段もなるべく同じ数にして真ん中に並べる。</summary>
+    [Theory]
+    [InlineData(9, 1000, "9")]
+    [InlineData(9, 736, "5 4")]
+    [InlineData(9, 330, "3 3 3")]
+    [InlineData(10, 440, "4 3 3")]
+    [InlineData(2, 60, "1 1")]
+    public void Icons_FillTheRowsEvenly(int count, double width, string expected) => UiThread.Run(() =>
+    {
+        var panel = new App.Views.EvenRows();
+        for (var i = 0; i < count; i++)
+            panel.Children.Add(new System.Windows.Controls.Border { Width = 108, Height = 100 });
+        UiThread.Layout(panel, width, 600);
+        var places = panel.Children.Cast<System.Windows.UIElement>().Select(c => c.TranslatePoint(default, panel)).GroupBy(p => p.Y).ToList();
+        Assert.Equal(expected, string.Join(' ', places.Select(r => r.Count())));
+        if (width >= 108)
+            Assert.All(places, r => Assert.Equal(width, r.Min(p => p.X) + r.Max(p => p.X) + 108, 1)); // 左右の余りが同じ
         return Task.CompletedTask;
     });
 
