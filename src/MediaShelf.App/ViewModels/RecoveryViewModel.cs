@@ -64,7 +64,7 @@ public sealed partial class RecoveryFileRow(string path, NtfsEntry entry) : Obse
     public partial bool? IsChecked { get; set; }
 }
 
-/// <summary>画面の外へ頼むこと（右下の進み具合・状態欄・フォルダーを開くなど）。</summary>
+/// <summary>画面の外へ頼むこと（「裏の作業」・状態欄・フォルダーを開くなど）。</summary>
 public sealed record RecoveryHost(
     IDialogService Dialogs,
     Func<string, System.Windows.Input.ICommand?, StatusActivity> Begin,

@@ -54,28 +54,6 @@ public sealed class JobsViewModelTests
         Assert.Equal(JobState.Done, first.State);
     }
 
-    /// <summary>「－」「□」で 1 段ずつ、1 行 ⇔ 動いている分 ⇔ 全部の一覧（2026-12-23 ユーザー希望）。端では押せない。</summary>
-    [Fact]
-    public async Task Size_ChangesOneStepAtATime()
-    {
-        await using var queue = new JobQueue();
-        var jobs = new JobsViewModel(queue);
-        var kept = 0;
-        jobs.LookChanged += () => kept++;
-        Assert.Equal((JobPanelSize.Normal, false, false), (jobs.Size, jobs.IsOpen, jobs.IsSmall));
-        jobs.GrowCommand.Execute(null);
-        Assert.True(jobs.IsOpen);
-        Assert.Equal((false, true), (jobs.GrowCommand.CanExecute(null), jobs.ShrinkCommand.CanExecute(null)));
-        jobs.ShrinkCommand.Execute(null);
-        jobs.ShrinkCommand.Execute(null);
-        Assert.True(jobs.IsSmall);
-        Assert.Equal((true, false), (jobs.GrowCommand.CanExecute(null), jobs.ShrinkCommand.CanExecute(null)));
-        Assert.Equal(3, kept);
-
-        jobs.Restore(new(JobPanelSize.Large, 3, double.NaN)); // 壊れた値は、画面の中に収める
-        Assert.Equal(new JobPanelLook(JobPanelSize.Large, 1, 1), jobs.Look);
-    }
-
     [Fact]
     public async Task Viewing_RestsNewWork_ButNotWhatTheOwnerStarted()
     {

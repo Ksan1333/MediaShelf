@@ -5,21 +5,7 @@ using MediaShelf.Core.Jobs;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>「裏の作業」の大きさ（2026-12-23 ユーザー希望「最大表示、最低限表示、最小表示に分けたい」）。</summary>
-public enum JobPanelSize
-{
-    /// <summary>「裏の作業 動いている 2・45%」の 1 行だけ。</summary>
-    Small,
-    /// <summary>動いている作業と、その進み具合。</summary>
-    Normal,
-    /// <summary>待っている・休んでいる・終わったものも、全部の一覧。</summary>
-    Large,
-}
-
-/// <summary>「裏の作業」の大きさと場所（X・Y は、空いている場所の中の割合。1・1 が右下）。settings.json の JobPanel。</summary>
-public sealed record JobPanelLook(JobPanelSize Size = JobPanelSize.Normal, double X = 1, double Y = 1);
-
-/// <summary>右下のパネルの「裏の作業」（docs/design/features/background-jobs.md）。列そのものは <see cref="JobQueue"/>。窓を分けても 1 つ。</summary>
+/// <summary>左の一覧の下の「裏の作業」（docs/design/features/background-jobs.md）。列そのものは <see cref="JobQueue"/>。窓を分けても 1 つ。</summary>
 public sealed partial class JobsViewModel : ObservableObject
 {
     private SynchronizationContext? _screen = SynchronizationContext.Current;
@@ -47,60 +33,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
     public IReadOnlyList<JobSection> Sections { get; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOpen), nameof(IsSmall))]
-    [NotifyCanExecuteChangedFor(nameof(ShrinkCommand), nameof(GrowCommand))]
-    public partial JobPanelSize Size { get; private set; } = JobPanelSize.Normal;
-
-    /// <summary>全部の一覧を開いている。</summary>
-    public bool IsOpen => Size == JobPanelSize.Large;
-
-    /// <summary>1 行だけにしている。</summary>
-    public bool IsSmall => Size == JobPanelSize.Small;
-
-    /// <summary>置いた場所（空いている場所の中の割合）。</summary>
-    [ObservableProperty]
-    public partial double X { get; set; } = 1;
-
-    [ObservableProperty]
-    public partial double Y { get; set; } = 1;
-
-    /// <summary>大きさか場所を変えた（設定に書く）。</summary>
-    internal event Action? LookChanged;
-
-    internal JobPanelLook Look => new(Size, X, Y);
-
-    /// <summary>前の大きさと場所に戻す。</summary>
-    internal void Restore(JobPanelLook? look)
-    {
-        if (look is null)
-            return;
-        (Size, X, Y) = (Enum.IsDefined(look.Size) ? look.Size : JobPanelSize.Normal, Part(look.X), Part(look.Y));
-        static double Part(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1;
-    }
-
-    /// <summary>「－」: 1 段小さくする。</summary>
-    [RelayCommand(CanExecute = nameof(CanShrink))]
-    private void Shrink() => Resize(Size - 1);
-
-    private bool CanShrink => Size > JobPanelSize.Small;
-
-    /// <summary>「□」: 1 段大きくする。</summary>
-    [RelayCommand(CanExecute = nameof(CanGrow))]
-    private void Grow() => Resize(Size + 1);
-
-    private bool CanGrow => Size < JobPanelSize.Large;
-
-    internal void Resize(JobPanelSize size)
-    {
-        Size = size;
-        LookChanged?.Invoke();
-    }
-
-    /// <summary>つかんで動かし終えた。</summary>
-    internal void KeepPlace() => LookChanged?.Invoke();
-
-    /// <summary>終わっていない作業がある（パネルを出す）。</summary>
+    /// <summary>終わっていない作業がある（左の一覧の下に行を出す）。</summary>
     public bool HasWork => Running.Rows.Count + Waiting.Rows.Count + Resting.Rows.Count > 0;
 
     public bool IsRestingAll => Queue.IsRestingAll;

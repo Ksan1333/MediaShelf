@@ -133,7 +133,6 @@ public sealed record ViewSettings(
     List<string>? DuplicateOffFolders = null, // 2026-12-16: 重複を探すフォルダーのうち、チェックを外したもの
     List<string>? BackupOffPairs = null, // 2026-12-16: お手入れでチェックを外した、完全バックアップの組
     List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）
-    ViewModels.JobPanelLook? JobPanel = null, // 2026-12-23: 「裏の作業」の大きさと場所（null は、ふつうの大きさで右下）
     List<ViewModels.PinnedPlace>? PinnedPlaces = null, // 2026-12-23: サイドバーにピン留めした場所（フォルダーのほか）
     List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
     string? LibraryHome = null, // 2026-12-17: メディアのフォルダーを作る場所（null は MediaShelf が選ぶ）

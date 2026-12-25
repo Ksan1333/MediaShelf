@@ -39,7 +39,7 @@
                        Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
             <TextBlock Text="{Binding CreateCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
-            <!-- 進んでいる作業は右下のパネル（ActivityPanel。v1.12.0）、操作の結果はトースト（Toast。2026-12-23）に出す -->
+            <!-- 進んでいる作業は「裏の作業」（ActivityPanel。v1.12.0）、操作の結果はトースト（Toast。2026-12-23）に出す -->
             <Grid />
         </DockPanel>
     </Border>

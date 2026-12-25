@@ -17,7 +17,7 @@ public sealed partial class ShellViewModel
         if (problems > 0)
             return new($"中身が合わないファイルが {problems:N0} 件あります", "下の一覧で確かめてください。どちらが正しいかはアプリには分からないので、自動では直しません。", true);
         if (awayDays is { } days)
-            return new($"別の場所のコピーが {days:N0} 日前のままです", "持ち帰ってつなぐと、そろえるかを右下で聞きます。", true);
+            return new($"別の場所のコピーが {days:N0} 日前のままです", "持ち帰ってつなぐと、そろえるかを、左の一覧の下の「知らせ」で聞きます。", true);
         if (offline > 0)
             return new($"{offline:N0} 組のドライブがつながっていません", "つなぐまで、その組は行えません。", true);
         if (partial > 0)

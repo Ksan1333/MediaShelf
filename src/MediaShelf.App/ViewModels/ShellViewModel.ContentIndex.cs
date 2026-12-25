@@ -77,7 +77,7 @@ public partial class ShellViewModel
     private async Task ReadDocumentsAsync()
     {
         IReadOnlyList<string> folders = [.. _contentFolders];
-        // 数えるだけなら列に並ばない（読むものがなければ、右下にも何も出さない）
+        // 数えるだけなら列に並ばない（読むものがなければ、「裏の作業」にも何も出さない）
         var due = await LookAsync(cancel => _library.FindUnreadDocuments(folders, cancel));
         if (due.Count == 0)
             return;

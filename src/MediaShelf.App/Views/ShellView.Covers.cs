@@ -8,7 +8,7 @@ namespace MediaShelf.App.Views;
 
 /// <summary>
 /// サイトのブラウザは別の窓なので、上に重ねた WPF の部品より必ず前に描かれる。画面に何かを重ねるときは、ここでブラウザに場所を空けさせる（<see cref="BrowserFrame"/>）。
-/// 全体に重ねるもの（動画・ビューア・名前の変更の幕・音声のシート）ではブラウザを隠し、一部に重ねるもの（進み具合のパネル・ドラッグの案内）では、その場所だけ穴を開ける。
+/// 全体に重ねるもの（動画・ビューア・名前の変更の幕・音声のシート）ではブラウザを隠し、一部に重ねるもの（ドラッグの案内）では、その場所だけ穴を開ける。
 /// </summary>
 public partial class ShellView
 {
@@ -18,7 +18,7 @@ public partial class ShellView
     private void InitCovers()
     {
         AudioSheet.OutChanged += UpdateCovers;
-        FrameworkElement[] parts = [Activity.Card, Toast.Card, ExternalDropPill];
+        FrameworkElement[] parts = [Toast.Card, ExternalDropPill];
         BrowserFrame.SetCovers(CollectHost, parts);
         BrowserFrame.SetCovers(ComikeHost, parts);
     }

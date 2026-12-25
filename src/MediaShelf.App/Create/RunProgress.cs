@@ -18,7 +18,7 @@ public enum RunPhase
     Failed,
 }
 
-/// <summary>生成の進み具合（生成エンジンの知らせから）。生成の画面・サイドバー・右下のパネルで同じものを見る。</summary>
+/// <summary>生成の進み具合（生成エンジンの知らせから）。生成の画面・サイドバー・「裏の作業」で同じものを見る。</summary>
 public sealed partial class RunProgress : ObservableObject
 {
     [ObservableProperty]

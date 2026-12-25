@@ -11,7 +11,7 @@ internal sealed record ComfyStatus(string? Version, string Bundled, bool Updatab
 
 /// <summary>
 /// MediaShelf が入れた ComfyUI を、いっしょに配る版に入れ替える・1 つ前に戻す（2026-12-19）。自動では更新しない。
-/// 入れ替えは生成エンジンがする。ここは、確かめてから頼み、進み具合を右下のパネルに出す。
+/// 入れ替えは生成エンジンがする。ここは、確かめてから頼み、進み具合を「裏の作業」に出す。
 /// </summary>
 internal static class ComfyUpdate
 {

@@ -442,7 +442,7 @@ public sealed partial class ShellViewModel
         RefreshCare();
     }
 
-    /// <summary>列に並べて行い、進み具合を画面と右下に出す。失敗したら理由（中止は null）。</summary>
+    /// <summary>列に並べて行い、進み具合を画面と「裏の作業」に出す。失敗したら理由（中止は null）。</summary>
     private async Task<string?> RunShrinkJobAsync(string name, Action<JobTurns, ShrinkReport> work)
     {
         (ShrinkPercent, ShrinkProgressText, ShrinkFilePercent, IsShrinkMany) = (null, "順番を待っています", null, false);

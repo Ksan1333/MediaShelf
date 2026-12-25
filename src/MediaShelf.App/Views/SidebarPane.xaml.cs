@@ -9,7 +9,13 @@ namespace MediaShelf.App.Views;
 /// <summary>サイドバー。ホーム・お気に入り・項目の一覧・PC・設定・ビューアの間のメディアの一覧・縦のタブ（ShellView の部品）。</summary>
 public partial class SidebarPane : ShellPage
 {
-    public SidebarPane() => InitializeComponent();
+    public SidebarPane()
+    {
+        InitializeComponent();
+        // 行の右に、下の端をそろえて開く（影の余白の分だけ、下と左へ寄せる）
+        JobsPopup.CustomPopupPlacementCallback = (popup, row, _) =>
+            [new(new Point(row.Width - 4, row.Height - popup.Height + 12), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)];
+    }
 
     /// <summary>
     /// ホイール: サイドバー全体を送る（中の一覧とツリーは、自分では送らないのにホイールを受け取ってしまう）。

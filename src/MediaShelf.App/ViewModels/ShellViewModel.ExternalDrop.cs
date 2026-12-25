@@ -502,7 +502,7 @@ public sealed partial class ShellViewModel
         return found;
     }
 
-    /// <summary>入れている途中の進み具合を、右下の欄に出す。</summary>
+    /// <summary>入れている途中の進み具合を、「裏の作業」に出す。</summary>
     internal static void ShowDropProgress(StatusActivity activity, string name, string verb, int count, int index, string item, CopyProgress progress)
     {
         activity.Text = count == 1 ? $"「{item}」を{name}へ{verb}しています…" : $"{name}へ{verb}しています… {index + 1:N0} / {count:N0}";

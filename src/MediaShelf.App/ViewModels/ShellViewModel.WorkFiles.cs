@@ -30,7 +30,7 @@ public sealed partial class ShellViewModel
             return;
         _galleryActive = false; // 2026-11-22: ギャラリーと並べているとき、開いたらキーは右のビューアに効かせる
         EnterTreeFolderOf(row); // 2026-11-22: フォルダーの階層で今のフォルダーにない作品なら、そのフォルダーに入る（ビューアの一覧もそのフォルダー）
-        // ゲームは確認の画面・展開（右下のパネル）があるので出さない
+        // ゲームは確認の画面・展開（「裏の作業」）があるので出さない
         using var loading = row.Work.Kind == MediaKind.Game ? null : BeginLoading($"「{row.Title}」を開いています…");
         if (CanOpenInApp(row.Work) || await IsVideoPostWithPicturesAsync(row))
             await OpenViewerAsync(row);

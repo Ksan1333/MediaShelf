@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Features;
 using MediaShelf.Core.Jobs;
@@ -10,56 +11,66 @@ namespace MediaShelf.App.ViewModels;
 // 裏の作業の列（docs/design/features/background-jobs.md）。列は窓を分けても 1 つで、最初の窓が持つ。
 public partial class ShellViewModel
 {
-    /// <summary>裏の作業の列と、右下のパネルの「裏の作業」。</summary>
+    /// <summary>裏の作業の列と、左の一覧の下の「裏の作業」。</summary>
     public JobsViewModel Jobs { get; private set; }
 
     private JobStoreWriter? _jobStore;
 
-    /// <summary>右下のパネルを出すか（今までの作業か、列の作業がある）。</summary>
+    /// <summary>「裏の作業」に出すものがあるか（列に乗らない作業・知らせか、列の作業がある）。</summary>
     public bool HasActivityPanel => Running.HasItems || Jobs.HasWork;
 
     /// <summary>
-    /// 「裏の作業」を画面に出すか。見る画面（ビューア・動画・音声の画面）を開いている間は出さない（作業は続き、閉じると戻る）。
+    /// 左の一覧の下に「裏の作業」の行を出すか。見る画面（ビューア・動画・音声の画面）を開いている間は出さない（作業は続き、閉じると戻る）。
     /// </summary>
     public bool ShowsActivityPanel => HasActivityPanel && !IsMediaListVisible && !IsContentsOpen;
 
-    /// <summary>
-    /// パネルの見出し「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。列に乗らない作業も数える。
-    /// 一覧を開いていない間は「動いている 2」だけにし、1 行だけのときは割合（いくつもあれば平均）も添える。
-    /// </summary>
-    public string ActivitySummary
+    /// <summary>行を押して、一覧を開いている。</summary>
+    [ObservableProperty]
+    public partial bool IsActivityOpen { get; set; }
+
+    private IEnumerable<StatusActivity> LooseWork => Running.Items.Where(a => !a.IsQueued && !a.IsNotice);
+
+    /// <summary>一覧の見出し「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。列に乗らない作業も数える。</summary>
+    public string ActivitySummary => string.Join("・", ActivityCounts());
+
+    private IEnumerable<string> ActivityCounts() => new (string Title, int Count)[]
+    {
+        (Jobs.Running.Title, Jobs.Running.Rows.Count + LooseWork.Count()), (Jobs.Waiting.Title, Jobs.Waiting.Rows.Count),
+        (Jobs.Resting.Title, Jobs.Resting.Rows.Count), ("知らせ", ActivityNotices),
+    }.Where(p => p.Count > 0).Select(p => $"{p.Title} {p.Count:N0}");
+
+    /// <summary>動いている作業の進み具合（いくつもあれば平均。分からなければ null）。</summary>
+    public double? ActivityPercent
     {
         get
         {
-            var loose = Running.Items.Where(a => !a.IsQueued).ToList();
-            (string Title, int Count)[] parts =
-            [
-                (Jobs.Running.Title, Jobs.Running.Rows.Count + loose.Count(a => !a.IsNotice)), (Jobs.Waiting.Title, Jobs.Waiting.Rows.Count),
-                (Jobs.Resting.Title, Jobs.Resting.Rows.Count), ("知らせ", loose.Count(a => a.IsNotice)),
-            ];
-            List<string> words = [.. parts.Where(p => p.Count > 0).Take(Jobs.IsOpen ? parts.Length : 1).Select(p => $"{p.Title} {p.Count:N0}")];
-            List<double> percents = [.. Jobs.Running.Rows.Where(r => r.HasPercent).Select(r => r.Percent), .. loose.Where(a => !a.IsNotice).Select(a => a.Percent).OfType<double>()];
-            if (Jobs.IsSmall && percents.Count > 0)
-                words.Add($"{Math.Floor(percents.Average()):0}%");
-            return string.Join("・", words);
+            List<double> percents = [.. Jobs.Running.Rows.Where(r => r.HasPercent).Select(r => r.Percent), .. LooseWork.Select(a => a.Percent).OfType<double>()];
+            return percents.Count == 0 ? null : percents.Average();
         }
     }
 
-    /// <summary>知らせのトーストが、右下に空けておく幅（パネルをほかの所へ動かしていれば 0）。</summary>
-    public int ToastRoom => !ShowsActivityPanel || Jobs.X < 0.5 || Jobs.Y < 0.75 ? 0 : (int)Jobs.Size + 1;
+    public bool HasActivityPercent => ActivityPercent is not null;
+
+    /// <summary>左の一覧の下の 1 行「動いている 2・45%」（動いているものがなければ「待っている 3」など）。</summary>
+    public string ActivityLine => (ActivityCounts().FirstOrDefault() ?? "") + (ActivityPercent is { } percent ? $"・{Math.Floor(percent):0}%" : "");
+
+    /// <summary>閉じるまで残る知らせの数。</summary>
+    public int ActivityNotices => Running.Items.Count(a => a.IsNotice);
+
+    /// <summary>行に、知らせの数の札も出すか（知らせだけのときは、行の文がその数になる）。</summary>
+    public bool ShowsNoticeBadge => ActivityNotices > 0 && ActivityCounts().Skip(1).Any();
+
+    /// <summary>行に乗せたときの、作業と知らせの名前。</summary>
+    public string ActivityTip => string.Join("\n", (string[])[.. Jobs.Running.Rows.Select(r => r.Name + (r.HasPercent ? $"　{Math.Floor(r.Percent):0}%" : "")),
+        .. LooseWork.Concat(Running.Items.Where(a => a.IsNotice)).Select(a => a.Text), "押すと一覧を開きます"]);
 
     private void RaiseActivity()
     {
-        OnPropertyChanged(nameof(HasActivityPanel));
-        OnPropertyChanged(nameof(ShowsActivityPanel));
-        OnPropertyChanged(nameof(ActivitySummary));
-        OnPropertyChanged(nameof(ToastRoom));
-    }
-
-    private void OnJobPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(JobsViewModel.Size) or nameof(JobsViewModel.X) or nameof(JobsViewModel.Y))
-            RaiseActivity();
+        foreach (var name in (string[])[nameof(HasActivityPanel), nameof(ShowsActivityPanel), nameof(ActivitySummary), nameof(ActivityLine), nameof(ActivityPercent), nameof(HasActivityPercent),
+            nameof(ShowsNoticeBadge), nameof(ActivityNotices), nameof(ActivityTip)])
+            OnPropertyChanged(name);
+        if (!ShowsActivityPanel)
+            IsActivityOpen = false;
     }
 
     /// <summary>今の PC の使われ方を列に伝える（App が 2 秒ごとに呼ぶ。作業がない間は調べない）。</summary>
@@ -108,16 +119,13 @@ public partial class ShellViewModel
         {
             Running.PropertyChanged += (_, _) => RaiseActivity();
             Running.Progressed += RaiseActivity;
-            Jobs.LookChanged += SaveSettings;
         }
         else
         {
             Jobs.Updated -= OnJobsUpdated;
-            Jobs.PropertyChanged -= OnJobPanelChanged;
         }
         Jobs = shared ?? Jobs;
         Jobs.Updated += OnJobsUpdated;
-        Jobs.PropertyChanged += OnJobPanelChanged;
         var queue = Jobs.Queue;
         _library?.ScanTurn = path => queue.Borrow(JobDisks.For(path));
     }

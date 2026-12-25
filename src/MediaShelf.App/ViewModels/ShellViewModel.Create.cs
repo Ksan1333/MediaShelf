@@ -139,7 +139,7 @@ public sealed partial class ShellViewModel
 
     private StatusActivity? _upscaleActivity;
 
-    /// <summary>アップスケールの進み具合を右下のパネルに出す（どの画面でも）。「中止」は待っている分をやめる（今の 1 枚は終わるまで続く）。</summary>
+    /// <summary>アップスケールの進み具合を「裏の作業」に出す（どの画面でも）。「中止」は待っている分をやめる（今の 1 枚は終わるまで続く）。</summary>
     private void ShowUpscale()
     {
         if (_create is not { Upscale: { } now } hub)
@@ -159,7 +159,7 @@ public sealed partial class ShellViewModel
         _upscaleActivity.Detail = now.Waiting switch { "run" => "生成が終わるのを待っています", "heat" => "GPUが冷めるのを待っています", "comfy" => "ComfyUI につながるのを待っています", _ => "" };
     }
 
-    /// <summary>進み具合をサイドバーと右下のパネルに出す。パネルは、生成の画面を見ている間は出さない（同じものが画面の下に出ている）。</summary>
+    /// <summary>進み具合をサイドバーと「裏の作業」に出す。パネルは、生成の画面を見ている間は出さない（同じものが画面の下に出ている）。</summary>
     private void OnRunChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(RunProgress.Short))
@@ -188,7 +188,7 @@ public sealed partial class ShellViewModel
         _runActivity.Detail = run.Message.Length > 0 ? run.Message : run.StepText;
     }
 
-    /// <summary>モデルのダウンロード・参考画像の保存を右下のパネルに出す。AIのサイトの右の欄に「ダウンロード」を出している間は出さない（同じものが並んでいる）。</summary>
+    /// <summary>モデルのダウンロード・参考画像の保存を「裏の作業」に出す。AIのサイトの右の欄に「ダウンロード」を出している間は出さない（同じものが並んでいる）。</summary>
     private void ShowDownloads()
     {
         if (_create is not { } hub)

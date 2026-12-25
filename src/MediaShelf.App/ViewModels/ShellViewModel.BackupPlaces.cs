@@ -74,7 +74,7 @@ public partial class ShellViewModel
     /// <summary>調べ終えるまで（テスト用）。</summary>
     internal Task AwayChecking { get; private set; } = Task.CompletedTask;
 
-    /// <summary>ドライブが変わった・アプリを開いた。別の場所のコピーがつながったら、そろえるかを右下で聞く。</summary>
+    /// <summary>ドライブが変わった・アプリを開いた。別の場所のコピーがつながったら、そろえるかを「裏の作業」で聞く。</summary>
     /// <param name="starting">アプリを開いたとき（つないだままのことがあるので、古くなっているときだけ聞く）。</param>
     private void CheckAwayDisks(bool starting)
     {

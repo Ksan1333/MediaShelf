@@ -173,6 +173,79 @@
                            Foreground="{DynamicResource MutedBrush}" Style="{StaticResource SidebarExpandedOnly}" />
                 </Grid>
             </Border>
+            <!-- 裏の作業（2026-12-25 ユーザー選択「左の一覧のいちばん下」）: ふだんは「動いている 2・45%」と細い棒だけ。押すと、横に一覧が開く。閉じている間は丸い進み具合だけ -->
+            <ToggleButton x:Name="JobsRow" DockPanel.Dock="Bottom" Margin="0,4,0,0" HorizontalContentAlignment="Stretch" Cursor="Hand" AutomationProperties.Name="裏の作業"
+                          IsChecked="{Binding IsActivityOpen, Mode=TwoWay}" ToolTip="{Binding ActivityTip}" ToolTipService.Placement="Right"
+                          Visibility="{Binding ShowsActivityPanel, Converter={StaticResource BoolToVisibility}}">
+                <ToggleButton.Style>
+                    <Style TargetType="ToggleButton">
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        <Setter Property="Padding" Value="6,5,12,5" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                <Setter Property="Padding" Value="5" />
+                            </DataTrigger>
+                            <!-- 開いている間に押すと、外を押したことになって閉じる。その押し終わりで、また開かないように -->
+                            <DataTrigger Binding="{Binding IsActivityOpen}" Value="True">
+                                <Setter Property="IsHitTestVisible" Value="False" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ToggleButton.Style>
+                <DockPanel>
+                    <Border DockPanel.Dock="Left" Style="{StaticResource NavTile}">
+                        <Grid Width="18" Height="18">
+                            <Ellipse StrokeThickness="2.5" Stroke="{DynamicResource TrackBrush}" />
+                            <Ellipse x:Name="JobsRing" StrokeThickness="2.5" Stroke="{DynamicResource AccentBrush}" RenderTransformOrigin="0.5,0.5"
+                                     StrokeDashArray="{Binding ActivityPercent, Converter={x:Static views:RingDash.Converter}}">
+                                <Ellipse.RenderTransform>
+                                    <RotateTransform Angle="-90" />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="NoticeBadge" DockPanel.Dock="Right" Margin="6,0,0,0" MinWidth="20" Height="20" Padding="6,0" CornerRadius="10" VerticalAlignment="Center" Background="{DynamicResource AccentButtonBrush}">
+                        <Border.Style>
+                            <Style TargetType="Border" BasedOn="{StaticResource SidebarExpandedOnly}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowsNoticeBadge}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" Text="{Binding ActivityNotices, Mode=OneWay}" />
+                    </Border>
+                    <StackPanel Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource SidebarExpandedOnly}">
+                        <TextBlock x:Name="JobsText" FontSize="13" Text="{Binding ActivityLine}" TextTrimming="CharacterEllipsis" />
+                        <ProgressBar Margin="0,4,0,0" Height="4" Style="{StaticResource ThinProgressBar}" Value="{Binding ActivityPercent, Mode=OneWay, TargetNullValue=0}"
+                                     AutomationProperties.Name="裏の作業の進み具合" Visibility="{Binding HasActivityPercent, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                </DockPanel>
+            </ToggleButton>
+            <!-- サイトのブラウザは別の窓なので、その上にも出せる Popup にする -->
+            <Popup x:Name="JobsPopup" DockPanel.Dock="Bottom" IsOpen="{Binding IsActivityOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=JobsRow}" Placement="Custom"
+                   StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                <views:ActivityPanel x:Name="Activity" x:FieldModifier="internal" />
+            </Popup>
             <!-- 2026-12-16 ユーザー希望「画面の並べ方はこれ参考にして」: 開いているタブを縦に並べる。多いときはこの段の中でスクロールする（高さの上限は FitSideNavList） -->
             <DockPanel x:Name="SideTabs" DockPanel.Dock="Bottom" Background="Transparent" Visibility="{Binding ShowSideTabs, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel DockPanel.Dock="Top">

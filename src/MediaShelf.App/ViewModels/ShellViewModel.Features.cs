@@ -205,7 +205,7 @@ public partial class ShellViewModel
 
     // ---- 前から使っている人: 足した機能は切で始まるので、1 回だけ知らせる ----
 
-    /// <summary>起動して一覧を読んだあとに呼ぶ。前に開いたときになかった機能があれば、右下に 1 回だけ出す。</summary>
+    /// <summary>起動して一覧を読んだあとに呼ぶ。前に開いたときになかった機能があれば、「裏の作業」に 1 回だけ出す。</summary>
     internal void AnnounceNewFeatures()
     {
         if (_settings is not { Exists: true } || IsChoosingFeatures || IsViewerOnly)

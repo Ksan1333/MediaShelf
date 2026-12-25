@@ -152,7 +152,7 @@ public sealed partial class ShellViewModel
         [.. (Group?.Shells ?? [this]).SelectMany(s => s._undoSteps).SelectMany(s => s.Works ?? []).Distinct()];
 
     /// <summary>
-    /// 走査などの途中で、今は始められない理由（始められるなら null）。右下の知らせ（「新しく使える機能があります」など）は作業ではないので数えない。
+    /// 走査などの途中で、今は始められない理由（始められるなら null）。「裏の作業」の知らせ（「新しく使える機能があります」など）は作業ではないので数えない。
     /// </summary>
     internal string? CleanupBlocker()
     {
@@ -162,7 +162,7 @@ public sealed partial class ShellViewModel
         if (shells.Any(s => s.IsExecuting || s._undoing))
             return "ファイルの操作が終わってから、もう一度押してください。";
         var running = shells.SelectMany(s => s.WorkActivities).Select(a => a.Text.Split('…', '（', ':')[0].Trim()).Where(t => t.Length > 0).Distinct().ToList();
-        return running.Count == 0 ? null : $"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、右下で中止してから、もう一度押してください。";
+        return running.Count == 0 ? null : $"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、左の一覧の下の「動いている」から中止してから、もう一度押してください。";
     }
 
     [RelayCommand]

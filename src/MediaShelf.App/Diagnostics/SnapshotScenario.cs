@@ -752,10 +752,8 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "jobs-ended")
                 DemoJobs.PoseEnded(shell);
-            if (options.Dialog is "jobs" or "jobs-closed" or "jobs-small" or "jobs-moved" or "rest-menu")
-                DemoJobs.Pose(shell, options.Dialog switch { "jobs-closed" or "jobs-moved" => JobPanelSize.Normal, "jobs-small" => JobPanelSize.Small, _ => JobPanelSize.Large });
-            if (options.Dialog == "jobs-moved")
-                (shell.Jobs.X, shell.Jobs.Y) = (0, 0);
+            if (options.Dialog is "jobs" or "jobs-closed" or "rest-menu")
+                DemoJobs.Pose(shell);
             if (options.Dialog == "ai-age"
                 && shell.Works.FirstOrDefault(w => w.Work.AiAgeRating == AgeRating.General && !w.Work.AgeRatingIsManual) is { } aiRated)
                 shell.SelectedItem = aiRated; // 右の欄の年齢区分に「一般（AI）」
@@ -828,7 +826,7 @@ public static class SnapshotScenario
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
                 shell.BeginActivity("「架空のライブラリ」を走査中… 12,345 ファイル");
                 shell.BeginActivity("AI でタグを付けています… 3 / 8", shell.CancelAiTaggingCommand).Percent = 37.5;
-                // v1.12.0: 右下のパネルの見本（割合・詳しい内容・中止）
+                // v1.12.0: 「裏の作業」の見本（割合・詳しい内容・中止）
                 var duplicates = shell.BeginActivity("重複を探しています（手順 2 / 3 先頭と末尾を読む）", shell.CancelDuplicatesCommand);
                 duplicates.Percent = 50;
                 duplicates.Detail = "2,400 / 4,800 件  ・  300.0 MB / 600.0 MB  ・  残り 約 6 分";
@@ -1128,6 +1126,12 @@ public static class SnapshotScenario
                 RenderCardMenu(shellView, options);
                 return;
             }
+            if (options.Dialog is "jobs" or "jobs-ended")
+            {
+                // 裏の作業の一覧は Popup なので、画面の絵の上に重ねて描く
+                RenderJobs(shellView, options);
+                return;
+            }
             SnapshotRenderer.RenderToPng(shellView, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)
@@ -1223,7 +1227,7 @@ public static class SnapshotScenario
         else if (options.Dialog == "rest-menu")
         {
             // 2026-12-23: 「裏の作業」の「すべて休む」
-            var rest = Descendants(view).OfType<System.Windows.Controls.Button>().First(b => b.Name == "RestAllButton");
+            var rest = view.Side.Activity.RestAllButton;
             (target, menu, card) = (rest, rest.ContextMenu!, shell);
             rest.ContextMenu = null; // 枠に入れるので、ボタンからは外す
         }
@@ -1344,6 +1348,30 @@ public static class SnapshotScenario
         menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));
         var size = menu.DesiredSize;
         SnapshotRenderer.RenderToPng(menu, (int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), options.Scale, options.OutputPath);
+    }
+
+    private static void RenderJobs(ShellView view, SnapshotOptions options)
+    {
+        var screen = SnapshotRenderer.Render(view, options.Width, options.Height, options.Scale);
+        var row = Descendants(view).OfType<System.Windows.Controls.Primitives.ToggleButton>().First(b => b.Name == "JobsRow");
+        var corner = row.TranslatePoint(new(row.ActualWidth, row.ActualHeight), view);
+        var popup = view.Side.JobsPopup;
+        var list = popup.Child;
+        popup.Child = null;
+        ((System.Windows.FrameworkElement)list).DataContext = view.DataContext;
+        var frame = new System.Windows.Controls.Grid
+        {
+            Children =
+            {
+                new System.Windows.Controls.Image { Source = screen, Stretch = System.Windows.Media.Stretch.Fill },
+                new System.Windows.Controls.Border
+                {
+                    Child = list, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
+                    Margin = new(corner.X - 4, 0, 0, options.Height - corner.Y - 12),
+                },
+            },
+        };
+        SnapshotRenderer.RenderToPng(frame, options.Width, options.Height, options.Scale, options.OutputPath);
     }
 
     /// <summary>出ている要素だけをたどる（隠れている画面の中は見ない。ウィンドウなしでは IsVisible が使えないため Visibility で見る）。</summary>

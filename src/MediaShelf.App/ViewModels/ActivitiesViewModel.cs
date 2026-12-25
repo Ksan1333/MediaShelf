@@ -6,7 +6,7 @@ using MediaShelf.Core.Jobs;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>
-/// 右下の進み具合のパネル。同時に進む作業は 1 つずつ別の欄に出す（1 つの文に書くと、2 つの作業の文が交互に入れ替わってちかちかする）。
+/// 「裏の作業」。同時に進む作業は 1 つずつ別の欄に出す（1 つの文に書くと、2 つの作業の文が交互に入れ替わってちかちかする）。
 /// </summary>
 public sealed class ActivitiesViewModel : ObservableObject
 {

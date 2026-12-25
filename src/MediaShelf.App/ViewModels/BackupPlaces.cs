@@ -28,7 +28,7 @@ public sealed record BackupPlaceCard(string Name, int Copies, int Disks, int Awa
     public string AwayText => Away == 0 ? "別の場所 なし" : $"別の場所 {Away}・{DaysText(AwayDays ?? 0)}";
 
     public string Note =>
-        IsOld ? $"別の場所のコピーが {AwayDays:N0} 日前のままです。持ち帰ってつなぐと、そろえるかを右下で聞きます。"
+        IsOld ? $"別の場所のコピーが {AwayDays:N0} 日前のままです。持ち帰ってつなぐと、そろえるかを、左の一覧の下の「知らせ」で聞きます。"
         : Away == 0 ? "コピーを 1 つ、別の場所（実家・職場など）に置くと、火事や盗難でもなくなりません。持ち出す組の「…」の「置き場所」で決めます。"
         : !HasCopies ? "別のディスクにもう 1 つ写すと、どれか 1 つが壊れても 2 つ残ります。"
         : "3 つのコピーがあり、1 つは別の場所にあります。";

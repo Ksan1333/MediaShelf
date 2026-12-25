@@ -359,7 +359,7 @@ internal sealed class ClipForm
         await BusyAsync("ダウンロードを始めています", async () =>
         {
             var started = await _hub.CallAsync<string[]>("rokuro_setup_install", new { set = set.Key });
-            _shell.StatusText = started.Length > 0 ? $"{started.Length}個のファイルのダウンロードを始めました（右下で進み具合を見られます）" : "必要なファイルはそろっています";
+            _shell.StatusText = started.Length > 0 ? $"{started.Length}個のファイルのダウンロードを始めました（左の一覧の下で進み具合を見られます）" : "必要なファイルはそろっています";
         });
         await CheckSetupAsync();
     }

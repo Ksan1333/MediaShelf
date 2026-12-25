@@ -439,7 +439,7 @@ public sealed class DataCleanupTests : IDisposable
         var activity = shell.BeginActivity("ファイルを調べています… 12 / 40");
         await shell.RunCleanupCommand.ExecuteAsync(null);
         Assert.Equal((0, 2), (dialogs.Asked, lib.Cached.Length));
-        Assert.Equal("「ファイルを調べています」が終わるか、右下で中止してから、もう一度押してください。", shell.CleanupNote); // 何を待っているかを言う
+        Assert.Equal("「ファイルを調べています」が終わるか、左の一覧の下の「動いている」から中止してから、もう一度押してください。", shell.CleanupNote); // 何を待っているかを言う
         shell.EndActivity(activity);
         shell.BeginActivity("新しく使える機能があります").IsNotice = true; // 閉じるまで残る知らせは、作業ではない
         await shell.RunCleanupCommand.ExecuteAsync(null);

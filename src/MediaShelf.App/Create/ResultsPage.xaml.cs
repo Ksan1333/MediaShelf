@@ -207,7 +207,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
 
     internal Task LoadAsync(bool toTop = false) => Loading = ReadAsync(toTop);
 
-    /// <summary>そのタブを出す（見本の画面・右下のパネルから）。</summary>
+    /// <summary>そのタブを出す（見本の画面・「裏の作業」から）。</summary>
     internal void OpenTab(OutTab tab) => ((RadioButton)Tabs.Children[Array.FindIndex(AllTabs, t => t.Tab == tab)]).IsChecked = true;
 
     private async Task ReadAsync(bool toTop)

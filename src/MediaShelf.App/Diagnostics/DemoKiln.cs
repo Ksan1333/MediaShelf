@@ -161,7 +161,7 @@ public static class DemoKiln
             System.Text.Json.JsonSerializer.Serialize(new { name = "架空のサイト", items }));
     }
 
-    /// <summary>4 枚のうち 3 枚までできたところ（ほかの画面では、右下の進み具合のバーになる）。</summary>
+    /// <summary>4 枚のうち 3 枚までできたところ（ほかの画面では、「裏の作業」になる）。</summary>
     internal static void PoseRun(CreateHub hub)
     {
         hub.Run.Reset(4, 20, clip: false, explore: false);

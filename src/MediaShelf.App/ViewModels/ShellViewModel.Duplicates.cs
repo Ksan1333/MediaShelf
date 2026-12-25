@@ -868,7 +868,7 @@ public partial class ShellViewModel
             var progress = new ThrottledProgress<DuplicateProgress>(p =>
             {
                 ShowDuplicateProgress(p);
-                // 右下のパネル: 手順・割合・件数と残り時間（重複の画面と同じ内容）
+                // 「裏の作業」: 手順・割合・件数と残り時間（重複の画面と同じ内容）
                 activity.Text = $"重複を探しています（手順 {p.Step} / {_duplicateSteps} {p.Phase}）";
                 activity.Show(p.TotalFiles == 0 ? null : Percent(p), p.File, p.TotalFiles > 1);
                 activity.Detail = DuplicateProgressDetail;
@@ -1408,7 +1408,7 @@ public partial class ShellViewModel
                     effect.RemovesManualInfo ? "作品ごとごみ箱へ移す" : "ごみ箱へ移す"))
                 return;
 
-            // 2026-11-20 重複画面の段階①: 右下のパネルの「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）。
+            // 2026-11-20 重複画面の段階①: 「裏の作業」の「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）。
             // 2026-11-21: 中止は操作ごと（順番を待っている分は、待っている間に中止すると 1 件も移さない）
             // 2026-12-22 ユーザー指摘「ゴミ箱へ移す動作が裏の作業に入っておらず、外側に出てる」: 裏の作業の列に乗せる（前の分が終わるまでは、列で待つ）
             var cancel = new CancellationTokenSource(); // 列に入れてすぐ（job を受け取る前）の「中止」も効くように

@@ -89,12 +89,6 @@
         <!-- 2026-11-12: タブの帯を上に移したので、左の一覧は今のタブ（黒）の中に浮かぶカードにする（タブの中に窓がある見え方） -->
         <views:SidebarPane x:Name="Side" />
 
-        <!--
-            進んでいる作業のパネル（v1.12.0。2026-11-10 ユーザー希望「AI分析やバックアップ重複など各種操作をしている間はアプリの右下にダイアログ？モーダル？を出して進捗を表示して」）。
-            作業ごとに 名前・割合・バー・詳しい内容・中止。ほかの操作を止めないよう、モーダルにはしない（状態欄の上に重ねる）
-        -->
-        <views:ActivityPanel x:Name="Activity" Grid.Column="1" Panel.ZIndex="50" />
-
         <!-- メイン（ギャラリーと並べているときは左の列だけ） -->
         <Border x:Name="MainPanel" Grid.Column="1" Margin="0,0,6,6" CornerRadius="8" Background="{DynamicResource ShellPanelBrush}" />
         <DockPanel x:Name="MainContent" Grid.Column="1" Margin="0,0,6,6">
