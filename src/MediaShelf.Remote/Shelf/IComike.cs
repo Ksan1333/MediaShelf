@@ -14,7 +14,8 @@ public enum ComikeShotKind { Menu, New, Sample }
 public sealed record ComikeBoardDay(int Day, DateOnly? Date);
 
 /// <summary>ホール（配置図 1 枚ぶん）。</summary>
-public sealed record ComikeBoardHall(string Id, string Name);
+/// <param name="HasMap">配置図がある（企業ブースにはない）。</param>
+public sealed record ComikeBoardHall(string Id, string Name, bool HasMap = true);
 
 /// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv・X など）。</summary>
 public sealed record ComikeBoardLink(string Site, string Name, string Url);

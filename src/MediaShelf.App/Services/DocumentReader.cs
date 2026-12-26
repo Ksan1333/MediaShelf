@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using MediaShelf.App.AiTagging;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Jobs;
 using MediaShelf.Reading;
 using SkiaSharp;
@@ -30,10 +31,16 @@ public sealed class WindowsTextReader : IPictureTextReader
     /// <summary>読める絵の一辺の上限。</summary>
     public static int Longest => (int)OcrEngine.MaxImageDimension;
 
-    public string Read(PageBitmap picture)
+    public string Read(PageBitmap picture) => string.Join('\n', Recognize(picture).Lines.Select(l => l.Text));
+
+    /// <summary>行ごとの、語とその場所（絵の点の数）。</summary>
+    public IReadOnlyList<IReadOnlyList<TextWord>> ReadWords(PageBitmap picture) =>
+        [.. Recognize(picture).Lines.Select(l => l.Words.Select(w => new TextWord(w.Text, new(w.BoundingRect.X, w.BoundingRect.Y, w.BoundingRect.Width, w.BoundingRect.Height))).ToList())];
+
+    private OcrResult Recognize(PageBitmap picture)
     {
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(picture.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, picture.Width, picture.Height, BitmapAlphaMode.Ignore);
-        return string.Join('\n', _engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult().Lines.Select(l => l.Text));
+        return _engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
     }
 }
 
@@ -53,7 +60,7 @@ public sealed class DocumentReader(IPictureTextReader? pictures)
     public IReadOnlyList<DocumentPage> Read(string path, CancellationToken cancel = default)
     {
         if (IsPicture(path))
-            return pictures is not null && pictures.Read(Load(path)) is { Length: > 0 } text ? [new(0, text)] : [];
+            return pictures is not null && pictures.Read(Load(path, PageSize, 1)) is { Length: > 0 } text ? [new(0, text)] : [];
         var blank = new List<int>();
         var pages = DocumentText.Read(path, blank, cancel);
         if (pictures is null || blank.Count == 0)
@@ -77,12 +84,13 @@ public sealed class DocumentReader(IPictureTextReader? pictures)
         return [.. all.OrderBy(p => p.Place)];
     }
 
-    private static PageBitmap Load(string path)
+    /// <summary>長いほうを size にした絵（大きくするのは most 倍まで）。</summary>
+    internal static PageBitmap Load(string path, int size, double most)
     {
         try
         {
             using var bitmap = WdTagger.Decode(path);
-            var scale = Math.Min(1.0, (double)PageSize / Math.Max(bitmap.Width, bitmap.Height));
+            var scale = Math.Min(most, (double)size / Math.Max(bitmap.Width, bitmap.Height));
             var info = new SKImageInfo(Math.Max(1, (int)(bitmap.Width * scale)), Math.Max(1, (int)(bitmap.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul);
             using var target = new SKBitmap(info);
             using (var canvas = new SKCanvas(target))

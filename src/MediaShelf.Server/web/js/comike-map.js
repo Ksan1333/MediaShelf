@@ -23,15 +23,18 @@ export function closeComikeMap() { cur?.close(); cur = null; }
 
 function showDay(day) { shownDay = day; if (V.day !== ALL_DAYS) V.day = day; }
 
+/** 配置図のあるホール（企業ブースにはない） */
+const mapHalls = () => comike.board.halls.filter((x) => x.map !== false);
+
 /** params：h（ホール）・c（場所を見せるサークル） */
 export function openComikeMap(params) {
   closeComikeMap();
   const circle = comike.byId.get(Number(params.get('c'))) ?? comike.all?.rows.find((x) => x.id === Number(params.get('c'))) ?? null;
   const most = () => comike.board.days.map((d) => [d.day, comike.board.circles.filter((c) => c.mark && c.day === d.day).length]).sort((a, b) => b[1] - a[1])[0][0];
   showDay(circle?.day ?? (V.day === ALL_DAYS ? (comike.board.days.some((d) => d.day === Number(params.get('d'))) ? Number(params.get('d')) : most()) : V.day));
-  const halls = comike.board.halls.map((x) => x.id);
+  const halls = mapHalls().map((x) => x.id);
   const busiest = () => halls.map((id) => [id, comike.board.circles.filter((c) => c.mark && c.day === shownDay && c.hall === id).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const hall = circle?.hall ?? (halls.includes(params.get('h')) ? params.get('h') : halls.includes(V.hall) ? V.hall : busiest());
+  const hall = (halls.includes(circle?.hall) ? circle.hall : null) ?? (halls.includes(params.get('h')) ? params.get('h') : halls.includes(V.hall) ? V.hall : busiest());
   cur = new MapScreen(hall, circle, params.get('see') !== '1');
 }
 
@@ -147,7 +150,7 @@ class MapScreen {
   heads() {
     this.el.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === shownDay)));
     const count = (id) => comike.board.circles.filter((c) => c.day === shownDay && c.hall === id && (c.mark || c.creator)).length;
-    this.el.querySelector('.cmap-halls').innerHTML = (comike.board.halls.length < 2 ? [] : comike.board.halls).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
+    this.el.querySelector('.cmap-halls').innerHTML = (mapHalls().length < 2 ? [] : mapHalls()).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
     this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(shownDay)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
     replaceHash(`#/comike/map?h=${this.hall}${V.day === ALL_DAYS ? `&d=${shownDay}` : ''}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
   }
@@ -215,7 +218,7 @@ class MapScreen {
   }
   /** このホールを回り終わったら、まだ残っているホールへ */
   doneCard() {
-    const left = comike.board.halls.map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length]).filter(([id, n]) => n && id !== this.hall);
+    const left = mapHalls().map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length]).filter(([id, n]) => n && id !== this.hall);
     const some = this.marked.some((c) => c.mark);
     return `<div class="cstep end"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}</div>` : ''}</div>`;
   }

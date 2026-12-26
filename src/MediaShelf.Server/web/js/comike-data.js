@@ -152,7 +152,7 @@ export async function saveForVenue() {
     const cache = await caches.open(CACHE);
     const want = new Set([boardPath(), boardOf(b.event)]);
     if (b.allCount) want.add(allPath(b));
-    if (b.dataVersion) for (const h of b.halls) want.add(mapPath(b, h.id));
+    if (b.dataVersion) for (const h of b.halls) if (h.map !== false) want.add(mapPath(b, h.id));
     if (pictures) for (const c of b.circles) {
       if (c.cut) want.add(cutUrl(c));
       for (const kind of Object.keys(SHOTS)) for (const url of shotUrls(c, kind)) want.add(url);

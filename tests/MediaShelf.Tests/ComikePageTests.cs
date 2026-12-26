@@ -88,7 +88,7 @@ public sealed class ComikePageTests : IDisposable
         int Of(int day, string? hall = null) => all.Count(f => f.Circle.Day == day && (hall is null || f.Circle.Hall == hall));
 
         Assert.Equal([all.Count, Of(1), Of(2), Of(3)], o.Counts("DayTabs")); // いちばん左は「すべての日」
-        Assert.Equal([Of(1), Of(1, "east123"), Of(1, "east7"), Of(1, "west12"), Of(1, "south12")], o.Counts("HallTabs"));
+        Assert.Equal([Of(1), Of(1, "east123"), Of(1, "east7"), Of(1, "west12"), Of(1, "south12"), Of(1, "company")], o.Counts("HallTabs"));
         Assert.Equal(Of(1), o.Page.Shown.Count);
         Assert.Same(o.Page.Shown[0], o.Page.Selected); // 初めて開いたときは最初のサークルを出す
         Assert.Equal($"C109　お気に入り {all.Count:N0}・カット {Directory.GetFiles(o.Files.CutFolder).Length:N0}", o.Shell.ComikeCountText);
@@ -251,6 +251,49 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(fresh.Order(), now.Where(f => !had.Contains(f.Circle.Id)).Select(f => f.Circle.Id).Order());
         Assert.All(now.Where(f => fresh.Contains(f.Circle.Id)), f => Assert.Equal(ComikePriority.Maybe, f.Priority));
         Assert.All(o.Find<ItemsControl>("BulkLines").Items.Cast<ComikeBulkLine>().Take(3), l => Assert.Equal("もう入っています", l.Note));
+    });
+
+    [Fact]
+    public void Companies_AreInTheirOwnHall_WithoutAMap() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        o.Scope("ShowEverything");
+        o.Page.ShowSample("company", null);
+        o.Layout();
+        var companies = o.Page.Shown;
+        Assert.Equal(24, companies.Count(e => e.Circle.Day == 1));
+        Assert.All(companies, e => Assert.True(ComikeCompanies.IsCompany(e.Circle)));
+        Assert.False(o.Find<Button>("HallButton").IsEnabled);
+        Assert.Equal(Visibility.Collapsed, o.Find<Button>("ArtistButton").Visibility);
+        Assert.DoesNotContain(o.Find<ItemsControl>("SiteButtons").Items.Cast<ComikeSite>(), s => s.Label is "公式カタログ" or "コミケラボ");
+
+        o.Page.ShowSample("company-map", null);
+        o.Layout();
+        Assert.Equal("企業ブースの地図はありません", o.Find<TextBlock>("EmptyTitle").Text);
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (o.Find<FrameworkElement>("EmptyPane").Visibility, o.Find<FrameworkElement>("EmptyFetch").Visibility));
+    });
+
+    [Fact]
+    public void MenuPicture_IsRead_AndThePickedItemsGoToTheBuys() => UiThread.Run(async () =>
+    {
+        if (WindowsTextReader.Create() is null)
+            return; // 日本語の読み取りが入っていない PC
+        var o = await OpenAsync();
+        o.Page.ShowSample("menutext", null);
+        await o.Page.MenuTextTask;
+        o.Layout();
+        Assert.Equal(DemoComike.MenuItems, o.Page.MenuPickList.Select(p => (p.Name, int.Parse(p.Price))));
+        var add = o.Find<Button>("MenuPicksAdd");
+        Assert.False(add.IsEnabled);
+        o.Page.MenuPickList[0].IsChecked = o.Page.MenuPickList[2].IsChecked = true;
+        o.Page.MenuPickList[2].Name = "直した名前";
+        o.Page.MenuPickList[2].Price = "１,２００円";
+        Assert.Equal("2 つを買うものに入れる", add.Content);
+        var before = o.Page.Selected!.Buys;
+        add.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal($"{before}\n{DemoComike.MenuItems[0].Name} {DemoComike.MenuItems[0].Price}\n直した名前 1200", o.Page.Selected.Buys);
+        Assert.Equal(o.Page.Selected.Buys, o.Store.GetComikeFavorite("C109", o.Page.Selected.Circle.Id)!.Buys);
+        Assert.Equal(Visibility.Collapsed, o.Find<Border>("MenuTextPane").Visibility);
     });
 
     [Fact]
@@ -468,7 +511,7 @@ public sealed class ComikePageTests : IDisposable
     public void Register_AddsTheArtistsWithDayTags_ThenHidesTheBar() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var missing = o.Store.GetComikeFavorites("C109").Where(f => f.CreatorId is null).ToList();
+        var missing = o.Store.GetComikeFavorites("C109").Where(f => f.CreatorId is null && !ComikeCompanies.IsCompany(f.Circle)).ToList(); // 企業は作者ではない
         Assert.NotEmpty(missing);
         var bar = o.Find<Border>("RegisterBar");
         Assert.Equal(Visibility.Visible, bar.Visibility);
@@ -481,7 +524,8 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(Visibility.Collapsed, bar.Visibility);
         Assert.Contains("作者別に", Said(o).Status.Last());
         var creators = o.Store.GetCreators().ToDictionary(c => c.Id);
-        Assert.All(o.Store.GetComikeFavorites("C109"), f => Assert.Contains($"C109-{f.Circle.Day}日目", creators[f.CreatorId!.Value].Tags));
+        Assert.All(o.Store.GetComikeFavorites("C109").Where(f => ComikeCompanies.IsCompany(f.Circle)), f => Assert.Null(f.CreatorId));
+        Assert.All(o.Store.GetComikeFavorites("C109").Where(f => !ComikeCompanies.IsCompany(f.Circle)), f => Assert.Contains($"C109-{f.Circle.Day}日目", creators[f.CreatorId!.Value].Tags));
         Assert.DoesNotContain(creators.Values, c => c.Favorite); // 作者のお気に入りは付けない（2026-12-19）
     });
 

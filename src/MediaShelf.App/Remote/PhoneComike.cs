@@ -45,7 +45,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
     ComikeFiles Files(string eventId) => new(_root, eventId);
 
-    static string? VersionOf(ComikeFiles files) => files.FetchedAt is { } at ? at.ToUniversalTime().Ticks.ToString("x") : null;
+    static string? VersionOf(ComikeFiles files) => files.ChangedAt is { } at ? at.ToUniversalTime().Ticks.ToString("x") : null;
 
     public IReadOnlyList<ComikeBoardEvent> Events()
     {
@@ -110,7 +110,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         circles.AddRange(known.Keys.Where(id => !marked.Contains(id)).Select(id => all.ById.GetValueOrDefault(id)).OfType<ComikeCircle>().Select(c => (c, (ComikeFavorite?)null)));
         var view = _view.Load();
         return new(eventId, [.. Enumerable.Range(1, info.DayCount).Select(d => new ComikeBoardDay(d, d <= info.Days.Count ? info.Days[d - 1] : null))],
-            [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name))],
+            [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name, h.Key != Comike.Company.Key))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 c.Favorite?.CreatorId is { } id && names.GetValueOrDefault(id) is { } name ? name : known.GetValueOrDefault(c.Circle.Id), context))],
             all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? PlanOf(plans, eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };

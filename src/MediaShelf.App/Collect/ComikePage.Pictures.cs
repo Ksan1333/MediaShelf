@@ -256,7 +256,7 @@ public partial class ComikePage
     /// <summary>サークルの右クリックに、種類ごとの入れ方を足す。</summary>
     void AddPictureItems(ItemsControl menu, ComikeEntry entry)
     {
-        foreach (var kind in Kinds.Where(k => comike.IsComike || k != ComikePictureKind.Cut))
+        foreach (var kind in Kinds.Where(k => entry.HasCuts || k != ComikePictureKind.Cut))
         {
             var sub = new MenuItem { Header = $"{ComikeFiles.NameOf(kind)}を入れる" };
             AddKindItems(sub, entry, kind);
@@ -319,6 +319,8 @@ public partial class ComikePage
         var image = Has(entry, ComikePictureKind.Cut) ? ComikeCuts.Load(files.CutPath(entry.Circle.Id), 400) : null;
         CutImage.Source = image;
         NoCut.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
+        CutFrame.Visibility = entry.HasCuts ? Visibility.Visible : Visibility.Collapsed;
+        PlacePane.Margin = new Thickness(entry.HasCuts ? 14 : 0, 0, 0, 0);
     }
 
     void OnCutClick(object sender, MouseButtonEventArgs e)

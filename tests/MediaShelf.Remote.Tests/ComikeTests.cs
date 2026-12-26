@@ -30,7 +30,7 @@ internal static class ComikeTests
         var j = r.Json();
         Check.Eq((string)j["event"]!, "C109");
         Check.Seq(j["days"]!.AsArray().Select(d => (string)d!["date"]!), ["2026-12-29", "2026-12-30", "2026-12-31"]);
-        Check.Seq(j["halls"]!.AsArray().Select(h => (string)h!["id"]!), ["east123", "east7", "west12", "south12"]);
+        Check.Seq(j["halls"]!.AsArray().Select(h => (string)h!["id"]!), ["east123", "east7", "west12", "south12", "company"]);
         Check.Eq((int)j["allCount"]!, comike.Rows("C109").Count);
         Check.True((bool)j["genres"]!, "ジャンルの一覧を出せる印");
         var circles = j["circles"]!.AsArray();

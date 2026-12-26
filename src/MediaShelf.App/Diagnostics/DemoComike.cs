@@ -36,9 +36,11 @@ public static class DemoComike
             for (var day = 1; day <= Comike.DayCount; day++)
                 File.WriteAllText(Path.Combine(data, $"circles-{hall}-d{day}.json"), CirclesOf(hall, area, blocks, day));
         }
+        new EventGuideFiles(Path.Combine(folder, "event-guide")).SavePage(Companies());
         if (!favorites)
             return;
-        var picked = files.LoadCircles().Where((c, i) => (i * 7919L + c.Day * 31) % (c.Hall == "west12" && c.Day == 2 ? 9 : 43) == 0).ToList();
+        var all = files.LoadCircles();
+        var picked = all.Where(c => !ComikeCompanies.IsCompany(c)).Where((c, i) => (i * 7919L + c.Day * 31) % (c.Hall == "west12" && c.Day == 2 ? 9 : 43) == 0).ToList();
         store.SaveComikeFavorites(Event, picked.Select((c, i) => (c, i % 7 == 0 ? ComikePriority.Must : i % 5 == 3 ? ComikePriority.Maybe : ComikePriority.Want)));
         foreach (var (circle, i) in picked.Select((c, i) => (c, i)))
             if (i % 3 != 2)
@@ -47,7 +49,7 @@ public static class DemoComike
         foreach (var (circle, i) in picked.GroupBy(c => c.Day).SelectMany(day => day.Take(12).Select((c, i) => (c, i))))
         {
             if (i % 4 != 2)
-                ComikeCuts.SavePicture(files, ComikePictureKind.Menu, circle.Id, Picture((int)(circle.Id % 991), 640, 900, "架空のお品書き"));
+                ComikeCuts.SavePicture(files, ComikePictureKind.Menu, circle.Id, MenuPicture((int)(circle.Id % 991)));
             if (i % 4 is 0 or 1)
                 files.SetSource(ComikeCuts.SavePicture(files, ComikePictureKind.New, circle.Id, Picture((int)(circle.Id % 983), 640, 900, "架空の新刊")), $"https://x.com/fic_{circle.Id}/status/{circle.Id}001");
             for (var n = 0; n < (i % 4 == 0 ? 3 : i % 4 == 3 ? 1 : 0); n++)
@@ -62,9 +64,30 @@ public static class DemoComike
             if (i == 1)
                 store.SetComikeVisited(Event, circle.Id, true);
         }
+        store.SaveComikeFavorites(Event, all.Where(ComikeCompanies.IsCompany).Where((c, i) => c.Day == 1 && i % 9 == 1).Select((c, i) => (c, i == 0 ? ComikePriority.Must : ComikePriority.Want)));
         store.SetComikePlan(Event, ComikePlan.Budget(1), "10000");
         store.SetComikePlan(Event, ComikePlan.Budget(2), "8000");
         store.SetComikePlan(Event, ComikePlan.Items, "✓ " + ComikePlan.DefaultItems);
+    }
+
+    /// <summary>架空の企業ブースの一覧（お役立ち情報に保存したページと同じ形）。</summary>
+    static GuidePage Companies()
+    {
+        string[] names = ["架空出版", "架空ゲームス", "星見レコード（架空）", "架空ホビー", "月影アニメーション（架空）", "架空文具", "架空カードゲーム", "架空ボイス"];
+        string[] halls = ["西3ホール", "西4ホール", "西3・4ホール", "南1・2ホール"];
+        static GuideBlock Line(string kind, string text, string? url = null) => new(kind) { Runs = [new(text, url)] };
+        return new(ComikeCompanies.Slug(Event), "https://example.com/booths", "企業ブース一覧（架空）", null, [.. Enumerable.Range(0, 24).Select(i => new GuideBlock(GuideKinds.Card)
+        {
+            Ids = [$"c109-booth-fic-{i}"],
+            Blocks =
+            [
+                Line(GuideKinds.Heading, i < names.Length ? names[i] : $"{names[i % names.Length]} {i / names.Length + 1}"),
+                Line(GuideKinds.Text, $"{halls[i % halls.Length]}・{1100 + i * 11}番"),
+                Line(GuideKinds.Text, "物販・ノベルティ"),
+                Line(GuideKinds.Text, $"関連作品 架空の物語 {i + 1}／架空の冒険"),
+                new(GuideKinds.Fold) { Blocks = [Line(GuideKinds.Item, "公式X（架空）", $"https://x.com/fic_booth{i}")] },
+            ],
+        })]);
     }
 
     /// <summary>コミケ以外の催しの見本。場所の番号だけがある一覧で、地図はそこから描く。</summary>
@@ -152,6 +175,33 @@ public static class DemoComike
     static BitmapSource Cut(long id) => Picture((int)(id % int.MaxValue), 360, 511, "架空のカット");
 
     static int Seed(string text) => text.Aggregate(17, (h, c) => unchecked(h * 31 + c)) & int.MaxValue;
+
+    /// <summary>架空のお品書きに書いてあるもの。</summary>
+    internal static readonly (string Name, int Price)[] MenuItems = [("架空の新刊", 500), ("新刊セット", 1500), ("既刊総集編", 1000), ("アクリルスタンド", 1800)];
+
+    /// <summary>品物の名前と値段を並べた、架空のお品書き。</summary>
+    static BitmapSource MenuPicture(int seed)
+    {
+        const int width = 900, height = 1270;
+        var visual = new DrawingVisual();
+        using (var d = visual.RenderOpen())
+        {
+            static FormattedText Text(string text, double size) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Yu Gothic UI Semibold"), size, Brushes.Black, 1);
+            d.DrawImage(Picture(seed, width, height, null), new Rect(0, 0, width, height));
+            d.DrawRectangle(new SolidColorBrush(Color.FromArgb(235, 255, 255, 255)), null, new Rect(50, 50, width - 100, height - 100));
+            d.DrawText(Text("お品書き", 72), new Point(300, 90));
+            foreach (var ((name, price), i) in MenuItems.Select((m, i) => (m, i)))
+            {
+                var yen = Text(price.ToString("N0", CultureInfo.InvariantCulture) + "円", 46);
+                d.DrawText(Text(name, 46), new Point(110, 290 + i * 210));
+                d.DrawText(yen, new Point(width - 110 - yen.Width, 290 + i * 210));
+            }
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
 
     /// <summary>番号から決まる色の、丸と山の絵。</summary>
     internal static BitmapSource Picture(int seed, int width, int height, string? text)

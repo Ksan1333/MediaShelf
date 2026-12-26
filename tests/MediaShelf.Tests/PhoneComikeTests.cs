@@ -49,7 +49,7 @@ public sealed class PhoneComikeTests : IDisposable
         var all = Files.LoadCircles();
 
         Assert.Equal([new DateOnly(2026, 12, 29), new DateOnly(2026, 12, 30), new DateOnly(2026, 12, 31)], board.Days.Select(d => d.Date!.Value));
-        Assert.Equal(Comike.Halls.Select(h => h.Key), board.Halls.Select(h => h.Id));
+        Assert.Equal([.. Comike.Halls.Select(h => (h.Key, true)), ("company", false)], board.Halls.Select(h => (h.Id, h.HasMap)));
         Assert.Equal(all.Count, board.AllCount);
         Assert.NotNull(board.DataVersion);
         Assert.Equal(favorites.Select(f => (f.Circle.Id, (int)f.Priority, f.Memo)), board.Circles.Where(c => c.Mark != ComikeMark.None).Select(c => (c.Id, (int)c.Mark, c.Memo)));

@@ -85,7 +85,7 @@ public sealed record ComikeEvent(string Id, IReadOnlyList<DateOnly> Days)
     [JsonIgnore] public bool IsComike => Comike.IsComike(Id);
     [JsonIgnore] public string Title => Name.Length > 0 ? Name : Id;
     [JsonIgnore] public int DayCount => IsComike ? Comike.DayCount : Math.Max(1, Days.Count);
-    [JsonIgnore] public IReadOnlyList<ComikeHall> Halls => IsComike ? Comike.Halls : [Whole];
+    [JsonIgnore] public IReadOnlyList<ComikeHall> Halls => IsComike ? [.. Comike.Halls, Comike.Company] : [Whole];
 
     public bool IsOver(DateOnly today) => Days.Count > 0 && Days[^1] < today;
 
@@ -127,6 +127,9 @@ public static partial class Comike
         new("west12", "西1・2ホール", "西"),
         new("south12", "南1・2ホール", "南"),
     ];
+
+    /// <summary>企業ブースのまとまり（配置図のデータはない。<see cref="ComikeCompanies"/>）。</summary>
+    public static ComikeHall Company { get; } = new("company", "企業ブース", "");
 
     /// <summary>開催日（3 日間）。日付は C109 だけ分かっている（コミケラボの表記と同じ）。</summary>
     public const int DayCount = 3;

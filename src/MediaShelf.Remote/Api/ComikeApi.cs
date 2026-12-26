@@ -96,7 +96,7 @@ internal static class ComikeApi
             ["title"] = b.Title,
             ["events"] = new JsonArray([.. comike.Events().Select(e => (JsonNode)new JsonObject { ["id"] = e.Id, ["title"] = e.Title, ["days"] = e.Days })]),
             ["days"] = new JsonArray([.. b.Days.Select(d => (JsonNode)new JsonObject { ["day"] = d.Day, ["date"] = d.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })]),
-            ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)new JsonObject { ["id"] = h.Id, ["name"] = h.Name })]),
+            ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)(h.HasMap ? new JsonObject { ["id"] = h.Id, ["name"] = h.Name } : new JsonObject { ["id"] = h.Id, ["name"] = h.Name, ["map"] = false }))]),
             ["allCount"] = b.AllCount,
             ["genres"] = b.HasGenres,
             ["plan"] = PlanJson(b.Plan),

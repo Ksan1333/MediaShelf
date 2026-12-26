@@ -700,11 +700,15 @@ try {
   await go('#/settings'); await js(`board.events.push({ id: 'c2', title: '架空の催し', days: '' })`); await go('#/comike');
   await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
   // 地図の「回る順」
-  await go('#/settings'); await js(`(() => { board.dataVersion = 'm1'; board.halls.push({ id: 'e4', name: '東4ホール' });
+  await go('#/settings'); await js(`(() => { board.dataVersion = 'm1'; board.halls.push({ id: 'e4', name: '東4ホール' }, { id: 'company', name: '企業ブース', map: false });
     board.circles = [['東A02a', 'want'], ['東D10a', 'must'], ['東B12a', 'want'], ['東C05b', 'maybe']].map(([place, mark], i) => ({ id: 11 + i, day: 1, hall: 'e1', place, name: '架空サークル' + place, author: '架空', genre: '創作', mark }));
-    board.circles.push({ ...board.circles[0], id: 20, hall: 'e4' });
+    board.circles.push({ ...board.circles[0], id: 20, hall: 'e4' }, { ...board.circles[0], id: 21, hall: 'company', place: '企業1111', name: '架空の会社' });
     const before = window.fetch; window.fetch = (u, o) => (String(u).startsWith('/api/comike/map/') ? Promise.resolve(new Response(JSON.stringify(plan), { headers: { 'Content-Type': 'application/json' } })) : before(u, o)); })()`);
-  await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 5`);
+  await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 6`);
+  await go('#/comike/21');
+  await check('即売会：企業ブースのページには、配置図へのリンクを出さない', await until(`document.querySelector('.chero .cplace')?.textContent === '企業1111'`) && await js(`!document.querySelector('.chero a[href*="map"]') && document.querySelector('.chero').textContent.includes('企業ブース')`));
+  await go('#/comike/map?h=company');
+  await check('即売会：配置図に、企業ブースのホールは出さない', await until(`document.querySelectorAll('.cmap-halls .chip').length === 2`) && await js(`!document.querySelector('.cmap-halls [data-hall="company"]')`));
   await go('#/comike/map?h=e1'); await until(`document.querySelector('.cmap-route:not([hidden])')`);
   await js(`document.querySelector('.cmap-route [data-act="route"]').click()`);
   const step = () => js(`(document.querySelector('.cstep b')?.textContent ?? '') + '|' + (document.querySelector('.cmap-card .cplace')?.textContent ?? '')`);

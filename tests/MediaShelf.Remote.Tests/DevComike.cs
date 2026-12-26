@@ -72,6 +72,10 @@ public sealed class DevComike : IComike
                             _circles.Add(One(id++, day, hall, $"{area}{block}{n:00}{side}"));
             }
         }
+        // 企業ブース（配置図はない）
+        for (var day = 1; day <= 3; day++)
+            for (var n = 0; n < 12; n++)
+                _circles.Add(new(9_000_000_000 + day * 100_000_000 + n, day, "company", $"企業{1100 + n * 11}", $"架空の会社{n + 1}", "", "企業（西3ホール）") { X = $"fic_booth{n}", Links = [new("home", "出展の内容", "https://example.com/booths")] });
         // もう 1 つの催し（1 日・会場 1 つ・場所は「A01a」の形。PC が場所の番号から描いた地図）
         foreach (var block in OtherBlocks)
             for (var n = 1; n <= 24; n++)
@@ -84,7 +88,9 @@ public sealed class DevComike : IComike
         }
         // 2 日目の西を多めに（本物のお気に入りも、日とホールでかたよる）
         var i = 0;
-        foreach (var c in _circles.Where((c, k) => (k * 7919L + c.Day * 31) % (c is { Hall: "west12", Day: 2 } ? 13 : 89) == 0))
+        foreach (var c in _circles.Where(c => c.Hall == "company" && c.Id % 5 == 1))
+            (_marks[c.Id], _buys[c.Id]) = ((ComikeMark.Want, null), "架空の缶バッジ 800");
+        foreach (var c in _circles.Where(c => c.Hall != "company").Where((c, k) => (k * 7919L + c.Day * 31) % (c is { Hall: "west12", Day: 2 } ? 13 : 89) == 0))
         {
             i++;
             var mark = i % 9 == 0 ? ComikeMark.Must : i % 6 == 1 ? ComikeMark.Maybe : ComikeMark.Want;
@@ -94,7 +100,7 @@ public sealed class DevComike : IComike
             if (i % 3 != 0) _cuts[c.Id] = cuts[i % cuts.Length];
             if (i % 4 != 0) _creators[c.Id] = c.Author;
         }
-        foreach (var c in _circles.Where((c, k) => (k * 31L + c.Day) % 157 == 0 && !_marks.ContainsKey(c.Id)))
+        foreach (var c in _circles.Where(c => c.Hall != "company").Where((c, k) => (k * 31L + c.Day) % 157 == 0 && !_marks.ContainsKey(c.Id)))
             _creators[c.Id] = c.Author;
     }
 
@@ -146,7 +152,7 @@ public sealed class DevComike : IComike
         {
             if (eventId == Other)
                 return new(Other, [new(1, new(2027, 2, 14))], [new("all", "会場")], [.. _others.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _others.Count, "v2", false) { Title = "架空オンリー 3" };
-            return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name))],
+            return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name)), new("company", "企業ブース", false)],
                 [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true, Plan = new Dictionary<string, string>(_plan) };
         }
     }

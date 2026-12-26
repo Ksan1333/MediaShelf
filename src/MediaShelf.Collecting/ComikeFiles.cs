@@ -173,6 +173,14 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     /// <summary>一覧を取った日時（まだなら null）。</summary>
     public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles.Min(f => File.GetLastWriteTime(FileOf(f.File))) : File.GetLastWriteTime(FileOf(ListFile));
 
+    /// <summary>一覧の中身が変わった日時（コミケは、企業ブースのページを読み直したときも）。</summary>
+    public DateTime? ChangedAt => FetchedAt is { } at ? CompaniesPath is { } path && File.Exists(path) && File.GetLastWriteTime(path) is var read && read > at ? read : at : null;
+
+    /// <summary>お役立ち情報（comike の隣の event-guide）の、この回の企業ブースのページ。</summary>
+    string? CompaniesPath => Comike.IsComike(EventId) ? Guide.PagePath(ComikeCompanies.Slug(EventId)) : null;
+
+    EventGuideFiles Guide => new(Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root)) ?? root, "event-guide"));
+
     /// <summary>
     /// コミケラボから、足りないファイル（<paramref name="refresh"/> なら全部）を 1 つずつ取る。読める形か確かめてから置き換えるので、
     /// 途中で失敗しても前のファイルは残る。
@@ -230,6 +238,7 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
             .Select(s => FileOf(Comike.CirclesFile(s.Hall, s.Day)) is var path && File.Exists(path) ? Comike.ParseCircles(File.ReadAllText(path), s.Hall, s.Day) : [])
             .SelectMany(list => list)
             .ToList()
+            .Concat(HasData && Guide.LoadPage(ComikeCompanies.Slug(EventId)) is { } page ? ComikeCompanies.Read(page, Comike.DayCount) : [])
             .Order(ComikeCircleOrder.Instance)];
     }
 }

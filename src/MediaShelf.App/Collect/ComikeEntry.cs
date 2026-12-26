@@ -130,8 +130,11 @@ public sealed partial class ComikeEntry : ObservableObject
 
     ComikeSlot[]? slots;
 
+    /// <summary>サークルカットがある（コミケのカタログに載るサークルだけ。企業ブースとほかの催しにはない）。</summary>
+    public bool HasCuts => Circle.Hall != ComikeEvent.Whole.Key && !ComikeCompanies.IsCompany(Circle);
+
     /// <summary>一覧に並べる枠。画面に出て初めて作る。</summary>
-    public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. (Circle.Hall == ComikeEvent.Whole.Key ? new[] { ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample } : Enum.GetValues<ComikePictureKind>())
+    public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. Enum.GetValues<ComikePictureKind>().Where(k => HasCuts || k != ComikePictureKind.Cut)
         .Select(kind => new ComikeSlot(this, kind, loadImage))];
 
     internal ComikeSlot? SlotOf(ComikePictureKind kind) => Slots.FirstOrDefault(s => s.Kind == kind);

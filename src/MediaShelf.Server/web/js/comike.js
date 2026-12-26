@@ -51,6 +51,8 @@ const oneDay = () => comike.board.days.length < 2;
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const dateOf = (day) => { const d = comike.board.days.find((x) => x.day === day)?.date; return d ? new Date(`${d}T00:00:00`) : null; };
 export const dayText = (day) => { const d = dateOf(day); const date = d ? `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）` : ''; return oneDay() ? date : [`${day}日目`, date].filter(Boolean).join('　'); };
+/** 配置図のあるホールか（企業ブースにはない） */
+export const hasMap = (id) => comike.board.halls.find((h) => h.id === id)?.map !== false;
 export const hallName = (id) => comike.board.halls.find((h) => h.id === id)?.name ?? '';
 export const hallShort = (id) => hallName(id).replace(/ホール$/, '');
 
@@ -83,7 +85,7 @@ export const doneHtml = (c) => (c.mark ? `<button class="cdone" aria-pressed="${
 /** 絵を並べているか（「すべてのサークル」は、絵のデータを持っていないので小さい行のまま） */
 const pictured = () => V.pics && V.show !== 'all';
 /** 4 種類の絵の枠。押すと大きく見る。ない種類は、名前だけを薄く出す */
-const slotsHtml = (c) => `<span class="cslots">${KINDS.map(([kind, name]) => {
+const slotsHtml = (c) => `<span class="cslots">${KINDS.filter(([kind]) => kind !== 'cut' || hasMap(c.hall)).map(([kind, name]) => {
   const list = picturesOf(c, kind), badge = list[0]?.badge ?? (list.length > 1 ? `${list.length}枚` : '');
   return list.length ? `<button class="cslot" data-kind="${kind}" aria-label="${name}を大きく見る">${name}${picHtml(list[0], 'loading="lazy"')}${badge ? `<b>${badge}</b>` : ''}</button>` : `<span class="cslot none">${name}</span>`;
 }).join('')}</span>`;
@@ -304,7 +306,7 @@ async function circleMenu(id, done) {
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
   if (c.mark) actions.unshift({ icon: icon.check(20), label: c.visited ? '「回った」を外す' : '回った', run: () => { changeCircle(c, { visited: !c.visited }); done(); } });
   if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
-  actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
+  if (hasMap(c.hall)) actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
   actionSheet({ title: `${c.place}　${c.name}`, sub: [c.author, c.genre].filter(Boolean).join('　') }, actions);
 }
@@ -405,7 +407,7 @@ async function showCircle(id) {
   const root = page(`
     <div class="chero">${pic ? `<button class="cover" data-kind="cut" aria-label="カットを大きく見る">${picHtml(pic)}</button>` : ''}
       <div class="info"><div class="meta">${esc(dayText(c.day))}</div><div class="cplace">${esc(c.place)}</div>
-        <a class="link" href="#/comike/map?c=${c.id}">${icon.map(20)}${esc(hallName(c.hall))}</a></div></div>
+        ${hasMap(c.hall) ? `<a class="link" href="#/comike/map?c=${c.id}">${icon.map(20)}${esc(hallName(c.hall))}</a>` : `<div class="meta">${esc(hallName(c.hall))}</div>`}</div></div>
     <h2 class="cname">${esc(c.name)}</h2>
     <div class="sub">${esc([c.author, c.genre].filter(Boolean).join('　'))}${c.adult ? '　R-18' : ''}</div>
     ${c.originals?.length ? `<div class="sub">原作：${esc(c.originals.join('、'))}</div>` : ''}
