@@ -171,7 +171,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
                 foreach (var file in new DirectoryInfo(files.CutFolder).EnumerateFiles("*.png"))
                     cuts[Path.GetFileNameWithoutExtension(file.Name)] = $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
             // 名前は「サークルの番号-何枚目.jpg」
-            menus = (Directory.Exists(files.MenuFolder) ? new DirectoryInfo(files.MenuFolder).EnumerateFiles("*-*.jpg") : [])
+            menus = (Directory.Exists(files.FolderOf(ComikePictureKind.Menu)) ? new DirectoryInfo(files.FolderOf(ComikePictureKind.Menu)).EnumerateFiles("*-*.jpg") : [])
                 .Select(f => (Parts: Path.GetFileNameWithoutExtension(f.Name).Split('-'), Version: $"{f.LastWriteTimeUtc.Ticks:x}"))
                 .Where(f => f.Parts.Length == 2 && int.TryParse(f.Parts[1], out _)).OrderBy(f => int.Parse(f.Parts[1], System.Globalization.CultureInfo.InvariantCulture))
                 .ToLookup(f => f.Parts[0], f => $"{f.Parts[1]}-{f.Version}");
@@ -189,7 +189,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
     public string? CutFile(string eventId, long circleId) => Files(eventId) is var files && files.HasCut(circleId) ? files.CutPath(circleId) : null;
 
-    public string? MenuFile(string eventId, long circleId, int number) => Files(eventId).MenusOf(circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
+    public string? MenuFile(string eventId, long circleId, int number) => Files(eventId).PicturesOf(ComikePictureKind.Menu, circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>作品の絵。PC のコミケモードと同じ置き場所・同じ取り方（端末で見えているものだけ、そのページを Referer にして 1 枚）。</summary>
     public async Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct)

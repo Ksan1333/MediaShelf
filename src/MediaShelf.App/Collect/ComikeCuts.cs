@@ -30,7 +30,11 @@ public static class ComikeCuts
         {
             using var stream = new MemoryStream(image);
             var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0];
-            return frame.PixelWidth < ShortestSide || frame.PixelHeight < ShortestSide ? null : frame;
+            if (frame.PixelWidth < ShortestSide || frame.PixelHeight < ShortestSide)
+                return null;
+            var own = new CachedBitmap(frame, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); // 読んだ道具から切り離す（裏で保存できるように）
+            own.Freeze();
+            return own;
         }
         catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or ArgumentException or InvalidOperationException or OverflowException
                                    or System.Runtime.InteropServices.COMException)
@@ -42,21 +46,30 @@ public static class ComikeCuts
     /// <summary>カットを PNG で保存する（前のカットは置き換える）。</summary>
     public static void Save(ComikeFiles files, long circleId, BitmapSource image) => Write(files.CutPath(circleId), image, LongestSide, new PngBitmapEncoder());
 
-    /// <summary>お品書きを足す（値段などの細かい字が読めるように、カットより大きく残す）。</summary>
-    public static void SaveMenu(ComikeFiles files, long circleId, BitmapSource image)
+    /// <summary>絵を足して、その場所を返す。お品書き・新刊・サンプルは、値段などの細かい字が読めるように、カットより大きく残す。</summary>
+    public static string SavePicture(ComikeFiles files, ComikePictureKind kind, long circleId, BitmapSource image)
     {
-        Directory.CreateDirectory(files.MenuFolder);
-        // JPEG は透けた所が黒くなるので、白い地に重ねる
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
+        var path = files.NextPicturePath(kind, circleId);
+        if (kind == ComikePictureKind.Cut)
         {
-            var all = new Rect(0, 0, image.PixelWidth, image.PixelHeight);
-            dc.DrawRectangle(Brushes.White, null, all);
-            dc.DrawImage(image, all);
+            Save(files, circleId, image);
+            return path;
         }
-        var flat = new RenderTargetBitmap(image.PixelWidth, image.PixelHeight, 96, 96, PixelFormats.Pbgra32);
-        flat.Render(visual);
-        Write(files.NextMenuPath(circleId), flat, 3000, new JpegBitmapEncoder { QualityLevel = 92 });
+        Write(path, OnWhite(image), 3000, new JpegBitmapEncoder { QualityLevel = 92 });
+        return path;
+    }
+
+    /// <summary>白い地に重ねる（JPEG は、透けた所が黒くなるため）。</summary>
+    static BitmapSource OnWhite(BitmapSource image)
+    {
+        var (width, height, stride) = (image.PixelWidth, image.PixelHeight, image.PixelWidth * 4);
+        var pixels = new byte[stride * height];
+        new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0).CopyPixels(pixels, stride, 0);
+        for (var i = 0; i < pixels.Length; i += 4)
+            if (255 - pixels[i + 3] is var rest and > 0)
+                for (var c = 0; c < 4; c++)
+                    pixels[i + c] = (byte)Math.Min(255, pixels[i + c] + rest);
+        return BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, pixels, stride);
     }
 
     static void Write(string path, BitmapSource image, int limit, BitmapEncoder encoder)
@@ -77,7 +90,7 @@ public static class ComikeCuts
         File.Move(temp, path, overwrite: true);
     }
 
-    /// <summary>画像を、出す幅に縮めて読む（ファイルはつかんだままにしない）。読めなければ null。</summary>
+    /// <summary>画像を、出す幅に縮めて読む（0 なら元の大きさ。ファイルはつかんだままにしない）。読めなければ null。</summary>
     public static ImageSource? Load(string path, int width)
     {
         if (!File.Exists(path))
@@ -88,7 +101,7 @@ public static class ComikeCuts
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.CreateOptions = BitmapCreateOptions.IgnoreImageCache; // 保存し直したカットを出す
-            image.DecodePixelWidth = width;
+            image.DecodePixelWidth = width; // 0 なら縮めない
             image.UriSource = new Uri(path);
             image.EndInit();
             image.Freeze();

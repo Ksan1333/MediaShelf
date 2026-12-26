@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace MediaShelf.Collecting;
 
+/// <summary>サークルの絵の種類（一覧に並べる順）。</summary>
+public enum ComikePictureKind { Cut, Menu, New, Sample }
+
 /// <summary>
 /// 即売会 1 回分のデータの置き場所（…\collect\comike\C109）。コミケはコミケラボの配置図とサークルの一覧（JSON）と、保存したサークルカット。
 /// ほかの催しは event.json（名前・日付・会場・一覧のページ）と、読んだサークルの一覧（data\circles.json）。
@@ -25,17 +28,83 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
 
     public bool HasCut(long circleId) => File.Exists(CutPath(circleId));
 
-    /// <summary>お品書きの画像の置き場所（1 サークルに何枚でも。番号-1.jpg）。</summary>
-    public string MenuFolder => Path.Combine(Folder, "menus");
+    // ───────────── お品書き・新刊・サンプル（1 サークルに何枚でも。番号-1.jpg） ─────────────
 
-    /// <summary>そのサークルのお品書き（入れた順）。</summary>
-    public IReadOnlyList<string> MenusOf(long circleId) => !Directory.Exists(MenuFolder) ? []
-        : [.. Directory.EnumerateFiles(MenuFolder, $"{circleId}-*.jpg").Select(p => (Path: p, Number: MenuNumber(p))).Where(m => m.Number > 0).OrderBy(m => m.Number).Select(m => m.Path)];
+    public static string NameOf(ComikePictureKind kind) => kind switch { ComikePictureKind.Cut => "カット", ComikePictureKind.Menu => "お品書き", ComikePictureKind.New => "新刊", _ => "サンプル" };
 
-    /// <summary>次に入れるお品書きの場所。</summary>
-    public string NextMenuPath(long circleId) => Path.Combine(MenuFolder, $"{circleId}-{MenusOf(circleId).Select(MenuNumber).DefaultIfEmpty(0).Max() + 1}.jpg");
+    public string FolderOf(ComikePictureKind kind) => kind switch
+    {
+        ComikePictureKind.Cut => CutFolder, ComikePictureKind.Menu => Path.Combine(Folder, "menus"), ComikePictureKind.New => Path.Combine(Folder, "new"), _ => Path.Combine(Folder, "samples"),
+    };
 
-    static int MenuNumber(string path) => int.TryParse(Path.GetFileNameWithoutExtension(path).Split('-')[^1], out var n) ? n : 0;
+    /// <summary>そのサークルの絵（入れた順。カットは 1 枚まで）。</summary>
+    public IReadOnlyList<string> PicturesOf(ComikePictureKind kind, long circleId)
+    {
+        if (kind == ComikePictureKind.Cut)
+            return HasCut(circleId) ? [CutPath(circleId)] : [];
+        var folder = FolderOf(kind);
+        return !Directory.Exists(folder) ? []
+            : [.. Directory.EnumerateFiles(folder, $"{circleId}-*.jpg").Select(p => (Path: p, Number: NumberOf(p))).Where(m => m.Number > 0).OrderBy(m => m.Number).Select(m => m.Path)];
+    }
+
+    /// <summary>次に入れる絵の場所。</summary>
+    public string NextPicturePath(ComikePictureKind kind, long circleId) =>
+        kind == ComikePictureKind.Cut ? CutPath(circleId) : Path.Combine(FolderOf(kind), $"{circleId}-{PicturesOf(kind, circleId).Select(NumberOf).DefaultIfEmpty(0).Max() + 1}.jpg");
+
+    static int NumberOf(string path) => int.TryParse(Path.GetFileNameWithoutExtension(path).Split('-')[^1], out var n) ? n : 0;
+
+    /// <summary>この回の、サークルごと・種類ごとの枚数（サークルごとに調べると遅いので、フォルダーごとに 1 回）。</summary>
+    public Dictionary<(ComikePictureKind Kind, long CircleId), int> CountPictures()
+    {
+        var counts = new Dictionary<(ComikePictureKind, long), int>();
+        foreach (var kind in Enum.GetValues<ComikePictureKind>())
+            if (Directory.Exists(FolderOf(kind)))
+                foreach (var file in Directory.EnumerateFiles(FolderOf(kind), kind == ComikePictureKind.Cut ? "*.png" : "*-*.jpg"))
+                    if (long.TryParse(Path.GetFileNameWithoutExtension(file).Split('-')[0], out var id))
+                        counts[(kind, id)] = counts.GetValueOrDefault((kind, id)) + 1;
+        return counts;
+    }
+
+    // ───────────── 絵の元の投稿（pictures.json。「menus/番号-1.jpg」→ URL） ─────────────
+
+    string SourcesPath => Path.Combine(Folder, "pictures.json");
+
+    string KeyOf(string path) => Path.GetRelativePath(Folder, path).Replace('\\', '/');
+
+    /// <summary>絵ごとの元の投稿（読めなければ空）。</summary>
+    public Dictionary<string, string> ReadSources()
+    {
+        try { return File.Exists(SourcesPath) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SourcesPath), Json) ?? [] : []; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    public string? SourceOf(string path) => ReadSources().GetValueOrDefault(KeyOf(path));
+
+    /// <summary>その絵の元の投稿を書く（null なら消す）。</summary>
+    public void SetSource(string path, string? url)
+    {
+        var sources = ReadSources();
+        if (url is null ? !sources.Remove(KeyOf(path)) : sources.GetValueOrDefault(KeyOf(path)) == url)
+            return;
+        if (url is not null)
+            sources[KeyOf(path)] = url;
+        Directory.CreateDirectory(Folder);
+        Replace(SourcesPath, JsonSerializer.Serialize(sources, Json));
+    }
+
+    /// <summary>その投稿から入れた絵が、今もあるか（消した絵の記録は、元に戻したときのために残っている）。</summary>
+    public bool HasSource(string tweetId) => ReadSources().Any(s => TweetLink.IdOf(s.Value) == tweetId && File.Exists(Path.Combine(Folder, s.Key)));
+
+    /// <summary>絵を別の種類に移し、新しい場所を返す（カットは形が違うので、ここでは扱わない）。</summary>
+    public string MovePicture(string path, ComikePictureKind to, long circleId)
+    {
+        var (source, next) = (SourceOf(path), NextPicturePath(to, circleId));
+        Directory.CreateDirectory(FolderOf(to));
+        File.Move(path, next);
+        SetSource(path, null);
+        SetSource(next, source);
+        return next;
+    }
 
     /// <summary>作品のサムネイルの置き場所。</summary>
     public string ThumbFolder => Path.Combine(Folder, "thumbs");

@@ -100,4 +100,64 @@ public class ComikeFilesTests
         Assert.Equal(2, files.LoadMap("east123")!.Desks.Count);
         Assert.Equal(12, files.LoadCircles().Count);
     }
+
+    [Fact]
+    public void 絵は種類ごとに番号を付けて置き_投稿の_URL_は移しても付いてくる()
+    {
+        var root = Directory.CreateTempSubdirectory("comike").FullName;
+        try
+        {
+            var files = new ComikeFiles(root, "C109");
+            string Put(ComikePictureKind kind, long id, string? source = null)
+            {
+                var path = files.NextPicturePath(kind, id);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "x");
+                files.SetSource(path, source);
+                return path;
+            }
+            Assert.Empty(files.CountPictures());
+            Put(ComikePictureKind.Cut, 7);
+            var one = Put(ComikePictureKind.Menu, 7, "https://x.com/fic/status/1234567890");
+            var two = Put(ComikePictureKind.Menu, 7);
+            Put(ComikePictureKind.Menu, 70); // 番号の頭が同じ、別のサークル
+            Assert.Equal([one, two], files.PicturesOf(ComikePictureKind.Menu, 7));
+            Assert.Equal(["7-1.jpg", "7-2.jpg"], files.PicturesOf(ComikePictureKind.Menu, 7).Select(Path.GetFileName));
+
+            var moved = files.MovePicture(one, ComikePictureKind.New, 7);
+            Assert.Equal(("7-1.jpg", "new", "https://x.com/fic/status/1234567890", null), (Path.GetFileName(moved), Path.GetFileName(Path.GetDirectoryName(moved)), files.SourceOf(moved), files.SourceOf(one)));
+            Assert.Equal(new() { [(ComikePictureKind.Cut, 7)] = 1, [(ComikePictureKind.Menu, 7)] = 1, [(ComikePictureKind.New, 7)] = 1, [(ComikePictureKind.Menu, 70)] = 1 }, files.CountPictures());
+            Assert.True(files.HasSource("1234567890"));
+            File.Delete(moved);
+            Assert.False(files.HasSource("1234567890")); // 消した絵の投稿は、また入れられる
+            Assert.EndsWith("7-3.jpg", files.NextPicturePath(ComikePictureKind.Menu, 7)); // 消した番号に、あとの絵を入れない
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void 投稿の_URL_は書き方が違っても読める()
+    {
+        var found = TweetLink.Find("""
+            https://x.com/fic_a/status/1000000001?s=20 と https://twitter.com/fic_b/status/1000000002/photo/2
+            mobile.twitter.com/fic_c/statuses/1000000003、https://x.com/i/web/status/1000000004 https://fxtwitter.com/fic_d/status/1000000005
+            https://x.com/fic_a/status/1000000001/photo/1 https://x.com/fic_a https://notx.com/fic_e/status/1000000009 https://example.com/status/1000000010
+            """);
+        Assert.Equal([("fic_a", "1000000001"), ("fic_b", "1000000002"), ("fic_c", "1000000003"), (null, "1000000004"), ("fic_d", "1000000005")], found.Select(t => (t.User, t.Id)));
+        Assert.Equal(["https://x.com/fic_a/status/1000000001", "https://x.com/i/status/1000000004"], new[] { found[0].Url, found[3].Url });
+        Assert.Empty(TweetLink.Find(null));
+    }
+
+    [Theory]
+    [InlineData("C109 お品書きです！", "Menu,Menu")]
+    [InlineData("【おしながき】新刊1、既刊2", "Menu,New")]
+    [InlineData("新刊のサンプルです（1/2）", "New,Sample,Sample")]
+    [InlineData("お品書きと新刊サンプル", "Menu,New,Sample,Sample")]
+    [InlineData("本文サンプル", "Sample,Sample")]
+    [InlineData("よろしくお願いします", "Menu")]
+    public void 投稿の文から絵の種類の見当を付ける(string text, string expected)
+    {
+        var kinds = expected.Split(',').Select(k => Enum.Parse<ComikePictureKind>(k)).ToList();
+        Assert.Equal(kinds, TweetLink.GuessKinds(text, kinds.Count));
+    }
 }

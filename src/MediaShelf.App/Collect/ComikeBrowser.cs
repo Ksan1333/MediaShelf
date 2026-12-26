@@ -16,6 +16,13 @@ namespace MediaShelf.App.Collect;
 /// <param name="Text">そのカットの枠の文字（場所・サークル名）。</param>
 public sealed record ComikePageCut(long? CircleId, string Text, BitmapSource Image);
 
+/// <summary>X の画面に出ている投稿。</summary>
+/// <param name="Photos">まだ受け取っていない絵（全部そろっていれば空）。</param>
+public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<ComikeTweetPhoto> Photos);
+
+/// <summary>投稿の絵 1 枚。まだ読み込み中なら <paramref name="Image"/> は null（<paramref name="Failed"/> なら、受け取れなかった）。</summary>
+public sealed record ComikeTweetPhoto(int Number, BitmapSource? Image, bool Failed);
+
 /// <summary>
 /// 即売会の「サイト」：公式の Web カタログ・コミケラボ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
 /// ログインは「集める」のサイトと同じものを使う（同じプロフィール）。
@@ -56,8 +63,8 @@ public sealed partial class ComikeBrowser : UserControl
     /// <summary>ページ・読み込みの状態・戻れるかが変わった。</summary>
     public event Action? PageChanged;
 
-    /// <summary>ページの絵を右クリックして「お品書きにする」（true）か「サークルカットにする」（false）を選んだ。</summary>
-    public event Action<BitmapSource, bool>? ImagePicked;
+    /// <summary>ページの絵を右クリックして、入れる種類を選んだ（X の投稿の絵なら、その URL も）。</summary>
+    public event Action<BitmapSource, ComikePictureKind, string?>? ImagePicked;
 
     /// <summary>右クリックに「サークルカットにする」も出す（コミケだけ）。</summary>
     public bool OffersCut { get; set; } = true;
@@ -188,17 +195,94 @@ public sealed partial class ComikeBrowser : UserControl
         if (target is not { Kind: CoreWebView2ContextMenuTargetKind.Image, HasSourceUri: true })
             return [];
         var source = target.SourceUri;
-        var asMenu = new WebMenuItem("この画像をお品書きにする", () => _ = PickAsync(source, true));
-        return OffersCut ? [asMenu, new WebMenuItem("この画像をサークルカットにする", () => _ = PickAsync(source, false))] : [asMenu];
+        var post = (TweetLink.Find(target.HasLinkUri ? target.LinkUri : null) is [var linked, ..] ? linked : TweetLink.Find(view.Source?.ToString()).FirstOrDefault())?.Url;
+        return Enum.GetValues<ComikePictureKind>().Where(k => k != ComikePictureKind.Cut).Append(ComikePictureKind.Cut).Where(k => OffersCut || k != ComikePictureKind.Cut)
+            .Select(kind => new WebMenuItem($"この画像を{(kind == ComikePictureKind.Cut ? "サークルカット" : ComikeFiles.NameOf(kind))}にする", () => _ = PickAsync(source, kind, post)));
     }
 
-    async Task PickAsync(string source, bool asMenu)
+    async Task PickAsync(string source, ComikePictureKind kind, string? post)
     {
         if (await ReadImageAsync(source) is { } image)
-            ImagePicked?.Invoke(image, asMenu);
+            ImagePicked?.Invoke(image, kind, post);
         else
             status("この画像は読めませんでした。");
     }
+
+    // ───────────── X の投稿 ─────────────
+
+    /// <summary>
+    /// 今のページに出ている投稿（まだ出ていなければ null）。絵は、押して大きく見るときと同じ大きさのものをページに読ませて、ブラウザの中から受け取る。
+    /// </summary>
+    /// <param name="have">もう受け取った絵の番号。</param>
+    public async Task<ComikeTweet?> ReadTweetAsync(string id, IReadOnlySet<int> have)
+    {
+        if (view.CoreWebView2 is not { } core || !id.All(char.IsAsciiDigit))
+            return null;
+        try
+        {
+            var found = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(FindTweet.Replace("%ID%", id, StringComparison.Ordinal)));
+            if (string.IsNullOrEmpty(found))
+                return null;
+            using var doc = JsonDocument.Parse(found);
+            var root = doc.RootElement;
+            var photos = new List<ComikeTweetPhoto>();
+            foreach (var p in root.GetProperty("photos").EnumerateArray())
+            {
+                var (number, state) = (p.GetProperty("n").GetInt32(), p.GetProperty("state").GetString());
+                if (have.Contains(number))
+                    continue;
+                var image = state switch
+                {
+                    "ready" => await ReadImageAsync(p.GetProperty("big").GetString() ?? "") ?? await ReadImageAsync(p.GetProperty("src").GetString() ?? ""),
+                    "failed" => await ReadImageAsync(p.GetProperty("src").GetString() ?? ""),
+                    _ => null,
+                };
+                photos.Add(new(number, image, image is null && state is ("ready" or "failed")));
+            }
+            return new(root.GetProperty("user").GetString() is { Length: > 0 } user ? user : null, root.GetProperty("text").GetString() ?? "", photos);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or KeyNotFoundException)
+        {
+            return null; // ページを移っている途中
+        }
+    }
+
+    /// <summary>
+    /// その番号の投稿を探す。絵は「/status/番号/photo/1」へのリンクの中の img（引用した別の投稿の絵は番号が違うので入らない）、
+    /// 投稿した人はリンクの名前、文は、日時のリンクがある article の tweetText。
+    /// </summary>
+    internal const string FindTweet = """
+        (() => {
+          const kept = window.__mediaShelfPhotos ||= new Map();
+          const path = /^\/(\w+)\/status\/%ID%(?:\/photo\/(\d+))?\/?$/;
+          let user = '', text = '', found = false;
+          const photos = new Map();
+          for (const a of document.querySelectorAll('a[href*="/status/%ID%"]')) {
+            const m = path.exec(new URL(a.getAttribute('href'), location.href).pathname);
+            if (!m) continue;
+            if (m[1] !== 'i') user ||= m[1];
+            if (!m[2]) {
+              if (!a.querySelector('time')) continue;
+              found = true;
+              text ||= a.closest('article')?.querySelector('[data-testid="tweetText"]')?.innerText || '';
+              continue;
+            }
+            found = true;
+            const n = Number(m[2]), img = a.querySelector('img');
+            if (photos.has(n) || !img || !(img.currentSrc || img.src)) { if (!photos.has(n)) photos.set(n, { n, src: '', big: '', state: 'loading' }); continue; }
+            const src = img.currentSrc || img.src, url = new URL(src, location.href);
+            if (url.searchParams.has('name')) url.searchParams.set('name', 'large');
+            if (url.searchParams.get('format') === 'webp') url.searchParams.set('format', 'jpg');
+            const big = url.href;
+            if (!kept.has(big)) { const i = new Image(); i.src = big; kept.set(big, i); }
+            const i = kept.get(big);
+            photos.set(n, { n, src, big, state: !i.complete ? 'loading' : i.naturalWidth > 0 ? 'ready' : 'failed' });
+          }
+          return found ? JSON.stringify({ user, text: text.slice(0, 2000), photos: [...photos.values()].sort((a, b) => a.n - b.n) }) : '';
+        })()
+        """;
+
+    // ───────────── カットを読む ─────────────
 
     /// <summary>
     /// 今のページに出ているサークルカット（<paramref name="onlyLargest"/> なら、いちばん大きく出ている 1 枚）。なければ空。

@@ -25,7 +25,7 @@ public sealed record ComikeGenreGroup(string Title, IReadOnlyList<ComikeGenreTil
     public Visibility TitleVisibility => Title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 
-/// <summary>「カット・配置図・サイト」と並ぶ「ジャンル」（2026-12-23 ユーザー決定「ジャンルの表から選ぶ」「原作でも選べる」）。</summary>
+/// <summary>ジャンルと原作の表（2026-12-23 ユーザー決定「ジャンルの表から選ぶ」「原作でも選べる」）。「ジャンル」のボタンの中から開く。</summary>
 public partial class ComikePage
 {
     /// <summary>札の幅の目安。原作は日ごとの数を出すので、広くする。</summary>
@@ -102,6 +102,7 @@ public partial class ComikePage
         DayTabs.SelectedIndex = picked.PerDay.Count(n => n > 0) > 1 ? 0 : Math.Clamp(picked.MainDay, 1, comike.DayCount);
         HallTabs.SelectedIndex = 0;
         CutsMode.IsChecked = true;
+        over = null;
         loading = false;
         Select(null);
         FilterChanged();

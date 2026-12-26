@@ -32,12 +32,6 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
 /// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
 public sealed record ComikeDayRow(string Text);
 
-/// <summary>カットのカードの 1 段。</summary>
-public sealed record ComikeCardRow(IReadOnlyList<ComikeEntry> Entries);
-
-/// <summary>お品書きの画像 1 枚。</summary>
-public sealed record ComikeMenuShot(string Path, ImageSource? Image);
-
 /// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv など）。</summary>
 public sealed record ComikeSite(string Kind, string Label, string Url, bool IsCurrent = false);
 
@@ -53,8 +47,8 @@ public partial class ComikePage : UserControl
 
     const string Catalog = "catalog", Labo = "labo", MenuSearch = "menu", Home = "home";
 
-    /// <summary>カードの幅の目安と、絵の縦横の比（公式のサークルカットの形）。コミケ以外は、カットがないので、文字を主にした横長の札。</summary>
-    const double CardWidth = 148, CutRatio = 1.42, LineWidth = 250;
+    /// <summary>絵の枠の縦横の比（公式のサークルカットの形）。</summary>
+    const double CutRatio = 1.42;
 
     readonly ShellViewModel shell;
     readonly Store store;
@@ -112,17 +106,23 @@ public partial class ComikePage : UserControl
 
         browser = new ComikeBrowser(status, environment);
         BrowserHost.Child = browser;
-        browser.PageChanged += UpdateSiteBar;
-        browser.ImagePicked += (image, asMenu) =>
+        browser.PageChanged += () => { UpdateSiteBar(); FollowTweet(); };
+        browser.ImagePicked += (image, kind, source) =>
         {
-            if (selected is not { } entry)
+            if ((tweets is null ? selected : tweetEntry) is not { } entry)
                 status("先にサークルを選んでください。");
-            else if (asMenu)
-                AddMenu(entry, image);
             else
-                SetCut(entry.Circle, image);
+                AddPicture(entry, kind, image, source);
         };
-        Map.MenuOf = entry => files.MenusOf(entry.Circle.Id) is [var first, ..] ? ComikeCuts.Load(first, 320) : null;
+        Map.PicturesOf = entry => new ItemsControl
+        {
+            ItemsSource = entry.Slots.Where(s => s.Kind != ComikePictureKind.Cut).ToList(), ItemTemplate = (DataTemplate)Resources["TipSlot"], Focusable = false,
+            ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(WrapPanel))),
+        };
+        TopBar.PreviewKeyDown += OnPageKeyDown; // 上の段は、画面の上の段へ移してある
+        ScopePopup.Closed += (_, _) => closedAt = Environment.TickCount64;
+        HallPopup.Closed += (_, _) => closedAt = Environment.TickCount64;
+        tweetTimer.Tick += (_, _) => _ = LookAtTweetAsync();
         PreviewKeyDown += OnPageKeyDown;
         Map.CircleClicked += entry => Select(entry);
         Map.CircleOpened += entry => { Select(entry); Map.ZoomTo(entry); };
@@ -136,7 +136,14 @@ public partial class ComikePage : UserControl
                 _ = ReloadAsync();
         };
         // 開くたびに読み直す（作者別で登録を変えたあとなど）
-        IsVisibleChanged += (_, e) => { if (e.NewValue is true) _ = ReloadAsync(); else SaveMemo(); };
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true)
+                _ = ReloadAsync();
+            else
+                SaveMemo();
+            WatchTweet();
+        };
         ShowEventParts();
         ShowDetail();
     }
@@ -177,16 +184,13 @@ public partial class ComikePage : UserControl
         EventText.Text = comike.Title;
         EventNote.Text = comike.DayCount == 1 ? string.Join("　", new[] { comike.DateText(1), comike.Venue }.Where(t => !string.IsNullOrEmpty(t))) : "";
         EventNote.Visibility = EventNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CutsMode.Content = comike.IsComike ? "カット" : "一覧";
-        MapMode.Content = comike.IsComike ? "配置図" : "地図";
         MapNote.Visibility = OfficialMap.Visibility = comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
         browser.OffersCut = comike.IsComike;
         PlacePane.Margin = new Thickness(comike.IsComike ? 14 : 0, 0, 0, 0);
         SaveCutButton.Visibility = SaveNextButton.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         CutFrame.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         NoWorks.Text = comike.IsComike ? "コミケラボの一覧に作品がありません。上のボタンから各サイトを開けます。" : "";
-        Cards.Resources[new DataTemplateKey(typeof(ComikeCardRow))] = Resources[comike.IsComike ? "CutRow" : "LineRow"];
-        OnCenterSizeChanged(this, null);
+        FitRows();
     }
 
     /// <summary>回の名前を押した: ほかの催しへ切り替える・催しを足す。</summary>
@@ -311,43 +315,115 @@ public partial class ComikePage : UserControl
         }
     }
 
-    // ───────────── カードの大きさ ─────────────
+    // ───────────── 行の大きさ ─────────────
 
-    public static readonly DependencyProperty CardColumnsProperty = DependencyProperty.Register(nameof(CardColumns), typeof(int), typeof(ComikePage), new PropertyMetadata(4));
+    public static readonly DependencyProperty PictureHeightProperty = DependencyProperty.Register(nameof(PictureHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(132d));
 
-    /// <summary>カードの列の数（幅に合わせる。広い窓では列が増える）。</summary>
-    public int CardColumns { get => (int)GetValue(CardColumnsProperty); private set => SetValue(CardColumnsProperty, value); }
+    public static readonly DependencyProperty PictureWidthProperty = DependencyProperty.Register(nameof(PictureWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(93d));
 
-    public static readonly DependencyProperty CardImageHeightProperty = DependencyProperty.Register(nameof(CardImageHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(CardWidth * CutRatio));
+    public static readonly DependencyProperty NameWidthProperty = DependencyProperty.Register(nameof(NameWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(200d));
 
-    public double CardImageHeight { get => (double)GetValue(CardImageHeightProperty); private set => SetValue(CardImageHeightProperty, value); }
+    /// <summary>一覧の絵の枠の大きさ（幅に合わせる。広い窓では大きくする）。</summary>
+    public double PictureHeight { get => (double)GetValue(PictureHeightProperty); private set => SetValue(PictureHeightProperty, value); }
+
+    public double PictureWidth { get => (double)GetValue(PictureWidthProperty); private set => SetValue(PictureWidthProperty, value); }
+
+    /// <summary>一覧の、場所と名前の幅。</summary>
+    public double NameWidth { get => (double)GetValue(NameWidthProperty); private set => SetValue(NameWidthProperty, value); }
+
+    public static readonly DependencyProperty IsStackedProperty = DependencyProperty.Register(nameof(IsStacked), typeof(bool), typeof(ComikePage), new PropertyMetadata(false));
+
+    /// <summary>一覧の絵を、名前の下に並べる（狭い窓で、詳しい欄も開いているとき）。</summary>
+    public bool IsStacked { get => (bool)GetValue(IsStackedProperty); private set => SetValue(IsStackedProperty, value); }
 
     public static readonly DependencyProperty RevealOnHoverProperty = DependencyProperty.Register(nameof(RevealOnHover), typeof(bool), typeof(ComikePage), new PropertyMetadata(false));
 
     public bool RevealOnHover { get => (bool)GetValue(RevealOnHoverProperty); private set => SetValue(RevealOnHoverProperty, value); }
 
-    void OnCenterSizeChanged(object sender, SizeChangedEventArgs? e)
+    void OnCenterSizeChanged(object sender, SizeChangedEventArgs e) => FitRows();
+
+    void FitRows()
     {
-        var width = Math.Max(0, Center.ActualWidth - SystemParameters.VerticalScrollBarWidth);
-        var columns = Math.Max(1, (int)((width + 10) / ((comike.IsComike ? CardWidth : LineWidth) + 10)));
-        CardImageHeight = Math.Round((width / columns - 14) * CutRatio); // カードの右の余白 10 と枠 4
-        if (columns == CardColumns)
+        var width = Center.ActualWidth - SystemParameters.VerticalScrollBarWidth - 48; // 行の余白と枠
+        if (width <= 0)
             return;
-        CardColumns = columns;
-        ShowCards();
+        NameWidth = width < 640 ? 132 : width < 900 ? 170 : 210;
+        IsStacked = width < 520;
+        var each = (IsStacked ? width : width - NameWidth) / (comike.IsComike ? 4 : 3) - 10;
+        PictureHeight = Math.Round(Math.Clamp(each * CutRatio, 84, width < 900 ? 132 : width < 1400 ? 146 : 196));
+        PictureWidth = Math.Round(PictureHeight / CutRatio);
     }
 
-    /// <summary>狭い窓では詳しい欄を細くする。</summary>
+    /// <summary>日のタブが横に入らない幅では、下の段に出す。</summary>
+    void OnTopBarSizeChanged(object sender, SizeChangedEventArgs e) => Fold(DaysBeside, DaysBelow, e.NewSize.Width < 1000);
+
+    /// <summary>ページの切り替え（公式カタログ・pixiv・X など）も同じ。</summary>
+    void OnSiteBarSizeChanged(object sender, SizeChangedEventArgs e) => Fold(SitesBeside, SitesBelow, e.NewSize.Width < 860);
+
+    /// <summary>同じ部品を、横（beside）か下の段（below）に置く。</summary>
+    static void Fold(Decorator beside, Decorator below, bool narrow)
+    {
+        var (from, to) = narrow ? (beside, below) : (below, beside);
+        if (from.Child is not { } part)
+            return;
+        from.Child = null;
+        to.Child = part;
+        below.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
+    }
+
+    /// <summary>狭い窓では右の欄を細くする。</summary>
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
         base.OnRenderSizeChanged(info);
         if (!info.WidthChanged)
             return;
-        var narrow = ActualWidth < 900;
-        DetailColumn.Width = new GridLength(narrow ? 296 : ActualWidth < 1500 ? 340 : 400);
-        CutFrame.Width = narrow ? 112 : 132;
+        ShowPane();
+        CutFrame.Width = ActualWidth < 900 ? 112 : 132;
         CutFrame.Height = Math.Round(CutFrame.Width * CutRatio);
     }
+
+    /// <summary>押した行の詳しい欄を出している（一覧では、行を押すまで絵を広く見せる。地図では、ホールの一覧に戻る）。</summary>
+    bool detailOpen;
+
+    /// <summary>右の欄に出すもの：選んだサークル・地図のホールの一覧・ツイートの絵の分け先。何も出さないときは、真ん中を広く使う。</summary>
+    void ShowPane()
+    {
+        var mode = Mode;
+        var ready = FilterPanel.Visibility == Visibility.Visible;
+        var tweet = mode == View.Site && tweets is not null;
+        var detail = !tweet && selected is not null && (mode == View.Site || detailOpen && ready && mode != View.Genres);
+        var list = !detail && mode == View.Map && MapPane.Visibility == Visibility.Visible;
+        TweetPane.Visibility = tweet ? Visibility.Visible : Visibility.Collapsed;
+        DetailPane.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
+        MapListPane.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+        DetailClose.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible;
+        DetailColumn.Width = new GridLength(tweet ? ActualWidth < 900 ? 330 : 440 : !detail && !list ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
+    }
+
+    void OnDetailClose(object sender, RoutedEventArgs e)
+    {
+        detailOpen = false;
+        ShowPane();
+        ShowMapList();
+    }
+
+    void OpenDetail(ComikeEntry entry)
+    {
+        detailOpen = true;
+        Select(entry);
+        ShowPane();
+    }
+
+    // ───────────── 開く札（範囲・ホール） ─────────────
+
+    long closedAt;
+
+    /// <summary>ボタンを押して閉じたときに、すぐまた開かないようにする。</summary>
+    void Open(Popup popup) => popup.IsOpen = Environment.TickCount64 - closedAt > 250;
+
+    void OnScope(object sender, RoutedEventArgs e) => Open(ScopePopup);
+
+    void OnHallPick(object sender, RoutedEventArgs e) => Open(HallPopup);
 
     // ───────────── 読み込み ─────────────
 
@@ -362,14 +438,14 @@ public partial class ComikePage : UserControl
         var (current, have, haveAt) = (files, circles, circlesAt);
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
-        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending) data;
+        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending, Dictionary<(ComikePictureKind, long), int> Counts) data;
         try
         {
             data = await Run(() =>
             {
                 var at = current.FetchedAt;
                 var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), at is not null && (have.Count == 0 || at != haveAt) ? current.LoadCircles() : have);
-                return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)));
+                return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)), current.CountPictures());
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException)
@@ -386,6 +462,7 @@ public partial class ComikePage : UserControl
         if (wanted is not null)
             (ShowKnown.IsChecked, SearchBox.Text) = (true, "");
         circlesAt = data.At;
+        pictureCounts = data.Counts;
         Apply(data.Favorites, data.Creators, data.Circles, data.Attending);
         Loading.IsActive = false;
         if (wanted is { Circle: { } circle } && circles.FirstOrDefault(c => c.Id == circle) is { } found)
@@ -403,7 +480,7 @@ public partial class ComikePage : UserControl
             ShowOnMap(entry);
             return;
         }
-        CutsMode.IsChecked = true;
+        GoTo(View.Cuts);
         Select(entry);
     }
 
@@ -462,7 +539,7 @@ public partial class ComikePage : UserControl
     ComikeEntry EntryOf(ComikeCircle circle)
     {
         if (!entries.TryGetValue(circle.Id, out var entry))
-            entries[circle.Id] = entry = new ComikeEntry(circle, LoadImage);
+            entries[circle.Id] = entry = new ComikeEntry(circle, LoadSlot);
         return entry;
     }
 
@@ -480,7 +557,10 @@ public partial class ComikePage : UserControl
 
     enum View { Cuts, Map, Site, Genres }
 
-    View Mode => MapMode.IsChecked == true ? View.Map : SiteMode.IsChecked == true ? View.Site : GenreMode.IsChecked == true ? View.Genres : View.Cuts;
+    /// <summary>一覧・地図の上に開いているもの（サイトかジャンルの表。閉じると、下のものに戻る）。</summary>
+    View? over;
+
+    View Mode => over ?? (MapMode.IsChecked == true ? View.Map : View.Cuts);
 
     /// <summary>選んでいる日（0 は、すべての日）。</summary>
     int Day => (DayTabs.SelectedItem as ComikeTab)?.Day ?? 1;
@@ -494,6 +574,8 @@ public partial class ComikePage : UserControl
 
     bool PassesMark(ComikeEntry entry)
     {
+        if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu))
+            return false;
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
         if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
             return false;
@@ -505,11 +587,12 @@ public partial class ComikePage : UserControl
     {
         var words = ComikeEntry.WordsOf(SearchBox.Text);
         var matched = Source.Where(e => PassesMark(e) && e.Matches(words)).ToList();
+        ScopeText.Text = ShowEverything.IsChecked == true ? "すべて" : ShowKnown.IsChecked == true ? "作者別の人" : "お気に入り";
         ShowFavorites.Content = $"お気に入り {favorites.Count:N0}";
         ShowKnown.Content = $"作者別の人 {known.Count:N0}";
         ShowEverything.Content = circles.Count > 0 ? $"すべて {circles.Count:N0}" : "すべて";
         ShowEverything.IsEnabled = circles.Count > 0;
-        GenreButton.Visibility = GenreMode.Visibility = HasGenres ? Visibility.Visible : Visibility.Collapsed;
+        GenreButton.Visibility = HasGenres ? Visibility.Visible : Visibility.Collapsed;
         GenreText.Text = genre ?? original ?? "ジャンル";
         GenreButton.Tag = genre is not null || original is not null; // 絞り込んでいるときは、青い枠
         foreach (var tab in days)
@@ -518,10 +601,12 @@ public partial class ComikePage : UserControl
         foreach (var tab in halls)
             tab.Count = tab.Key.Length == 0 ? today.Count : today.Count(e => e.Circle.Hall == tab.Key);
 
+        HallText.Text = Hall.Length == 0 ? "ホール" : halls.First(h => h.Key == Hall).Text;
+        HallPick.Tag = Hall.Length > 0;
         shown = Hall.Length == 0 ? today : [.. today.Where(e => e.Circle.Hall == Hall)];
+        ShowTotals();
         ShowCards();
         ShowEmpty();
-        ShowRegisterBar();
         ShowCount();
         if (Mode == View.Map)
             ShowMap();
@@ -529,14 +614,14 @@ public partial class ComikePage : UserControl
     }
 
     void ShowCards() => Cards.ItemsSource = Mode != View.Cuts ? null
-        : Day != 0 || comike.DayCount == 1 ? Rows(shown).ToList<object>()
-        : shown.GroupBy(e => e.Circle.Day).SelectMany(day => Rows(day).Prepend<object>(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
+        : Day != 0 || comike.DayCount == 1 ? shown
+        : shown.GroupBy(e => e.Circle.Day).SelectMany(day => day.Prepend<object>(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
 
-    IEnumerable<ComikeCardRow> Rows(IEnumerable<ComikeEntry> list) => list.Chunk(CardColumns).Select(row => new ComikeCardRow(row));
+    void ShowTotals() => ShownText.Text = $"{shown.Count:N0} サークル　うち、お品書きあり {shown.Count(e => Has(e, ComikePictureKind.Menu)):N0}";
 
     /// <summary>左下の数（お気に入りと、カットを保存した数）。</summary>
     void ShowCount() => shell.ComikeCountText = favorites.Count == 0 ? comike.Title
-        : !comike.IsComike ? $"{comike.Title}　お気に入り {favorites.Count:N0}" : $"{comike.Id}　お気に入り {favorites.Count:N0}・カット {favorites.Count(f => files.HasCut(f.Circle.Id)):N0}";
+        : !comike.IsComike ? $"{comike.Title}　お気に入り {favorites.Count:N0}" : $"{comike.Id}　お気に入り {favorites.Count:N0}・カット {favorites.Count(f => Has(f, ComikePictureKind.Cut)):N0}";
 
     void ShowEmpty()
     {
@@ -552,18 +637,19 @@ public partial class ComikePage : UserControl
         GenrePane.Visibility = mode == View.Genres ? Visibility.Visible : Visibility.Collapsed;
         // ジャンルの表は、この回の全部を数える。日・ホールと絞り込みは効かないので、淡色にして残す
         FilterPanel.IsEnabled = mode != View.Genres;
-        GenreButton.Opacity = DayTabs.Opacity = HallTabs.Opacity = mode == View.Genres ? 0.45 : 1; // 絞り込みの札は、使えないときの形を自分で持っている
-        foreach (var tabs in new[] { DayTabs, HallTabs }) // ListBox は、使えなくすると地が白くなる
-        {
-            tabs.IsHitTestVisible = mode != View.Genres;
-            KeyboardNavigation.SetTabNavigation(tabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
-        }
+        ScopeButton.Opacity = HallPick.Opacity = GenreButton.Opacity = DayTabs.Opacity = mode == View.Genres ? 0.45 : 1;
+        DayTabs.IsHitTestVisible = mode != View.Genres; // ListBox は、使えなくすると地が白くなる
+        KeyboardNavigation.SetTabNavigation(DayTabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
         SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
         SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
-        FilterPanel.Visibility = ModeButtons.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
-        DetailPane.Visibility = mode == View.Genres ? Visibility.Collapsed : ModeButtons.Visibility; // 表は、右の欄まで広く使う
-        DayTabs.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
-        HallTabs.Visibility = comike.Halls.Count > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
+        SiteCloseText.Text = MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
+        FilterPanel.Visibility = ModeButtons.Visibility = TweetButton.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
+        TabsRow.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 開いたページを広く見せる
+        ShownText.Visibility = mode is View.Cuts or View.Map && !nothing ? Visibility.Visible : Visibility.Collapsed;
+        DayTabs.Visibility = DaysBelow.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
+        HallPick.Visibility = comike.Halls.Count > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
+        ShowPane();
+        ShowRegisterBar();
         EmptyImport.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         EmptyFetch.Visibility = comike.IsComike && !nothing && needsMap ? Visibility.Visible : Visibility.Collapsed;
         EmptyLabo.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
@@ -586,7 +672,12 @@ public partial class ComikePage : UserControl
         searchTimer.Start();
     }
 
-    void OnScopeChanged(object sender, RoutedEventArgs e) => FilterChanged();
+    void OnScopeChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized)
+            ScopePopup.IsOpen = false;
+        FilterChanged();
+    }
 
     void OnMarkFilter(object sender, RoutedEventArgs e) => FilterChanged();
 
@@ -597,7 +688,12 @@ public partial class ComikePage : UserControl
         FilterChanged();
     }
 
-    void OnHallChanged(object sender, SelectionChangedEventArgs e) => FilterChanged();
+    void OnHallChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsInitialized)
+            HallPopup.IsOpen = false;
+        FilterChanged();
+    }
 
     void FilterChanged()
     {
@@ -611,11 +707,22 @@ public partial class ComikePage : UserControl
             Select(Mode == View.Cuts ? shown.FirstOrDefault() : null);
     }
 
-    void OnModeChanged(object sender, RoutedEventArgs e)
+    void OnModeClick(object sender, RoutedEventArgs e) => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
+
+    /// <summary>サイト・ジャンルの表を閉じて、下の一覧か地図に戻る。</summary>
+    void OnCloseOver(object sender, RoutedEventArgs e) => CloseOver();
+
+    void CloseOver() => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
+
+    /// <summary>真ん中に出すものを替える。</summary>
+    void GoTo(View mode)
     {
-        if (loading || !IsInitialized)
-            return;
-        if (Mode != View.Map && backToAllDays)
+        over = mode is View.Site or View.Genres ? mode : null;
+        if (over is null)
+            (mode == View.Map ? MapMode : CutsMode).IsChecked = true;
+        if (mode != View.Site)
+            EndTweets();
+        if (MapMode.IsChecked != true && backToAllDays)
         {
             PickDay(0);
             backToAllDays = false;
@@ -623,7 +730,6 @@ public partial class ComikePage : UserControl
         }
         ShowCards();
         ShowEmpty();
-        ShowRegisterBar();
         switch (Mode)
         {
             case View.Genres:
@@ -679,6 +785,41 @@ public partial class ComikePage : UserControl
             if (circle.Day == Day && circle.Hall == hall)
                 byPlace.TryAdd(circle.Place, EntryOf(circle));
         Map.Show(map, Day, byPlace, selected);
+        ShowMapList();
+    }
+
+    /// <summary>地図の右に、そのホールのサークルを場所の順に並べる。</summary>
+    void ShowMapList()
+    {
+        if (MapListPane.Visibility != Visibility.Visible)
+        {
+            MapList.ItemsSource = null;
+            return;
+        }
+        foreach (var entry in shown)
+            entry.ShowFace(Has(entry, ComikePictureKind.Menu) ? ComikePictureKind.Menu : Has(entry, ComikePictureKind.New) ? ComikePictureKind.New : Has(entry, ComikePictureKind.Cut) ? ComikePictureKind.Cut
+                : entry.Circle.Works.Any(w => Comike.IsShop(w.Site)) ? ComikePictureKind.New : ComikePictureKind.Sample);
+        if (!ReferenceEquals(MapList.ItemsSource, shown))
+            MapList.ItemsSource = shown;
+        MapListText.Text = shown.Count > 0 ? "場所の順。押すと、地図で場所を見せます" : "この絞り込みに合うサークルは、このホールにはありません。";
+        if (selected is not null && shown.Contains(selected))
+            MapList.ScrollIntoView(selected);
+    }
+
+    void OnMapRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
+            return;
+        e.Handled = true;
+        Select(entry);
+        if (e.ClickCount == 2)
+            Map.ZoomTo(entry);
+    }
+
+    void OnMapDetail(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ComikeEntry entry)
+            OpenDetail(entry);
     }
 
     /// <summary>日のタブだけを替える（一覧は描き直さない）。</summary>
@@ -720,6 +861,8 @@ public partial class ComikePage : UserControl
         loading = true;
         DayTabs.SelectedItem = days.First(d => d.Day == entry.Circle.Day);
         HallTabs.SelectedItem = halls.First(h => h.Key == entry.Circle.Hall);
+        over = null;
+        EndTweets();
         MapMode.IsChecked = true;
         loading = false;
         ShowCircles();
@@ -750,8 +893,10 @@ public partial class ComikePage : UserControl
         {
             case View.Map:
                 Map.Select(entry);
+                if (entry is not null && MapListPane.Visibility == Visibility.Visible && shown.Contains(entry))
+                    MapList.ScrollIntoView(entry);
                 break;
-            case View.Site:
+            case View.Site when tweets is null:
                 OpenSite(entry);
                 break;
             case View.Cuts when entry is not null:
@@ -762,8 +907,8 @@ public partial class ComikePage : UserControl
 
     void ScrollToCard(ComikeEntry entry)
     {
-        if (Cards.Items.OfType<ComikeCardRow>().FirstOrDefault(r => r.Entries.Contains(entry)) is { } row)
-            Cards.ScrollIntoView(row);
+        if (shown.Contains(entry))
+            Cards.ScrollIntoView(entry);
     }
 
     void OnCardClick(object sender, MouseButtonEventArgs e)
@@ -771,7 +916,7 @@ public partial class ComikePage : UserControl
         if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
             return;
         Cards.Focus();
-        Select(entry);
+        OpenDetail(entry);
         if (e.ClickCount == 2)
             ShowOnMap(entry);
         e.Handled = true;
@@ -786,10 +931,10 @@ public partial class ComikePage : UserControl
         OpenMenu(entry, (FrameworkElement)sender);
     }
 
-    /// <summary>カードの一覧のキー：矢印で選ぶサークルを動かし、Enter で配置図の場所を見る。</summary>
+    /// <summary>一覧のキー：↑ ↓ で選ぶサークルを動かし、Enter で地図の場所を見る。</summary>
     void OnCardsKeyDown(object sender, KeyEventArgs e)
     {
-        var step = e.Key switch { Key.Left => -1, Key.Right => 1, Key.Up => Beside(-1), Key.Down => Beside(+1), Key.Home => -shown.Count, Key.End => shown.Count, _ => 0 };
+        var step = e.Key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -4, Key.PageDown => 4, Key.Home => -shown.Count, Key.End => shown.Count, _ => 0 };
         if (e.Key == Key.Enter && selected is not null)
         {
             ShowOnMap(selected);
@@ -803,17 +948,6 @@ public partial class ComikePage : UserControl
         }
     }
 
-    /// <summary>選んだカードの、すぐ上・すぐ下までの数（日の変わり目の段は短いので、段ごとに数える）。</summary>
-    int Beside(int by)
-    {
-        var rows = Cards.Items.OfType<ComikeCardRow>().ToList();
-        var at = selected is null ? -1 : rows.FindIndex(r => r.Entries.Contains(selected));
-        if (at < 0 || at + by < 0 || at + by >= rows.Count)
-            return at < 0 ? by : 0;
-        var column = rows[at].Entries.ToList().IndexOf(selected!);
-        return shown.IndexOf(rows[at + by].Entries[Math.Min(column, rows[at + by].Entries.Count - 1)]) - shown.IndexOf(selected!);
-    }
-
     /// <summary>右クリックのメニュー（カード・一覧・配置図で同じ）。</summary>
     void OpenMenu(ComikeEntry entry, FrameworkElement target)
     {
@@ -824,13 +958,11 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("お気に入りから外す", () => SetPriority(entry, null)));
         menu.Items.Add(new Separator());
         if (files.HasData)
-            menu.Items.Add(Item("配置図で場所を見る", () => ShowOnMap(entry)));
+            menu.Items.Add(Item("地図で場所を見る", () => ShowOnMap(entry)));
         foreach (var site in SitesOf(entry))
             menu.Items.Add(Item($"{site.Label} を開く", () => OpenPage(site)));
         menu.Items.Add(new Separator());
-        if (comike.IsComike)
-            AddCutItems(menu, entry);
-        AddMenuItems(menu, entry);
+        AddPictureItems(menu, entry);
         menu.Items.Add(new Separator());
         menu.Items.Add(entry.Creator is { } creator ? Item($"作者別で「{creator.Name}」を開く", () => openArtist(creator.Name))
             : Item("作者別に登録", () => Register([entry])));
@@ -870,8 +1002,9 @@ public partial class ComikePage : UserControl
         Works.ItemsSource = circle.Works.Select(w => new ComikeWorkTile(w, blur, LoadTile)).ToList();
         WorksHeader.Visibility = Works.Visibility = circle.Works.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NoWorks.Visibility = circle.Works.Count > 0 || !comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
+        MenuPane.Visibility = circle.Menus.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Menus.ItemsSource = circle.Menus.Select((url, i) => new ComikeSite("x", circle.Menus.Count > 1 ? $"X の投稿 {i + 1}" : "X の投稿を開く", url)).ToList();
-        ShowMenus(entry);
+        ShowShots(entry);
         MemoBox.Text = entry.Memo ?? "";
         DetailScroll.ScrollToTop();
     }
@@ -955,308 +1088,6 @@ public partial class ComikePage : UserControl
             Register([entry]);
     }
 
-    // ───────────── 絵 ─────────────
-
-    /// <summary>R-18 の作品の絵のぼかし（設定の「ぼかし」に従う）。</summary>
-    double WorkBlur => shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0;
-
-    void OnBlurChanged()
-    {
-        RevealOnHover = shell.RevealOnHover;
-        foreach (var entry in entries.Values.Where(e => e.HasImage && !e.IsCut))
-            entry.SetImage(entry.Image, false, entry.Circle.Works.FirstOrDefault()?.Adult == true ? WorkBlur : 0);
-        ShowDetail();
-    }
-
-    /// <summary>カードの絵：保存したカット、なければ最初の作品のサムネイル。</summary>
-    async void LoadImage(ComikeEntry entry)
-    {
-        RevealOnHover = shell.RevealOnHover;
-        var circle = entry.Circle;
-        var path = files.CutPath(circle.Id);
-        var width = (int)Math.Ceiling(220 * VisualTreeHelper.GetDpi(this).DpiScaleX);
-        if (await Run(() => ComikeCuts.Load(path, width)) is { } cut)
-        {
-            entry.SetImage(cut, true, 0);
-            Keep(entry);
-            return;
-        }
-        if (files.MenusOf(circle.Id) is [var menu, ..] && await Run(() => ComikeCuts.Load(menu, width)) is { } shot)
-        {
-            entry.SetImage(shot, true, 0);
-            Keep(entry);
-            return;
-        }
-        if (circle.Works.FirstOrDefault() is not { } work)
-            return;
-        var (image, dropped) = await thumbnails.GetAsync(work);
-        if (dropped)
-            entry.AskAgain();
-        else if (!entry.IsCut) // 待っている間にカットを保存していなければ
-        {
-            entry.SetImage(image, false, work.Adult ? WorkBlur : 0);
-            if (image is not null)
-                Keep(entry);
-        }
-    }
-
-    /// <summary>絵を持っておくカードの数。「すべて」（1 日 1 万サークル）を送っても、絵がたまり続けないようにする。</summary>
-    internal const int MostPictures = 300;
-
-    readonly LinkedList<ComikeEntry> pictured = [];
-
-    /// <summary>いちばん前に読んだ絵を手放す（また画面に出たら読み直す。今見えているものなら、すぐ読み直す）。</summary>
-    void Keep(ComikeEntry entry)
-    {
-        pictured.AddLast(entry);
-        while (pictured.Count > MostPictures)
-        {
-            var oldest = pictured.First!.Value;
-            pictured.RemoveFirst();
-            if (!pictured.Contains(oldest)) // 保存し直して、あとでもう一度読んだもの
-                oldest.ForgetImage();
-        }
-    }
-
-    async void LoadTile(ComikeWorkTile tile) => tile.Image = (await thumbnails.GetAsync(tile.Work)).Image;
-
-    // ───────────── サークルカット ─────────────
-
-    void ShowCut(ComikeEntry entry)
-    {
-        var image = ComikeCuts.Load(files.CutPath(entry.Circle.Id), 400);
-        CutImage.Source = image;
-        NoCut.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>カットを保存して、カードと詳しい欄に出す。</summary>
-    internal void SetCut(ComikeCircle circle, BitmapSource image, bool quiet = false)
-    {
-        try
-        {
-            ComikeCuts.Save(files, circle.Id, image);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            status("サークルカットを保存できませんでした：" + ex.Message);
-            return;
-        }
-        if (entries.TryGetValue(circle.Id, out var entry))
-        {
-            entry.ForgetImage();
-            if (ReferenceEquals(entry, selected))
-                ShowCut(entry);
-        }
-        ShowCount();
-        if (!quiet)
-            status($"「{circle.Name}」のサークルカットを保存しました。");
-    }
-
-    void OnCutClick(object sender, MouseButtonEventArgs e) => OpenCutMenu();
-
-    void OnCutRightClick(object sender, MouseButtonEventArgs e) => OpenCutMenu();
-
-    void OpenCutMenu()
-    {
-        if (selected is not { } entry)
-            return;
-        var menu = new ContextMenu { PlacementTarget = CutFrame, Placement = PlacementMode.MousePoint, Style = (Style)FindResource("DarkContextMenu") };
-        AddCutItems(menu, entry);
-        menu.IsOpen = true;
-    }
-
-    void AddCutItems(ContextMenu menu, ComikeEntry entry)
-    {
-        var has = files.HasCut(entry.Circle.Id);
-        if (comike.IsComike)
-            menu.Items.Add(Item("公式カタログを開いてカットを保存", () => OpenPage(SitesOf(entry)[0])));
-        menu.Items.Add(Item("カットに使う画像を選ぶ…", () => PickCut(entry)));
-        menu.Items.Add(Item("コピーした画像をカットにする", () =>
-        {
-            if (ComikeCuts.FromClipboard() is { } image)
-                SetCut(entry.Circle, image);
-            else
-                status("クリップボードに画像がありません。");
-        }));
-        if (has)
-            menu.Items.Add(Item("保存したカットを消す", () =>
-            {
-                try { File.Delete(files.CutPath(entry.Circle.Id)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { status("カットを消せませんでした：" + ex.Message); return; }
-                entry.ForgetImage();
-                if (ReferenceEquals(entry, selected))
-                    ShowCut(entry);
-                ShowCount();
-            }));
-    }
-
-    void PickCut(ComikeEntry entry)
-    {
-        var dialog = new OpenFileDialog { Title = $"「{entry.Name}」のサークルカットに使う画像", Filter = "画像|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|すべてのファイル|*.*" };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true)
-            return;
-        if (ComikeCuts.FromFile(dialog.FileName) is { } image)
-            SetCut(entry.Circle, image);
-        else
-            status("この画像は読めませんでした。");
-    }
-
-    // ───────────── お品書き（2026-12-23） ─────────────
-
-    /// <summary>選んだサークルのお品書き。X の投稿は自動では読まず、X の画面で選んだ絵か、手元の画像を入れる。</summary>
-    void ShowMenus(ComikeEntry entry)
-    {
-        MenuShots.ItemsSource = files.MenusOf(entry.Circle.Id).Select(p => new ComikeMenuShot(p, ComikeCuts.Load(p, 340))).ToList();
-        FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
-        MenuHint.Visibility = MenuShots.Items.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = entry.Circle.X is not null ? "「X で探す」で投稿を開き、画像の右クリックで「お品書きにする」を選ぶと、ここと地図に出ます。画像を落とす・Ctrl+V でも入ります。"
-            : "画像を選ぶか、ここへ落とすか、Ctrl+V で入れると、ここと地図に出ます。";
-    }
-
-    /// <summary>お品書きを足す。</summary>
-    internal void AddMenu(ComikeEntry entry, BitmapSource image)
-    {
-        try
-        {
-            ComikeCuts.SaveMenu(files, entry.Circle.Id, image);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            status("お品書きを保存できませんでした：" + ex.Message);
-            return;
-        }
-        MenusChanged(entry);
-        status($"「{entry.Name}」のお品書きに入れました。");
-    }
-
-    void MenusChanged(ComikeEntry entry)
-    {
-        entry.ForgetImage();
-        if (ReferenceEquals(entry, selected))
-            ShowMenus(entry);
-        Map.ForgetTip();
-    }
-
-    void AddMenuItems(ContextMenu menu, ComikeEntry entry)
-    {
-        menu.Items.Add(Item("お品書きに使う画像を選ぶ…", () => PickMenus(entry)));
-        menu.Items.Add(Item("コピーした画像をお品書きにする", () => PasteMenu(entry)));
-    }
-
-    void PickMenus(ComikeEntry entry)
-    {
-        var dialog = new OpenFileDialog { Title = $"「{entry.Name}」のお品書きの画像（複数選べます）", Filter = "画像|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|すべてのファイル|*.*", Multiselect = true };
-        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-            AddMenuFiles(entry, dialog.FileNames);
-    }
-
-    void AddMenuFiles(ComikeEntry entry, IReadOnlyList<string> paths)
-    {
-        var images = paths.Select(ComikeCuts.FromFile).OfType<BitmapSource>().ToList();
-        foreach (var image in images)
-            AddMenu(entry, image);
-        if (images.Count < paths.Count)
-            status(images.Count == 0 ? "この画像は読めませんでした。" : $"{paths.Count:N0} 枚のうち {images.Count:N0} 枚を入れました。残りは画像として読めませんでした。");
-    }
-
-    void PasteMenu(ComikeEntry entry)
-    {
-        if (ComikeCuts.FromClipboard() is { } image)
-            AddMenu(entry, image);
-        else
-            status("クリップボードに画像がありません。");
-    }
-
-    void OnFindMenu(object sender, RoutedEventArgs e)
-    {
-        if (selected is { Circle: var circle } && Comike.MenuSearchUrl(comike.Id, circle) is { Length: > 0 } url)
-            OpenPage(new(MenuSearch, "", url));
-    }
-
-    void OnPickMenu(object sender, RoutedEventArgs e)
-    {
-        if (selected is { } entry)
-            PickMenus(entry);
-    }
-
-    void OnMenuShot(object sender, MouseButtonEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is not ComikeMenuShot shot)
-            return;
-        e.Handled = true;
-        if (e.ChangedButton == MouseButton.Left)
-        {
-            ShowLarge(shot.Path);
-            return;
-        }
-        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Style = (Style)FindResource("DarkContextMenu") };
-        menu.Items.Add(Item("大きく見る", () => ShowLarge(shot.Path)));
-        menu.Items.Add(Item("お品書きから消す", () =>
-        {
-            try { File.Delete(shot.Path); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { status("消せませんでした：" + ex.Message); return; }
-            if (selected is { } entry)
-                MenusChanged(entry);
-        }));
-        menu.IsOpen = true;
-    }
-
-    /// <summary>お品書きを、画面いっぱいに見せる（もう一度押すか Esc で閉じる）。</summary>
-    internal void ShowLarge(string? path)
-    {
-        LargeImage.Source = path is null ? null : ComikeCuts.Load(path, 2400);
-        LargePane.Visibility = LargeImage.Source is null ? Visibility.Collapsed : Visibility.Visible;
-        BrowserHost.Visibility = LargeImage.Source is null ? Visibility.Visible : Visibility.Hidden; // ブラウザーは、いつもいちばん手前に出る
-    }
-
-    void OnLargeClick(object sender, MouseButtonEventArgs e) => ShowLarge(null);
-
-    void OnPageKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Escape && LargePane.Visibility == Visibility.Visible)
-        {
-            ShowLarge(null);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && selected is { } entry && e.OriginalSource is not TextBoxBase && ComikeCuts.FromClipboard() is { } image)
-        {
-            AddMenu(entry, image);
-            e.Handled = true;
-        }
-    }
-
-    /// <summary>PDF を落とすとお気に入りの取り込み、画像を落とすとお品書き（カットの枠に落とすと、サークルカット）。</summary>
-    void OnDragOver(object sender, DragEventArgs e)
-    {
-        e.Effects = Dropped(e) is { } files && (files.Any(IsPdf) && comike.IsComike || EntryUnder(e) is not null) ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    void OnDrop(object sender, DragEventArgs e)
-    {
-        if (Dropped(e) is not { } dropped)
-            return;
-        e.Handled = true;
-        if (dropped.Where(IsPdf).ToList() is { Count: > 0 } pdfs && comike.IsComike)
-            _ = ImportAsync(pdfs);
-        else if (EntryUnder(e) is not { } entry)
-            status("先にサークルを選んでください。");
-        else if (CutFrame.IsVisible && CutFrame.IsAncestorOf(e.OriginalSource as DependencyObject ?? this) && ComikeCuts.FromFile(dropped[0]) is { } image)
-            SetCut(entry.Circle, image);
-        else
-        {
-            Select(entry);
-            AddMenuFiles(entry, dropped);
-        }
-    }
-
-    /// <summary>落とす先のサークル（カードの上ならその人、ほかなら選んでいる人）。</summary>
-    ComikeEntry? EntryUnder(DragEventArgs e) => (e.OriginalSource as FrameworkElement)?.DataContext as ComikeEntry ?? selected;
-
-    static string[]? Dropped(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null;
-
-    static bool IsPdf(string path) => path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
-
     // ───────────── サイト ─────────────
 
     /// <summary>そのサークルのページ（公式カタログ・コミケラボはいつもある。ほかは分かるものだけ）。</summary>
@@ -1299,9 +1130,9 @@ public partial class ComikePage : UserControl
     {
         if (new[] { Catalog, Labo, Sources.Pixiv, Sources.X, MenuSearch, Sources.Dlsite, CreatorAccounts.Fanza }.Contains(site.Kind) || site is { Kind: Home, Label.Length: > 0 })
             siteKind = site.Kind;
-        loading = true;
-        SiteMode.IsChecked = true;
-        loading = false;
+        EndTweets();
+        ShowLarge(null);
+        over = View.Site;
         ShowCards();
         ShowEmpty();
         browser.Open(site.Url);
@@ -1369,8 +1200,7 @@ public partial class ComikePage : UserControl
                     status("カットが見つかりません。公式カタログにログインすると出ます（登録は無料）。出ている絵は、右クリックの「この画像をサークルカットにする」でも選べます。");
                     return;
                 }
-                SetCut(circle, cut.Image);
-                if (next)
+                if (await SetCutAsync(circle, cut.Image) && next)
                     GoToNextWithoutCut();
                 return;
             }
@@ -1380,8 +1210,8 @@ public partial class ComikePage : UserControl
             foreach (var cut in cuts)
                 if (ComikeBrowser.CircleOf(cut, byId, byPlaceText) is { } circle)
                 {
-                    SetCut(circle, cut.Image, quiet: true);
-                    saved++;
+                    if (await SetCutAsync(circle, cut.Image, quiet: true))
+                        saved++;
                 }
             status(cuts.Count == 0 ? "このページにはサークルカットがありません。サークルのページか、一覧のページを開いてください。"
                 : $"このページのカット {cuts.Count:N0} 枚のうち、{saved:N0} 枚を保存しました。" + (saved < cuts.Count ? "残りは、どのサークルのものか分かりませんでした。" : ""));
@@ -1393,7 +1223,7 @@ public partial class ComikePage : UserControl
     void GoToNextWithoutCut()
     {
         var at = selected is null ? -1 : shown.IndexOf(selected);
-        if (shown.Skip(at + 1).Concat(shown).FirstOrDefault(e => !files.HasCut(e.Circle.Id)) is not { } entry)
+        if (shown.Skip(at + 1).Concat(shown).FirstOrDefault(e => !Has(e, ComikePictureKind.Cut)) is not { } entry)
         {
             status("この一覧のサークルカットは全部そろいました。");
             return;
@@ -1469,7 +1299,7 @@ public partial class ComikePage : UserControl
     {
         var menu = new ContextMenu { PlacementTarget = GenreButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu"), MaxHeight = 560 };
         menu.Items.Add(Item("すべてのジャンル", () => PickGenre(null), isChecked: genre is null && original is null));
-        menu.Items.Add(Item("表から選ぶ（原作も）", () => GenreMode.IsChecked = true));
+        menu.Items.Add(Item("表から選ぶ（原作も）…", () => GoTo(View.Genres)));
         if (original is not null)
             menu.Items.Add(Item(original, () => { }, isChecked: true));
         menu.Items.Add(new Separator());
@@ -1548,6 +1378,8 @@ public partial class ComikePage : UserControl
     {
         SaveMemo();
         ShowLarge(null);
+        if (tweets is not null)
+            CloseOver();
         files = new ComikeFiles(root, eventId);
         comike = files.Info;
         thumbnails = createThumbnails(files);
@@ -1556,6 +1388,8 @@ public partial class ComikePage : UserControl
         pictured.Clear();
         maps.Clear();
         selected = null;
+        detailOpen = false;
+        pictureCounts = [];
         registerBarHidden = false;
         ShowEventParts();
         ShowDetail();
@@ -1611,7 +1445,7 @@ public partial class ComikePage : UserControl
     void ShowRegisterBar()
     {
         var count = favorites.Count(f => !f.IsKnown);
-        RegisterBar.Visibility = count > 0 && !registerBarHidden && Mode != View.Genres ? Visibility.Visible : Visibility.Collapsed;
+        RegisterBar.Visibility = count > 0 && !registerBarHidden && Mode is (View.Cuts or View.Map) ? Visibility.Visible : Visibility.Collapsed;
         RegisterText.Text = $"お気に入りのうち {count:N0} サークルの作者は、まだ作者別に登録していません。";
     }
 
@@ -1666,13 +1500,17 @@ public partial class ComikePage : UserControl
             }
             Select(entry);
         }
-        (mode switch { "map" or "map-zoom" => MapMode, "site" => SiteMode, "genres" or "originals" => GenreMode, _ => CutsMode }).IsChecked = true;
+        GoTo(mode switch { "map" or "map-zoom" => View.Map, "site" => View.Site, "genres" or "originals" => View.Genres, _ => View.Cuts });
         if (mode == "originals")
             ByOriginal.IsChecked = true;
         if (mode == "all-days")
             DayTabs.SelectedIndex = 0;
-        if (mode == "large" && selected is { } shown && files.MenusOf(shown.Circle.Id) is [var first, ..])
-            ShowLarge(first);
+        if (mode == "detail" && selected is { } open)
+            OpenDetail(open);
+        if (mode == "large" && selected is { } shownNow)
+            ShowLarge(shownNow);
+        if (mode == "tweets")
+            ShowTweetSample();
     }
 
     internal ComikeBrowser Browser => browser;

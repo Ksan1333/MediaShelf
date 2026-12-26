@@ -13,10 +13,10 @@ public sealed partial class ComikeEntry : ObservableObject
     static Brush MustBrush => Themes.Palette.Brush("WarningFill");
     static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
 
-    readonly Action<ComikeEntry>? loadImage;
+    readonly Action<ComikeSlot>? loadImage;
 
-    /// <param name="loadImage">絵（カット、なければ作品のサムネイル）を読みに行く。画面に出たときに 1 回だけ呼ぶ。</param>
-    public ComikeEntry(ComikeCircle circle, Action<ComikeEntry>? loadImage = null)
+    /// <param name="loadImage">枠の絵を読みに行く。画面に出たときに 1 回だけ呼ぶ。</param>
+    public ComikeEntry(ComikeCircle circle, Action<ComikeSlot>? loadImage = null)
     {
         Circle = circle;
         this.loadImage = loadImage;
@@ -72,65 +72,28 @@ public sealed partial class ComikeEntry : ObservableObject
         OnPropertyChanged(string.Empty);
     }
 
-    // ───────────── 絵（カット。なければ作品のサムネイル） ─────────────
+    // ───────────── 絵（カット・お品書き・新刊・サンプルの 4 つの枠） ─────────────
 
-    bool asked;
-    ImageSource? image;
+    ComikeSlot[]? slots;
 
-    /// <summary>カードの絵。画面に出て初めて読みに行く。</summary>
-    public ImageSource? Image
+    /// <summary>一覧に並べる枠。画面に出て初めて作る。</summary>
+    public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. (Circle.Hall == ComikeEvent.Whole.Key ? new[] { ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample } : Enum.GetValues<ComikePictureKind>())
+        .Select(kind => new ComikeSlot(this, kind, loadImage))];
+
+    internal ComikeSlot? SlotOf(ComikePictureKind kind) => Slots.FirstOrDefault(s => s.Kind == kind);
+
+    /// <summary>もう作った枠（作りには行かない）。</summary>
+    internal IReadOnlyList<ComikeSlot> MadeSlots => slots ?? [];
+
+    /// <summary>地図の右の一覧に出す、小さい絵の枠。</summary>
+    public ComikeSlot? Face { get; private set; }
+
+    internal void ShowFace(ComikePictureKind kind)
     {
-        get
-        {
-            if (!asked)
-            {
-                asked = true;
-                loadImage?.Invoke(this);
-            }
-            return image;
-        }
-    }
-
-    /// <summary>絵を持っているか（読みには行かない）。</summary>
-    internal bool HasImage => image is not null;
-
-    /// <summary>保存したサークルカットか（false なら代わりの作品の絵）。</summary>
-    public bool IsCut { get; private set; }
-
-    /// <summary>代わりの作品の絵に「作品」と出す。</summary>
-    public Visibility WorkBadgeVisibility => image is not null && !IsCut ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility NoImageVisibility => image is null ? Visibility.Visible : Visibility.Collapsed;
-
-    /// <summary>ぼかす強さ（R-18 の作品の絵だけ。0 ならぼかさない）。</summary>
-    public double BlurRadius { get; private set; }
-
-    public bool IsBlurred => BlurRadius > 0;
-
-    internal void SetImage(ImageSource? value, bool isCut, double blur)
-    {
-        (image, IsCut, BlurRadius) = (value, isCut, blur);
-        asked = true;
-        RaiseImage();
-    }
-
-    /// <summary>読むのを取りやめたので、次に画面に出たときにもう一度読みに行く。</summary>
-    internal void AskAgain() => asked = false;
-
-    /// <summary>もう一度読みに行く（カットを保存した・画面を離れて絵を手放した）。</summary>
-    internal void ForgetImage()
-    {
-        (asked, image, IsCut, BlurRadius) = (false, null, false, 0);
-        RaiseImage();
-    }
-
-    void RaiseImage()
-    {
-        OnPropertyChanged(nameof(Image));
-        OnPropertyChanged(nameof(WorkBadgeVisibility));
-        OnPropertyChanged(nameof(NoImageVisibility));
-        OnPropertyChanged(nameof(BlurRadius));
-        OnPropertyChanged(nameof(IsBlurred));
+        if (Face?.Kind == kind)
+            return;
+        Face = SlotOf(kind);
+        OnPropertyChanged(nameof(Face));
     }
 
     // ───────────── 探す ─────────────
@@ -156,6 +119,81 @@ public sealed partial class ComikeEntry : ObservableObject
         var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
         brush.Freeze();
         return brush;
+    }
+}
+
+/// <summary>サークルの絵の枠 1 つ。入れた絵がなければ、通販の表紙（新刊）か作品の絵（サンプル）で代わりをする。</summary>
+public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind, Action<ComikeSlot>? load) : ObservableObject
+{
+    public ComikeEntry Entry { get; } = entry;
+    public ComikePictureKind Kind { get; } = kind;
+    public string Label { get; } = ComikeFiles.NameOf(kind);
+
+    bool asked;
+    ImageSource? image;
+
+    /// <summary>枠の絵（何枚もあれば最初のもの）。画面に出て初めて読みに行く。</summary>
+    public ImageSource? Image
+    {
+        get
+        {
+            if (!asked)
+            {
+                asked = true;
+                load?.Invoke(this);
+            }
+            return image;
+        }
+    }
+
+    /// <summary>絵を持っているか（読みには行かない）。</summary>
+    internal bool HasImage => image is not null;
+
+    /// <summary>読み直すたびに増える（前に頼んだ絵が、あとから届いても出さない）。</summary>
+    internal int Version { get; private set; }
+
+    /// <summary>入れた絵の枚数（0 なら、代わりの絵か、空）。</summary>
+    public int Count { get; private set; }
+
+    /// <summary>代わりに出している作品（入れた絵があれば null）。</summary>
+    public ComikeWork? Work { get; private set; }
+
+    /// <summary>右下の札：「3 枚」か、代わりの絵なら「通販」「作品」。</summary>
+    public string Badge => Work is { } work ? Comike.IsShop(work.Site) ? "通販" : "作品" : Count > 1 ? $"{Count} 枚" : "";
+    public Visibility BadgeVisibility => image is not null && Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility EmptyVisibility => image is null ? Visibility.Visible : Visibility.Collapsed;
+
+    public string Hint => image is null ? $"{Label}を入れる"
+        : Work is { } work ? $"{Label}はまだ入れていません。代わりに {Comike.SiteName(work.Site)} の絵を出しています（押すとそのページ・右クリックで{Label}を入れる）"
+        : $"{Label}を大きく見る（右クリックで、足す・消すなど）";
+
+    /// <summary>ぼかす強さ（R-18 の絵だけ。0 ならぼかさない）。</summary>
+    public double BlurRadius { get; private set; }
+
+    public bool IsBlurred => BlurRadius > 0;
+
+    internal void Set(ImageSource? value, int count, ComikeWork? work, double blur)
+    {
+        (image, Count, Work, BlurRadius) = (value, count, work, blur);
+        asked = true;
+        OnPropertyChanged(string.Empty);
+    }
+
+    internal void SetBlur(double blur)
+    {
+        BlurRadius = blur;
+        OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>読むのを取りやめたので、次に画面に出たときにもう一度読みに行く。</summary>
+    internal void AskAgain() => asked = false;
+
+    /// <summary>もう一度読みに行く（絵を入れた・画面を離れて絵を手放した）。</summary>
+    internal void Forget()
+    {
+        Version++;
+        (asked, image, Count, Work, BlurRadius) = (false, null, 0, null, 0);
+        OnPropertyChanged(string.Empty);
     }
 }
 

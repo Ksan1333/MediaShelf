@@ -15,4 +15,21 @@ public sealed partial class ShellViewModel
     /// <summary>左下に出す数（お気に入りと保存したカット）。</summary>
     [ObservableProperty]
     public partial string ComikeCountText { get; set; } = "";
+
+    /// <summary>即売会の絵（ライブラリの外のファイル）をごみ箱へ移し、Ctrl+Z で戻せるようにする。できなければ理由。</summary>
+    /// <param name="restored">戻したあとに、画面を新しくする。</param>
+    public async Task<string?> RecycleEventPictureAsync(string path, string what, Func<Task> restored)
+    {
+        var since = DateTime.UtcNow;
+        if (await Task.Run(() => _library.RecycleLoose(path)) is { } error)
+            return error;
+        PushUndo(new UndoStep($"{what}をごみ箱へ移した", $"{what}をごみ箱から戻しました", async () =>
+        {
+            var failed = await Task.Run(() => _library.RestoreLoose([path], since));
+            if (failed is null)
+                await restored();
+            return failed;
+        }, null, [], [("", path)]));
+        return null;
+    }
 }

@@ -570,7 +570,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     }
 
     /// <summary>そのサークルのお品書き（なければ null）。机に乗せたときの説明に出す。</summary>
-    internal Func<ComikeEntry, ImageSource?>? MenuOf { get; set; }
+    internal Func<ComikeEntry, FrameworkElement?>? PicturesOf { get; set; }
 
     /// <summary>お品書きが変わったので、次に乗せたときに説明を作り直す。</summary>
     internal void ForgetTip() => HideTip();
@@ -587,13 +587,13 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             return;
         }
         var circle = entry.Circle;
-        var panel = new StackPanel { MaxWidth = 320 };
+        var panel = new StackPanel { MaxWidth = 610 }; // 絵を 3 枚まで並べる
         panel.Children.Add(new TextBlock { Text = $"{circle.Place}  {circle.Name}", FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         var sub = string.Join("　", new[] { circle.Author, circle.Genre, entry.Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : entry.IsKnown ? "作者別に登録" : "" }.Where(t => t.Length > 0));
         if (sub.Length > 0)
             panel.Children.Add(new TextBlock { Text = sub, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-        if (MenuOf?.Invoke(entry) is { } menu)
-            panel.Children.Add(new Image { Source = menu, MaxWidth = 300, MaxHeight = 380, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 2) });
+        if (PicturesOf?.Invoke(entry) is { } pictures)
+            panel.Children.Add(pictures);
         tip.IsOpen = false; // 出し直して、新しい机のそばへ
         tip.Content = panel;
         tip.HorizontalOffset = at.X + 16;

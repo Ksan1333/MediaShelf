@@ -1,0 +1,402 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>投稿の絵 1 枚と、入れる種類（null なら入れない）。</summary>
+public sealed partial class TweetShot(int number, BitmapSource image, bool offersCut, Action<TweetShot> picked) : ObservableObject
+{
+    public int Number { get; } = number;
+    public BitmapSource Image { get; } = image;
+    public Visibility CutVisibility { get; } = offersCut ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>自分で選んだ（見当で付け直さない）。</summary>
+    internal bool Picked { get; private set; }
+
+    ComikePictureKind? kind;
+
+    public ComikePictureKind? Kind
+    {
+        get => kind;
+        internal set
+        {
+            if (kind == value)
+                return;
+            kind = value;
+            OnPropertyChanged(string.Empty);
+        }
+    }
+
+    public bool IsMenu { get => kind == ComikePictureKind.Menu; set => Pick(value, ComikePictureKind.Menu); }
+    public bool IsNew { get => kind == ComikePictureKind.New; set => Pick(value, ComikePictureKind.New); }
+    public bool IsSample { get => kind == ComikePictureKind.Sample; set => Pick(value, ComikePictureKind.Sample); }
+    public bool IsCut { get => kind == ComikePictureKind.Cut; set => Pick(value, ComikePictureKind.Cut); }
+    public bool IsNone { get => kind is null; set => Pick(value, null); }
+
+    void Pick(bool on, ComikePictureKind? value)
+    {
+        if (!on || kind == value)
+            return;
+        Picked = true;
+        Kind = value;
+        picked(this);
+    }
+}
+
+/// <summary>
+/// 「ツイートから入れる」（2026-12-26 ユーザー希望「ツイートを入力したらカット、品書き、サンプルを登録できる機能もほしい」）。
+/// 貼った投稿を、アプリの中の X（利用者のログイン）で 1 件ずつ開き、出ている絵を種類ごとに分けて入れる。X は自動の読み取りを断っているので、
+/// 利用者が貼った・押して開いた投稿だけを読み、画面の外で X へ取りに行くことはしない。
+/// </summary>
+public partial class ComikePage
+{
+    readonly DispatcherTimer tweetTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(700) };
+    readonly ObservableCollection<TweetShot> tweetShots = [];
+
+    /// <summary>入れている途中の投稿（null なら、ふだんの「サイト」）。</summary>
+    List<TweetLink>? tweets;
+    int tweetAt, tweetLooks, tweetCalm;
+    bool tweetLooking, tweetChosen, tweetSeen, tweetBrowsing, tweetFound, tweetUnreadable;
+    string tweetWhy = "", tweetSaid = "";
+    string? tweetUser, tweetAwaiting, tweetLeaving;
+
+    /// <summary>絵を入れるサークルと、始めたときに選んでいたサークル（投稿した人から分からないときに使う）。</summary>
+    ComikeEntry? tweetEntry, tweetFallback;
+
+    TweetLink? Tweet => tweets is { } list && tweetAt < list.Count ? list[tweetAt] : null;
+
+    /// <summary>前に「ツイートから入れる」を押したときのクリップボード（コピーし直していなければ、同じ投稿をまた開かない）。</summary>
+    string? tweetCopied;
+
+    void OnTweets(object sender, RoutedEventArgs e)
+    {
+        var text = ClipboardText();
+        StartTweets(text == tweetCopied ? null : text);
+        tweetCopied = text;
+    }
+
+    /// <summary>貼った文字の中の投稿を、1 件ずつ開く。投稿がなければ X を開き、利用者が押した投稿を読む。</summary>
+    /// <param name="page">投稿がないときに開く X のページ（言わなければ、今開いている X か、選んだサークルの X）。</param>
+    internal void StartTweets(string? text, string? page = null)
+    {
+        var found = TweetLink.Find(text);
+        if (tweets is not null)
+        {
+            var added = found.Where(t => tweets.All(o => o.Id != t.Id)).ToList();
+            var next = tweets.Count;
+            tweets.AddRange(added);
+            if (added.Count > 0 && tweetShots.Count == 0)
+                OpenTweet(next);
+            else if (tweetShots.Count == 0 && found.Count > 0)
+                OpenTweet(tweets.FindIndex(t => t.Id == found[0].Id));
+            else if (found.Count > 0)
+                status(added.Count > 0 ? $"{added.Count:N0} 件を後ろに足しました。" : "もう入っている投稿です。");
+            ShowTweet();
+            return;
+        }
+        SaveMemo();
+        ShowLarge(null);
+        tweets = [.. found];
+        (tweetBrowsing, tweetFallback, tweetSaid) = (found.Count == 0, selected, "");
+        TweetShots.ItemsSource = tweetShots;
+        over = View.Site;
+        ShowCards();
+        TweetBar.Visibility = Visibility.Visible;
+        SiteBar.Visibility = Visibility.Collapsed;
+        ResetTweet();
+        ShowEmpty();
+        if (found.Count > 0)
+            OpenTweet(0);
+        else if (page is null && Uri.TryCreate(browser.Url, UriKind.Absolute, out var now) && now.Host is ("x.com" or "twitter.com"))
+            FollowTweet(); // もう投稿を開いていれば、それを読む
+        else
+            browser.Open(page ?? (selected?.Circle.XUrl is { Length: > 0 } x ? x : "https://x.com/home"));
+    }
+
+    void EndTweets()
+    {
+        if (tweets is null)
+            return;
+        tweets = null;
+        tweetTimer.Stop();
+        tweetShots.Clear();
+        (tweetEntry, tweetFallback, tweetAwaiting, tweetLeaving) = (null, null, null, null);
+        TweetBar.Visibility = Visibility.Collapsed;
+        SiteBar.Visibility = Visibility.Visible;
+    }
+
+    void OnTweetsClose(object sender, RoutedEventArgs e) => CloseOver();
+
+    void OpenTweet(int index)
+    {
+        tweetAt = index;
+        ResetTweet();
+        if (Tweet is not { } tweet)
+            return;
+        (tweetLeaving, tweetAwaiting) = (TweetLink.IdOf(browser.Url), tweet.Id);
+        browser.Open(tweet.Url);
+        WatchTweet();
+    }
+
+    /// <summary>今の投稿は、前に入れたものか（テスト用）。</summary>
+    internal bool TweetWasSaved => tweetSeen;
+
+    void ResetTweet()
+    {
+        tweetShots.Clear();
+        (tweetLooks, tweetCalm, tweetChosen, tweetSeen, tweetFound, tweetUnreadable, tweetEntry, tweetUser, tweetWhy) = (0, 0, false, false, false, false, null, null, "");
+        TweetFinder.Visibility = Visibility.Collapsed;
+        ShowTweet();
+        CheckSeen();
+    }
+
+    /// <summary>前に入れた投稿なら知らせる（同じ絵を 2 度入れないように、「入れない」から始める）。</summary>
+    async void CheckSeen()
+    {
+        if (Tweet is not { } tweet)
+            return;
+        var from = files;
+        if (!await Run(() => from.HasSource(tweet.Id)) || Tweet?.Id != tweet.Id)
+            return;
+        tweetSeen = true;
+        foreach (var shot in tweetShots.Where(s => !s.Picked))
+            shot.Kind = null;
+        ShowTweet();
+    }
+
+    /// <summary>X の画面で利用者が別の投稿を開いたら、そちらを読む。</summary>
+    void FollowTweet()
+    {
+        if (tweets is null)
+            return;
+        var now = TweetLink.Find(browser.Url).FirstOrDefault();
+        if (now?.Id == tweetAwaiting)
+            tweetAwaiting = null;
+        if (now is not null && now.Id == tweetLeaving) // 移る前の投稿がまだ出ている
+            return;
+        if (tweetAwaiting is null)
+            tweetLeaving = null;
+        if (now is null || now.Id == Tweet?.Id)
+            return;
+        (tweetAwaiting, tweetLeaving) = (null, null);
+        var at = tweets.FindIndex(t => t.Id == now.Id);
+        if (at < 0)
+            tweets.Insert(at = Tweet is null ? tweets.Count : tweetAt + 1, now);
+        tweetAt = at;
+        ResetTweet();
+        WatchTweet();
+    }
+
+    /// <summary>見えている間だけ、投稿の絵が出るのを待つ。</summary>
+    void WatchTweet() => tweetTimer.IsEnabled = IsVisible && Tweet is not null && Mode == View.Site;
+
+    async Task LookAtTweetAsync()
+    {
+        if (tweetLooking || Tweet is not { } tweet || Mode != View.Site)
+            return;
+        tweetLooking = true;
+        try
+        {
+            var found = await browser.ReadTweetAsync(tweet.Id, tweetShots.Select(s => s.Number).ToHashSet());
+            if (Tweet?.Id == tweet.Id)
+                TakeTweet(found);
+        }
+        finally { tweetLooking = false; }
+    }
+
+    /// <summary>読めた投稿（まだ出ていなければ null）を、右の欄に出す。</summary>
+    internal void TakeTweet(ComikeTweet? found)
+    {
+        tweetLooks++;
+        if (found is not null)
+        {
+            tweetFound = true;
+            if (found.User is { } user && user != tweetUser)
+            {
+                tweetUser = user;
+                if (!tweetChosen)
+                    FindCircle(user);
+            }
+            var before = tweetShots.Count;
+            foreach (var photo in found.Photos.Where(p => p.Image is not null && tweetShots.All(s => s.Number != p.Number)))
+                tweetShots.Insert(tweetShots.Count(s => s.Number < photo.Number), new TweetShot(photo.Number, photo.Image!, comike.IsComike, PickedKind));
+            tweetUnreadable = found.Photos.Any(p => p is { Failed: true, Image: null });
+            if (tweetShots.Count != before && !tweetSeen)
+                foreach (var (shot, kind) in tweetShots.Zip(TweetLink.GuessKinds(found.Text, tweetShots.Count)).Where(p => !p.First.Picked))
+                    shot.Kind = kind;
+            tweetCalm = tweetShots.Count > 0 && tweetShots.Count == before && found.Photos.Count == 0 ? tweetCalm + 1 : 0;
+            if (tweetCalm >= 5)
+                tweetTimer.Stop(); // 全部そろった
+        }
+        ShowTweet();
+    }
+
+    /// <summary>カットは 1 枚だけなので、別の絵をカットにしたら、前のものは外す。</summary>
+    void PickedKind(TweetShot shot)
+    {
+        if (shot.Kind == ComikePictureKind.Cut)
+            foreach (var other in tweetShots.Where(s => s != shot && s.Kind == ComikePictureKind.Cut))
+                other.Kind = null;
+        ShowTweet();
+    }
+
+    /// <summary>投稿した人の X から、入れるサークルを決める。</summary>
+    void FindCircle(string user)
+    {
+        bool Same(string? name) => user.Equals(name, StringComparison.OrdinalIgnoreCase);
+        var same = favorites.Concat(known).Where(e => Same(e.Circle.X) || e.Creator?.Accounts.Any(a => a.Source == Sources.X && (Same(a.AccountId) || Same(a.Url.TrimEnd('/').Split('/')[^1]))) == true)
+            .Concat(circles.Where(c => Same(c.X)).Select(EntryOf)).Distinct().ToList();
+        tweetEntry = tweetFallback is { } chosen && (same.Count == 0 || same.Contains(chosen)) ? chosen : same.FirstOrDefault();
+        tweetWhy = same.Count > 1 ? $"投稿した @{user} のサークルです（ほかに {same.Count - 1} つあります。違えば「変える」）"
+            : same.Count == 1 ? $"投稿した @{user} のサークルです"
+            : tweetEntry is not null ? $"@{user} のサークルは見つからないので、選んでいたサークルにしています" : $"@{user} のサークルは見つかりません。「変える」で選んでください";
+    }
+
+    void ShowTweet()
+    {
+        if (tweets is null)
+            return;
+        var last = tweetAt >= tweets.Count - 1;
+        TweetCount.Text = tweets.Count > 0 ? $"{tweets.Count:N0} 件中 {Math.Min(tweetAt + 1, tweets.Count):N0} 件目" : "";
+        TweetReload.IsEnabled = TweetSkip.IsEnabled = Tweet is not null;
+        TweetCircle.Text = tweetEntry is { } entry ? $"{entry.PlaceText}　{entry.Name}" : Tweet is null ? "投稿を選んでください" : "サークルを選んでください";
+        TweetWhy.Text = tweetWhy;
+        TweetWhy.Visibility = tweetWhy.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TweetChange.IsEnabled = Tweet is not null;
+        var waiting = Tweet is not null && tweetShots.Count == 0;
+        TweetLoading.Visibility = waiting && tweetLooks < 12 ? Visibility.Visible : Visibility.Collapsed;
+        TweetNote.Text = Tweet is null ? tweetSaid + "上の欄に投稿の URL を貼るか、左の X で投稿を押して開いてください。"
+            : tweetShots.Count > 0 ? tweetSeen ? "この投稿の絵は、前に入れてあります。入れ直す絵だけ、種類を選んでください。"
+                : tweetUnreadable ? "絵ごとに種類を選んでください。受け取れない絵は、左の画面で右クリックして入れてください。" : "絵ごとに種類を選んでください。"
+            : tweetUnreadable ? "絵を受け取れませんでした。左の画面で絵を右クリックして「この画像をお品書きにする」などを選んでください。"
+            : tweetLooks < 12 ? "投稿を読んでいます…"
+            : tweetFound ? "この投稿の絵がまだ見えません。左の画面に「表示」が出ていたら押してください。絵のない投稿なら、飛ばしてください。"
+            : "投稿がまだ見えません。左の画面で X にログインするか、「開き直す」を押してください。";
+        var count = tweetShots.Count(s => s.Kind is not null);
+        TweetSave.Content = count == 0 ? "入れる" : last ? $"{count} 枚を入れる" : $"{count} 枚を入れて次へ";
+        TweetSave.IsEnabled = count > 0 && tweetEntry is not null;
+        TweetSkip.Content = last ? "入れずに終える" : "飛ばす";
+    }
+
+    async void OnTweetSave(object sender, RoutedEventArgs e) => await SaveTweetAsync();
+
+    internal async Task SaveTweetAsync()
+    {
+        var chosen = tweetShots.Where(s => s.Kind is not null).Select(s => (s.Kind!.Value, s.Image)).ToList();
+        if (chosen.Count == 0 || tweetEntry is not { } entry || Tweet is not { } tweet)
+            return;
+        TweetSave.IsEnabled = false;
+        if (!await AddPicturesAsync(entry, chosen, (tweet with { User = tweetUser ?? tweet.User }).Url))
+            ShowTweet();
+        else if (Tweet?.Id == tweet.Id)
+            NextTweet(entry);
+    }
+
+    void OnTweetSkip(object sender, RoutedEventArgs e) => NextTweet(null);
+
+    /// <summary>次の投稿へ。最後なら一覧へ戻る（X で投稿を探しているときは、そのまま続ける）。</summary>
+    void NextTweet(ComikeEntry? saved)
+    {
+        if (tweets is null)
+            return;
+        if (tweetAt + 1 < tweets.Count)
+            OpenTweet(tweetAt + 1);
+        else if (tweetBrowsing && saved is not null)
+        {
+            tweetTimer.Stop();
+            tweetSaid = $"「{saved.Name}」に入れました。続けて入れるときは、";
+            tweetAt = tweets.Count;
+            ResetTweet();
+            tweetLeaving = TweetLink.IdOf(browser.Url);
+            browser.GoBack(); // 探していた一覧へ
+        }
+        else
+        {
+            CloseOver();
+            if (saved is not null)
+                Select(saved);
+        }
+    }
+
+    void OnTweetReload(object sender, RoutedEventArgs e) => OpenTweet(tweetAt);
+
+    void OnTweetBack(object sender, RoutedEventArgs e) => browser.GoBack();
+
+    /// <summary>貼った文字は、何行あっても全部読む（1 行の欄なので、そのままだと最初の行しか入らない）。</summary>
+    void OnTweetPaste(object sender, DataObjectPastingEventArgs e)
+    {
+        if (e.DataObject.GetData(DataFormats.UnicodeText) is not string text || TweetLink.Find(text).Count == 0)
+            return;
+        e.CancelCommand();
+        TweetBox.Clear();
+        StartTweets(text);
+    }
+
+    void OnTweetBoxKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || TweetBox.Text.Trim().Length == 0)
+            return;
+        e.Handled = true;
+        if (TweetLink.Find(TweetBox.Text).Count == 0)
+        {
+            status("X の投稿の URL が見つかりません（https://x.com/…/status/… の形です）。");
+            return;
+        }
+        var text = TweetBox.Text;
+        TweetBox.Clear();
+        StartTweets(text);
+    }
+
+    // ───────────── サークルを変える ─────────────
+
+    void OnTweetChange(object sender, RoutedEventArgs e)
+    {
+        TweetFinder.Visibility = TweetFinder.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        TweetSearch.Clear();
+        ShowFound();
+        if (TweetFinder.Visibility == Visibility.Visible)
+            TweetSearch.Focus();
+    }
+
+    void OnTweetSearch(object sender, TextChangedEventArgs e) => ShowFound();
+
+    /// <summary>お気に入りを先に、30 サークルまで。</summary>
+    void ShowFound()
+    {
+        var words = ComikeEntry.WordsOf(TweetSearch.Text);
+        TweetFound.ItemsSource = favorites.Concat(known).Concat(words.Count == 0 ? [] : circles.Select(EntryOf)).Where(e => e.Matches(words)).Distinct().Take(30).ToList();
+    }
+
+    void OnTweetFound(object sender, SelectionChangedEventArgs e)
+    {
+        if (TweetFound.SelectedItem is ComikeEntry entry)
+            ChooseTweetCircle(entry);
+    }
+
+    internal void ChooseTweetCircle(ComikeEntry entry)
+    {
+        (tweetEntry, tweetChosen, tweetWhy) = (entry, true, "自分で選んだサークルです");
+        TweetFinder.Visibility = Visibility.Collapsed;
+        ShowTweet();
+    }
+
+    /// <summary>見本：X を開かずに、右の欄だけを出す。</summary>
+    void ShowTweetSample()
+    {
+        var pictures = favorites.Select(e => ShotsOf(files, e, 0, 400).Where(s => s.Kind != ComikePictureKind.Cut).ToList()).FirstOrDefault(s => s.Count > 2) ?? [];
+        (tweets, tweetFallback) = ([.. TweetLink.Find("https://x.com/fic_sample/status/1000000001 https://x.com/i/status/1000000002 https://x.com/i/status/1000000003")], pictures.FirstOrDefault()?.Entry);
+        TweetShots.ItemsSource = tweetShots;
+        over = View.Site;
+        TweetBar.Visibility = Visibility.Visible;
+        SiteBar.Visibility = Visibility.Collapsed;
+        ResetTweet();
+        ShowEmpty();
+        TakeTweet(new(tweetFallback?.Circle.X ?? "fic_sample", "お品書きと新刊のサンプルです", [.. pictures.Take(3).Select((s, i) => new ComikeTweetPhoto(i + 1, s.Image as BitmapSource, false))]));
+    }
+}

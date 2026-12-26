@@ -114,6 +114,9 @@ public static partial class Comike
     public const string Melon = "melonbooks";
     public const string Toranoana = "toranoana";
 
+    /// <summary>同人誌の通販（新刊の表紙が出る）。</summary>
+    public static bool IsShop(string site) => site is Melon or Toranoana;
+
     public const string SiteRoot = "https://comicmarket-labo.com";
 
     /// <summary>配置図のあるホール（コミケラボの並び）。</summary>

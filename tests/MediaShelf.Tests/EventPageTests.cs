@@ -44,7 +44,7 @@ public sealed class EventPageTests : IDisposable
         UiThread.Layout(page, 1200, 800);
         // コミケの一覧がこの PC になければ、一覧のある催しから始める
         Assert.Equal((DemoComike.OtherEvent, "架空オンリー 3"), (page.EventId, Find<TextBlock>(page, "EventText").Text));
-        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed), (Find<ListBox>(page, "DayTabs").Visibility, Find<ListBox>(page, "HallTabs").Visibility, Find<Border>(page, "CutFrame").Visibility));
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, Find<Border>(page, "CutFrame").Visibility));
         Assert.Equal(_library.Store.GetComikeFavorites(DemoComike.OtherEvent).Count, page.Shown.Count);
 
         page.ShowSample("map", "B07b");
@@ -104,20 +104,24 @@ public sealed class EventPageTests : IDisposable
         await page.ReloadAsync();
         UiThread.Layout(page, 1200, 800);
         var files = new ComikeFiles(Root, DemoComike.OtherEvent);
-        var entry = page.Shown.First(e => files.MenusOf(e.Circle.Id).Count == 0);
+        var entry = page.Shown.First(e => files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count == 0);
         page.Select(entry);
         Assert.Equal(Visibility.Visible, Find<TextBlock>(page, "MenuHint").Visibility);
 
         // 透けた地は白になる
-        page.AddMenu(entry, BitmapSource.Create(400, 600, 96, 96, PixelFormats.Bgra32, null, new byte[400 * 600 * 4], 1600));
-        page.AddMenu(entry, BitmapSource.Create(400, 600, 96, 96, PixelFormats.Bgra32, null, new byte[400 * 600 * 4], 1600));
-        var saved = files.MenusOf(entry.Circle.Id);
+        var clear = BitmapSource.Create(400, 600, 96, 96, PixelFormats.Bgra32, null, new byte[400 * 600 * 4], 1600);
+        Assert.True(await page.AddPicturesAsync(entry, [(ComikePictureKind.Menu, clear), (ComikePictureKind.Menu, clear)]));
+        var saved = files.PicturesOf(ComikePictureKind.Menu, entry.Circle.Id);
         Assert.Equal([$"{entry.Circle.Id}-1.jpg", $"{entry.Circle.Id}-2.jpg"], saved.Select(Path.GetFileName));
         var pixel = new byte[4];
         new FormatConvertedBitmap(BitmapFrame.Create(new Uri(saved[0]), BitmapCreateOptions.None, BitmapCacheOption.OnLoad), PixelFormats.Bgr32, null, 0).CopyPixels(new Int32Rect(10, 10, 1, 1), pixel, 4, 0);
         Assert.True(pixel[0] > 250 && pixel[1] > 250 && pixel[2] > 250);
-        Assert.Equal((2, Visibility.Collapsed), (Find<ItemsControl>(page, "MenuShots").Items.Count, Find<TextBlock>(page, "MenuHint").Visibility));
-        Assert.True(File.Exists(files.NextMenuPath(entry.Circle.Id).Replace("-3.jpg", "-2.jpg", StringComparison.Ordinal)));
+        for (var i = 0; i < 100 && Find<ItemsControl>(page, "MenuShots").Items.Count == 0; i++)
+            await Task.Delay(20);
+        var group = Assert.IsType<ComikeShotGroup>(Assert.Single(Find<ItemsControl>(page, "MenuShots").Items));
+        Assert.Equal(("お品書き　2 枚", 2, Visibility.Collapsed), (group.Title, group.Shots.Count, Find<TextBlock>(page, "MenuHint").Visibility));
+        Assert.EndsWith("-3.jpg", files.NextPicturePath(ComikePictureKind.Menu, entry.Circle.Id));
+        Assert.Equal(["お品書き", "新刊", "サンプル"], entry.Slots.Select(s => s.Label)); // カットは、コミケだけ
     });
 
     /// <summary>コスプレなど、ジャンルで絞る（お気に入りにいなければ、すべてのサークルから）。</summary>

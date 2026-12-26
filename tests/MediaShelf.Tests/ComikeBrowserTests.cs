@@ -91,6 +91,9 @@ public sealed class ComikeBrowserTests : IDisposable
                 var (type, body) = path.StartsWith("/cut/", StringComparison.Ordinal) ? ("image/png", Png(int.Parse(path.Split('/')[^1])))
                     : path.StartsWith("/Circle/", StringComparison.Ordinal) ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(login ? DetailPage(long.Parse(path.Split('/')[^1])) : "<html><body>架空のログインの案内</body></html>"))
                     : path == "/circle/list" ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(ListPage(circles)))
+                    : path == "/search" ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes("<a href='/fic_author/status/3000000001'>投稿</a>"))
+                    : path.StartsWith("/media/", StringComparison.Ordinal) ? ("image/png", Png(1))
+                    : path.Contains("/status/", StringComparison.Ordinal) ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(TweetPage))
                     : ("text/plain", Array.Empty<byte>());
                 a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", $"Content-Type: {type}");
             };
@@ -129,6 +132,19 @@ public sealed class ComikeBrowserTests : IDisposable
             Assert.Equal(circles.Take(4).Select(c => c.Id).Order(), Directory.GetFiles(files.CutFolder).Select(f => long.Parse(Path.GetFileNameWithoutExtension(f))).Order());
             Assert.Contains("枚のうち、4 枚を保存しました", status.Last());
             Assert.DoesNotContain(requests, r => !r.StartsWith("https://webcatalog.circle.ms/", StringComparison.Ordinal)); // ほかのサイトへは行っていない
+
+            // X で探して投稿を押すと、右の欄に絵が出て、投稿した人のサークルに入れられる。入れたら、探していた一覧へ戻る
+            var target = page.Shown.First(e => e.Circle.Id == circles[4].Id);
+            page.StartTweets(null, "https://x.com/search");
+            await UntilAsync(async () => page.Browser.View.CoreWebView2.Source == "https://x.com/search" && await Script(page, "document.links.length") == "1");
+            await page.Browser.View.CoreWebView2.ExecuteScriptAsync("document.links[0].click()");
+            await UntilAsync(() => Task.FromResult(((ItemsControl)page.FindName("TweetShots")).Items.Count == 2));
+            page.ChooseTweetCircle(target);
+            await page.SaveTweetAsync();
+            Assert.Equal(2, files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count);
+            Assert.True(files.HasSource("3000000001"));
+            await UntilAsync(() => Task.FromResult(page.Browser.View.CoreWebView2.Source == "https://x.com/search"));
+            Assert.Contains("続けて", ((TextBlock)page.FindName("TweetNote")).Text);
         }
         finally
         {
@@ -139,6 +155,79 @@ public sealed class ComikeBrowserTests : IDisposable
             await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
         }
     });
+
+    /// <summary>X と同じ形の架空のページから、投稿の絵を大きいほうで受け取る（引用した投稿の絵は入れない・まだ出ていない絵は待つ）。</summary>
+    [Fact]
+    public void Tweet_IsReadFromThePage() => UiThread.Run(async () =>
+    {
+        var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
+        var browser = new ComikeBrowser(_ => { }, () => Task.FromResult<CoreWebView2Environment?>(environment));
+        var root = new Grid { Width = 900, Height = 700 };
+        root.Children.Add(browser);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 900, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
+        var requests = new List<string>();
+        browser.View.CoreWebView2InitializationCompleted += (_, _) =>
+        {
+            var core = browser.View.CoreWebView2;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                requests.Add(a.Request.Uri);
+                var url = new Uri(a.Request.Uri);
+                var gone = url.AbsolutePath == "/media/B" && url.Query.Contains("large", StringComparison.Ordinal); // 大きいほうが取れない絵
+                var (type, body) = url.Host == "pbs.twimg.com" ? ("image/png", gone ? [] : Png(1, url.Query.Contains("large", StringComparison.Ordinal) ? 480 : 120))
+                    : ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(TweetPage));
+                a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), gone ? 404 : 200, gone ? "Not Found" : "OK", $"Content-Type: {type}");
+            };
+        };
+        try
+        {
+            Assert.Null(await browser.ReadTweetAsync("3000000001", new HashSet<int>()));
+            browser.Open("https://x.com/i/status/3000000001");
+            var photos = new Dictionary<int, BitmapSource>();
+            ComikeTweet? tweet = null;
+            await UntilAsync(async () =>
+            {
+                tweet = await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet());
+                foreach (var p in tweet?.Photos ?? [])
+                    if (p.Image is not null)
+                        photos[p.Number] = p.Image;
+                return photos.Count == 2;
+            });
+            Assert.Equal(("fic_author", "【架空】お品書きです"), (tweet!.User, tweet.Text));
+            Assert.Equal([(1, 480), (2, 120)], photos.OrderBy(p => p.Key).Select(p => (p.Key, p.Value.PixelWidth))); // 2 枚目は、出ている小さい絵で代わりにする
+            var files = new ComikeFiles(_temp.Combine("comike"), "C109");
+            await Task.Run(() => { foreach (var kind in Enum.GetValues<ComikePictureKind>()) ComikeCuts.SavePicture(files, kind, 7, photos[1]); }); // 裏で保存できる
+            Assert.Equal(4, files.CountPictures().Count);
+            await Script("document.querySelector('#late').innerHTML = '<img src=\"https://pbs.twimg.com/media/C?format=png&name=small\">'"); // 「表示」を押して出た絵
+            await UntilAsync(async () => (await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet()))?.Photos is [{ Number: 3, Image: not null }]);
+            Assert.DoesNotContain(requests, r => r.Contains("/media/Q", StringComparison.Ordinal) && r.Contains("large", StringComparison.Ordinal)); // 引用した投稿の絵
+            Assert.Null(await browser.ReadTweetAsync("3000000002", new HashSet<int>())); // ページにない投稿
+        }
+        finally
+        {
+            var exited = new TaskCompletionSource();
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+            browser.Close();
+            window.Dispose();
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+
+        Task<string> Script(string script) => browser.View.CoreWebView2.ExecuteScriptAsync(script);
+    });
+
+    private const string TweetPage = """
+        <html><body><article>
+        <a href="/fic_author">架空の作者</a>
+        <div data-testid="tweetText">【架空】お品書きです</div>
+        <a href="/fic_author/status/3000000001/photo/1"><img src="https://pbs.twimg.com/media/A?format=png&name=small"></a>
+        <a href="/fic_author/status/3000000001/photo/2"><img src="https://pbs.twimg.com/media/B?format=png&name=small"></a>
+        <a href="/fic_author/status/3000000001/photo/3" id="late"></a>
+        <div role="link"><div data-testid="tweetText">引用した別の投稿</div><a href="/other/status/3000000009/photo/1"><img src="https://pbs.twimg.com/media/Q?format=png&name=small"></a></div>
+        <a href="/fic_author/status/3000000001"><time datetime="2026-12-26">12月26日</time></a>
+        <a href="/fic_author/status/3000000001/analytics">123 件の表示</a>
+        </article></body></html>
+        """;
 
     private static Task<string> Script(ComikePage page, string script) => page.Browser.View.CoreWebView2.ExecuteScriptAsync(script);
 
@@ -184,12 +273,12 @@ public sealed class ComikeBrowserTests : IDisposable
         </ul></body></html>
         """;
 
-    private static byte[] Png(int seed)
+    private static byte[] Png(int seed, int width = 240)
     {
-        var pixels = new byte[240 * 340 * 4];
+        var pixels = new byte[width * 340 * 4];
         Array.Fill(pixels, (byte)(seed * 37));
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(240, 340, 96, 96, PixelFormats.Bgr32, null, pixels, 240 * 4)));
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, 340, 96, 96, PixelFormats.Bgr32, null, pixels, width * 4)));
         using var stream = new MemoryStream();
         encoder.Save(stream);
         return stream.ToArray();

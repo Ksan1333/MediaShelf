@@ -1101,7 +1101,7 @@ public static class SnapshotScenario
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", "詳しい欄" => "detail", "大きく見る" => "large", "ツイート" => "tweets", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }

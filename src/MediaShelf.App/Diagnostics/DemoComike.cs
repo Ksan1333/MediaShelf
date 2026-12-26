@@ -43,6 +43,16 @@ public static class DemoComike
         foreach (var (circle, i) in picked.Select((c, i) => (c, i)))
             if (i % 3 != 2)
                 ComikeCuts.Save(files, circle.Id, Cut(circle.Id));
+        // お品書き・新刊・サンプルは、入れた人と入れていない人を混ぜる（1 日に 12 人まで。絵を描くのに時間がかかるため）
+        foreach (var (circle, i) in picked.GroupBy(c => c.Day).SelectMany(day => day.Take(12).Select((c, i) => (c, i))))
+        {
+            if (i % 4 != 2)
+                ComikeCuts.SavePicture(files, ComikePictureKind.Menu, circle.Id, Picture((int)(circle.Id % 991), 640, 900, "架空のお品書き"));
+            if (i % 4 is 0 or 1)
+                files.SetSource(ComikeCuts.SavePicture(files, ComikePictureKind.New, circle.Id, Picture((int)(circle.Id % 983), 640, 900, "架空の新刊")), $"https://x.com/fic_{circle.Id}/status/{circle.Id}001");
+            for (var n = 0; n < (i % 4 == 0 ? 3 : i % 4 == 3 ? 1 : 0); n++)
+                ComikeCuts.SavePicture(files, ComikePictureKind.Sample, circle.Id, Picture((int)(circle.Id % 977) + n * 50, 640, 900, $"架空のサンプル {n + 1}"));
+        }
         ComikeCreators.Register(store, Event, store.GetComikeFavorites(Event).Where((_, i) => i % 4 != 0).ToList());
         store.SetComikeMemo(Event, picked[0].Id, "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る");
     }
@@ -69,7 +79,7 @@ public static class DemoComike
         foreach (var c in circles.Where((c, i) => i % 41 == 7 && c.Author.Length > 0 && c.X is not null))
             store.SaveCreator(null, new CreatorDraft(c.Author, null, false, [], [CreatorAccounts.Parse($"https://x.com/{c.X}")!]));
         foreach (var c in circles.Where((_, i) => i % 74 == 5))
-            ComikeCuts.SaveMenu(files, c.Id, Picture((int)(c.Id % 997), 900, 1270, "架空のお品書き"));
+            ComikeCuts.SavePicture(files, ComikePictureKind.Menu, c.Id, Picture((int)(c.Id % 997), 900, 1270, "架空のお品書き"));
     }
 
     /// <summary>作品のサムネイルの代わりの絵（外へ取りに行かない）。</summary>

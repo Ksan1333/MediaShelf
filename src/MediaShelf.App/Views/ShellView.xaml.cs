@@ -585,6 +585,9 @@ public partial class ShellView : UserControl
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
         if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))
             return true;
+        // 即売会：どこを押したあとでも、Ctrl+V で投稿の URL か画像を入れる
+        if (key == Key.V && modifiers == ModifierKeys.Control && !typing && !isRepeat && shell.IsComikePage && (ComikeHost.Content as Collect.ComikePage)?.Paste() == true)
+            return true;
         // 検索の結果の段を出している間は、隠れている一覧の作品を、キーで選ばない・消さない
         if (shell.IsSearchResults && !typing && (key is Key.Delete or Key.F2 or Key.Space || (modifiers.HasFlag(ModifierKeys.Control) && key is Key.A or Key.X or Key.C or Key.V)
                 || (modifiers == ModifierKeys.Alt && key == Key.Enter)))
