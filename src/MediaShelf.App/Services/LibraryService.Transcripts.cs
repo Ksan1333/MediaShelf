@@ -26,9 +26,9 @@ public sealed partial class LibraryService
 
     public static bool CanTranscribe(string path) => FileClassifier.Classify(path) is FileCategory.Video or FileCategory.Audio;
 
-    /// <summary>起こした文。前の起こし方で残った長い繰り返し（「あああ…」600 字など）は、読むときに縮める（2026-12-21）。</summary>
+    /// <summary>起こした文。前の起こし方で残った長い繰り返し（「あああ…」600 字など）は、読むときに縮め、誰も言っていない文は外す（<see cref="SpokenGhosts"/>）。</summary>
     public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) =>
-        _index.Value.GetTranscript(CatalogStore.PathKey(path)) is { } found ? (found.Info, SpokenRepeats.Shorten(found.Lines)) : null;
+        _index.Value.GetTranscript(CatalogStore.PathKey(path)) is { } found ? (found.Info, SpokenGhosts.Remove(SpokenRepeats.Shorten(found.Lines))) : null;
 
     /// <summary>
     /// 1 本ごとの記録（データの場所の transcribe.log。名前は入れず、パスの要約の 8 文字だけ）。
@@ -247,7 +247,7 @@ public sealed partial class LibraryService
             if (Interlocked.Exchange(ref _subtitlesSwept, 1) == 0)
                 SweepSubtitles(all);
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(CatalogStore.PathKey(path))))[..16];
-            var directory = Path.Combine(all, key);
+            var directory = Path.Combine(all, key + SubtitleForm);
             var file = Path.Combine(directory, "文字起こし.srt");
             if (File.Exists(file) && File.GetLastWriteTimeUtc(file) > found.Info.MadeAt.ToUniversalTime())
                 return file; // 起こし直していなければ、前に書いたもの
@@ -260,6 +260,9 @@ public sealed partial class LibraryService
             return null; // 字幕がなくても再生はする
         }
     }
+
+    /// <summary>読むときの直し方を変えたら変える（前に書いた一時ファイルを使い回さないように）。</summary>
+    private const string SubtitleForm = "-2";
 
     private int _subtitlesSwept;
 
