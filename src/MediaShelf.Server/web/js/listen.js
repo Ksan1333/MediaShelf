@@ -198,70 +198,121 @@ export function soundTools({ audio, el, restart }) {
 
 // ---------- 台本 ----------
 const WHY = {
-  no_words: 'この曲に字幕も文字起こしもないので、再生に合わせて送れません。PC でこの曲を「文字に起こす」と、送れるようになります。',
+  no_words: 'この曲に字幕も文字起こしもないので、再生に合わせて送れません。下の「字幕」を押して PC が聞き取ると、送れるようになります。',
   no_match: '今の曲の言葉と合わないので、再生に合わせて送れません。',
   other_track: 'ほかの曲の字幕なので、再生に合わせて送れません。',
 };
+const isTimed = (name) => /\.(srt|vtt|lrc|ass|ssa)$/i.test(name);
+/** 曲と同じ名前の文のファイルか（「01 はじまり.mp3」と「01 はじまり.txt」「01 はじまり.ja.srt」「01 はじまり.mp3.vtt」。PC の TimedText.BelongsTo と同じ） */
+export function belongsTo(script, track) {
+  const file = track.toLowerCase(), bare = file.replace(/\.[^.]+$/, ''), name = script.toLowerCase().replace(/\.[^.]+$/, ''), plain = name.replace(/[._-](ja|jp|jpn|en|eng|zh|chs|cht|ko)(-[a-z]{2,4})?$/, '');
+  return [name, plain].some((n) => n && (n === bare || n === file));
+}
 /** はじめに開く台本：曲と同じ名前 → 名前が台本らしいもの → 1 つ目 */
 export function likelyScript(scripts, trackName) {
-  const bare = (n) => n.replace(/(\.(ja|jp|en))?\.[^.]+$/i, '').toLowerCase();
-  return scripts.find((s) => bare(s.name) === bare(trackName)) ?? scripts.find((s) => /台本|シナリオ|脚本|セリフ|script|scenario/i.test(s.name)) ?? scripts[0] ?? null;
+  return scripts.find((s) => belongsTo(s.name, trackName)) ?? scripts.find((s) => /台本|シナリオ|脚本|セリフ|script|scenario/i.test(s.name)) ?? scripts[0] ?? null;
 }
 
-/** 台本の欄。el の .fa-script に出し、開いている間は el に reading を付ける */
-export function scriptPane({ audio, el, open: openBtn }) {
+const NEAR = 12;   // 時刻の分からない行（ト書きなど）を押したら、これだけ近くの、分かる行から鳴らす
+/**
+ * 台本の欄。el の .fa-script に出し、開いている間は el に reading を付ける。
+ * tracks は並んでいる曲の場所（曲の順）、playAt(path, 秒) はその曲のその所へ移る（1 つの台本に何曲分も入っている作品で、ほかの曲の行を押したとき）、tell は短い知らせ
+ */
+export function scriptPane({ audio, el, open: openBtn, tracks, playAt, tell }) {
   const pane = el.querySelector('.fa-script'), box = pane.querySelector('.fs-box'), name = pane.querySelector('.fs-name'), why = pane.querySelector('.fs-why'), back = pane.querySelector('.fs-back');
-  let where = null, trackName = '', scripts = [], chosen = null, order = [], now = -1, hold = 0, version = 0, shown = null;
-  const find = finder(pane.querySelector('.fs-find'), box, () => { hold = Infinity; back.hidden = !order.length; });
-  const isOpen = () => !pane.hidden;
+  let where = null, trackName = '', before = null, scripts = [], chosen = null, picked = false, version = 0;
+  let shown = null, asked = null, reason = '';   // 出している台本・ほかの曲の行を聞いた台本・送れないわけ
+  let times = new Map(), owner = new Map();      // 曲の場所 → その曲が読む [秒, 行]／行 → それを読む { path, at }
+  let order = [], now = -1, held = false;        // held：自分で送った。「今の行へ」か、行を押すまで、勝手に動かさない（2026-12-26 ユーザー指摘「scroll したのに、選択されてるセリフまで飛んでしまう」。前は 6 秒で戻していた）
+  const hold = () => { held = true; back.hidden = !order.length; };
+  const find = finder(pane.querySelector('.fs-find'), box, hold);
+  const isOpen = () => !pane.hidden, keyOf = (s) => `${where.root}|${s.path}`;
   const line = (i) => box.querySelector(`[data-l="${i}"]`);
   const toNow = () => { const p = line(now); if (p) box.scrollTop += p.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.35; };
+  const letGo = () => { held = false; back.hidden = true; };
   const follow = () => {
     if (!isOpen() || !order.length) return;
     const t = audio().currentTime + 0.15;
     let lo = 0, hi = order.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (order[mid][0] <= t) lo = mid + 1; else hi = mid; }
     const next = lo ? order[lo - 1][1] : -1;
-    const free = performance.now() > hold;
-    if (free && !back.hidden) { back.hidden = true; toNow(); }
     if (next === now) return;
     line(now)?.classList.remove('now');
     now = next;
     line(now)?.classList.add('now');
-    if (free) toNow();
+    if (!held) toNow();
   };
-  const load = async () => {
-    if (!where || !chosen) return;
-    const mine = ++version, key = `${where.root}|${chosen.path}`;
-    if (shown !== key) { box.innerHTML = '<p class="note">読み込んでいます…</p>'; why.textContent = ''; }
-    name.textContent = chosen.name;
-    let r;
-    try { r = await request('GET', `audio/script?${query({ ...where, script: chosen.path })}`); }
-    catch (e) { if (mine === version) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; shown = null; order = []; el.classList.remove('follows'); } return; }
-    if (mine !== version) return;
-    order = (r.starts ?? []).flatMap((s, i) => (s == null ? [] : [[s, i]])).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const timed = new Set(order.map(([, i]) => i));
-    if (shown === key && box.childElementCount === r.lines.length) box.querySelectorAll('[data-l]').forEach((p, i) => { p.className = timed.has(i) ? 'at' : ''; });   // 次の曲：同じ台本なら、見ている所を動かさない
-    else { box.innerHTML = r.lines.map((l, i) => `<p data-l="${i}"${timed.has(i) ? ' class="at"' : ''}>${esc(l) || '&nbsp;'}</p>`).join(''); box.scrollTop = 0; }
-    [shown, now, hold] = [key, -1, 0];
-    back.hidden = true;
-    why.textContent = [order.length ? '' : WHY[r.why] ?? '', r.cut ? '長いので、初めの 1 MB だけを出しています。' : ''].filter(Boolean).join(' ');
+  /** 今の曲の時刻に切り替え、押すと飛べる行に印を付ける（何曲もが読む行は、今の曲に近い曲のもの） */
+  const use = () => {
+    line(now)?.classList.remove('now');
+    now = -1;
+    order = times.get(where?.path) ?? [];
+    const all = tracks(), far = (path) => Math.abs(all.indexOf(path) - all.indexOf(where?.path));
+    owner = new Map();
+    for (const [path, list] of [...times].filter(([p]) => p === where?.path || all.includes(p)).sort((a, b) => far(a[0]) - far(b[0]))) for (const [at, i] of list) if (!owner.has(i)) owner.set(i, { path, at });
+    box.querySelectorAll('[data-l]').forEach((p, i) => p.classList.toggle('at', owner.has(i)));
     el.classList.toggle('follows', order.length > 0);
-    find.refresh();
+    back.hidden = !held || !order.length;
     follow();
   };
-  // 自分で送っている間は、再生に合わせて動かさない（6 秒たつか「今の行へ」で戻る）
-  const mineNow = () => { if (order.length) { hold = performance.now() + 6000; back.hidden = false; } };
-  box.addEventListener('wheel', mineNow, { passive: true });
-  box.addEventListener('touchmove', mineNow, { passive: true });
-  back.addEventListener('click', () => { hold = 0; back.hidden = true; toNow(); });
+  const load = async (exact = false) => {
+    if (!where || !chosen) return;
+    const mine = ++version;
+    name.textContent = chosen.name;
+    if (shown === keyOf(chosen) && times.has(where.path)) { why.textContent = ''; use(); return; }   // 次の曲の分も、もう分かっている
+    if (shown !== keyOf(chosen)) { box.innerHTML = '<p class="note">読み込んでいます…</p>'; why.textContent = ''; }
+    let r;
+    try { r = await request('GET', `audio/script?${query({ ...where, script: chosen.path, ...(exact ? {} : { best: 1 }) })}`); } catch (e) {
+      if (mine !== version) return;
+      if (shown === keyOf(chosen)) { why.textContent = e.message; return; }   // 次の曲で電波が切れた：読んでいる台本は残す
+      box.innerHTML = `<p class="note">${esc(e.message)}</p>`;
+      shown = null; times = new Map(); use();
+      return;
+    }
+    if (mine !== version) return;
+    if (r.script && r.script !== chosen.path) chosen = scripts.find((s) => s.path === r.script) ?? chosen;   // 今の曲に合う台本を、PC が選び直した
+    name.textContent = chosen.name;
+    if (shown !== keyOf(chosen) || box.childElementCount !== r.lines.length) {   // 次の曲も同じ台本なら、見ている所を動かさない
+      box.innerHTML = r.lines.map((l, i) => `<p data-l="${i}">${esc(l) || '&nbsp;'}</p>`).join('');
+      box.scrollTop = 0;
+      shown = keyOf(chosen); times = new Map(); letGo();
+    }
+    const list = (r.starts ?? []).flatMap((s, i) => (s == null ? [] : [[s, i]])).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (list.length) times.set(where.path, list); else times.delete(where.path);
+    reason = list.length ? '' : r.why ?? '';
+    why.textContent = [WHY[reason] ?? '', r.cut ? '長いので、初めの 1 MB だけを出しています。' : ''].filter(Boolean).join(' ');
+    use();
+    find.refresh();
+    others();
+  };
+  /** 1 つの台本に何曲分も入っている作品：ほかの曲が読む行も、後から聞いて押せるようにする */
+  const others = async () => {
+    const key = shown;
+    if (asked === key || isTimed(chosen.name) || tracks().length < 2) return;
+    asked = key;
+    try {
+      const r = await request('GET', `audio/script/others?${query({ ...where, script: chosen.path })}`);
+      if (shown !== key) return;
+      for (const t of r.tracks) if (!times.has(t.path)) times.set(t.path, t.starts);
+      use();
+    } catch { if (asked === key) asked = null; }   // 今の曲の行だけは押せる。次の曲で聞き直す
+  };
+  box.addEventListener('wheel', hold, { passive: true });
+  box.addEventListener('touchmove', hold, { passive: true });
+  box.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) hold(); });
+  box.addEventListener('pointerdown', (e) => { if (e.target === box && e.offsetX >= box.clientWidth) hold(); });   // スクロールバーをつかんだ（PC）
+  back.addEventListener('click', () => { letGo(); toNow(); });
   box.addEventListener('click', (e) => {
-    const p = e.target.closest('p.at');
-    if (!p || String(getSelection())) return;   // 文を選んでいるときは飛ばない
-    const start = order.find(([, i]) => i === Number(p.dataset.l));
-    if (!start) return;
-    hold = 0; back.hidden = true;
-    audio().currentTime = start[0] + 0.01;
+    const p = e.target.closest('[data-l]'), chosenText = getSelection();
+    if (!p || (!chosenText.isCollapsed && box.contains(chosenText.anchorNode))) return;   // 文を選んでいるときは飛ばない
+    const i = Number(p.dataset.l);
+    let hit = null;
+    for (let d = 0; d <= NEAR && !hit; d++) hit = owner.get(i - d);
+    for (let d = 1; d <= NEAR && !hit; d++) hit = owner.get(i + d);
+    if (!hit) { if (p.textContent.trim()) tell(reason === 'no_words' ? 'この曲はまだ聞き取っていないので、飛べません。「字幕」を押すと、PC が聞き取ります。' : 'この行を話している時刻が分からないので、飛べません。'); return; }
+    letGo();
+    if (hit.path !== where.path) { playAt(hit.path, hit.at + 0.01); return; }
+    audio().currentTime = hit.at + 0.01;
     audio().play().catch(() => {});
     follow();
   });
@@ -269,26 +320,40 @@ export function scriptPane({ audio, el, open: openBtn }) {
     pane.hidden = !on;
     el.classList.toggle('reading', on);
     openBtn.setAttribute('aria-pressed', String(on));
-    if (on) load(); else { find.close(); version++; shown = null; el.classList.remove('follows'); }
+    if (on) { load(); return; }
+    find.close(); version++;
+    [shown, asked, order, now] = [null, null, [], -1];
+    times = new Map(); letGo();
+    el.classList.remove('follows');
   };
   openBtn.addEventListener('click', () => show(pane.hidden));
   pane.addEventListener('click', (e) => {
     const act = e.target.closest('[data-s]')?.dataset.s;
     if (act === 'close') show(false);
     else if (act === 'find') find.toggle();
-    else if (act === 'pick') actionSheet({ title: '台本・字幕を選ぶ' }, scripts.map((s) => ({ icon: icon.text(22), label: s.name, val: s === chosen ? '表示中' : '', run: () => { chosen = s; load(); } })));
+    else if (act === 'pick') actionSheet({ title: '台本・字幕を選ぶ' }, scripts.map((s) => ({ icon: icon.text(22), label: s.name, val: s === chosen ? '表示中' : '', run: () => { chosen = s; picked = true; load(true); } })));
   });
   return {
     follow,
-    /** 曲が変わった。scripts は、いっしょに見られる文のファイル（[{ path, name }]） */
-    track(place, title, list) {
-      where = place; trackName = title; scripts = list;
+    /** 曲が変わったので、前の曲の時刻で送る・飛ぶのをやめる（文のファイルの一覧は、あとから list で届く） */
+    moved(place, title) {
+      before = where?.path === place?.path ? null : trackName;
+      version++;
+      [where, trackName] = [place, title];
+      use();
+    },
+    /** 曲と一緒に見られる文のファイル（[{ path, name }]）。PC に聞けなければ null（前の一覧のまま） */
+    list(found) {
+      scripts = found ?? scripts;
       openBtn.hidden = !scripts.length;
       pane.querySelector('[data-s="pick"]').disabled = scripts.length < 2;
-      const kept = chosen && scripts.find((s) => s.path === chosen.path), own = likelyScript(scripts, trackName);
-      chosen = kept && !/\.(srt|vtt|lrc|ass|ssa)$/i.test(kept.name) ? kept : own;   // 字幕は曲ごとなので選び直す
+      const kept = chosen && scripts.find((s) => s.path === chosen.path), own = scripts.find((s) => belongsTo(s.name, trackName));
+      const ofLast = before != null && kept && (isTimed(kept.name) || belongsTo(kept.name, before));   // 前の曲だけのもの。選び直す
+      chosen = kept && !ofLast && (picked || before == null || !own) ? kept : likelyScript(scripts, trackName);
       if (!scripts.length) { if (isOpen()) show(false); } else if (isOpen()) load();
     },
+    /** 聞き取りが終わった：送れなかった曲なら、合わせ直す */
+    heard() { if (isOpen() && !order.length) load(); },
     close() { version++; find.close(); },
   };
 }

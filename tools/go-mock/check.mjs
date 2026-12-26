@@ -285,6 +285,21 @@ try {
   await check('聞き取り終わると、そのまま字幕を出す', await until(`document.querySelector('.fview .fa-line').textContent === '聞き取ったばかりの、架空の文です' && document.querySelectorAll('.fview .fv-lines [data-line]').length === 1`, 9000));
   await js(`document.querySelector('.fview [data-act="next"]').click()`);
   await check('言葉のない曲は、そのことを出す', await until(`document.querySelector('.fview .fa-line').textContent === 'この曲には、聞き取れる言葉がありませんでした'`));
+  // 台本と曲またぎ（2026-12-26）：3 曲目から、何曲分も入った台本のほかの曲の行を押す・自分で送ったら戻さない・曲ごとの台本は替わる
+  const pickScript = async (name) => { await js(`document.querySelector('.fview [data-s="pick"]').click()`); await sleep(400); await item(name); };
+  const playing = (track, from, to) => until(`(() => { const a = document.querySelector('.fview audio'); return decodeURIComponent(a.src).includes('${track}') && a.currentTime >= ${from} && a.currentTime < ${to}; })()`);
+  await tap('.fview .fa-open'); await until(`document.querySelectorAll('.fview .fs-box p').length === 33`); await pickScript('架空の通し');
+  await check('1 つの台本に何曲分も入っていれば、ほかの曲の行も押せる', await until(`document.querySelectorAll('.fview .fs-box p.at').length === 48`));
+  await tap('.fs-box p[data-l="30"]');
+  await check('ほかの曲の行を押すと、その曲のその所へ移る', await playing('02_', 9, 12) && await until(`document.querySelector('.fs-box p.now')?.dataset.l === '30'`));
+  await tap('.fs-box p[data-l="25"]');
+  await check('時刻のない行は、すぐ前の行の曲から鳴らす', await playing('01_', 46.9, 50));
+  await js(`(() => { const b = document.querySelector('.fs-box'); b.dispatchEvent(new WheelEvent('wheel')); b.scrollTop = 0; document.querySelector('.fview [data-t="1"]').click(); })()`); await playing('02_', 0, 60); await js(`document.querySelector('.fview audio').currentTime = 20`); await sleep(500);
+  await check('自分で送ったら、曲が変わっても勝手に戻さない', await js(`document.querySelector('.fs-box').scrollTop === 0 && !document.querySelector('.fs-back').hidden && document.querySelector('.fs-box p.now')?.textContent.startsWith('2 曲目')`));
+  await tap('.fview .fs-back');
+  await check('「今の行へ」で、次の曲の行へ移る', await until(`document.querySelector('.fs-box').scrollTop > 300 && document.querySelector('.fs-back').hidden`));
+  await pickScript('語り 二'); await until(`document.querySelectorAll('.fview .fs-box p').length === 24`); await js(`document.querySelector('.fview [data-t="0"]').click()`);
+  await check('曲ごとの台本は、曲が変わるとその曲のものに替わる', await until(`document.querySelector('.fview .fs-name').textContent === '架空の語り 一.txt' && document.querySelectorAll('.fview .fs-box p.at').length === 24`));
   await js(`history.back()`); await sleep(400);
   await check('鳴らした音声から、そのまま新着へ戻る', await until(`location.hash === '#/desk' && !document.querySelector('.fview')`));
   await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork[data-id="w78"]')`);
@@ -509,6 +524,20 @@ try {
       && parts.peak >= 2 && parts.peak <= 4 && again.length === 1 && again[0].endsWith('bytes=16777216-25165823');
   })()`));
   await js(`(async () => { window.fetch = parts.plain; await (await import('/js/offline.js')).removeSaved('w3'); })()`);
+  // 止まった保存（2026-12-26 ユーザー指摘「DL が一度できなかったら消せないし、再開できない」）
+  const isIn = (id) => `import('/js/offline.js').then((m) => m.saved.has('${id}'))`, rowOf = `document.querySelector('.qbox [data-q="w3"]')`;
+  const stuck = (answer) => js(`(async () => { window.fetch = async (u, o) => (o?.headers?.['X-MediaShelf-Save'] ? ${answer} : parts.plain(u, o)); await (await import('/js/offline.js')).enqueueMedia((await (await import('/js/desk.js')).findWorks(['w3']))[0]); })()`);
+  await stuck(`new Response('', { status: 404 })`);
+  await check('止まった保存は、題名と理由と「再開」が出る', await until(`${rowOf}?.textContent.includes('404') && !!${rowOf}.querySelector('[data-again]') && ${rowOf}.querySelector('.ellipsis').getBoundingClientRect().width > 150`));
+  await sleep(600); await js(`caches.constructor.prototype.plainOpen = caches.open; caches.constructor.prototype.open = () => Promise.reject(new DOMException('架空の故障', 'UnknownError')); ${rowOf}.querySelector('[data-cancel]').click()`);
+  await check('端末の保存場所が故障していても、一覧からすぐ消える', await until(`!${rowOf}`) && await js(`JSON.parse(localStorage.getItem('msgo.wipes')).join() === 'w3'`));
+  await js(`(async () => { caches.constructor.prototype.open = caches.constructor.prototype.plainOpen; await (await import('/js/offline.js')).finishWipes(); })()`);
+  await check('消し残した中身は、あとで消す', await js(`(async () => localStorage.getItem('msgo.wipes') === '[]' && !(await (await caches.open('msgo-saved')).keys()).some((r) => r.url.includes('/saved/w3/')))()`));
+  await stuck(`new Promise(() => {})`); await until(`!!${rowOf}`); await sleep(700);
+  await js(`window.fetch = parts.plain; document.querySelector('[data-act="pause"]')?.click()`); await until(`!!${rowOf}?.querySelector('[data-again]')`); await sleep(600);
+  await js(`${rowOf}.querySelector('[data-again]').click()`);
+  await check('PC の返事が来ないまま止まっても、「再開」で続きから取れる', await until(isIn('w3'), 15000));
+  await js(`import('/js/offline.js').then((m) => m.removeSaved('w3'))`);
   // 止まっている間に PC のファイルが変わった：前のかけらと混ぜない
   await check('変わったファイルのかけらを混ぜない', await js(`(async () => {
     const c = await caches.open('msgo-saved'), all = (await c.keys()).filter((r) => /\\/saved\\/[^/]+\\/f\\/\\d+\\/\\d+$/.test(new URL(r.url).pathname));

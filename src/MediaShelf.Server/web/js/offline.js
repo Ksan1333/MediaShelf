@@ -45,21 +45,29 @@ export const saved = {
   total() { return this.list().reduce((n, m) => n + (m.size || 0), 0); },
 };
 
-/** 端末に入れたもの（ページ・かけら・絵）を消す。途中のものも */
-async function wipe(id) {
-  const cache = await caches.open(CACHE);
-  for (const req of await cache.keys()) {
-    if (new URL(req.url).pathname.startsWith(`/saved/${encodeURIComponent(id)}/`)) await cache.delete(req);
-  }
+/** 端末に入れたもの（ページ・かけら・絵）を消す。途中のものも。still が false なら消さない（消している間に頼み直された分を、消さないように） */
+async function wipe(id, still = () => !saved.has(id) && !queue.get(id)) {
+  const cache = await caches.open(CACHE), mine = (await cache.keys()).filter((req) => new URL(req.url).pathname.startsWith(`/saved/${encodeURIComponent(id)}/`));
+  if (still()) await Promise.all(mine.map((req) => cache.delete(req)));
 }
+// 消す途中のもの。端末の保存場所がエラーを返しても（iPhone は、しばらく離れて戻るとあることがある）、覚えておいて次に開いたときに消す
+const wipes = { get all() { return store.get('wipes', []); }, set all(ids) { store.set('wipes', ids); } };
+async function wipeLater(id) {
+  wipes.all = [...new Set([...wipes.all, id])];
+  try { await wipe(id); wipes.all = wipes.all.filter((x) => x !== id); } catch { /* 次に開いたとき */ }
+}
+export async function finishWipes() { if (offlineSupported) for (const id of [...wipes.all, ...halfGone]) await wipeLater(id); }
+
+/** 端末から消す・保存をやめる。一覧からはすぐに外し、中身はそのあとで消す（中身を消せないと、一覧からも消えなかった。2026-12-26 ユーザー指摘「DL が一度できなかったら消せないし、再開できない」） */
 export async function removeSaved(id) {
   const q = queue.get(id);
-  if (q) q.state = 'gone';   // 取っている途中なら、次の 1 つを入れる前に止まる
-  await wipe(id);
   saved.drop(id);
-  queue.items = queue.items.filter((q) => q.id !== id);
+  queue.items = queue.items.filter((x) => x.id !== id);
+  if (q) q.state = 'gone';
   queue.persist();
+  if (q && job?.q === q) job.leave();
   changed();
+  await wipeLater(id);
 }
 
 /** PC で鍵付きのコレクションに入れた作品を、端末からも消す */
@@ -70,9 +78,10 @@ export async function dropLocked() {
 }
 
 // ---------- 保存の並び ----------
+const halfGone = store.get('queue', []).filter((q) => q.state === 'gone').map((q) => q.id);   // 4.7.0 までで、消しきれずに行だけが残ったもの
 // 1 件：{ id, title, size, total, done, state: 'waiting'|'running'|'wifi'|'error'|'done', error }
 export const queue = {
-  items: store.get('queue', []).filter((q) => q.state !== 'done').map((q) => ({ ...q, state: q.state === 'running' ? 'waiting' : q.state })),
+  items: store.get('queue', []).filter((q) => q.state !== 'done' && q.state !== 'gone').map((q) => ({ ...q, state: q.state === 'running' ? 'waiting' : q.state })),
   persist() { store.set('queue', this.items.filter((q) => q.state !== 'done')); },
   get(id) { return this.items.find((q) => q.id === id) ?? null; },
 };
@@ -94,9 +103,14 @@ export async function roomFor(bytes) {
   return { ok: true };
 }
 
+/** 保存してあるか、保存の途中か（止まったものは含めない。もう一度頼まれたら続きから取る） */
+export const isKept = (id) => saved.has(id) || (!!queue.get(id) && queue.get(id).state !== 'error');
+/** 止まったものを、もう一度頼まれた：続きから取る */
+export function takeUp(id) { if (queue.get(id)?.state !== 'error') return false; resumeWifi(id); return true; }
+
 /** 保存の並びに足す。pkg を渡せば、取り直さない */
 export async function enqueue(work, pkg = null, { wifi = false } = {}) {
-  if (saved.has(work.id) || queue.get(work.id)) return;
+  if (saved.has(work.id) || takeUp(work.id) || queue.get(work.id)) return;
   pkg = pkg ?? await packageOf(work.id);
   queue.items.push({ id: work.id, title: work.title, size: pkg.size, total: pkg.pages.length + 3, done: 0, state: wifi ? 'wifi' : 'waiting' });
   queue.persist();
@@ -105,55 +119,72 @@ export async function enqueue(work, pkg = null, { wifi = false } = {}) {
   run();
 }
 
-/** 外出先で「Wi-Fi を待つ」にしたものを始める（「今は Wi-Fi」・家に戻ったとき） */
-export function resumeWifi() {
+/** 「Wi-Fi を待つ」にしたもの・止まったものを始める（「今は Wi-Fi」・家に戻ったとき・「再開」）。only を渡せば、その 1 つだけ */
+export function resumeWifi(only = null) {
   let any = false;
-  for (const q of queue.items) if (q.state === 'wifi' || q.state === 'error') { q.state = 'waiting'; any = true; }
+  for (const q of queue.items) if ((only == null || q.id === only) && (q.state === 'wifi' || q.state === 'error')) { q.state = 'waiting'; any = true; }
   if (any) { queue.persist(); changed(); run(); }
 }
 export function pauseAll() {
   for (const q of queue.items) if (q.state === 'waiting' || q.state === 'running') q.state = 'wifi';
   queue.persist(); changed();
+  job?.leave();
 }
 
-let running = false;
+// 今の保存：{ q, signal, leave }。止める・消すときは、PC や端末の返事を待たずに手を離す。
+// 前は返事が来ないと「動いている」のままになり、再開を押しても、ほかの作品を頼んでも、開き直すまで始まらなかった
+let job = null;
+const whyStopped = (e) => (e.name === 'QuotaExceededError' ? '端末の空きが足りません。保存済みの作品を消してから、再開してください' : net.online ? e.message || '保存できませんでした' : 'つながらないので止めました');
+function startJob(q) {
+  const ctrl = new AbortController();
+  let leave;
+  const left = new Promise((_, no) => { leave = () => { no(new Error('止めました')); ctrl.abort(); }; });
+  left.catch(() => {});
+  return { q, signal: ctrl.signal, leave, left };
+}
 export async function run() {
-  if (running || !offlineSupported) return;
-  running = true;
-  try {
-    for (;;) {
-      const q = queue.items.find((x) => x.state === 'waiting');
-      if (!q) break;
-      q.state = 'running'; changed();
-      try {
-        await (q.media ? saveMedia(q) : saveOne(q));
-        q.state = 'done';
-      } catch (e) {
-        if (q.state === 'running') { q.state = 'error'; q.error = net.online ? (e.message || '保存できませんでした') : 'つながらないので止めました'; }
-      }
-      queue.persist(); changed();
-      if (q.state === 'done' || q.state === 'gone') queue.items = queue.items.filter((x) => x !== q);
-      if (q.state === 'gone' && !queue.get(q.id) && !saved.has(q.id)) await wipe(q.id).catch(() => {});   // 消している間に、最後の 1 つが入ったかもしれない
+  if (job || !offlineSupported) return;
+  for (let q; (q = queue.items.find((x) => x.state === 'waiting'));) {
+    const t = job = startJob(q);
+    q.state = 'running';
+    delete q.error; delete q.making;
+    changed();
+    const work = q.media ? saveMedia(t) : saveOne(t);
+    // 手を離したあとに、最後の 1 つが入ったかもしれない
+    work.catch(() => {}).then(() => { if (q.state === 'gone' && !queue.get(q.id) && !saved.has(q.id)) wipeLater(q.id); });
+    try {
+      await Promise.race([work, t.left]);
+      q.state = 'done';
+    } catch (e) {
+      if (q.state === 'running') { q.state = 'error'; q.lost = !!e.lost || !net.online; q.error = whyStopped(e); }
     }
-  } finally { running = false; queue.persist(); changed(); }
+    job = null;
+    delete q.making;
+    if (q.state === 'done') queue.items = queue.items.filter((x) => x !== q);
+    queue.persist(); changed();
+  }
 }
+// アプリに戻ってきた：離れている間に電波が切れて止まったものは、続きから取る
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && net.canReadPc) for (const q of queue.items.filter((x) => x.state === 'error' && x.lost)) resumeWifi(q.id);
+});
 
-async function saveOne(q) {
+async function saveOne(t) {
+  const { q } = t;
   const cache = await caches.open(CACHE);
-  const pkg = await packageOf(q.id);
+  const pkg = await within(t, packageOf(q.id));
   const base = `/saved/${encodeURIComponent(q.id)}`;
-  if (q.version && q.version !== pkg.version) await wipe(q.id);   // 止まっている間に PC の本が変わった：前のページと混ぜない
+  stopped(t);
+  if (q.version && q.version !== pkg.version) await wipe(q.id, () => !t.signal.aborted);   // 止まっている間に PC の本が変わった：前のページと混ぜない
+  stopped(t);
   q.version = pkg.version;
   queue.persist();
   q.total = pkg.pages.length + 3;
   let done = 0;
   const put = async (key, url) => {
-    if (q.state !== 'running') throw new Error('止めました');
-    if (!(await cache.match(key))) {
-      const res = await fetchAgain(url);
-      if (q.state !== 'running') throw new Error('止めました');
-      await cache.put(key, res);
-    }
+    stopped(t);
+    if (!(await cache.match(key))) await cache.put(key, asResponse(await fetchAgain(t, url)));
+    stopped(t);
     q.done = ++done; changed();
   };
   // ページは 2 枚ずつ並べて取る
@@ -162,14 +193,13 @@ async function saveOne(q) {
   await Promise.all([worker(), worker()]);
   // 作品の情報と表紙は最後に入れ直す（PC の版が変わっていれば新しいものに）
   for (const [k, u] of [['work', `/api/shelf/works/${encodeURIComponent(q.id)}`], ['pages', `/api/shelf/works/${encodeURIComponent(q.id)}/pages`], ['thumb', pkg.cover]]) {
-    stopped(q);
-    const res = await fetchAgain(u, { cache: 'no-store' });
-    stopped(q);
-    await cache.put(`${base}/${k}`, res.clone());
-    if (k === 'work') q.work = await res.json();
+    const got = await fetchAgain(t, u, { cache: 'no-store' });
+    await cache.put(`${base}/${k}`, asResponse(got));
+    if (k === 'work') q.work = JSON.parse(await got.blob.text());
+    stopped(t);
     q.done = ++done; changed();
   }
-  stopped(q);   // 終わり際に「やめる」を押したら、保存済みにしない
+  stopped(t);   // 終わり際に「やめる」を押したら、保存済みにしない
   const w = q.work;
   saved.put({ id: q.id, title: w.title, author: w.author, tags: w.tags ?? [], pages: w.pages, size: pkg.size, version: pkg.version, savedAt: new Date().toISOString(),
     cover: `/api/shelf/works/${encodeURIComponent(q.id)}/thumb`, rtl: w.rtl,
@@ -191,11 +221,11 @@ export const savedUrl = (id, f) => `/saved/${encodeURIComponent(id)}/f/${f.i}?${
 
 /** 音声の作品を保存するときに運ぶ量：全部（full）と、軽い版（light。同じ曲の mp3 があれば wav は運ばず、なければ PC が小さくする） */
 export async function soundSizes(w) {
-  const q = { state: 'running' };
-  const files = await filesOf(w, q).catch(async (e) => {   // 作品の番号は、PC が動いている間だけのもの。変わっていたら聞き直す
+  const t = { q: { state: 'running' } };
+  const files = await filesOf(w, t).catch(async (e) => {   // 作品の番号は、PC が動いている間だけのもの。変わっていたら聞き直す
     const [now] = e.status && !w.id.startsWith('f:') ? await findWorks([w.id]) : [];
     if (!now?.file) throw e;
-    return filesOf(now, q);
+    return filesOf(now, t);
   });
   return { full: files.reduce((n, f) => n + f.size, 0), light: lightSize(lightFiles(files)) };
 }
@@ -205,7 +235,7 @@ export async function soundSizes(w) {
  * light は音声の軽い版だけにする（bytes は運ぶ量の見当。分からなければ、ここで調べる）
  */
 export async function enqueueMedia(w, { lite = false, light = false, bytes = null, wifi = false } = {}) {
-  if (saved.has(w.id) || queue.get(w.id)) return false;
+  if (saved.has(w.id) || takeUp(w.id) || queue.get(w.id)) return false;
   const size = bytes ?? (light ? (await soundSizes(w)).light : w.size || 0);
   const room = await roomFor(size);
   if (!room.ok) throw new Error(room.reason);
@@ -219,23 +249,24 @@ export async function enqueueMedia(w, { lite = false, light = false, bytes = nul
   return true;
 }
 
-const stopped = (q) => { if (q.state !== 'running') throw new Error('止めました'); };
+/** 止めた・消したなら、ここでやめる（t は今の保存。もう一度始めたものとは別なので、前の続きが混ざらない） */
+const stopped = (t) => { if (t.signal?.aborted || t.q.state !== 'running') throw new Error('止めました'); };
 const usable = (f) => f.kind === 'image' || f.kind === 'video' || f.open === 'audio' || f.open === 'text';
 /** フォルダーの作品の中のファイルを、下のフォルダーまで全部 */
-async function filesIn(root, q, path = '', depth = 0) {
-  stopped(q);
-  const { entries } = await request('GET', `list?${qs({ root, path })}`);
+async function filesIn(root, t, path = '', depth = 0) {
+  stopped(t);
+  const { entries } = await within(t, request('GET', `list?${qs({ root, path })}`));
   const out = [];
   for (const e of entries) {
     const p = path ? `${path}/${e.name}` : e.name;
-    if (e.kind === 'dir') { if (depth < 6) out.push(...await filesIn(root, q, p, depth + 1)); }
+    if (e.kind === 'dir') { if (depth < 6) out.push(...await filesIn(root, t, p, depth + 1)); }
     else if (usable(e)) out.push({ path: p, name: e.name, kind: e.kind, open: e.open, mime: e.mime, size: e.size ?? 0, modified: e.modified });
   }
   return out;
 }
 
 /** 作品の中の、保存できるファイル */
-const filesOf = async (w, q) => (w.file.kind === 'dir' ? await filesIn(w.file.root, q) : [{ path: w.path ?? '', name: w.file.name, kind: w.file.kind, open: w.file.open, mime: w.file.mime, size: w.size || 0, modified: Date.parse(w.added) || null }].filter(usable));
+const filesOf = async (w, t) => (w.file.kind === 'dir' ? await filesIn(w.file.root, t) : [{ path: w.path ?? '', name: w.file.name, kind: w.file.kind, open: w.file.open, mime: w.file.mime, size: w.size || 0, modified: Date.parse(w.added) || null }].filter(usable));
 
 /** list を、いくつか並べて片付ける。1 つがだめなら、ほかも区切りのよい所でやめ、全部が止まってからその理由を投げる（消した後に、遅れて入れない） */
 async function together(groups, work) {
@@ -246,18 +277,19 @@ async function together(groups, work) {
   go();
 }
 
-async function saveMedia(q) {
+async function saveMedia(t) {
+  const { q } = t;
   const cache = await caches.open(CACHE);
   const base = `/saved/${encodeURIComponent(q.id)}`;
   let w = q.media;
   const open = w.id.startsWith('f:');   // 公開フォルダーのファイル
   if (!open) {
     // サーバーは開ける作品の番号を動いている間だけ覚えているので、保存のたびに聞き直す
-    [w] = await findWorks([q.id]);
+    [w] = await within(t, findWorks([q.id]));
     if (!w?.file) throw new Error('PC に作品が見つかりません');
   }
   const root = w.file.root;
-  let files = await filesOf(w, q);
+  let files = await filesOf(w, t);
   if (q.light) files = lightFiles(files);
   if (!files.length) throw new Error('この端末で開ける写真・動画・音声・文字が入っていません');
   const got = files.map(() => 0), sum = () => got.reduce((n, x) => n + x, 0);
@@ -268,16 +300,16 @@ async function saveMedia(q) {
     const tell = (bytes) => { got[i] = bytes; q.total = Math.max(1, q.light ? lightSize(files) : files.reduce((n, x) => n + (x.stored ?? x.size), 0)); q.done = Math.min(sum(), q.total); changed(); };
     let url = `/api/file?${qs(at)}`;
     f.type = f.mime || 'application/octet-stream';
-    if (remade(f)) { await makeLite(q, at, go); url = `/api/lite?${qs(at)}`; f.type = 'video/mp4'; }
-    else if (small(f)) { f.stored = await makeLite(q, at, go, 700, () => !sum()); url = `/api/lite?${qs(at)}`; f.type = 'audio/mp4'; }
+    if (remade(f)) { await makeLite(t, at, go); url = `/api/lite?${qs(at)}`; f.type = 'video/mp4'; }
+    else if (small(f)) { f.stored = await makeLite(t, at, go, 700, () => !sum()); url = `/api/lite?${qs(at)}`; f.type = 'audio/mp4'; }
     else if (f.kind === 'video') f.type = VIDEO[extOf(f.name)];
     else if (f.kind === 'image' && ['heic', 'heif', 'tif', 'tiff', 'dng', 'avif'].includes(extOf(f.name))) { url = `/api/preview?${qs({ ...at, size: 2400 })}`; f.type = 'image/jpeg'; }
     else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
-    const put = await savePieces(q, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')), go);
+    const put = await savePieces(t, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')), go);
     f.stored = put.size;
     if (f.kind === 'video' || f.open === 'audio') {   // PC で文字に起こしていれば、字幕も入れる（2026-12-21）
-      const sub = await fetch(`/api/subtitles?${qs(at)}`, { credentials: 'same-origin' }).catch(() => null);
-      if (sub?.ok) { await cache.put(`${base}/s/${i}`, sub); f.sub = true; }
+      const sub = await fetchAgain(t, `/api/subtitles?${qs(at)}`).catch(() => null);
+      if (sub) { stopped(t); await cache.put(`${base}/s/${i}`, asResponse(sub)); f.sub = true; }
     }
     if (f.kind !== 'video' && put.type) f.type = put.type;   // PC が返した種類のまま出す
     tell(f.stored);
@@ -285,22 +317,24 @@ async function saveMedia(q) {
   // PC は動画を 1 つずつしか作り直さない（別のものを頼むと前をやめる）。曲は 3 つずつ作るので、受け取る 1 つを足して 4 つ並べる
   await together([[files.filter(remade), 1], [files.filter(small), 4], [files.filter((f) => !remade(f) && !small(f)), 3]], one);
   delete q.making;
-  stopped(q);
+  stopped(t);
   const before = sum();
-  const pic = await fetch(open ? `/api/thumb?${qs({ root, path: w.path, size: 320 })}` : `/api/desk/thumb?${qs({ id: q.id, v: w.v })}`, { credentials: 'same-origin' }).catch(() => null);
-  if (pic?.ok) await cache.put(`${base}/thumb`, pic);
-  stopped(q);
+  const pic = await fetchAgain(t, open ? `/api/thumb?${qs({ root, path: w.path, size: 320 })}` : `/api/desk/thumb?${qs({ id: q.id, v: w.v })}`).catch(() => null);
+  stopped(t);
+  if (pic) await cache.put(`${base}/thumb`, asResponse(pic));
   await cache.put(`${base}/files`, new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } }));
+  stopped(t);
   saved.put({ id: q.id, kind: w.kind ?? 'other', title: w.title, author: w.author, tags: w.tags ?? [], v: w.v, root, size: before, savedAt: new Date().toISOString(), addedAt: w.added, single: w.file.kind !== 'dir', count: files.length });
 }
 
 /** PC に見られる形へ作り直してもらい、できるまで待つ。できたものの大きさを返す。show が false を返す間は、進み具合を出さない（ほかの曲を受け取っていて、そちらの数字が動く） */
-async function makeLite(q, at, go, every = 1500, show = () => true) {
+async function makeLite(t, at, go, every = 1500, show = () => true) {
+  const { q } = t;
   let size = null;
   for (let missed = 0; ;) {
-    stopped(q); go();
+    stopped(t); go();
     let r;
-    try { r = await request('POST', 'lite', at); missed = 0; } catch (e) {   // 何分もかかるので、電波が一瞬切れただけなら聞き直す
+    try { r = await within(t, request('POST', 'lite', at)); missed = 0; } catch (e) {   // 何分もかかるので、電波が一瞬切れただけなら聞き直す
       if ((e.status && e.status < 500) || ++missed > 5) throw e;
       await new Promise((res) => setTimeout(res, 3000));
       continue;
@@ -316,9 +350,9 @@ async function makeLite(q, at, go, every = 1500, show = () => true) {
 }
 
 /** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す。stamp はどのファイルのかけらかの印（止まっている間に中身や並びが変わったら、前のかけらを使わない） */
-async function savePieces(q, cache, base, url, tell, stamp, go) {
-  const check = () => { stopped(q); go(); };
-  const put = (n, blob, size) => { stopped(q); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp } })); };
+async function savePieces(t, cache, base, url, tell, stamp, go) {
+  const check = () => { stopped(t); go(); };
+  const put = (n, blob, size) => { stopped(t); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp } })); };
   let size = null, type = '', whole = false, have = 0;
   const arrived = (n) => tell(Math.min(size, have += Math.min(PART, size - n * PART)));
   const piece = async (n) => {
@@ -328,10 +362,10 @@ async function savePieces(q, cache, base, url, tell, stamp, go) {
     await slot(async () => {
       check();
       // no-store：かけらは自分で入れるので、ブラウザーの控えには書かせない（同じものを 2 回書いて遅くなる）
-      const res = await fetchAgain(url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' }, cache: 'no-store' });
+      const res = await fetchAgain(t, url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' }, cache: 'no-store' });
       if (res.status === 416) { size ??= 0; return; }   // 空のファイル
       type = res.headers.get('Content-Type') ?? '';
-      const blob = await res.blob();
+      const { blob } = res;
       if (res.status === 206) {
         const all = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? 0);
         if (!all || (size != null && size !== all) || blob.size !== Math.min(PART, all - n * PART)) throw new Error('途中までしか届きませんでした');
@@ -359,15 +393,46 @@ async function slot(work) {
   if (using >= AT_ONCE) await new Promise((go) => queued.push(go)); else using++;
   try { return await work(); } finally { const next = queued.shift(); if (next) next(); else using--; }
 }
-/** 電波が一瞬切れただけなら、少し待って取り直す */
-async function fetchAgain(url, options = {}) {
+const QUIET = 30000;   // これだけ何も届かなければ、切れたとみて取り直す（iPhone は、離れて戻ると、返事の来ない通信が残ることがある）
+const lost = () => Object.assign(new Error('PC につながりません'), { lost: true });
+/** ほかの用事（一覧を聞くなど）の返事を待つ。止めた・何も届かないときは、待つのをやめる */
+function within(t, asked, ms = QUIET * 2) {
+  if (!t.signal) return asked;
+  let timer;
+  return Promise.race([asked, t.left, new Promise((_, no) => { timer = setTimeout(() => no(lost()), ms); })]).finally(() => clearTimeout(timer));
+}
+/** 1 回分を最後まで受け取る。QUIET の間何も届かないか、止めたら、通信ごとやめる */
+async function receive(t, url, options) {
+  const ctrl = new AbortController(), stop = () => ctrl.abort();
+  let timer = setTimeout(stop, QUIET);
+  const heard = () => { clearTimeout(timer); timer = setTimeout(stop, QUIET); };
+  const cut = new Promise((_, no) => { ctrl.signal.addEventListener('abort', () => no(lost()), { once: true }); });   // 通信をやめても、読みかけが返らないことがある
+  cut.catch(() => {});
+  t.signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const res = await Promise.race([fetch(url, { ...options, credentials: 'same-origin', signal: ctrl.signal }), cut]);
+    if (!res.ok && res.status !== 416) { res.body?.cancel().catch(() => {}); return { status: res.status }; }
+    const parts = [], reader = res.body?.getReader();
+    for (let r; reader && !(r = await Promise.race([reader.read(), cut])).done;) { parts.push(r.value); heard(); }
+    return { status: res.status, headers: res.headers, blob: new Blob(parts, { type: res.headers.get('Content-Type') ?? '' }) };
+  } finally { clearTimeout(timer); t.signal?.removeEventListener('abort', stop); }
+}
+/** PC から受け取る。電波が一瞬切れただけなら、少し待って取り直す */
+async function fetchAgain(t, url, options = {}) {
   for (let i = 0; ; i++) {
+    stopped(t);
     let res = null;
-    try { res = await fetch(url, { ...options, credentials: 'same-origin' }); } catch { if (i >= 2) throw new Error('PC につながりません'); }
-    if (res?.ok || res?.status === 416) return res;
-    if (res && (res.status < 500 || i >= 2)) throw new Error(`PC から ${res.status} が返りました`);
+    try { res = await receive(t, url, options); } catch { stopped(t); if (i >= 2) throw lost(); }
+    if (res?.blob) return res;
+    if (res && (res.status < 500 || i >= 2)) throw Object.assign(new Error(`PC から ${res.status} が返りました`), { lost: res.status >= 500 });
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
+}
+/** 受け取ったものを、端末に入れる形に（中身はもう開いてあるので、詰めた印と長さは外す） */
+function asResponse({ blob, headers }) {
+  const kept = new Headers(headers);
+  for (const name of ['Content-Encoding', 'Content-Length']) kept.delete(name);
+  return new Response(blob, { headers: kept });
 }
 
 /**

@@ -12,10 +12,10 @@ import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWor
 import { bindDrawer, openDrawer } from './drawer.js';
 import { showGuide } from './guide.js';
 import { icon } from './icons.js';
-import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
+import { dropLocked, enqueue, finishWipes, fmtSize, isKept, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved, takeUp } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
-import { refreshSaved, showSaved } from './saved.js';
+import { queueActions, refreshSaved, showSaved } from './saved.js';
 import { attachScrollbar } from './scrollbar.js';
 import { goBack, goUpTo, isMoving, rename, settleTrail, swapTo } from './trail.js';
 
@@ -84,6 +84,7 @@ async function boot() {
 function begin() {
   if (net.place === 'home' && net.online) resumeWifi(); else run();
   startDelivery();
+  finishWipes().catch(() => { /* 次に開いたとき */ });
   dropLocked().catch(() => { /* つながったときに、また確かめる */ });
   sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
 }
@@ -368,7 +369,8 @@ export async function startSaving(works) {
     await ask({ title: '保存は使えません', body: 'このアドレスでは保存できません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。', ok: null, cancel: '閉じる' });
     return;
   }
-  const todo = works.filter((w) => !saved.has(w.id) && !queue.get(w.id));
+  const again = works.filter((w) => takeUp(w.id)), todo = works.filter((w) => !saved.has(w.id) && !queue.get(w.id));
+  if (again.length) say('止まっていた保存を、続きから始めます。');
   if (!todo.length) return;
   const pkgs = [];   // 1 冊ずつ聞く（PC は 1 冊ごとに書庫を開くので、何十冊も一度に頼むと HDD が詰まる）
   try { for (const w of todo) pkgs.push(await packageOf(w.id)); } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); return; }
@@ -399,8 +401,10 @@ function saveSlot(work) {
     } else if (q) {
       const pct = Math.round(q.done / Math.max(1, q.total) * 100);
       const text = q.state === 'wifi' ? 'Wi-Fi になったら保存します' : q.state === 'error' ? `止まりました：${q.error}` : `保存しています（${pct}%）`;
-      el.innerHTML = `<div class="saverow"><span class="sub">${esc(text)}</span><a class="link" href="#/saved">保存済みで見る</a></div>
+      el.innerHTML = `<div class="saverow"><span class="sub grow">${esc(text)}</span>${q.state === 'error' ? '<button class="link" data-act="again">再開</button><button class="link" data-act="drop">やめる</button>' : '<a class="link" href="#/saved">保存済みで見る</a>'}</div>
         <div class="prog"><i style="width:${pct}%"></i></div>`;
+      el.querySelector('[data-act="again"]')?.addEventListener('click', () => { resumeWifi(work.id); draw(); });
+      el.querySelector('[data-act="drop"]')?.addEventListener('click', () => { removeSaved(work.id); draw(); });
     } else {
       el.innerHTML = `<button class="btn block" data-act="save">${icon.download(20)}端末に保存（外でも読む）</button>`;
       el.querySelector('[data-act="save"]').addEventListener('click', () => startSaving([work]));
@@ -594,7 +598,7 @@ function openMenu(key) {
       if (r === 'ok') { await removeSaved(it.id); refreshMarks(); }
     } });
   } else if (q && q.state !== 'done') {
-    actions.push({ icon: icon.download(20), label: q.state === 'wifi' ? 'Wi-Fi になったら保存します' : '保存しています', val: `${Math.round(q.done / Math.max(1, q.total) * 100)}%`, run: () => { location.hash = '#/saved'; } });
+    actions.push(...queueActions(q));
   } else if (net.canReadPc) {
     actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
   }
@@ -617,8 +621,8 @@ function seriesMenu(it) {
     { icon: icon.pages(20), label: '巻の一覧', run: () => { location.hash = `#/series/${encodeURIComponent(it.id)}`; } },
   ];
   if (net.canReadPc) {
-    actions.push({ icon: icon.download(20), label: '未読の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !progress.of(v)?.finished && !saved.has(v.id) && !queue.get(v.id))) });
-    actions.push({ icon: icon.download(20), label: '全部の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !saved.has(v.id) && !queue.get(v.id))) });
+    actions.push({ icon: icon.download(20), label: '未読の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !progress.of(v)?.finished && !isKept(v.id))) });
+    actions.push({ icon: icon.download(20), label: '全部の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !isKept(v.id))) });
   }
   actionSheet({ ...it, sub: [it.author, `${it.count} 冊`, it.finishedCount ? `${it.finishedCount} 冊読了` : null].filter(Boolean).join('・') }, actions);
 }
@@ -862,7 +866,7 @@ async function showSeries(id) {
   const next = s.next && s.volumes.find((v) => v.id === s.next.id);
   const nextP = next ? progress.of(next) : null;
   const nextText = !next ? '全巻読了' : nextP && !nextP.finished ? `続きを読む：${next.series.label}（${nextP.page + 1} ページ）` : `読む：${next.series.label}`;
-  const unsaved = s.volumes.filter((v) => !v.series.duplicate && !progress.of(v)?.finished && !saved.has(v.id) && !queue.get(v.id));
+  const unsaved = s.volumes.filter((v) => !v.series.duplicate && !progress.of(v)?.finished && !isKept(v.id));
   root.innerHTML = `
     <div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a><h1 class="sr">${esc(s.title)}</h1></div>
     <div class="hero">

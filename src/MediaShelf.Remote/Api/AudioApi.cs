@@ -13,7 +13,10 @@ namespace MediaShelf.Remote.Api;
 /// </summary>
 internal static class AudioApi
 {
-    private const int MostScripts = 40, DeepestFolder = 4;
+    private const int MostScripts = 40, DeepestFolder = 4, MostTracks = 60;
+
+    /// <summary>曲の言葉の半分が台本にあれば、その曲の台本とみて、ほかは比べない。</summary>
+    private const double SurelyThis = 0.5;
 
     private static readonly string[] ScriptTypes = [".txt", ".md", ".lrc", ".srt", ".vtt", ".ass", ".ssa"];
 
@@ -24,6 +27,7 @@ internal static class AudioApi
     {
         app.MapGet("/api/audio", (HttpContext ctx) => About(st, ctx));
         app.MapGet("/api/audio/script", (Delegate)((HttpContext ctx) => Script(st, ctx)));
+        app.MapGet("/api/audio/script/others", (Delegate)((HttpContext ctx) => OtherTracks(st, ctx)));
         app.MapGet("/api/audio/side", (Delegate)((HttpContext ctx) => Side(st, ctx)));
         app.MapPost("/api/audio/side", (Delegate)((HttpContext ctx) => SetSide(st, ctx)));
         app.MapPost("/api/audio/hear", (Delegate)((HttpContext ctx) => Hear(st, ctx)));
@@ -81,14 +85,22 @@ internal static class AudioApi
 
     /// <summary>
     /// 台本の行と、その行を読み始める時刻（秒。合わなかった行は null）。why は、再生に合わせられないわけ（<see cref="ShelfScript"/>）。
+    /// best=1 なら、頼まれた台本が今の曲のものでないとき、作品の中のいちばん合う台本に替える（script が、返した台本の場所）。
     /// </summary>
     private static async Task<IResult> Script(RemoteState st, HttpContext ctx)
     {
         var (root, _, track) = Track(st, ctx);
-        var file = root.Resolve(Req.QueryStr(ctx, "script"));
-        if (!File.Exists(file)) throw ApiError.BadRequest("ファイルではありません");
-        var (text, cut) = TextFile.Read(file) ?? throw new ApiError(422, "not_text", "文字のファイルではないので、ここでは表示できません");
-        var script = st.ShelfService?.Shelf is { } shelf ? await Task.Run(() => shelf.FollowScript(track, file, text), ctx.RequestAborted) : null;
+        var place = Req.QueryStr(ctx, "script");
+        var (file, text, cut) = ReadScript(root, place);
+        ShelfScript? script = null;
+        if (st.ShelfService?.Shelf is { } shelf)
+        {
+            var ct = ctx.RequestAborted;
+            script = await Task.Run(() => shelf.FollowScript(track, file, text), ct);
+            if (script is { Starts: null, Why: not "no_words" } && Req.QueryStr(ctx, "best") == "1"
+                && await Task.Run(() => BestScript(shelf, root, track, place, ct), ct) is { } best)
+                (place, script, text, cut) = best;
+        }
         var lines = script?.Lines ?? text.ReplaceLineEndings("\n").Split('\n');
         ctx.Response.Headers.CacheControl = "private, no-cache";
         return Endpoints.Json(new JsonObject
@@ -97,7 +109,77 @@ internal static class AudioApi
             ["starts"] = script?.Starts is { } starts ? new JsonArray([.. starts.Select(s => s is { } ms ? (JsonNode)JsonValue.Create(ms / 1000.0) : null)]) : null,
             ["why"] = script?.Why,
             ["cut"] = cut,
+            ["script"] = place,
         });
+    }
+
+    private static (string File, string Text, bool Cut) ReadScript(RemoteRoot root, string place)
+    {
+        var file = root.Resolve(place);
+        if (!File.Exists(file)) throw ApiError.BadRequest("ファイルではありません");
+        var (text, cut) = TextFile.Read(file) ?? throw new ApiError(422, "not_text", "文字のファイルではないので、ここでは表示できません");
+        return (file, text, cut);
+    }
+
+    /// <summary>not のほかで、曲の言葉がいちばん多く入っている台本（曲ごとに台本が分かれている作品で、名前が曲と違うもの）。合うものがなければ null。</summary>
+    private static (string Place, ShelfScript Script, string Text, bool Cut)? BestScript(IShelf shelf, RemoteRoot root, string track, string not, CancellationToken ct)
+    {
+        (string Place, ShelfScript Script, string Text, bool Cut)? best = null;
+        foreach (var place in Scripts(root, track, shelf.AlbumFolder(track)).Where(p => !p.Equals(not, StringComparison.OrdinalIgnoreCase)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = root.Resolve(place);
+            if (TextFile.Read(file) is not (var text, var cut) || shelf.FollowScript(track, file, text) is not { } script)
+                continue;
+            if (script.Starts is not null && script.Covered > (best?.Script.Covered ?? 0))
+                best = (place, script, text, cut);
+            if (script.Why == "no_words" || best?.Script.Covered >= SurelyThis)
+                break;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 1 つの台本に何曲分も入っている作品で、同じフォルダーのほかの曲が読む行（starts は [秒, 行] の並び）。
+    /// 端末は、ほかの曲の行を押したときに、その曲のその所へ移る。
+    /// </summary>
+    private static async Task<IResult> OtherTracks(RemoteState st, HttpContext ctx)
+    {
+        var (root, rel, track) = Track(st, ctx);
+        var (file, text, _) = ReadScript(root, Req.QueryStr(ctx, "script"));
+        var found = new JsonArray();
+        if (st.ShelfService?.Shelf is { } shelf && root.Only is null)
+        {
+            var folder = rel[..(rel.LastIndexOf('/') + 1)];
+            var ct = ctx.RequestAborted;
+            await Task.Run(() =>
+            {
+                foreach (var other in Directory.EnumerateFiles(Path.GetDirectoryName(track)!)
+                             .Where(f => MediaInfo.OpenAs(f) == "audio" && !f.Equals(track, StringComparison.OrdinalIgnoreCase))
+                             .Order(StringComparer.OrdinalIgnoreCase).Take(MostTracks))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var place = folder + Path.GetFileName(other);
+                    try
+                    {
+                        root.Resolve(place); // 見せないものは出さない
+                    }
+                    catch (RemotePathException)
+                    {
+                        continue;
+                    }
+                    if (shelf.FollowScript(other, file, text)?.Starts is { } starts)
+                        found.Add(new JsonObject
+                        {
+                            ["path"] = place,
+                            ["starts"] = new JsonArray([.. starts.Select((ms, line) => (ms, line)).Where(s => s.ms is not null)
+                                .Select(s => (JsonNode)new JsonArray(s.ms!.Value / 1000.0, s.line))]),
+                        });
+                }
+            }, ct);
+        }
+        ctx.Response.Headers.CacheControl = "private, no-cache";
+        return Endpoints.Json(new JsonObject { ["tracks"] = found });
     }
 
     /// <summary>片側からしか音が出ていなければ、その側（left・right）。初めての曲は、全部を読むので数秒かかる。</summary>

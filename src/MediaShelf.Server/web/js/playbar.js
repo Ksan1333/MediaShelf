@@ -166,9 +166,9 @@ async function askPc(body, alive) {
 /**
  * 帯の上の 2 行に、今の文を出す。はじめ（show）は、もう字幕がある曲だけに出す。「字幕」を押すと hear になり、ない曲は PC に聞き取ってもらう。もう一度押すと off。
  * 時刻の粗い前の聞き取り（rough）は、出しながら 1 回だけ聞き取り直してもらい、終わったら入れ替える（PC の音声の画面と同じ）。
- * @param {{ audio: () => HTMLAudioElement, el: HTMLElement, onLines: (lines: object[]) => void }} o
+ * @param {{ audio: () => HTMLAudioElement, el: HTMLElement, onLines: (lines: object[]) => void, onHeard: () => void }} o   onHeard は、PC の聞き取りが終わったとき
  */
-export function captions({ audio, el, onLines }) {
+export function captions({ audio, el, onLines, onHeard }) {
   const band = el.querySelector('.fa-line'), button = el.querySelector('[data-p="cc"]');
   let mode = ['show', 'hear', 'off'].includes(store.get('audio.cc', 'show')) ? store.get('audio.cc', 'show') : 'show';
   let lines = [], note = '', words = '', source = null, version = 0, closed = false, timer = 0;
@@ -203,7 +203,7 @@ export function captions({ audio, el, onLines }) {
       if (!still()) { asked.delete(from.key); return; }   // ほかの曲へ移った：戻ってきたら、続きの様子を聞く
       const found = await read(from);
       if (!still()) return;
-      if (found.length) { note = ''; show(found); } else say('この曲からは、言葉を聞き取れませんでした');
+      if (found.length) { note = ''; show(found); onHeard(); } else say('この曲からは、言葉を聞き取れませんでした');
     } catch (e) { say(e.message); }
   };
   const need = () => {

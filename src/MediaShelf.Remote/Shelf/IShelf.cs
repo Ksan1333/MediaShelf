@@ -114,8 +114,8 @@ public interface IShelf
     IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) => [];
 }
 
-/// <summary>台本の行と、その行を読み始める時刻（ミリ秒。合わなかった行は null）。合わせられなければ Starts が null で、わけが Why（no_words: 字幕も文字起こしもない・no_match: 言葉が合わない・other_track: ほかの曲の字幕）。</summary>
-public sealed record ShelfScript(IReadOnlyList<string> Lines, IReadOnlyList<int?>? Starts, string? Why = null);
+/// <summary>台本の行と、その行を読み始める時刻（ミリ秒。合わなかった行は null）。合わせられなければ Starts が null で、わけが Why（no_words: 字幕も文字起こしもない・no_match: 言葉が合わない・other_track: ほかの曲の字幕）。Covered は、曲の言葉のうち台本にあった割合（0〜1。どの台本がいちばん合うかを比べる）。</summary>
+public sealed record ShelfScript(IReadOnlyList<string> Lines, IReadOnlyList<int?>? Starts, string? Why = null, double Covered = 0);
 
 /// <summary>起こした文で見つかった所。</summary>
 public sealed record ShelfSpokenHit(string Path, int StartMs, string Text);

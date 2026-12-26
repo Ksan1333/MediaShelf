@@ -56,7 +56,7 @@ export function addWorkRoot(name, kind, layout = '') {
   const root = { id, name, writable: false, tree: new Map() };
   const audio = (path, n) => { addFile(root, path, n, { kind: 'file', size: 4.2e6 }); dir(root, path).get(n).open = 'audio'; dir(root, path).get(n).mime = 'audio/mpeg'; };
   if (layout === 'audio') {   // 音声の作品によくある形：直下に絵と説明、曲は wav・mp3 の下のフォルダー
-    addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の台本.txt', { kind: 'file' }); addFile(root, '', '架空の説明.txt', { kind: 'file' });
+    addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の台本.txt', { kind: 'file' }); addFile(root, '', '架空の説明.txt', { kind: 'file' }); for (const n of Object.keys(LONG)) addFile(root, '', n, { kind: 'file' });
     addDir(root, '', 'wav', 3); addDir(root, '', 'mp3', 3);
     for (const n of ['02_架空の二曲目', '01_架空の一曲目', '03_架空の三曲目']) { audio('wav', `${n}.wav`); audio('mp3', `${n}.mp3`); }
     addDir(root, '', 'おまけ', 1); audio('おまけ', '架空のおまけ.wav');   // wav しかない曲
@@ -93,6 +93,10 @@ const TONE = (() => {
 })();
 // 台本：2 秒に 1 行ずつ読む。ト書きと空の行には時刻がない
 const SCRIPT = ['架空の台本「島の朗読」', '', '（波の音）', ...Array.from({ length: 28 }, (_, i) => `${i + 1} 行目。架空の島の${['朝', '昼', '夕方', '夜'][i % 4]}の話を読みます`), '', '（終わり）'];
+// 2 曲分が入った台本と、曲ごとに分かれた台本（名前は曲と違う）。行の頭の番号の曲が、2 秒に 1 行ずつ読む
+const told = (n) => Array.from({ length: 24 }, (_, i) => `${n} 曲目の ${i + 1} 行目。架空の灯台の話を読みます`);
+const LONG = { '架空の通し.txt': ['架空の通し台本', ...told(1), '（曲の変わり目）', ...told(2)], '架空の語り 一.txt': told(1), '架空の語り 二.txt': told(2) };
+const readBy = (lines, track) => { const n = Number(/(\d+)_[^/]*$/.exec(track)?.[1]), mine = lines.map((l) => (l.startsWith(`${n} 曲目`) ? (parseInt(l.slice(l.indexOf('の ') + 2), 10) - 1) * 2 + 1 : null)); return mine.some((s) => s != null) ? mine : null; };
 const heard = new Set(), hearing = new Map();   // 聞き取った曲・聞き取りの様子
 const wordsOf = (path) => (path.includes('01_') || heard.has(path) ? 'heard' : path.includes('03_') ? 'silent' : 'none');
 const bothSides = new Set();   // 「両方から出す」にした作品（番号）
@@ -136,6 +140,18 @@ export async function handleFiles(req, res, p, url, send) {
     if (h.left > 0) return send(res, 200, { hearing: true, part: h.left-- === 2 ? null : 0.45, paused: false }), true;
     heard.add(b.path);
     return send(res, 200, { hearing: false, part: null, paused: false }), true;
+  }
+  if (p === '/api/audio/script/others') {
+    const path = q.get('path') ?? '', folder = path.slice(0, path.lastIndexOf('/') + 1), lines = LONG[q.get('script')];
+    const tracks = [...(findRoot(q.get('root'))?.tree.get(folder.slice(0, -1))?.values() ?? [])].filter((e) => e.open === 'audio' && folder + e.name !== path)
+      .map((e) => ({ path: folder + e.name, starts: lines && readBy(lines, e.name)?.flatMap((s, i) => (s == null ? [] : [[s, i]])) })).filter((t) => t.starts);
+    return send(res, 200, { tracks }), true;
+  }
+  if (p === '/api/audio/script' && LONG[q.get('script')]) {
+    let script = q.get('script');
+    if (q.get('best') && !readBy(LONG[script], q.get('path'))) script = Object.keys(LONG).findLast((n) => readBy(LONG[n], q.get('path'))) ?? script;
+    const starts = readBy(LONG[script], q.get('path'));
+    return send(res, 200, { lines: LONG[script], starts, why: starts ? null : 'no_match', cut: false, script }), true;
   }
   if (p === '/api/audio/script') {   // 1 曲目だけ、台本と言葉が合う
     const timed = (q.get('path') ?? '').includes('01_') && q.get('script') === '架空の台本.txt';

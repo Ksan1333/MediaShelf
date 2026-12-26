@@ -47,6 +47,14 @@ public sealed class DevShelf : IShelf
     public ShelfScript? FollowScript(string track, string script, string text)
     {
         var lines = text.Split('\n');
+        if (script.EndsWith(".lrc", StringComparison.Ordinal) && Path.GetFileNameWithoutExtension(script) != Path.GetFileNameWithoutExtension(track))
+            return new(lines, null, "other_track");
+        // 「02:」で始まる行のある台本は、行の頭の番号の曲が読む（1 つの台本に何曲分も入っている・曲ごとに台本が分かれている見本）
+        if (text.Contains("02:", StringComparison.Ordinal))
+        {
+            var mine = lines.Select((l, i) => l.StartsWith(Path.GetFileName(track)[..2] + ":", StringComparison.Ordinal) ? (int?)(i * 1500) : null).ToList();
+            return mine.Exists(s => s is not null) ? new(lines, mine, null, mine.Count(s => s is not null) / 10.0) : new(lines, null, "no_match");
+        }
         return Path.GetFileName(track).StartsWith("01", StringComparison.Ordinal) ? new(lines, [.. lines.Select((l, i) => l.Length > 0 ? (int?)(i * 1500) : null)]) : new(lines, null, "no_words");
     }
 

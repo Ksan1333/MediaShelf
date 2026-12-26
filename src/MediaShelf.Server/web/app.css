@@ -153,6 +153,9 @@ a { color: inherit; text-decoration: none; }
 .dup { color: var(--dup); }
 .saverow { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .saverow .grow { flex: 1; min-width: 0; }
+.qstate { min-height: 0; }
+.qstate .val { padding: 2px 0 6px; overflow-wrap: anywhere; }
+.qstate .btn { flex: none; min-height: 44px; padding: 0 16px; }
 .saved-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-size: 14px; font-weight: 700; flex: 1; }
 .prog { height: 4px; border-radius: 2px; background: rgb(var(--ink-rgb) / 0.08); overflow: hidden; margin: 4px 0 6px; }
 .prog i { display: block; height: 100%; background: var(--violet); }

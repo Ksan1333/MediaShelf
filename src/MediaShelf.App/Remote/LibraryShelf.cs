@@ -341,13 +341,13 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         // 時刻の付いた文（字幕）なら、その時刻のまま。ほかの曲の字幕なら、送らずに見せるだけ
         if (TimedText.IsTimedText(script) && TimedText.Parse(text, script) is { Count: > 0 } timed)
             return new([.. timed.Select(l => l.Text.ReplaceLineEndings(" "))], TimedText.BelongsTo(script, track) ? [.. timed.Select(l => (int?)l.StartMs)] : null,
-                TimedText.BelongsTo(script, track) ? null : "other_track");
+                TimedText.BelongsTo(script, track) ? null : "other_track", TimedText.BelongsTo(script, track) ? 1 : 0);
         var lines = text.ReplaceLineEndings("\n").Split('\n');
         var (words, _) = Spoken(track);
         if (words.Count == 0)
             return new(lines, null, "no_words");
         var match = ScriptAlign.Match(lines, words);
-        return match.IsGood ? new(lines, match.Starts) : new(lines, null, "no_match");
+        return match.IsGood ? new(lines, match.Starts, null, match.Covered) : new(lines, null, "no_match");
     }
 
     public string? OnlySide(string path, CancellationToken ct) => Playback.Sound.RememberedOnlySide(path, ct) switch

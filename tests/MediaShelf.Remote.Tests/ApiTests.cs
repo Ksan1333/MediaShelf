@@ -323,6 +323,25 @@ internal static class ApiTests
         var other = await Json(At("audio/script", "架空の朗読/mp3/02 両方.mp3", $"&script={Env.Enc("架空の朗読/台本.txt")}"));
         Check.Eq((other["starts"] is null, (string?)other["why"]), (true, "no_words"));
         Check.Eq((await e.Get(dev, At("audio/script", "架空の朗読/mp3/01 左.mp3", $"&script={Env.Enc("../x.txt")}"))).Status, HttpStatusCode.BadRequest);
+        Check.Eq((string?)script["script"], "架空の朗読/台本.txt");
+
+        // 1 つの台本に何曲分も入っている：ほかの曲が読む行も分かる（端末は、その行を押すとその曲へ移る）
+        shelf.Album = e.Root.Combine("架空の朗読");
+        File.WriteAllText(e.Root.Combine("架空の朗読", "全部.txt"), "01:一\n01:二\n02:三\n02:四\n03:五");
+        var others = (await Json(At("audio/script/others", "架空の朗読/mp3/01 左.mp3", $"&script={Env.Enc("架空の朗読/全部.txt")}")))["tracks"]!.AsArray();
+        Check.Eq(others.Count, 1);
+        Check.Eq((string?)others[0]!["path"], "架空の朗読/mp3/02 両方.mp3");
+        Check.Eq(others[0]!["starts"]!.ToJsonString(), "[[3,2],[4.5,3]]");
+        Check.Eq((await e.Get(dev, At("audio/script/others", "架空の朗読/mp3/01 左.mp3", $"&script={Env.Enc("../x.txt")}"))).Status, HttpStatusCode.BadRequest);
+
+        // 曲ごとに台本が分かれている：前の曲の台本を頼んでも、best=1 なら今の曲に合うものを返す。付けなければ、頼まれたまま
+        File.Delete(e.Root.Combine("架空の朗読", "全部.txt"));
+        File.WriteAllText(e.Root.Combine("架空の朗読", "朗読 一.txt"), "01:一\n01:二\n（02:の前）");
+        File.WriteAllText(e.Root.Combine("架空の朗読", "朗読 二.txt"), "02:三\n02:四");
+        File.Delete(e.Root.Combine("架空の朗読", "台本.txt"));
+        async Task<(string?, bool)> Followed(string more) { var r = await Json(At("audio/script", "架空の朗読/mp3/02 両方.mp3", $"&script={Env.Enc("架空の朗読/朗読 一.txt")}{more}")); return ((string?)r["script"], r["starts"] is not null); }
+        Check.Eq(await Followed("&best=1"), ("架空の朗読/朗読 二.txt", true));
+        Check.Eq(await Followed(""), ("架空の朗読/朗読 一.txt", false));
 
         Check.Eq((string?)(await Json(At("audio/side", "架空の朗読/mp3/01 左.mp3")))["side"], "left");
         Check.True((await Json(At("audio/side", "架空の朗読/mp3/02 両方.mp3")))["side"] is null);

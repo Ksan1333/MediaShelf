@@ -58,6 +58,7 @@ public sealed class PhoneAudioTests : IDisposable
         var followed = shelf.FollowScript(first, script, Text)!;
         Assert.Equal((6, null), (followed.Lines.Count, followed.Why));
         Assert.Equal([null, null, null, 1000, 5000, 9500], followed.Starts!);
+        Assert.True(followed.Covered > 0.5, $"{followed.Covered}"); // 曲の台本なら、言葉の半分より多くが合う（AudioApi.SurelyThis）
         Assert.Equal((null, "no_words"), (shelf.FollowScript(second, script, Text)!.Starts, shelf.FollowScript(second, script, Text)!.Why));
         Assert.Equal("no_match", shelf.FollowScript(first, script, "まったく別の架空の文章です\nここには同じ言葉がひとつもありません")!.Why);
 
