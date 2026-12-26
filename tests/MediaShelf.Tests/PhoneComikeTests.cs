@@ -157,6 +157,39 @@ public sealed class PhoneComikeTests : IDisposable
         Assert.Null(await phone.WorkImageAsync(Event, adult.Id, key, default));
     });
 
+    /// <summary>PC に入れたお品書き・新刊・サンプルがスマホに届く。「R18 を出さない」なら、R-18 のサークルの中身の絵は渡さない。</summary>
+    [Fact]
+    public void PicturesOnThePc_ReachThePhone() => UiThread.Run(() =>
+    {
+        OpenStore();
+        using var phone = new PhoneComike(Data);
+        var (files, circles) = (Files, Files.LoadCircles());
+        var (adult, plain) = (circles.First(c => c.Adult), circles.First(c => !c.Adult));
+        foreach (var circle in new[] { adult, plain })
+            foreach (var kind in new[] { ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample, ComikePictureKind.Sample })
+            {
+                Directory.CreateDirectory(files.FolderOf(kind));
+                File.WriteAllBytes(files.NextPicturePath(kind, circle.Id), [1, 2, 3]);
+            }
+
+        var before = phone.Circle(Event, plain.Id)!;
+        Assert.Equal((files.PicturesOf(ComikePictureKind.Menu, plain.Id).Count, files.PicturesOf(ComikePictureKind.New, plain.Id).Count, files.PicturesOf(ComikePictureKind.Sample, plain.Id).Count),
+            (before.Shots.Count, before.News.Count, before.Samples.Count));
+        Assert.Equal(files.PicturesOf(ComikePictureKind.Sample, plain.Id)[1], phone.ShotFile(Event, plain.Id, ComikeShotKind.Sample, int.Parse(before.Samples[1].Split('-')[0])));
+        Assert.Null(phone.ShotFile(Event, plain.Id, ComikeShotKind.New, 99));
+        Assert.All(before.Works, w => Assert.Equal(Comike.IsShop(w.Site), w.Shop));
+
+        phone.HideR18 = () => true;
+        var hidden = phone.Circle(Event, adult.Id)!;
+        Assert.Empty(hidden.News);
+        Assert.Empty(hidden.Samples);
+        Assert.NotEmpty(hidden.Shots);
+        Assert.Null(phone.ShotFile(Event, adult.Id, ComikeShotKind.New, 1));
+        Assert.NotNull(phone.ShotFile(Event, adult.Id, ComikeShotKind.Menu, int.Parse(hidden.Shots[0].Split('-')[0])));
+        Assert.Equal(before.News, phone.Circle(Event, plain.Id)!.News);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void BeforeCollectIsSetUp_NothingIsShownAndNothingIsCreated()
     {

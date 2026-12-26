@@ -496,8 +496,10 @@ a { color: inherit; text-decoration: none; }
 .cdays[hidden], .cmap-top .seg[hidden] { display: none; }
 .cevent { width: 100%; margin-bottom: 8px; justify-content: space-between; }
 .cevent svg { transform: rotate(90deg); }
-.cshot { display: block; margin-bottom: 8px; }
-.cshot img { display: block; width: 100%; height: auto; border-radius: var(--r-btn); }
+.cshots { display: grid; gap: 8px; margin-bottom: 8px; }
+.cshots:not(.menu) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.cshot { display: block; overflow: hidden; border-radius: var(--r-btn); }
+.cshot img { display: block; width: 100%; height: auto; }
 .cdays .chip { flex-direction: column; gap: 0; min-height: 50px; padding: 4px 6px; border-radius: var(--r-btn); justify-content: center; line-height: 1.4; }
 .cdays .chip b { font-size: 15px; }
 .cdays .chip[aria-pressed="true"] span { font-weight: 400; }
@@ -520,6 +522,24 @@ a { color: inherit; text-decoration: none; }
 .cmemo { font-size: 13px; color: var(--ink2); padding-left: 8px; border-left: 3px solid var(--must); }
 .cpic { position: relative; flex: none; width: 50px; height: 70px; border-radius: var(--r-book); overflow: hidden; background: var(--wash); }
 .cpic img { width: 100%; height: 100%; object-fit: cover; }
+/* 4 種類の絵を並べた行（高さは js/comike.js の lazyList と合わせる） */
+.crow.pics { flex-direction: column; align-items: stretch; gap: 8px; height: 212px; padding: 10px 12px 12px 16px; }
+.crow.pics .grow { flex: none; }
+.cslots { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cslot { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-book); background: var(--wash); font-size: 13px; color: var(--ink3); text-align: center; }
+.cslot.none { background: none; border: 1px dashed var(--line); }
+.cslot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--white); }
+.cslot b { position: absolute; left: 4px; bottom: 4px; padding: 0 6px; border-radius: var(--r-pill); background: var(--white); color: var(--ink); font-size: 13px; font-weight: 400; line-height: 1.6; }
+.cview { --bars: calc(var(--safe-t) + 56px) 0 calc(var(--safe-b) + 150px); }
+.cview img.blur { filter: blur(24px); }
+.cv-clear { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); white-space: nowrap; }
+.cv-more { min-height: 40px; padding: 0 14px; flex: none; }
+.cview .cv-kinds { display: flex; }
+.cv-kinds button { flex: 1; padding: 0 4px; text-align: center; white-space: nowrap; }
+.cv-kinds small { margin-left: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cv-from { margin: 8px 4px 0; }
+.cv-bar { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.cv-bar .cmarks { flex: 1; grid-template-columns: repeat(3, 1fr); margin: 0; }
 img.blur { filter: blur(9px); }
 .circle { max-width: 720px; margin: 0 auto; }
 .chero { display: flex; gap: 16px; align-items: flex-end; margin-bottom: 12px; }
@@ -781,7 +801,7 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 /* ---------- 即売会のジャンルの一覧 ---------- */
 .cbar .btn { padding: 0 13px; }
 @media (max-width: 480px) { .cbar .btn svg { display: none; } }   /* 「お気に入り（32）」が切れないように */
-@media (max-width: 359px) { .cbar { flex-wrap: wrap; } .cbar .sort { flex: 1 0 100%; } .cbar .sort select { width: 100%; } .cbar .btn { flex: 1; } }
+@media (max-width: 359px) { .top:has([data-act="pics"]) { gap: 0; } .top:has([data-act="pics"]) h1 { font-size: 20px; } .cbar { flex-wrap: wrap; } .cbar .sort { flex: 1 0 100%; } .cbar .sort select { width: 100%; } .cbar .btn { flex: 1; } }
 .chip.cgenre { max-width: 100%; gap: 6px; }
 .chip.cgenre b { min-width: 0; }
 .list button.item { width: 100%; text-align: left; }

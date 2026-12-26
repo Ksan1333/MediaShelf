@@ -144,14 +144,19 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             X = c.X,
             Originals = c.Originals,
             Links = [.. ComikePage.SitesOf(eventId, c).Select(s => new ComikeBoardLink(s.Kind, s.Label, s.Url))],
-            Works = [.. WorksOf(c).Select(w => new ComikeBoardWork(w.Site, Comike.SiteName(w.Site), w.Url, w.Adult, pictures.HasWork(w)))],
+            Works = [.. WorksOf(c).Select(w => new ComikeBoardWork(w.Site, Comike.SiteName(w.Site), w.Url, w.Adult, pictures.HasWork(w)) { Shop = Comike.IsShop(w.Site) })],
             Menus = c.Menus,
-            Shots = pictures.ShotsOf(c.Id),
+            Shots = pictures.ShotsOf(ComikePictureKind.Menu, c.Id),
+            News = Hidden(c) ? [] : pictures.ShotsOf(ComikePictureKind.New, c.Id),
+            Samples = Hidden(c) ? [] : pictures.ShotsOf(ComikePictureKind.Sample, c.Id),
             Cut = pictures.CutVersion(c.Id),
             Mark = favorite is null ? ComikeMark.None : (ComikeMark)(int)favorite.Priority,
             Memo = favorite?.Memo,
             Creator = creator,
         };
+
+    /// <summary>中身の絵（新刊・サンプル）を渡さないサークル（「R18 を出さない」のときの、R-18 のサークル）。</summary>
+    bool Hidden(ComikeCircle circle) => circle.Adult && HideR18();
 
     IReadOnlyList<ComikeWork> WorksOf(ComikeCircle circle) => HideR18() ? [.. circle.Works.Where(w => !w.Adult)] : circle.Works;
 
@@ -160,7 +165,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     {
         readonly Dictionary<string, string> cuts = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> thumbs = new(StringComparer.OrdinalIgnoreCase);
-        readonly ILookup<string, string> menus;
+        readonly Dictionary<ComikePictureKind, ILookup<string, string>> shots = [];
         readonly ThumbnailCache cache;
 
         public Pictures(PhoneComike owner, string eventId)
@@ -171,10 +176,11 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
                 foreach (var file in new DirectoryInfo(files.CutFolder).EnumerateFiles("*.png"))
                     cuts[Path.GetFileNameWithoutExtension(file.Name)] = $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
             // 名前は「サークルの番号-何枚目.jpg」
-            menus = (Directory.Exists(files.FolderOf(ComikePictureKind.Menu)) ? new DirectoryInfo(files.FolderOf(ComikePictureKind.Menu)).EnumerateFiles("*-*.jpg") : [])
-                .Select(f => (Parts: Path.GetFileNameWithoutExtension(f.Name).Split('-'), Version: $"{f.LastWriteTimeUtc.Ticks:x}"))
-                .Where(f => f.Parts.Length == 2 && int.TryParse(f.Parts[1], out _)).OrderBy(f => int.Parse(f.Parts[1], System.Globalization.CultureInfo.InvariantCulture))
-                .ToLookup(f => f.Parts[0], f => $"{f.Parts[1]}-{f.Version}");
+            foreach (var kind in (ComikePictureKind[])[ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample])
+                shots[kind] = (Directory.Exists(files.FolderOf(kind)) ? new DirectoryInfo(files.FolderOf(kind)).EnumerateFiles("*-*.jpg") : [])
+                    .Select(f => (Parts: Path.GetFileNameWithoutExtension(f.Name).Split('-'), Version: $"{f.LastWriteTimeUtc.Ticks:x}"))
+                    .Where(f => f.Parts.Length == 2 && int.TryParse(f.Parts[1], out _)).OrderBy(f => int.Parse(f.Parts[1], System.Globalization.CultureInfo.InvariantCulture))
+                    .ToLookup(f => f.Parts[0], f => $"{f.Parts[1]}-{f.Version}");
             if (Directory.Exists(files.ThumbFolder))
                 foreach (var file in new DirectoryInfo(files.ThumbFolder).EnumerateFiles("*.img"))
                     thumbs.Add(file.Name);
@@ -182,14 +188,20 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
         public string? CutVersion(long circleId) => cuts.GetValueOrDefault(circleId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        public IReadOnlyList<string> ShotsOf(long circleId) => [.. menus[circleId.ToString(System.Globalization.CultureInfo.InvariantCulture)]];
+        public IReadOnlyList<string> ShotsOf(ComikePictureKind kind, long circleId) => [.. shots[kind][circleId.ToString(System.Globalization.CultureInfo.InvariantCulture)]];
 
         public bool HasWork(ComikeWork work) => thumbs.Contains(Path.GetFileName(cache.PathFor(work.Site, ComikeThumbnails.IdOf(work))));
     }
 
     public string? CutFile(string eventId, long circleId) => Files(eventId) is var files && files.HasCut(circleId) ? files.CutPath(circleId) : null;
 
-    public string? MenuFile(string eventId, long circleId, int number) => Files(eventId).PicturesOf(ComikePictureKind.Menu, circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
+    public string? ShotFile(string eventId, long circleId, ComikeShotKind shot, int number)
+    {
+        var kind = shot switch { ComikeShotKind.New => ComikePictureKind.New, ComikeShotKind.Sample => ComikePictureKind.Sample, _ => ComikePictureKind.Menu };
+        if (kind != ComikePictureKind.Menu && HideR18() && Guarded(() => Find(eventId, circleId)) is not { Circle.Adult: false })
+            return null;
+        return Files(eventId).PicturesOf(kind, circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>作品の絵。PC のコミケモードと同じ置き場所・同じ取り方（端末で見えているものだけ、そのページを Referer にして 1 枚）。</summary>
     public async Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct)

@@ -637,10 +637,26 @@ try {
 
   // ---------- 即売会（仮の PC にはないので、返事だけを作る） ----------
   await js(`(() => { window.realFetch = fetch; window.board = { event: 'c1', title: '架空の即売会', dataVersion: null, allCount: 0, events: [{ id: 'c1', title: '架空の即売会', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }],
-    circles: [{ id: 1, day: 1, hall: 'e1', place: '東ア01a', name: '架空サークル', author: '灯台工房', genre: '創作', mark: 'want', cut: 'v1' }] };
+    circles: [{ id: 1, day: 1, hall: 'e1', place: '東ア01a', name: '架空サークル', author: '灯台工房', genre: '創作', mark: 'want', cut: 'v1' },
+      { id: 2, day: 1, hall: 'e1', place: '東ア02a', name: '架空の絵のある人', author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] },
+      { id: 3, day: 1, hall: 'e1', place: '東ア03a', name: '架空の通販の人', author: '架空', genre: '創作', mark: 'must', shots: ['1-a'], works: [{ key: 'ab', site: 'melonbooks', name: '架空の通販', url: 'https://example.com/w', saved: true, shop: true }] }] };
     window.fetch = (u, o) => { const p = String(u); return p === '/api/comike' || p.startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : p.startsWith('/api/comike/') ? Promise.resolve(new Response('', { status: 500 })) : realFetch(u, o); }; })()`);
   await go('#/comike'); await until(`document.querySelector('.crow')`);
-  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('1 件はまだです')`));
+  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('7 件はまだです')`));
+  const slots = (n) => js(`[...document.querySelectorAll('.crow')[${n}].querySelectorAll('.cslot')].map((s) => s.dataset.kind ? s.dataset.kind + (s.querySelector('b')?.textContent ?? '') : '-').join(' ')`);
+  await check('即売会：カット・お品書き・新刊・サンプルを並べ、新刊がなければ通販の絵を出す', (await slots(1)) === '- menu new sample2枚' && (await slots(2)) === '- menu new通販 -');
+  const seen = () => js(`[...document.querySelectorAll('.cview .title, .cview .cv-kinds [aria-pressed="true"]')].map((x) => x.textContent).join('|')`);
+  await js(`document.querySelectorAll('.crow')[1].querySelector('[data-kind="menu"]').click()`);
+  await check('即売会：絵を押すと、行を開かずに大きく見る', await until(`document.querySelector('.cview .fv-img')?.naturalWidth > 0`) && (await seen()).includes('02a') && (await js(`location.hash`)) === '#/comike');
+  await js(`document.querySelector('.cview [data-go="1"]').click()`);
+  await check('即売会：次へは、次のサークルの同じ種類の絵', (await seen()).includes('03a') && (await seen()).endsWith('お品書き'));
+  await js(`document.querySelector('.cview [data-kind="new"]').click()`);
+  await check('即売会：代わりに出した通販の絵は、そうだと分かる', await js(`document.querySelector('.cv-from').textContent.includes('架空の通販')`));
+  await js(`history.back()`);
+  await check('即売会：戻ると、一覧に戻る', await until(`!document.querySelector('.cview')`) && (await js(`location.hash`)) === '#/comike');
+  await js(`document.querySelector('[data-act="pics"]').click()`);
+  await check('即売会：小さい行に切り替えられる', await until(`!document.querySelector('.cslot') && document.querySelectorAll('.crow').length === 3`));
+  await js(`document.querySelector('[data-act="pics"]').click()`);
   await go('#/settings'); await js(`board.events.push({ id: 'c2', title: '架空の催し', days: '' })`); await go('#/comike');
   await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
   await js(`window.fetch = realFetch`);

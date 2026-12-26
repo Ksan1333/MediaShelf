@@ -69,6 +69,11 @@ internal static class ComikeTests
         Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/2?event={other}")).Status, HttpStatusCode.NotFound);
         Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/1")).Status, HttpStatusCode.NotFound, "ほかの回のサークル");
         Check.Eq((await e.Get("anon", $"/api/comike/circles/{id}/menus/1?event={other}")).Status, HttpStatusCode.Unauthorized);
+        var sample = j["circles"]!.AsArray().First(c => c!["samples"] is not null)!;
+        Check.Seq(sample["samples"]!.AsArray().Select(s => (string)s!), ["1-1", "2-1"]);
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{(long)sample["id"]!}/samples/2?v=2-1&event={other}")).Header("Content-Type"), "image/jpeg");
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{(long)sample["id"]!}/new/1?event={other}")).Status, HttpStatusCode.NotFound, "新刊はまだない");
+        Check.Eq((await e.Get("anon", $"/api/comike/circles/{(long)sample["id"]!}/samples/2?event={other}")).Status, HttpStatusCode.Unauthorized);
         Check.Eq((string)(await e.Send(dev, "PUT", $"{Put(id)}?event={other}", new JsonObject { ["mark"] = "must" })).Json()["mark"]!, "must");
     }
 

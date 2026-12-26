@@ -17,7 +17,7 @@ namespace MediaShelf.Remote.Api;
 internal static class ComikeApi
 {
     /// <summary>絵を縮める大きさ（一覧と詳しい画面で同じものを使う。端末にも残すので小さくする）。</summary>
-    private const int CutPx = 640, WorkPx = 480, MenuPx = 1600;
+    private const int CutPx = 640, WorkPx = 480, ShotPx = 1600;
 
     public static void Map(WebApplication app, RemoteState st)
     {
@@ -41,7 +41,8 @@ internal static class ComikeApi
         Route("GET", "/api/comike/circles/{id:long}", (ctx, c, e) => Task.FromResult(Endpoints.Json(CircleJson(c.Circle(e, Id(ctx)) ?? throw NotFound()))));
         Route("PUT", "/api/comike/circles/{id:long}", Save);
         Route("GET", "/api/comike/circles/{id:long}/cut", (ctx, c, e) => Cut(st, ctx, c, e));
-        Route("GET", "/api/comike/circles/{id:long}/menus/{number:int}", (ctx, c, e) => Menu(st, ctx, c, e));
+        foreach (var (kind, path) in new[] { (ComikeShotKind.Menu, "menus"), (ComikeShotKind.New, "new"), (ComikeShotKind.Sample, "samples") })
+            Route("GET", $"/api/comike/circles/{{id:long}}/{path}/{{number:int}}", (ctx, c, e) => Shot(st, ctx, c, e, kind));
         Route("GET", "/api/comike/circles/{id:long}/works/{key}", (ctx, c, e) => Work(st, ctx, c, e));
     }
 
@@ -115,11 +116,14 @@ internal static class ComikeApi
                 var work = new JsonObject { ["key"] = w.Key, ["site"] = w.Site, ["name"] = w.SiteName, ["url"] = w.Url };
                 if (w.Adult) work["adult"] = true;
                 if (w.Saved) work["saved"] = true;
+                if (w.Shop) work["shop"] = true;
                 return (JsonNode)work;
             })]);
         }
         if (c.Menus.Count > 0) o["menus"] = Strings(c.Menus);
         if (c.Shots.Count > 0) o["shots"] = Strings(c.Shots);
+        if (c.News.Count > 0) o["news"] = Strings(c.News);
+        if (c.Samples.Count > 0) o["samples"] = Strings(c.Samples);
         if (c.Cut is not null) o["cut"] = c.Cut;
         if (NameOf(c.Mark) is { } mark) o["mark"] = mark;
         if (!string.IsNullOrEmpty(c.Memo)) o["memo"] = c.Memo;
@@ -210,12 +214,12 @@ internal static class ComikeApi
         return ShelfApi.Resized(st, ctx, file, CutPx, Media.Thumbs.DefaultQuality, cache);
     }
 
-    /// <summary>お品書き。値段などの細かい字が読めるように、カットより大きく渡す。</summary>
-    private static Task<IResult> Menu(RemoteState st, HttpContext ctx, IComike comike, string eventId)
+    /// <summary>お品書き・新刊・サンプル。値段などの細かい字が読めるように、カットより大きく渡す。</summary>
+    private static Task<IResult> Shot(RemoteState st, HttpContext ctx, IComike comike, string eventId, ComikeShotKind kind)
     {
         var number = int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);
-        var file = comike.MenuFile(eventId, Id(ctx), number) ?? throw ApiError.NotFound("お品書きがありません");
-        return ShelfApi.Resized(st, ctx, file, MenuPx, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
+        var file = comike.ShotFile(eventId, Id(ctx), kind, number) ?? throw ApiError.NotFound("その絵はありません");
+        return ShelfApi.Resized(st, ctx, file, ShotPx, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
     }
 
     private static async Task<IResult> Work(RemoteState st, HttpContext ctx, IComike comike, string eventId)

@@ -73,7 +73,7 @@ public sealed class DevComike : IComike
         foreach (var block in OtherBlocks)
             for (var n = 1; n <= 24; n++)
                 foreach (var side in new[] { "a", "b" })
-                    _others.Add(One(70_000_000L + _others.Count, 1, "all", $"{block}{n:00}{side}") with { Links = [], Works = [], Menus = [], Shots = _others.Count % 15 == 0 ? ["1-1"] : [] });
+                    _others.Add(One(70_000_000L + _others.Count, 1, "all", $"{block}{n:00}{side}") with { Links = [], Works = [], Menus = [], Shots = _others.Count % 15 == 0 ? ["1-1"] : [], News = [], Samples = _others.Count % 30 == 0 ? ["1-1", "2-1"] : [] });
         for (var k = 0; k < _others.Count; k++)
         {
             if (k % 15 == 0) _marks[_others[k].Id] = ((ComikeMark)(k % 3 + 1), null);
@@ -99,6 +99,7 @@ public sealed class DevComike : IComike
         var name = $"{Heads[k % Heads.Length]}{Tails[k / Heads.Length % Tails.Length]}" + (k % 13 == 0 ? "（架空のとても長いサークル名・第二分室）" : k % 3 == 0 ? $" {k % 90 + 10}" : "");
         var works = Enumerable.Range(0, k % 9).Select(n => n % 4 == 3
             ? new ComikeBoardWork("dlsite", "DLsite", $"https://example.com/dlsite/{id}-{n}", k % 5 == 0, false)
+            : n == 1 ? new ComikeBoardWork("melonbooks", "メロンブックス", $"https://example.com/melonbooks/{id}", k % 5 == 0, k % 2 == 0) { Shop = true }
             : new ComikeBoardWork("pixiv", "pixiv", $"https://example.com/pixiv/{id}-{n}", k % 5 == 0, k % 2 == 0)).ToList();
         return new(id, day, hall, place, name, k % 9 == 0 ? "" : $"架空の作者{k}", Genres[k / 7 % Genres.Length])
         {
@@ -112,6 +113,9 @@ public sealed class DevComike : IComike
             ],
             Works = works,
             Menus = k % 7 == 0 ? [$"https://example.com/x/{id}/menu"] : [],
+            Shots = k % 2 == 0 ? ["1-1"] : [],
+            News = k % 3 != 0 ? ["1-1"] : [],
+            Samples = k % 4 == 2 ? ["1-1", "2-1", "3-1"] : [],
         };
     }
 
@@ -127,7 +131,9 @@ public sealed class DevComike : IComike
 
     public IReadOnlyList<ComikeBoardEvent> Events() => [new(Event, Event, "2026/12/29〜31"), new(Other, "架空オンリー 3", "2027/2/14")];
 
-    public string? MenuFile(string eventId, long circleId, int number) => eventId == Other && number == 1 && _others.Any(c => c.Id == circleId && c.Shots.Count > 0) ? _pictures[circleId % _pictures.Length] : null;
+    public string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number) =>
+        Of(eventId).FirstOrDefault(c => c.Id == circleId) is { } c && (kind switch { ComikeShotKind.New => c.News, ComikeShotKind.Sample => c.Samples, _ => c.Shots }).Any(s => s.StartsWith($"{number}-", StringComparison.Ordinal))
+            ? _pictures[(circleId + (int)kind * 2 + number) % _pictures.Length] : null;
 
     public ComikeBoard Board(string eventId)
     {

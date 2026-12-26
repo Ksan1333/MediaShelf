@@ -7,6 +7,9 @@ namespace MediaShelf.Remote.Shelf;
 /// <summary>行きたさ（△ 余裕があれば・○ 行きたい・◎ 本命）。None はお気に入りでない・お気に入りから外す。</summary>
 public enum ComikeMark { None = 0, Maybe = 1, Want = 2, Must = 3 }
 
+/// <summary>PC に入れた絵の種類（サークルカットのほか）。</summary>
+public enum ComikeShotKind { Menu, New, Sample }
+
 /// <summary>開催日。日付が分からない回は null。</summary>
 public sealed record ComikeBoardDay(int Day, DateOnly? Date);
 
@@ -21,6 +24,9 @@ public sealed record ComikeBoardLink(string Site, string Name, string Url);
 public sealed record ComikeBoardWork(string Site, string SiteName, string Url, bool Adult, bool Saved)
 {
     public string Key => KeyOf(Url);
+
+    /// <summary>通販のページ（新刊の絵がまだないとき、代わりに出す）。</summary>
+    public bool Shop { get; init; }
 
     /// <summary>絵を頼むときの名前（作品の URL から決まる）。並びの番号だと、PC の一覧が新しくなったとき、端末に残した絵が別の作品のものになる。</summary>
     public static string KeyOf(string url) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..10];
@@ -38,6 +44,9 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public IReadOnlyList<string> Menus { get; init; } = [];
     /// <summary>PC に入れたお品書きの画像（「番号-版」）。</summary>
     public IReadOnlyList<string> Shots { get; init; } = [];
+    /// <summary>PC に入れた新刊とサンプルの画像（「番号-版」）。</summary>
+    public IReadOnlyList<string> News { get; init; } = [];
+    public IReadOnlyList<string> Samples { get; init; } = [];
     /// <summary>保存したサークルカットの版（なければ null）。変わったら端末も読み直す。</summary>
     public string? Cut { get; init; }
     public ComikeMark Mark { get; init; }
@@ -95,8 +104,8 @@ public interface IComike
     /// <summary>保存したサークルカットのファイル（なければ null）。</summary>
     string? CutFile(string eventId, long circleId);
 
-    /// <summary>お品書きの画像のファイル（なければ null）。</summary>
-    string? MenuFile(string eventId, long circleId, int number);
+    /// <summary>お品書き・新刊・サンプルの画像のファイル（なければ null）。</summary>
+    string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number);
 
     /// <summary>作品（<see cref="ComikeBoardWork.Key"/>）の絵のファイル。PC がまだ持っていなければ、そのサイトから 1 枚取ってから返す。取れなければ null。</summary>
     Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct);

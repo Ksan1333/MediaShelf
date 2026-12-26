@@ -27,8 +27,9 @@ const changed = () => window.dispatchEvent(new CustomEvent('msgo:comike'));
 const eventQuery = () => `event=${encodeURIComponent(comike.board.event)}`;
 export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURIComponent(c.cut)}&${eventQuery()}`;
 export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}?${eventQuery()}`;
-/** お品書きの画像（shot は「番号-版」） */
-export const shotUrl = (c, shot) => `/api/comike/circles/${c.id}/menus/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`;
+/** PC に入れたお品書き・新刊・サンプルの画像（shot は「番号-版」） */
+const SHOTS = { menu: ['menus', 'shots'], new: ['new', 'news'], sample: ['samples', 'samples'] };
+export const shotUrls = (c, kind) => (c[SHOTS[kind][1]] ?? []).map((shot) => `/api/comike/circles/${c.id}/${SHOTS[kind][0]}/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`);
 /** その絵を出してよいか（外出先では、端末に保存したものだけ。PC から読むと決めたら全部） */
 export const canShow = (path) => net.canReadComike || comike.files.has(path);
 
@@ -153,7 +154,7 @@ export async function saveForVenue() {
     if (b.dataVersion) for (const h of b.halls) want.add(mapPath(b, h.id));
     if (pictures) for (const c of b.circles) {
       if (c.cut) want.add(cutUrl(c));
-      for (const s of c.shots ?? []) want.add(shotUrl(c, s));
+      for (const kind of Object.keys(SHOTS)) for (const url of shotUrls(c, kind)) want.add(url);
       for (const w of c.works ?? []) if (w.saved) want.add(workUrl(c, w));
     }
     const todo = [...want].filter((p) => !comike.files.has(p));
