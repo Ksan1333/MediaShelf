@@ -60,6 +60,11 @@ public partial class ShellView
         if (ExternalFiles(e) is not { } files || DataContext is not ShellViewModel shell)
             return; // 窓の中のドラッグは、一覧・ツリーの処理に任せる
         e.Handled = true;
+        if (shell.IsEditorShown)
+        {
+            e.Effects = DragDropEffects.None; // 編集の画面の後ろの一覧には入れない
+            return;
+        }
         var plan = shell.UpdateExternalDrag(files, DropPointAt(e.OriginalSource as DependencyObject), KeysOf(e));
         e.Effects = plan.Action switch
         {
@@ -86,6 +91,8 @@ public partial class ShellView
         if (ExternalFiles(e) is not { } files || DataContext is not ShellViewModel shell)
             return;
         e.Handled = true;
+        if (shell.IsEditorShown)
+            return;
         _externalData = null;
         var pointed = DropPointAt(e.OriginalSource as DependencyObject);
         var keys = KeysOf(e);

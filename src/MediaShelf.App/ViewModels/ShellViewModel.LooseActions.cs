@@ -61,6 +61,9 @@ public sealed partial class ShellViewModel
             case "rename" when single is not null:
                 await RenameLooseAsync(single);
                 break;
+            case "edit" when single is not null:
+                await EditContentAsync(single);
+                break;
             case "reveal" when single is not null:
                 ShowPlaceOf(single.Work.SourcePath);
                 break;

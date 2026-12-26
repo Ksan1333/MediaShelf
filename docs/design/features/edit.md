@@ -1,6 +1,6 @@
 # 簡単な編集（画像・動画・GIF）
 
-画面：`images/edit-image.png`・`images/edit-video.png`・`images/edit-gif.png`（案。2026-12-26。アプリの部品で描いた見本で、まだ作っていない）
+画面：`images/edit-image.png`・`images/edit-video.png`・`images/edit-gif.png`（案。2026-12-26 に持ち主が了承。画像は作った。今の振る舞いは `docs/spec/viewer.md`。動画と GIF はまだ）
 
 ## 目的
 
@@ -44,7 +44,7 @@ ffmpeg がないときは、画像だけ編集できる。
 
 ## 作る順番
 
-1. 画像（枠の部品・「1 つ戻す」・保存と引き継ぎの土台）
+1. 画像（枠の部品・「1 つ戻す」・保存と引き継ぎの土台）…済み
 2. GIF（下の帯・コマ）
 3. 動画（mpv での見え方・書き出し・GIF と画像に）
 

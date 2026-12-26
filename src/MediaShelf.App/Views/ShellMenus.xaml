@@ -250,6 +250,13 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
+        <MenuItem Header="編集…" CommandParameter="{Binding}"
+                  Visibility="{Binding CanEditContent, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.EditContentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="名前の変更" views:KeyTip.Id="file.rename" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
@@ -359,6 +366,13 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
+        <MenuItem Header="編集…" CommandParameter="edit"
+                  Visibility="{Binding CanEditViewed, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding WorkActionCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" Command="{Binding WorkActionCommand}" CommandParameter="rename"
                   Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
@@ -429,6 +443,13 @@
         <MenuItem Header="ごみ箱へ" views:KeyTip.Id="file.delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="編集…" CommandParameter="edit"
+                  Visibility="{Binding CanEditViewed, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding WorkActionCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A8;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" Command="{Binding WorkActionCommand}" CommandParameter="rename"
@@ -586,6 +607,13 @@
                   Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="編集…" CommandParameter="{Binding}"
+                  Visibility="{Binding CanEditContent, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.EditContentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A8;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

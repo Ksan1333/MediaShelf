@@ -129,7 +129,7 @@ public sealed partial class ShellViewModel
     /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
     public bool CanDetachTab(ScreenTab tab) =>
         Group is not null && !IsViewerOnly && ScreenTabs.Count > 1 && ScreenTabs.Contains(tab)
-        && !IsMainOnly(ReferenceEquals(tab, _activeTab) ? SelectedNav : FindNav(tab.NavLabel));
+        && !ReferenceEquals(tab, _editorTab) && !IsMainOnly(ReferenceEquals(tab, _activeTab) ? SelectedNav : FindNav(tab.NavLabel));
 
     /// <summary>
     /// タブをこの窓から外して、別の窓へ持ち運べるようにする。今のタブなら、場所を覚えてビューアをしまい、となりのタブを開く。
@@ -137,7 +137,7 @@ public sealed partial class ShellViewModel
     /// </summary>
     public TabTransfer? TakeTab(ScreenTab tab, bool allowLast = false)
     {
-        if (!ScreenTabs.Contains(tab) || (ScreenTabs.Count <= 1 && !allowLast))
+        if (!ScreenTabs.Contains(tab) || (ScreenTabs.Count <= 1 && !allowLast) || ReferenceEquals(tab, _editorTab)) // 編集しているタブは動かさない
             return null;
         WorkRow? video = null;
         if (Player is { IsVideo: true } && ReferenceEquals(tab, _playerTab))
@@ -215,6 +215,7 @@ public sealed partial class ShellViewModel
         HideHoverPreview();
         StopPlayer();
         DisposeViewer();
+        DropEditor();
         Jobs.Updated -= OnJobsUpdated; // 列は最初の窓のもので、この窓より長く残る
         ForgetUndo(); // この窓の取り消しの履歴（2026-11-20）
         foreach (var tab in ScreenTabs)

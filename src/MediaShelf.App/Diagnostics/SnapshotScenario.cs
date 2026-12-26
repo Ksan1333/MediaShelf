@@ -866,6 +866,19 @@ public static class SnapshotScenario
                     Wait(looseViewer.LoadTask);
                 WaitUntil(() => shell.ViewerItems.All(r => r.Thumbnail is not null)); // 左の一覧のサムネイル
             }
+            if (options.Dialog is "edit-image" or "edit-image-changed")
+            {
+                Wait(shell.EditContentCommand.ExecuteAsync(shell.Works.First(w => w.CanEditContent)));
+                if (options.Dialog == "edit-image-changed" && shell.Editor is { } editor)
+                {
+                    editor.SetRatioCommand.Execute("4:3");
+                    editor.Crop = MediaShelf.App.Views.CropFrame.Drag(editor.Crop, MediaShelf.App.Views.CropGrip.Left | MediaShelf.App.Views.CropGrip.Top, 0.2, 0.2,
+                        editor.Aspect * editor.Source.Bitmap.Height / editor.Source.Bitmap.Width);
+                    (editor.Brightness, editor.Warmth) = (12, 30);
+                    editor.SetLongSideCommand.Execute("1080");
+                    Wait(editor.WhenDrawn());
+                }
+            }
             if (options.Multi && shell.IsMediaListVisible)
                 shell.SeedPicks(3); // ビューアの左の一覧で 3 件を選んだ状態（下の帯が選んだ作品を相手にする）
             shell.ShowRatings = shell.ShowBookmarks = options.Marks;

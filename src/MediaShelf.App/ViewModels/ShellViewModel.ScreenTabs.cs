@@ -114,6 +114,7 @@ public sealed partial class ShellViewModel
         if (Player is { IsVideo: true })
             NotifyVideoShown(); // 動画は、開いたタブにいる間だけ出す
         OnPropertyChanged(nameof(ActiveTab));
+        OnPropertyChanged(nameof(IsEditorShown)); // 編集の画面も、開いたタブにいる間だけ
         SaveSettings();
         _ = LeaveViewerOnlyIfNothingOpenAsync(); // ビュワーだけで起動したあと、一覧のタブへ移った
     }
@@ -301,7 +302,7 @@ public sealed partial class ShellViewModel
     private void CloseTab(ScreenTab? tab)
     {
         tab ??= _activeTab;
-        if (ScreenTabs.Count <= 1 || !ScreenTabs.Contains(tab))
+        if (ScreenTabs.Count <= 1 || !ScreenTabs.Contains(tab) || !LeaveEditor(tab))
             return;
         var index = ScreenTabs.IndexOf(tab);
         if (ReferenceEquals(tab, _activeTab))
@@ -333,6 +334,8 @@ public sealed partial class ShellViewModel
     private void CloseOtherTabs(ScreenTab? tab)
     {
         tab ??= _activeTab;
+        if (_editorTab is { } editing && !ReferenceEquals(editing, tab) && !LeaveEditor(editing))
+            return;
         ActivateTab(tab);
         foreach (var other in ScreenTabs.Where(t => !ReferenceEquals(t, tab)).ToList())
         {

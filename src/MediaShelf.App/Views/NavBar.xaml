@@ -53,6 +53,10 @@
                 <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <!-- 編集の画面: 戻る・検索などで、後ろの画面だけが動かないように -->
+                <DataTrigger Binding="{Binding IsEditorShown}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
     </views:ShellPage.Style>

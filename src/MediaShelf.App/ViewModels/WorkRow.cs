@@ -527,6 +527,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>アプリ内のビューアで開く作品（右クリックの「新しいタブで開く」を出す。2026-11-12）。</summary>
     public bool OpensInViewer => ShellViewModel.CanOpenInApp(Work);
 
+    /// <summary>右クリックに「編集…」を出す（ファイル 1 つの画像）。</summary>
+    public bool CanEditContent => ShellViewModel.CanEditContent(Work);
+
     public bool IsBrowserWork =>Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
 
     /// <summary>作品のある場所（ルート名＋親フォルダー。グループの見出し）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>

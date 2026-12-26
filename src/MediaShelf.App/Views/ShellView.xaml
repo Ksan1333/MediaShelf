@@ -260,6 +260,12 @@
         <views:PlayerView x:Name="VideoPlayer" Grid.Column="1" DataContext="{Binding Player}"
                           Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
+        <!-- 編集の画面（2026-12-26）。サイドバーも覆う。中身は、初めて編集するときに作る -->
+        <ContentControl x:Name="EditorHost" Grid.ColumnSpan="4" Focusable="False" Content="{Binding Editor}"
+                        Visibility="{Binding IsEditorShown, Converter={StaticResource BoolToVisibility}}">
+            <ContentControl.ContentTemplate><DataTemplate><views:EditView /></DataTemplate></ContentControl.ContentTemplate>
+        </ContentControl>
+
         <!-- 名前の変更・巻の変更の間（ファイルを放して開き直すまで）: 一覧の画面を見せない -->
         <Border x:Name="ViewedCurtain" Grid.Column="1" Background="{DynamicResource BgBrush}"
                 Visibility="{Binding IsViewedHolding, Converter={StaticResource BoolToVisibility}}">

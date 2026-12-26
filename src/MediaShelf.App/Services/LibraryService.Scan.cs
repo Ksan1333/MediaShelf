@@ -204,6 +204,21 @@ public sealed partial class LibraryService
             : ScanRoot(root, null, cancellationToken);
     }
 
+    /// <summary>新しくできた 1 つのファイルだけを作品にする（編集したもの）。入っているフォルダーは読まない: 何万件もあると、保存のたびに何分も待つ。</summary>
+    private ScanSummary ScanFile(RootStatus root, string relativePath)
+    {
+        var id = root.Root.Id;
+        var policies = GetFolderPolicies();
+        var info = new FileInfo(Path.Combine(root.CurrentPath!, relativePath));
+        var folder = Path.GetDirectoryName(relativePath) ?? "";
+        var top = new ScannedDirectory(folder, Path.GetFileName(folder));
+        top.Files.Add(new ScannedFile(relativePath, info.Name, info.Length, info.LastWriteTimeUtc, FileClassifier.Classify(relativePath)));
+        var found = WorkDetector.Detect(top, CreateNameParser(), path => policies.Resolve(id, path).IsMusic, FormatTemplates(id, policies),
+            path => policies.Resolve(id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null,
+            ScanFormats.From(store.GetMediaDefinitions()));
+        return ApplyScanRead(root, new(DateTime.UtcNow, [], found, [], [relativePath], [relativePath]));
+    }
+
     /// <param name="isWork">starts のうち、分類のフォルダーと決まっていないもの（そのフォルダー自身が作品かどうかも見る）。</param>
     private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? starts, ScanRange? range, IProgress<int>? progress, CancellationToken cancellationToken,
         Func<string, bool>? isWork = null)

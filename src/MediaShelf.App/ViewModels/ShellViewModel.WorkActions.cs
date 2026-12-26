@@ -165,6 +165,9 @@ public sealed partial class ShellViewModel
             case "rename":
                 await RenameViewedAsync(row);
                 break;
+            case "edit":
+                await EditContentAsync(row);
+                break;
             case "contents":
                 ClearPicks();
                 CloseViewed();

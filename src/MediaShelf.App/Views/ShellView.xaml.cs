@@ -503,7 +503,7 @@ public partial class ShellView : UserControl
     /// <summary>一覧で打った文字: その名前の項目へ飛ぶ（WorkListPane.Find.cs）。</summary>
     internal void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (DataContext is ShellViewModel shell && (!shell.IsMediaListVisible || shell.IsGalleryActive) && !shell.IsViewedHolding && !shell.IsContentsOpen
+        if (DataContext is ShellViewModel shell && (!shell.IsMediaListVisible || shell.IsGalleryActive) && !shell.IsViewedHolding && !shell.IsContentsOpen && !shell.IsEditorShown
             && List.FindTyped(shell, e.Text, Keyboard.FocusedElement))
             e.Handled = true;
     }
@@ -518,6 +518,8 @@ public partial class ShellView : UserControl
             return true;
         if (shell.IsViewedHolding)
             return true; // 名前を変えている間: 後ろの一覧を操作しない
+        if (shell is { IsEditorShown: true, Editor: { } editor } && OnEditorKey(shell, editor, pressed, isRepeat) is { } taken)
+            return taken;
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したときは、キーは左のギャラリーに効かせる（ふだんの一覧と同じ）
         var galleryKeys = shell.IsGalleryActive;
         if (shell.IsMediaListVisible && !galleryKeys)
@@ -918,7 +920,7 @@ public partial class ShellView : UserControl
         e.Handled = true;
         if (e.ChangedButton == MouseButton.XButton1)
             OnMouseBack(shell);
-        else if (shell is { Viewer: null, IsVideoFull: false, IsContentsOpen: false, IsViewedHolding: false })
+        else if (shell is { IsEditorShown: false, Viewer: null, IsVideoFull: false, IsContentsOpen: false, IsViewedHolding: false })
             shell.PageForwardCommand.Execute(null);
     }
 
@@ -928,6 +930,11 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnMouseBack(ShellViewModel shell)
     {
+        if (shell.IsEditorShown)
+        {
+            shell.CloseEditorCommand.Execute(null);
+            return;
+        }
         if (shell.IsViewerOnly || shell.IsViewedHolding)
             return;
         if (shell.IsQuickLook)
@@ -1010,6 +1017,29 @@ public partial class ShellView : UserControl
             (menu.HorizontalOffset, menu.VerticalOffset) = (point.X, point.Y);
         }
         menu.IsOpen = true;
+    }
+
+    /// <summary>編集の画面のキー。タブの切り替えは、いつもの操作へ流す（null）。ほかは、後ろのビューア・一覧に効かせない。</summary>
+    private static bool? OnEditorKey(ShellViewModel shell, EditViewModel editor, KeyChord pressed, bool isRepeat)
+    {
+        ICommand? command = (pressed.Modifiers, pressed.Key) switch
+        {
+            (ModifierKeys.None, Key.Escape) => shell.CloseEditorCommand,
+            (ModifierKeys.Control, Key.S) => shell.SaveEditorCommand,
+            (ModifierKeys.Control, Key.Z) => editor.UndoCommand,
+            _ => null,
+        };
+        if (command is not null)
+        {
+            if ((!isRepeat || pressed.Key == Key.Z) && command.CanExecute(null))
+                command.Execute(null);
+            return true;
+        }
+        if (pressed.Modifiers.HasFlag(ModifierKeys.Control) && pressed.Key is Key.Tab or Key.T or Key.W)
+            return null;
+        // ボタンをキーで選んで押せるように。矢印は、選んでいるスライダーを動かすときだけ
+        return pressed.Key is not (Key.Tab or Key.Enter or Key.Space or Key.LeftShift or Key.RightShift)
+            && !(Keyboard.FocusedElement is Slider && pressed.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End);
     }
 
     /// <summary>
