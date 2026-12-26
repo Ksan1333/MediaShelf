@@ -6,6 +6,9 @@ using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
 
+/// <summary>一覧の行に出す、買うもの 1 つ。</summary>
+public sealed record ComikeBuyLine(string Name, string Price);
+
 /// <summary>即売会のサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
 public sealed partial class ComikeEntry : ObservableObject
 {
@@ -26,7 +29,7 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>行きたさ（お気に入りに入れていなければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(FavoriteVisibility))]
     public partial ComikePriority? Priority { get; set; }
 
     /// <summary>作者別に登録してある作者（いなければ null）。</summary>
@@ -34,7 +37,36 @@ public sealed partial class ComikeEntry : ObservableObject
     [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
     public partial CreatorSummary? Creator { get; set; }
 
-    public string? Memo { get; set; }
+    [ObservableProperty]
+    public partial string? Memo { get; set; }
+
+    /// <summary>買うもの（1 行に 1 つ。読み方は <see cref="ComikeBuys"/>）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BuyLines), nameof(BuyPrompt))]
+    public partial string? Buys { get; set; }
+
+    /// <summary>もう回った（一覧では淡く、地図では薄く出す）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisitedText))]
+    public partial bool IsVisited { get; set; }
+
+    /// <summary>一覧の行に出す買うもの（入りきらない分は、最後の 1 行にまとめる）。</summary>
+    public IReadOnlyList<ComikeBuyLine> BuyLines
+    {
+        get
+        {
+            const int most = 3;
+            var all = ComikeBuys.Parse(Buys);
+            var lines = all.Take(all.Count > most ? most - 1 : most).Select(b => new ComikeBuyLine(b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : ""));
+            return all.Count > most ? [.. lines, new($"ほか {all.Count - most + 1} つ", $"計 {ComikeBuys.Yen(ComikeBuys.Total(Buys))}")] : [.. lines];
+        }
+    }
+
+    public string BuyPrompt => string.IsNullOrWhiteSpace(Buys) ? "＋ 買うものを書く" : "買うもの";
+    public string VisitedText => IsVisited ? "✓ 回った" : "回ったら押す";
+
+    /// <summary>買うもの・回った印は、お気に入りに付ける。</summary>
+    public Visibility FavoriteVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }

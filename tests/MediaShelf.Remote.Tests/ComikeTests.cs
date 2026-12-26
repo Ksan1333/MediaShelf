@@ -121,6 +121,14 @@ internal static class ComikeTests
         Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "架空のメモ" }))["mark"], null);
         Check.Eq((string)(await Save(new() { ["memo"] = "外したあとに届いたメモ" }))["mark"]!, "want", "メモをなくさない");
 
+        // 買うものと「回った」も、送ったものだけが変わる。見ていない買うものがあれば外さない
+        var buys = await Save(new() { ["buys"] = "新刊 1000", ["visited"] = true });
+        Check.Eq(((string)buys["buys"]!, (bool)buys["visited"]!, (string)buys["memo"]!), ("新刊 1000", true, "外したあとに届いたメモ"));
+        Check.Eq((await Save(new() { ["visited"] = false }))["visited"], null);
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ" }))["mark"], "want", "見ていない買うものがあれば、外さない");
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ", ["seenBuys"] = "新刊 1000" }))["mark"], null);
+        Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["buys"] = new string('あ', 10_001) })).Status, HttpStatusCode.BadRequest);
+
         Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject())).Status, HttpStatusCode.BadRequest);
         Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["mark"] = "best" })).Status, HttpStatusCode.BadRequest);
         Check.Eq((await e.Send(dev, "PUT", Put(1), new JsonObject { ["mark"] = "want" })).Status, HttpStatusCode.NotFound);

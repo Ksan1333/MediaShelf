@@ -138,10 +138,52 @@ public sealed class ComikePageTests : IDisposable
         o.Page.SetPriority(entry, ComikePriority.Maybe); // 印を変えてもメモは残る
         Assert.Equal(("架空の新刊 500 円", ComikePriority.Maybe), o.Store.GetComikeFavorites("C109").Where(f => f.Circle.Id == entry.Circle.Id).Select(f => (f.Memo, f.Priority)).Single());
 
-        var plain = o.Page.Shown.First(e => e.IsFavorite && string.IsNullOrEmpty(e.Memo));
+        var plain = o.Page.Shown.First(e => e.IsFavorite && string.IsNullOrEmpty(e.Memo) && string.IsNullOrEmpty(e.Buys));
         o.Page.SetPriority(plain, null);
         Assert.DoesNotContain(o.Store.GetComikeFavorites("C109"), f => f.Circle.Id == plain.Circle.Id);
         Assert.False(plain.IsFavorite);
+    });
+
+    [Fact]
+    public void Buys_AreAddedUp_AndVisitedCirclesCanBeHidden() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        ComikeFavorite Saved(ComikeEntry e) => o.Store.GetComikeFavorite("C109", e.Circle.Id)!;
+        foreach (var e in o.Page.Shown.Where(e => e.Buys is not null || e.IsVisited).ToList())
+        {
+            o.Store.SetComikeBuys("C109", e.Circle.Id, null);
+            o.Store.SetComikeVisited("C109", e.Circle.Id, false);
+        }
+        await o.Page.ReloadAsync();
+        var (first, second) = (o.Page.Shown[0], o.Page.Shown[1]);
+        Assert.DoesNotContain("買うもの", o.Find<TextBlock>("ShownText").Text);
+        Assert.Equal((0, "＋ 買うものを書く"), (first.BuyLines.Count, first.BuyPrompt));
+
+        o.Page.Select(first);
+        o.Find<TextBox>("BuysBox").Text = "新刊セット 1500\n既刊 500×2\n無料配布";
+        Assert.Equal("合計 2,500 円（値段なし 1）", o.Find<TextBlock>("BuysTotal").Text);
+        o.Page.Select(second); // ほかを選ぶとしまう
+        Assert.Equal("新刊セット 1500\n既刊 500×2\n無料配布", Saved(first).Buys);
+        Assert.Equal([new("新刊セット", "1,500 円"), new("既刊 ×2", "1,000 円"), new("無料配布", "")], first.BuyLines);
+        Assert.Equal("", o.Find<TextBox>("BuysBox").Text);
+        Assert.EndsWith("買うもの 2,500 円", o.Find<TextBlock>("ShownText").Text);
+
+        // 入りきらない分は 1 行にまとめる
+        first.Buys = "新刊 1000\n既刊 A 700\n既刊 B 700\n色紙 3000";
+        Assert.Equal([new("新刊", "1,000 円"), new("既刊 A", "700 円"), new("ほか 2 つ", "計 5,400 円")], first.BuyLines);
+
+        // 右の欄の「回った」は、選んでいるサークルのもの。もう一度押すと外れる
+        o.Page.Select(first);
+        var visited = o.Find<System.Windows.Controls.Primitives.ToggleButton>("VisitedButton");
+        visited.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal((true, true, "✓ 回った"), (first.IsVisited, Saved(first).VisitedAt is not null, visited.Content));
+        Assert.EndsWith("回った 1", o.Find<TextBlock>("ShownText").Text);
+        var all = o.Page.Shown.Count;
+        o.Find<System.Windows.Controls.Primitives.ToggleButton>("OnlyNotVisited").IsChecked = true;
+        o.Find<System.Windows.Controls.Primitives.ToggleButton>("OnlyNotVisited").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal((all - 1, false), (o.Page.Shown.Count, o.Page.Shown.Contains(first)));
+        o.Page.SetVisited(first, false);
+        Assert.Equal((all, null), (o.Page.Shown.Count, Saved(first).VisitedAt));
     });
 
     [Fact]
@@ -416,7 +458,7 @@ public sealed class ComikePageTests : IDisposable
         bool HasMenu(ComikeEntry e) => o.Files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count > 0;
         var (all, with) = (o.Page.Shown.Count, o.Page.Shown.Count(HasMenu));
         Assert.InRange(with, 1, all - 1);
-        Assert.Equal($"{all:N0} サークル　うち、お品書きあり {with:N0}", o.Find<TextBlock>("ShownText").Text);
+        Assert.StartsWith($"{all:N0} サークル　うち、お品書きあり {with:N0}　買うもの ", o.Find<TextBlock>("ShownText").Text);
         var only = o.Find<System.Windows.Controls.Primitives.ToggleButton>("OnlyNoMenu");
         only.IsChecked = true;
         only.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

@@ -51,6 +51,9 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public string? Cut { get; init; }
     public ComikeMark Mark { get; init; }
     public string? Memo { get; init; }
+    /// <summary>買うもの（1 行に 1 つ。行の終わりの数が値段）。</summary>
+    public string? Buys { get; init; }
+    public bool Visited { get; init; }
     /// <summary>作者別に登録してある作者の名前（いなければ null）。</summary>
     public string? Creator { get; init; }
 }
@@ -77,7 +80,14 @@ public sealed record ComikeBoardEvent(string Id, string Title, string Days);
 /// <summary>端末で変えたこと。変えていないものは null。</summary>
 /// <param name="Memo">新しいメモ（空文字で消す）。</param>
 /// <param name="SeenMemo">お気に入りから外すとき、端末が見ていたメモ。PC のメモが違えば外さない（あとから書いたメモを消さない）。</param>
-public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMemo);
+public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMemo)
+{
+    /// <summary>新しい買うもの（空文字で消す）。</summary>
+    public string? Buys { get; init; }
+    /// <summary>お気に入りから外すとき、端末が見ていた買うもの（<paramref name="SeenMemo"/> と同じ使い方）。</summary>
+    public string? SeenBuys { get; init; }
+    public bool? Visited { get; init; }
+}
 
 /// <summary>
 /// PC の即売会の画面（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。MediaShelf 本体が collect.db と

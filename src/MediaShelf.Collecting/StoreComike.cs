@@ -6,7 +6,14 @@ namespace MediaShelf.Collecting;
 /// <summary>コミケモードのお気に入りのサークル 1 つ。</summary>
 /// <param name="Circle">登録・更新したときの一覧の中身（コミケラボのデータがなくても、一覧と作品を出せるように覚えておく）。</param>
 /// <param name="CreatorId">作者別に登録した作者（まだなら null）。</param>
-public sealed record ComikeFavorite(string Event, ComikeCircle Circle, ComikePriority Priority, string? Memo, long? CreatorId, DateTimeOffset AddedAt);
+public sealed record ComikeFavorite(string Event, ComikeCircle Circle, ComikePriority Priority, string? Memo, long? CreatorId, DateTimeOffset AddedAt)
+{
+    /// <summary>買うもの（1 行に 1 つ。読み方は <see cref="ComikeBuys"/>）。</summary>
+    public string? Buys { get; init; }
+
+    /// <summary>「回った」を押した日時（まだなら null）。</summary>
+    public DateTimeOffset? VisitedAt { get; init; }
+}
 
 public sealed partial class Store
 {
@@ -16,7 +23,7 @@ public sealed partial class Store
         CREATE TABLE IF NOT EXISTS comike_circle(
             event TEXT NOT NULL, circle_id INTEGER NOT NULL, priority INTEGER NOT NULL, memo TEXT,
             creator_id INTEGER REFERENCES creator(id) ON DELETE SET NULL,
-            added_at TEXT NOT NULL, data TEXT NOT NULL,
+            added_at TEXT NOT NULL, data TEXT NOT NULL, buys TEXT, visited_at TEXT,
             PRIMARY KEY(event, circle_id));
         """;
 
@@ -35,7 +42,7 @@ public sealed partial class Store
     public List<ComikeFavorite> GetComikeFavorites(string eventId)
     {
         using var c = Open();
-        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at FROM comike_circle WHERE event=$e", ("$e", eventId));
+        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at, buys, visited_at FROM comike_circle WHERE event=$e", ("$e", eventId));
         return [.. ReadComikeFavorites(cmd, eventId).OrderBy(f => f.Circle, ComikeCircleOrder.Instance)];
     }
 
@@ -43,7 +50,7 @@ public sealed partial class Store
     public ComikeFavorite? GetComikeFavorite(string eventId, long circleId)
     {
         using var c = Open();
-        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId));
+        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at, buys, visited_at FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId));
         return ReadComikeFavorites(cmd, eventId).FirstOrDefault();
     }
 
@@ -53,12 +60,12 @@ public sealed partial class Store
         var list = new List<ComikeFavorite>();
         while (r.Read())
             if (JsonSerializer.Deserialize<ComikeCircle>(r.GetString(0)) is { } circle)
-                list.Add(new(eventId, circle, (ComikePriority)r.GetInt32(1), Str(r, 2), r.IsDBNull(3) ? null : r.GetInt64(3), Dto(r, 4) ?? DateTimeOffset.MinValue));
+                list.Add(new(eventId, circle, (ComikePriority)r.GetInt32(1), Str(r, 2), r.IsDBNull(3) ? null : r.GetInt64(3), Dto(r, 4) ?? DateTimeOffset.MinValue) { Buys = Str(r, 5), VisitedAt = Dto(r, 6) });
         return list;
     }
 
     /// <summary>
-    /// お気に入りに入れる。もう入っているサークルは、行きたさと一覧の中身（作品・お品書きなど）を新しくし、メモと作者のつながりは残す。
+    /// お気に入りに入れる。もう入っているサークルは、行きたさと一覧の中身（作品・お品書きなど）を新しくし、メモ・買うもの・回った印と作者のつながりは残す。
     /// 入れた数（新しく入れたもの）を返す。
     /// </summary>
     public int SaveComikeFavorites(string eventId, IEnumerable<(ComikeCircle Circle, ComikePriority Priority)> circles)
@@ -97,6 +104,20 @@ public sealed partial class Store
     {
         using var c = Open();
         Exec(c, "UPDATE comike_circle SET memo=$m WHERE event=$e AND circle_id=$i", ("$m", Blank(memo)), ("$e", eventId), ("$i", circleId));
+    }
+
+    public void SetComikeBuys(string eventId, long circleId, string? buys)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE comike_circle SET buys=$b WHERE event=$e AND circle_id=$i", ("$b", Blank(buys)), ("$e", eventId), ("$i", circleId));
+    }
+
+    /// <summary>「回った」を付ける・外す。もう付いていれば、付けた日時は変えない。</summary>
+    public void SetComikeVisited(string eventId, long circleId, bool visited)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE comike_circle SET visited_at=CASE WHEN $v THEN COALESCE(visited_at, $now) END WHERE event=$e AND circle_id=$i",
+            ("$v", visited ? 1 : 0), ("$now", Iso(Now)), ("$e", eventId), ("$i", circleId));
     }
 
     /// <summary>お気に入りのサークルと、作者別の作者をつなぐ。</summary>

@@ -26,6 +26,8 @@ public sealed class DevComike : IComike
 
     private readonly List<ComikeBoardCircle> _circles = [], _others = [];
     private readonly Dictionary<long, (ComikeMark Mark, string? Memo)> _marks = [];
+    private readonly Dictionary<long, string> _buys = [];
+    private readonly HashSet<long> _visited = [];
     private readonly Dictionary<long, string> _creators = [];
     private readonly Dictionary<long, string> _cuts = [];
     private readonly string[] _pictures;
@@ -86,6 +88,8 @@ public sealed class DevComike : IComike
             i++;
             var mark = i % 9 == 0 ? ComikeMark.Must : i % 6 == 1 ? ComikeMark.Maybe : ComikeMark.Want;
             _marks[c.Id] = (mark, i % 8 == 2 ? "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る" : null);
+            if (i % 4 != 3) _buys[c.Id] = i % 4 == 0 ? "新刊セット 1500\n既刊 500×2" : "新刊 1000";
+            if (i % 10 == 4) _visited.Add(c.Id);
             if (i % 3 != 0) _cuts[c.Id] = cuts[i % cuts.Length];
             if (i % 4 != 0) _creators[c.Id] = c.Author;
         }
@@ -122,7 +126,7 @@ public sealed class DevComike : IComike
     private ComikeBoardCircle WithMark(ComikeBoardCircle c)
     {
         var (mark, memo) = _marks.GetValueOrDefault(c.Id);
-        return c with { Mark = mark, Memo = memo, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
+        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.Contains(c.Id), Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
     }
 
     private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];
@@ -175,10 +179,25 @@ public sealed class DevComike : IComike
             var had = _marks.TryGetValue(circleId, out var now);
             if (change.Mark is ComikeMark.None)
             {
-                if ((now.Memo ?? "") == (change.SeenMemo ?? "")) _marks.Remove(circleId);
+                if ((now.Memo ?? "") == (change.SeenMemo ?? "") && (_buys.GetValueOrDefault(circleId) ?? "") == (change.SeenBuys ?? ""))
+                {
+                    _marks.Remove(circleId);
+                    _buys.Remove(circleId);
+                    _visited.Remove(circleId);
+                }
             }
-            else if (had || change.Mark is not null || !string.IsNullOrWhiteSpace(change.Memo))
+            else if (had || change.Mark is not null || !string.IsNullOrWhiteSpace(change.Memo) || !string.IsNullOrWhiteSpace(change.Buys) || change.Visited == true)
             {
+                if (change.Buys is { } buys)
+                {
+                    _buys.Remove(circleId);
+                    if (buys.Trim() is { Length: > 0 } text) _buys[circleId] = text;
+                }
+                if (change.Visited is { } visited)
+                {
+                    _visited.Remove(circleId);
+                    if (visited) _visited.Add(circleId);
+                }
                 _marks[circleId] = (change.Mark ?? (had ? now.Mark : ComikeMark.Want), change.Memo is { } memo ? memo.Trim() is { Length: > 0 } m ? m : null : now.Memo);
             }
         }

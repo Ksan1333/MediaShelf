@@ -1,7 +1,7 @@
 // 即売会の絵を大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。
 // 横のスワイプでそのサークルの絵を順に、終わりまで来たら次のサークルへ。下の「前へ・次へ」は、同じ種類の絵だけをたどる（お品書きだけを次々に見られる）
 // 開いた一覧の並びをそのままたどるので、日・ホール・探した言葉の絞り込みがそのまま効く。端末に保存した絵は sw.js が返す。
-import { comike } from './comike-data.js';
+import { changeCircle, comike } from './comike-data.js';
 import { KINDS, MARKS, picturesOf, setMark } from './comike.js';
 import { icon } from './icons.js';
 import { esc, h } from './main.js';
@@ -79,9 +79,12 @@ async function press(e) {
     const v = view;
     if (await setMark(now(), b.dataset.mark)) v.changed = true;
     if (view === v) marks();
-  }
+  } else if (b.dataset.act === 'visit') { changeCircle(now(), { visited: !now().visited }); view.changed = true; marks(); }
 }
-const marks = () => view.el.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === now().mark)));
+function marks() {
+  view.el.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === now().mark)));
+  view.el.querySelector('[data-act="visit"]').setAttribute('aria-pressed', String(!!now().visited));
+}
 
 function draw() {
   const c = now(), pic = view.pics[view.i], el = view.el;
@@ -101,7 +104,7 @@ function draw() {
   }).join('')}</div>
       ${pic.badge ? `<p class="note cv-from">${pic.kind === 'new' ? '新刊の絵がまだないので、通販の商品の絵を出しています' : 'サンプルの絵がまだないので、作品の絵を出しています'}（<a href="${esc(pic.url)}" target="_blank" rel="noopener noreferrer">${esc(pic.site)}</a>）</p>` : ''}
       <div class="cv-bar"><button class="icon-btn" data-go="-1" aria-label="前のサークルの${pic.name}" ${back ? '' : 'disabled'}>${icon.back()}</button>
-        <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}" aria-label="${name}"><span class="cmark ${k}">${sign}</span></button>`).join('')}</div>
+        <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}" aria-label="${name}"><span class="cmark ${k}">${sign}</span></button>`).join('')}<button data-act="visit">${icon.check(18)}回った</button></div>
         <button class="icon-btn" data-go="1" aria-label="次のサークルの${pic.name}" ${next ? '' : 'disabled'}>${icon.chevron()}</button></div></div>`;
   el.querySelector('.fv-img').addEventListener('error', (e) => e.target.replaceWith(h('<div class="fv-msg"><p>この絵を読めませんでした。端末に保存していない絵は、PC につながっているときに見られます。</p></div>')));
   marks();

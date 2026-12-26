@@ -90,6 +90,14 @@ public sealed class PhoneComikeTests : IDisposable
         Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "架空のメモ"))!.Mark);
         Assert.Null(Saved());
 
+        // 買うものと「回った」も同じ。PC で書き換えた買うものを、端末が知らずに消さない
+        Assert.Equal((ComikeMark.Want, "新刊 1000", true), phone.Save(Event, circle.Id, new(null, null, null) { Buys = " 新刊 1000 ", Visited = true }) is { } c ? (c.Mark, c.Buys, c.Visited) : default);
+        Assert.Equal(("新刊 1000", true), (Saved()!.Buys, Saved()!.VisitedAt is not null));
+        Assert.Equal(ComikeMark.Want, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "" })!.Mark);
+        Assert.False(phone.Save(Event, circle.Id, new(null, null, null) { Visited = false })!.Visited);
+        Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "新刊 1000" })!.Mark);
+        Assert.Null(Saved());
+
         // 外したあとに届いたメモは、○ で入れ直して残す。空のメモでは入れない
         Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(null, "", null))!.Mark);
         Assert.Equal((ComikeMark.Want, "あとから届いた"), (phone.Save(Event, circle.Id, new(null, "あとから届いた", null))!.Mark, Saved()!.Memo));

@@ -42,6 +42,8 @@ public sealed partial class Store
             FillCirclesFromComike(c);
         MoveKindsToTags(c);
         EnsureColumn(c, "item_account", "thumb", "TEXT");
+        EnsureColumn(c, "comike_circle", "buys", "TEXT"); // 2026-12-26: 即売会で買うもの（1 行に 1 つ）
+        EnsureColumn(c, "comike_circle", "visited_at", "TEXT"); // 2026-12-26: 即売会で回った日時
         EnsureColumn(c, "shoot", "image", "TEXT"); // 2026-12-23: 撮影会・コスプレイベントの絵
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);

@@ -55,6 +55,13 @@ public static class DemoComike
         }
         ComikeCreators.Register(store, Event, store.GetComikeFavorites(Event).Where((_, i) => i % 4 != 0).ToList());
         store.SetComikeMemo(Event, picked[0].Id, "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る");
+        foreach (var (circle, i) in picked.GroupBy(c => c.Day).SelectMany(day => day.Take(6).Select((c, i) => (c, i))))
+        {
+            if (i != 2)
+                store.SetComikeBuys(Event, circle.Id, i == 0 ? "新刊セット 1500\n既刊 ¥700" : i == 3 ? "新刊 500×2\n既刊 A 700\n既刊 B 700\nアクリルスタンド 1,800円" : "新刊 1000");
+            if (i == 1)
+                store.SetComikeVisited(Event, circle.Id, true);
+        }
     }
 
     /// <summary>コミケ以外の催しの見本。場所の番号だけがある一覧で、地図はそこから描く。</summary>

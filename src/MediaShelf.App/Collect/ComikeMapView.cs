@@ -352,7 +352,11 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         {
             if (PartOf(entry) is not { } part)
                 continue;
+            if (entry.IsVisited)
+                dc.PushOpacity(0.35); // 回ったところは薄く
             taken.Add(Mark(dc, entry, part, px, dpi));
+            if (entry.IsVisited)
+                dc.Pop();
             if (!ReferenceEquals(entry, selected) && (entry.Priority == ComikePriority.Must || map.DeskSize * zoom >= 9))
                 labels.Add((entry, part));
         }
@@ -589,7 +593,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         var circle = entry.Circle;
         var panel = new StackPanel { MaxWidth = 610 }; // 絵を 3 枚まで並べる
         panel.Children.Add(new TextBlock { Text = $"{circle.Place}  {circle.Name}", FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        var sub = string.Join("　", new[] { circle.Author, circle.Genre, entry.Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : entry.IsKnown ? "作者別に登録" : "" }.Where(t => t.Length > 0));
+        var sub = string.Join("　", new[] { circle.Author, circle.Genre, entry.Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : entry.IsKnown ? "作者別に登録" : "", entry.IsVisited ? "回った" : "" }.Where(t => t.Length > 0));
         if (sub.Length > 0)
             panel.Children.Add(new TextBlock { Text = sub, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         if (PicturesOf?.Invoke(entry) is { } pictures)

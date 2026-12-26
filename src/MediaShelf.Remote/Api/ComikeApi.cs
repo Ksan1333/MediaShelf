@@ -127,6 +127,8 @@ internal static class ComikeApi
         if (c.Cut is not null) o["cut"] = c.Cut;
         if (NameOf(c.Mark) is { } mark) o["mark"] = mark;
         if (!string.IsNullOrEmpty(c.Memo)) o["memo"] = c.Memo;
+        if (!string.IsNullOrEmpty(c.Buys)) o["buys"] = c.Buys;
+        if (c.Visited) o["visited"] = true;
         if (c.Creator is not null) o["creator"] = c.Creator;
         return o;
     }
@@ -192,16 +194,16 @@ internal static class ComikeApi
     // ---- 印とメモ ----
 
     /// <summary>
-    /// 印（mark：must・want・maybe・none）とメモ（memo）を変える。送られたものだけを変え、変えたあとのサークルを返す。
-    /// 外す（none）ときは、端末が見ていたメモ（seenMemo）も送る。PC のメモが違えば外さないので、返ってきたサークルに印が残る。
+    /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変える。送られたものだけを変え、変えたあとのサークルを返す。
+    /// 外す（none）ときは、端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。PC のものが違えば外さないので、返ってきたサークルに印が残る。
     /// </summary>
     private static async Task<IResult> Save(HttpContext ctx, IComike comike, string eventId)
     {
         var req = await Req.JsonAsync(ctx);
-        var (mark, memo) = (Req.Str(req, "mark"), Req.Str(req, "memo"));
-        if (mark is null && memo is null) throw ApiError.BadRequest("mark か memo を付けてください");
-        if (memo is { Length: > 10_000 }) throw ApiError.BadRequest("メモが長すぎます（1 万文字まで）");
-        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo"))) ?? throw NotFound();
+        var (mark, memo, buys, visited) = (Req.Str(req, "mark"), Req.Str(req, "memo"), Req.Str(req, "buys"), Req.Bool(req, "visited"));
+        if (mark is null && memo is null && buys is null && visited is null) throw ApiError.BadRequest("mark・memo・buys・visited のどれかを付けてください");
+        if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 }) throw ApiError.BadRequest("メモか買うものが長すぎます（1 万文字まで）");
+        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited }) ?? throw NotFound();
         return Endpoints.Json(CircleJson(saved));
     }
 

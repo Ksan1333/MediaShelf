@@ -1,7 +1,7 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, shotUrls, todayText, undelivered, unsent, wordsOf, workUrl } from './comike-data.js';
+import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, shotUrls, todayText, totalOf, undelivered, unsent, wordsOf, workUrl, yen } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { openComikeView } from './comike-view.js';
 import { toast } from './files.js';
@@ -15,8 +15,8 @@ export { closeComikeMap };
 /** 絵の種類（PC の一覧と同じ並び） */
 export const KINDS = [['cut', 'カット'], ['menu', 'お品書き'], ['new', '新刊'], ['sample', 'サンプル']];
 export const MARKS = { must: ['◎', '本命'], want: ['○', '行きたい'], maybe: ['△', '余裕があれば'] };
-const SHOWS = [['fav', 'お気に入り'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
-const PASS = { fav: (c) => !!c.mark, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
+const SHOWS = [['fav', 'お気に入り'], ['todo', 'まだ回っていない'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
+const PASS = { fav: (c) => !!c.mark, todo: (c) => !!c.mark && !c.visited, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
 
 /** 見ているもの（日・出すもの・ホール・絵を並べるかは、この端末が覚える）。genre・original は、ジャンルの一覧で選んだもの（どちらか片方だけ） */
 export const ALL_DAYS = -1;
@@ -72,6 +72,12 @@ export const picHtml = (pic, extra = '') => `<img src="${esc(pic.src)}" alt="" d
 export const bindPics = (root) => root.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
 
 // ---------- 一覧 ----------
+/** 買うものを 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
+export const buysText = (c) => buysOf(c.buys).map((b) => [b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
+/** 行の 3 行目：買うものとメモ。なければ、作者とジャンル */
+export const noteHtml = (c) => { const mine = [buysText(c), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
+/** 「回った」のボタン（お気に入りだけ。もう一度押すと外す） */
+export const doneHtml = (c) => (c.mark ? `<button class="cdone" aria-pressed="${!!c.visited}" aria-label="回った" title="回った">${icon.check(20)}</button>` : '');
 /** 絵を並べているか（「すべてのサークル」は、絵のデータを持っていないので小さい行のまま） */
 const pictured = () => V.pics && V.show !== 'all';
 /** 4 種類の絵の枠。押すと大きく見る。ない種類は、名前だけを薄く出す */
@@ -81,10 +87,10 @@ const slotsHtml = (c) => `<span class="cslots">${KINDS.map(([kind, name]) => {
 }).join('')}</span>`;
 function rowHtml(c) {
   const wide = pictured(), pic = wide ? null : pictureOf(c);
-  return `<div class="crow${wide ? ' pics' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
+  return `<div class="crow${wide ? ' pics' : ''}${c.visited ? ' done' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
     <span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
-      ${c.memo ? `<span class="cmemo ellipsis">${esc(c.memo)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`}</span>
-    ${wide ? slotsHtml(c) : pic ? `<span class="cpic">${picHtml(pic, 'loading="lazy"')}</span>` : ''}</div>`;
+      ${noteHtml(c)}</span>
+    ${wide ? slotsHtml(c) : pic ? `<span class="cpic">${picHtml(pic, 'loading="lazy"')}</span>` : ''}${doneHtml(c)}</div>`;
 }
 
 async function showList() {
@@ -142,6 +148,7 @@ function drawList(keepScroll = false) {
       <a class="btn" href="#/comike/map">${icon.map(20)}配置図</a></div>
     ${V.genre || V.original ? `<div class="chips tight"><button class="chip cgenre" data-act="nogenre" aria-pressed="true" aria-label="${esc(V.genre || V.original)} の絞り込みをやめる"><b class="ellipsis">${V.genre ? 'ジャンル' : '原作'}：${esc(V.genre || V.original)}</b>${icon.close(16)}</button></div>` : ''}
     <div class="chips tight" role="group" aria-label="ホール" data-halls></div>
+    <p class="note ctotal" role="status" hidden></p>
     <div class="body"></div>`, keepScroll);
   root.querySelector('[data-act="search"]').addEventListener('click', () => {
     V.searching = !V.searching;
@@ -163,12 +170,20 @@ function drawList(keepScroll = false) {
   root.querySelector('[data-show]').addEventListener('change', (e) => { V.show = e.target.value; remember(); fill(root); });
   const body = root.querySelector('.body');
   // 絵を押したら、行を開かずに大きく見る（長押しは行のメニューのまま）
-  const slot = (e) => e.target.closest('.cslot[data-kind]');
+  const slot = (e) => e.target.closest('.cslot[data-kind], .cdone');
   body.addEventListener('click', (e) => {
     const b = slot(e);
     if (!b) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    const id = Number(b.closest('.crow').dataset.id);
+    const row = b.closest('.crow'), id = Number(row.dataset.id);
+    if (b.matches('.cdone')) {
+      const { visited } = changeCircle(comike.byId.get(id), { visited: !comike.byId.get(id).visited });
+      if (V.show === 'todo') { fill(root); return; }
+      row.classList.toggle('done', !!visited);
+      b.setAttribute('aria-pressed', String(!!visited));
+      showTotal(root);
+      return;
+    }
     openComikeView(listed, comike.byId.get(id), b.dataset.kind, 0, (marked) => { if (marked && root.isConnected) fill(root); });
   }, true);
   body.addEventListener('keydown', (e) => { if (slot(e)) e.stopImmediatePropagation(); }, true);
@@ -187,6 +202,13 @@ function switchEvent(id) {
 }
 function goDay(root, day) { V.day = day; remember(); fill(root); }
 
+/** 買うものの合計と、回った数（今並べているお気に入りの分） */
+function showTotal(root) {
+  const favs = listed.map((c) => comike.byId.get(c.id) ?? c).filter((c) => c.mark), sum = (list) => list.reduce((n, c) => n + totalOf(c.buys), 0);
+  const all = sum(favs), rest = sum(favs.filter((c) => !c.visited)), done = favs.filter((c) => c.visited).length, el = root.querySelector('.ctotal');
+  el.hidden = !all && !done;
+  el.textContent = [all ? `買うもの ${yen(all)}${done ? `（あと ${yen(rest)}）` : ''}` : '', done ? `回った ${done}/${favs.length}` : ''].filter(Boolean).join('　');
+}
 /** いま並べているサークル（大きく見るとき、この順にたどる） */
 let listed = [];
 /** 日・ホールの数と、一覧を描く */
@@ -223,8 +245,9 @@ async function fill(root) {
   // 「すべて」のときは、日ごとに区切る
   const shown = halls.filter((h) => !hall || h.id === hall).flatMap((h) => (V.day === ALL_DAYS ? b.days.map(({ day }) => ({ ...h, day, name: `${day}日目　${h.name}`, list: h.list.filter((c) => c.day === day) })) : [h]))
     .filter((h) => h.list.length).sort((x, y) => (x.day ?? 0) - (y.day ?? 0));
-  if (!shown.length) { body.innerHTML = emptyHtml(words.length > 0, b.days.filter((d) => perDay(d.day))); bindAllButton(body, root); return; }
   listed = shown.flatMap((h) => h.list);
+  showTotal(root);
+  if (!shown.length) { body.innerHTML = emptyHtml(words.length > 0, b.days.filter((d) => perDay(d.day))); bindAllButton(body, root); return; }
   holdScroll(() => {
     body.innerHTML = shown.map((h) => `<section><h2 class="chall">${esc(h.name)}<span>${h.list.length.toLocaleString()}</span></h2><div class="crows"></div></section>`).join('');
     body.querySelectorAll('.crows').forEach((el, i) => lazyList(el, shown[i].list.length, (w) => ({ cols: Math.max(1, Math.floor(w / 330)), height: pictured() ? 212 : 88 }), (k) => rowHtml(shown[i].list[k])));
@@ -260,14 +283,15 @@ async function reload() {
 }
 function showState() { const el = document.querySelector('.cstate'); if (el && comike.board) el.textContent = stateText(); }
 window.addEventListener('msgo:comike', showState);
-window.addEventListener('msgo:comike-kept', (e) => toast(`「${e.detail.name}」は、PC でメモが書き換えられていたので、お気に入りに残しました。`, 6000));
+window.addEventListener('msgo:comike-kept', (e) => toast(`「${e.detail.name}」は、PC でメモか買うものが書き換えられていたので、お気に入りに残しました。`, 6000));
 
 // ---------- 印を変える ----------
 /** 印を変える（同じ印をもう一度なら外す）。メモがあるときは、外す前に確かめる。変えたら true */
 export async function setMark(c, mark) {
   const now = comike.byId.get(c.id) ?? c;
   const next = now.mark === mark ? null : mark;
-  if (!next && now.memo && (await ask({ title: 'お気に入りから外しますか？', body: `「${now.name}」のメモも消えます。`, ok: '外す' })) !== 'ok') return false;
+  const lost = [now.memo && 'メモ', now.buys && '買うもの'].filter(Boolean).join('と');
+  if (!next && lost && (await ask({ title: 'お気に入りから外しますか？', body: `「${now.name}」の${lost}も消えます。`, ok: '外す' })) !== 'ok') return false;
   changeCircle(now, { mark: next });
   return true;
 }
@@ -276,6 +300,7 @@ async function circleMenu(id, done) {
   const c = await loadCircle(id).catch(() => null);
   if (!c) { toast('サークルを読めませんでした。PC につながるか確かめてください。'); return; }
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
+  if (c.mark) actions.unshift({ icon: icon.check(20), label: c.visited ? '「回った」を外す' : '回った', run: () => { changeCircle(c, { visited: !c.visited }); done(); } });
   if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
   actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
@@ -384,7 +409,10 @@ async function showCircle(id) {
     ${c.originals?.length ? `<div class="sub">原作：${esc(c.originals.join('、'))}</div>` : ''}
     ${c.creator ? `<div class="sub">作者別に登録：${esc(c.creator)}</div>` : ''}
     <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}"><span class="cmark ${k}">${sign}</span>${name}</button>`).join('')}</div>
-    <label><span class="section-title">メモ</span><textarea class="cmemo-box" rows="2" maxlength="10000" placeholder="買うもの・予算など">${esc(c.memo ?? '')}</textarea></label>
+    <button class="btn cvisit" data-act="visit"></button>
+    <label><span class="section-title">買うもの</span><textarea class="cmemo-box" data-text="buys" rows="2" maxlength="10000" placeholder="新刊セット 1500（1 行に 1 つ）">${esc(c.buys ?? '')}</textarea></label>
+    <p class="note cbuys-total" role="status"></p>
+    <label><span class="section-title">メモ</span><textarea class="cmemo-box" data-text="memo" rows="2" maxlength="10000" placeholder="待ち合わせ・部数の制限など">${esc(c.memo ?? '')}</textarea></label>
     <p class="note" data-sent role="status"></p>
     ${c.links?.length ? `<div class="chips wrap">${c.links.map((l) => out(l.url, l.name)).join('')}</div>` : ''}
     ${shots('menu', 'お品書き')}${shots('new', '新刊')}${shots('sample', 'サンプル')}
@@ -392,26 +420,39 @@ async function showCircle(id) {
     ${c.menus?.length ? `<h2 class="section-title">告知のページ</h2><div class="chips wrap">${c.menus.map((u, i) => out(u, c.menus.length > 1 ? `投稿 ${i + 1}` : '投稿を開く')).join('')}</div>` : ''}`);
   bindPics(root);
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) openComikeView([c], c, b.dataset.kind, Number(b.dataset.n ?? 0), (marked) => { if (marked && root.isConnected) { cur = comike.byId.get(id) ?? cur; marks(); state(); } }); });
-  const memo = root.querySelector('.cmemo-box'), sent = root.querySelector('[data-sent]');
+  const texts = [...root.querySelectorAll('[data-text]')], sent = root.querySelector('[data-sent]'), visit = root.querySelector('[data-act="visit"]');
   let cur = c, timer = null;
-  const marks = () => root.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === cur.mark)));
-  const fit = () => { memo.style.height = 'auto'; memo.style.height = `${memo.scrollHeight + 2}px`; };
+  const plain = (text) => (text ?? '').replaceAll('\r\n', '\n');   // PC で書いた文の改行
+  const marks = () => {
+    root.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === cur.mark)));
+    visit.setAttribute('aria-pressed', String(!!cur.visited));
+    visit.innerHTML = `${icon.check(20)}${cur.visited ? '回った' : '回ったら押す'}`;
+  };
+  const fit = () => {
+    for (const t of texts) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
+    const list = buysOf(texts[0].value), total = totalOf(texts[0].value), free = list.filter((b) => b.price === null).length;
+    root.querySelector('.cbuys-total').textContent = !list.length ? '' : total ? `合計 ${yen(total)}${free ? `（値段なし ${free}）` : ''}` : '行の終わりに値段を書くと、合計を出します';
+  };
+  visit.addEventListener('click', () => { cur = changeCircle(cur, { visited: !cur.visited }); marks(); state(); });
   const state = () => { sent.textContent = unsent() ? (net.online ? 'PC に送っています…' : 'この端末に入れました。PC にはつながったら送ります。') : 'PC に保存しました。'; };
   root.querySelector('.cmarks').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-mark]');
     if (!b || !(await setMark(cur, b.dataset.mark))) return;
     cur = comike.byId.get(id);
-    if (!cur.memo) { memo.value = ''; fit(); }
+    if (!cur.mark) { for (const t of texts) t.value = ''; fit(); }
     marks(); state();
   });
   const saveMemo = () => {
     clearTimeout(timer);
-    if (memo.value.trim() === (cur.memo ?? '')) return;
-    cur = changeCircle(cur, { memo: memo.value });
+    const change = Object.fromEntries(texts.filter((t) => t.value.trim() !== plain(cur[t.dataset.text])).map((t) => [t.dataset.text, t.value]));
+    if (!Object.keys(change).length) return;
+    cur = changeCircle(cur, change);
     marks(); state();
   };
-  memo.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(saveMemo, 900); });
-  memo.addEventListener('blur', saveMemo);
+  for (const t of texts) {
+    t.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(saveMemo, 900); });
+    t.addEventListener('blur', saveMemo);
+  }
   // 書いてすぐ戻る・ほかのアプリへ移るときも、書いた分を残す（iOS は、欄から離れた知らせを出さないことがある）
   window.addEventListener('hashchange', saveMemo, { once: true });
   const onHide = () => { if (!root.isConnected) document.removeEventListener('visibilitychange', onHide); else saveMemo(); };

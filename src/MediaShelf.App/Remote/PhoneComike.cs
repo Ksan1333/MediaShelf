@@ -152,6 +152,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Cut = pictures.CutVersion(c.Id),
             Mark = favorite is null ? ComikeMark.None : (ComikeMark)(int)favorite.Priority,
             Memo = favorite?.Memo,
+            Buys = favorite?.Buys,
+            Visited = favorite?.VisitedAt is not null,
             Creator = creator,
         };
 
@@ -259,14 +261,15 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             return null;
         if (change.Mark is ComikeMark.None)
         {
-            // 端末が見ていないメモが PC にあれば、外さない（外すとメモも消えるため）
-            if (favorite is not null && (favorite.Memo ?? "").Trim() == (change.SeenMemo ?? "").Trim())
+            // 端末が見ていないメモ・買うものが PC にあれば、外さない（外すと一緒に消えるため）
+            if (favorite is not null && Same(favorite.Memo, change.SeenMemo) && Same(favorite.Buys, change.SeenBuys))
                 store.DeleteComikeFavorite(eventId, circleId);
         }
         else
         {
-            // 端末でメモを書いている間に PC でお気に入りから外していたら、メモをなくさないよう ○ で入れ直す
-            var mark = change.Mark ?? (favorite is null && !string.IsNullOrWhiteSpace(change.Memo) ? ComikeMark.Want : null);
+            // 端末で書いている間に PC でお気に入りから外していたら、メモ・買うもの・回った印をなくさないよう ○ で入れ直す
+            var writes = !string.IsNullOrWhiteSpace(change.Memo) || !string.IsNullOrWhiteSpace(change.Buys) || change.Visited == true;
+            var mark = change.Mark ?? (favorite is null && writes ? ComikeMark.Want : null);
             if (mark is { } m)
             {
                 store.SaveComikeFavorites(eventId, [(circle, (ComikePriority)(int)m)]);
@@ -275,8 +278,15 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             }
             if (change.Memo is { } memo)
                 store.SetComikeMemo(eventId, circleId, memo.Trim());
+            if (change.Buys is { } buys)
+                store.SetComikeBuys(eventId, circleId, buys.Trim());
+            if (change.Visited is { } visited)
+                store.SetComikeVisited(eventId, circleId, visited);
         }
         return ReadCircle(eventId, circleId);
+
+        static bool Same(string? saved, string? seen) => Lines(saved) == Lines(seen);
+        static string Lines(string? text) => (text ?? "").Trim().ReplaceLineEndings("\n");
     }
 
     public void Dispose()

@@ -249,7 +249,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <StackPanel Width="{Binding NameWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Margin="0,0,12,0">
+                    <StackPanel x:Name="Who" Width="{Binding NameWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Margin="0,0,12,0">
                         <StackPanel Orientation="Horizontal">
                             <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Center" Margin="0,1,8,0"/>
                             <TextBlock Text="{Binding PlaceText}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
@@ -261,11 +261,36 @@
                     <ItemsControl x:Name="Pictures" Grid.Column="1" ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource SlotTile}" Focusable="False">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     </ItemsControl>
-                    <TextBlock Grid.Column="2" Text="{Binding Memo}" Style="{StaticResource Sub}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="130" MaxWidth="320" HorizontalAlignment="Left" Margin="6,2,0,0"/>
+                    <!-- 買うもの・回った印（お気に入りだけ）と、メモ -->
+                    <StackPanel Grid.Column="2" MaxWidth="320" HorizontalAlignment="Left" Margin="6,0,0,0">
+                        <StackPanel Visibility="{Binding FavoriteVisibility}" HorizontalAlignment="Left" Width="{Binding BuyWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}">
+                            <Border Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnBuysClick" ToolTip="買うものと値段を書く（1 行に 1 つ。「新刊セット 1500」）">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding BuyPrompt}" Style="{StaticResource Sub}"/>
+                                    <ItemsControl ItemsSource="{Binding BuyLines}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:ComikeBuyLine}">
+                                                <DockPanel Margin="0,3,0,0">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Price}" FontSize="13" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                            <ToggleButton Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0,7,0,0" HorizontalAlignment="Left" IsChecked="{Binding IsVisited, Mode=OneWay}" Content="{Binding VisitedText}" Click="OnVisited"/>
+                        </StackPanel>
+                        <TextBlock x:Name="MemoText" Text="{Binding Memo}" Style="{StaticResource SubLine}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36" Margin="0,7,0,0" ToolTip="{Binding Memo}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></DataTrigger>
+                <DataTrigger Binding="{Binding IsVisited}" Value="True">
+                    <Setter TargetName="Who" Property="Opacity" Value="0.45"/>
+                    <Setter TargetName="Pictures" Property="Opacity" Value="0.35"/>
+                </DataTrigger>
                 <!-- 狭いときは、絵を名前の下に並べる -->
                 <DataTrigger Binding="{Binding IsStacked, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Value="True">
                     <Setter TargetName="Pictures" Property="Grid.Row" Value="1"/>
@@ -280,14 +305,17 @@
                 <ItemsControl ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource MiniSlot}" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 </ItemsControl>
-                <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,9,0,0" HorizontalAlignment="Left" Click="OnMapDetail" ToolTip="メモ・リンク・作品を見る"/>
+                <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+                    <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,0,8,0" Click="OnMapDetail" ToolTip="買うもの・メモ・リンク・作品を見る"/>
+                    <ToggleButton Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Visibility="{Binding FavoriteVisibility}" IsChecked="{Binding IsVisited, Mode=OneWay}" Content="{Binding VisitedText}" Click="OnVisited"/>
+                </StackPanel>
             </StackPanel>
         </DataTemplate>
         <!-- 地図の右の一覧の 1 行。選ぶと開いて、絵を並べる -->
         <DataTemplate x:Key="MapRow" DataType="{x:Type local:ComikeEntry}">
             <Border x:Name="Card" Margin="0,0,6,6" Padding="10,8" CornerRadius="8" Background="{DynamicResource Surface2Brush}" Cursor="Hand" MouseLeftButtonDown="OnMapRowClick" MouseRightButtonUp="OnCardRightClick">
                 <StackPanel>
-                    <DockPanel>
+                    <DockPanel x:Name="Line">
                         <ContentPresenter DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Top" Margin="8,2,0,0"/>
                         <Border x:Name="Face" DockPanel.Dock="Left" Width="40" Height="56" Margin="0,0,11,0" CornerRadius="4" Background="{DynamicResource Surface3Brush}" ClipToBounds="True">
                             <Image DataContext="{Binding Face}" Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" VerticalAlignment="Top"/>
@@ -301,6 +329,7 @@
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsVisited}" Value="True"><Setter TargetName="Line" Property="Opacity" Value="0.45"/></DataTrigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                     <Setter TargetName="Opened" Property="Content" Value="{Binding}"/>
@@ -405,6 +434,7 @@
                 <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
                 <ToggleButton x:Name="OnlyMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnMarkFilter" ToolTip="余裕があればだけ"/>
                 <ToggleButton x:Name="OnlyNoMenu" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="7,0,0,0" Content="お品書きなしだけ" Click="OnMarkFilter" ToolTip="お品書きをまだ入れていないサークルだけ"/>
+                <ToggleButton x:Name="OnlyNotVisited" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="まだ回っていないだけ" Click="OnMarkFilter" ToolTip="「回った」を押していないサークルだけを出す"/>
                 <Popup x:Name="ScopePopup" PlacementTarget="{Binding ElementName=ScopeButton}" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True">
                     <Border MinWidth="190" Padding="5" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource Surface2Brush}">
                         <StackPanel>
@@ -684,6 +714,16 @@
                         <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
                         <TextBlock x:Name="KindText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
+                        <StackPanel x:Name="BuyPane" Margin="0,14,0,2">
+                            <DockPanel Margin="0,0,0,8">
+                                <ToggleButton x:Name="VisitedButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0" Click="OnVisited"/>
+                                <TextBlock Style="{StaticResource Section}" Margin="0" Text="買うもの" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <ui:TextBox x:Name="BuysBox" PlaceholderText="新刊セット 1500（1 行に 1 つ）" MinHeight="56" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                        VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus" TextChanged="OnBuysChanged" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」"/>
+                            <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" Margin="2,5,0,0" HorizontalAlignment="Right"/>
+                        </StackPanel>
+
                         <ItemsControl x:Name="SiteButtons" Focusable="False" Margin="0,12,0,0">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
@@ -760,7 +800,7 @@
 
                         <StackPanel x:Name="MemoPane">
                             <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="メモ"/>
-                            <ui:TextBox x:Name="MemoBox" PlaceholderText="買うもの・予算など" MinHeight="64" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                            <ui:TextBox x:Name="MemoBox" PlaceholderText="待ち合わせ・部数の制限など" MinHeight="64" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                         VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus"/>
                         </StackPanel>
                     </StackPanel>

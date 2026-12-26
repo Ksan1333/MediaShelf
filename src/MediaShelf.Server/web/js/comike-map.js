@@ -2,8 +2,8 @@
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { net } from './api.js';
-import { comike, loadAll, loadMap, placeKey, placeOf } from './comike-data.js';
-import { ALL_DAYS, V, bindPics, dayText, hallShort, hallName, markHtml, picHtml, pictureOf, remember } from './comike.js';
+import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf } from './comike-data.js';
+import { ALL_DAYS, V, bindPics, dayText, doneHtml, hallShort, hallName, markHtml, noteHtml, picHtml, pictureOf, remember } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -64,6 +64,13 @@ class MapScreen {
     this.stage = this.el.querySelector('.cmap-stage');
     this.note = this.el.querySelector('.cmap-note');
     this.card = this.el.querySelector('.cmap-card');
+    this.card.addEventListener('click', (e) => {
+      if (!e.target.closest('.cdone')) return;
+      const c = comike.byId.get(this.sel.id);
+      changeCircle(c, { visited: !c.visited });
+      this.showCard();
+      this.draw();
+    });
     const on = (act, fn) => this.el.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);
     on('close', () => goBack('#/comike'));
     on('in', () => this.zoomBy(1.6));
@@ -254,7 +261,9 @@ class MapScreen {
     for (const c of this.marked) {
       const part = this.part(c);
       if (!part || !seen(...part, 12)) continue;
+      ctx.globalAlpha = c.visited ? 0.35 : 1;   // 回ったところは薄く
       taken.push(this.mark(c, part, X, Y));
+      ctx.globalAlpha = 1;
       if (c !== this.sel && !numbers && (c.mark === 'must' || map.desk * z >= 9)) named.push([c, part]);
     }
     const part = this.sel && this.part(this.sel);
@@ -362,8 +371,8 @@ class MapScreen {
     this.card.hidden = !c;
     if (!c) { this.card.innerHTML = ''; return; }
     const pic = pictureOf(c);
-    this.card.innerHTML = `<a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
-      <span class="${c.memo ? 'cmemo' : 'csub'} ellipsis">${esc(c.memo || [c.author, c.genre].filter(Boolean).join('　'))}</span></span>${pic ? `<span class="cpic">${picHtml(pic)}</span>` : ''}${icon.chevron(20)}</a>`;
+    this.card.innerHTML = `<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
+      ${noteHtml(c)}</span>${pic ? `<span class="cpic">${picHtml(pic)}</span>` : ''}${icon.chevron(20)}</a>${doneHtml(c)}</div>`;
   }
 
   // ---------- 指とマウス ----------

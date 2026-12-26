@@ -186,8 +186,24 @@ export async function saveForVenue() {
   if (comike.board && comike.board.event !== b.event) await saveForVenue();   // 保存している間に切り替えた回
 }
 
-// ---------- 印とメモ ----------
-// 1 件：{ event, id, base: PC が知っているメモ, mark?: 'must'|'want'|'maybe'|'none', memo?, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
+// ---------- 買うもの ----------
+// 1 行に 1 つ。行の終わりの数を値段と読む（PC の ComikeBuys と同じ決まり。「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から）
+const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
+export function buysOf(text) {
+  return (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+    const m = BUY.exec(line.normalize('NFKC'));
+    if (!m) return { name: line, price: null, count: 1 };
+    const name = m[1].trimEnd(), digits = m[3].replaceAll(',', ''), price = Number(digits);
+    const sure = !!m[4] || /[¥\\]/.test(m[2]);
+    if (digits.length > 7 || (!sure && (price < 100 || (!m[2] && /[\x00-\x7f]$/.test(name))))) return { name: line, price: null, count: 1 };
+    return { name, price, count: Math.max(1, Number(m[5] ?? 1)) };
+  });
+}
+export const totalOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.price ?? 0) * b.count, 0);
+export const yen = (n) => `${n.toLocaleString('ja-JP')} 円`;
+
+// ---------- 印・メモ・買うもの・回った ----------
+// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買うもの, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
 let pending = store.get('comike.pending', []);
 const persist = () => store.set('comike.pending', pending);
 export const unsent = () => pending.length;
@@ -222,9 +238,9 @@ function applyChange(p) {
     c = { ...p.circle };
     putIn(c);
   }
-  if (p.mark === 'none') { delete c.mark; delete c.memo; return; }
+  if (p.mark === 'none') { for (const k of ['mark', 'memo', 'buys', 'visited']) delete c[k]; return; }
   if (p.mark) c.mark = p.mark;
-  if (p.memo !== undefined) { if (p.memo) c.memo = p.memo; else delete c.memo; }
+  for (const k of ['memo', 'buys', 'visited']) if (p[k] !== undefined) { if (p[k]) c[k] = p[k]; else delete c[k]; }
 }
 function putIn(c) {
   const list = comike.board.circles;
@@ -234,21 +250,20 @@ function putIn(c) {
 }
 
 /**
- * 印（mark：'must'・'want'・'maybe'、null で外す）かメモ（memo）を変える。すぐ画面に出し、PC へはあとで送る。
- * お気に入りでない人にメモを書いたら、○ で入れる（PC のコミケモードと同じ）。
+ * 印（mark：'must'・'want'・'maybe'、null で外す）・メモ（memo）・買うもの（buys）・回った（visited）を変える。すぐ画面に出し、PC へはあとで送る。
+ * お気に入りでない人にメモか買うものを書いたら（回ったを押しても）、○ で入れる（PC の即売会と同じ）。
  */
 export function changeCircle(c, change) {
   const now = comike.byId.get(c.id) ?? c;
   const i = pending.findIndex((x) => x.id === c.id && x.event === comike.board.event);
-  const p = i >= 0 ? { ...pending[i] } : { event: comike.board.event, id: c.id, base: now.memo ?? '', rev: 0 };
+  const p = i >= 0 ? { ...pending[i] } : { event: comike.board.event, id: c.id, base: now.memo ?? '', baseBuys: now.buys ?? '', rev: 0 };
   if (!comike.byId.has(c.id)) p.circle = c;
   if ('mark' in change) {
-    if (change.mark) p.mark = change.mark; else { p.mark = 'none'; delete p.memo; }
+    if (change.mark) p.mark = change.mark; else { p.mark = 'none'; delete p.memo; delete p.buys; delete p.visited; }
   }
-  if ('memo' in change) {
-    p.memo = change.memo.trim();
-    if (p.memo && !now.mark) p.mark = 'want';
-  }
+  for (const k of ['memo', 'buys']) if (k in change) p[k] = change[k].trim();
+  if ('visited' in change) p.visited = change.visited;
+  if (!('mark' in change) && !now.mark && (p.memo || p.buys || p.visited)) p.mark = 'want';
   p.rev++;
   if (i >= 0) pending[i] = p; else pending.push(p);
   persist();
@@ -274,13 +289,13 @@ export async function sendChanges() {
       if (!p) continue;
       let now;
       try {
-        now = await request('PUT', `comike/circles/${id}?event=${encodeURIComponent(event)}`, { mark: p.mark, memo: p.memo, seenMemo: p.mark === 'none' ? p.base : undefined });
+        now = await request('PUT', `comike/circles/${id}?event=${encodeURIComponent(event)}`, { mark: p.mark, memo: p.memo, buys: p.buys, visited: p.visited, ...(p.mark === 'none' ? { seenMemo: p.base, seenBuys: p.baseBuys ?? '' } : {}) });
       } catch (e) {
         if (e.status !== 400 && e.status !== 404) return;   // つながらない・PC が忙しい：あとで
         now = null;                                          // PC に受け取れない変更（その回のサークルではないなど）は、ためておいても送れない
       }
       const later = pending.find((x) => x.id === id && x.event === event);
-      if (later && later.rev !== p.rev) { if (now) { later.base = now.memo ?? ''; persist(); } continue; }   // 送っている間にまた変えた：次に送る
+      if (later && later.rev !== p.rev) { if (now) { later.base = now.memo ?? ''; later.baseBuys = now.buys ?? ''; persist(); } continue; }   // 送っている間にまた変えた：次に送る
       pending = pending.filter((x) => x !== later);
       persist();
       if (now && event === comike.board?.event) {

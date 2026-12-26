@@ -657,6 +657,21 @@ try {
   await js(`document.querySelector('[data-act="pics"]').click()`);
   await check('即売会：小さい行に切り替えられる', await until(`!document.querySelector('.cslot') && document.querySelectorAll('.crow').length === 3`));
   await js(`document.querySelector('[data-act="pics"]').click()`);
+  // 買うものの読み方は PC（tests/MediaShelf.Collecting.Tests/ComikeBuysTests.cs）と同じ
+  const read = await js(`import('/js/comike-data.js').then((m) => ['新刊セット 1500', '新刊セット　１，５００円', '既刊 ¥500×2', '既刊 500 x 3冊', 'ポストカード 50円', '新刊1000', '既刊3冊 1500', 'vol.2 500円', '800', '新刊 C109', '既刊 vol 3', '既刊 2冊', '番号 123456789']
+    .map((t) => m.buysOf(t)[0]).map((b) => b.name + '|' + b.price + '|' + b.count).join('/'))`);
+  await check('即売会：買うものの値段と数を、PC と同じに読む', read === '新刊セット|1500|1/新刊セット|1500|1/既刊|500|2/既刊|500|3/ポストカード|50|1/新刊|1000|1/既刊3冊|1500|1/vol.2|500|1/|800|1/新刊 C109|null|1/既刊 vol 3|null|1/既刊 2冊|null|1/番号 123456789|null|1');
+  await go('#/comike/2'); await until(`document.querySelector('[data-text="buys"]')`);
+  await js(`(() => { const t = document.querySelector('[data-text="buys"]'); t.value = '新刊 1000\\n既刊 500×2'; t.dispatchEvent(new Event('input')); t.dispatchEvent(new Event('blur')); })()`);
+  await check('即売会：書いた買うものの合計を出す', (await js(`document.querySelector('.cbuys-total').textContent`)) === '合計 2,000 円');
+  await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 3`);
+  await check('即売会：一覧にも、買うものと合計を出す', (await js(`document.querySelector('.ctotal').textContent`)) === '買うもの 2,000 円' && (await js(`document.querySelectorAll('.crow')[1].textContent`)).includes('既刊 ×2 1,000 円'));
+  await js(`document.querySelectorAll('.crow')[1].querySelector('.cdone').click()`);
+  await check('即売会：「回った」を押すと、行を開かずに淡くなり、残りの金額が減る', await js(`document.querySelectorAll('.crow')[1].classList.contains('done') && location.hash === '#/comike' && document.querySelector('.ctotal').textContent === '買うもの 2,000 円（あと 0 円）　回った 1/3'`));
+  const showing = (v) => js(`(() => { const s = document.querySelector('[data-show]'); s.value = '${v}'; s.dispatchEvent(new Event('change')); })()`);
+  await showing('todo'); await check('即売会：まだ回っていない所だけを出せる', await until(`document.querySelectorAll('.crow').length === 2`)); await showing('fav');
+  await check('即売会：PC につながらない間の印と買うものは、1 つにまとめて残す', await js(`(() => { const p = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('comike.pending')))); return p.length === 1 && p[0].visited === true && p[0].buys.startsWith('新刊') && p[0].memo === undefined; })()`));
+  await js(`import('/js/comike-data.js').then((m) => { m.changeCircle(m.comike.byId.get(2), { visited: false, buys: '' }); })`);
   await go('#/settings'); await js(`board.events.push({ id: 'c2', title: '架空の催し', days: '' })`); await go('#/comike');
   await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
   await js(`window.fetch = realFetch`);
