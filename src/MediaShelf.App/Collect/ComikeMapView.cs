@@ -29,6 +29,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     static Pen WallPen => FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4);
     static Brush LineBrush => Themes.Palette.Pick(0xFF5A5A65, 0xFFB4B4BE);
     static readonly Brush DarkText = Frozen("#FF101012");
+    static readonly Brush RouteBrush = Frozen("#FFE0315B");
 
     /// <summary>机の番号の文字（数字だけ）。</summary>
     static readonly Typeface NumberFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -50,6 +51,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     int day = 1;
     IReadOnlyDictionary<string, ComikeEntry> byPlace = new Dictionary<string, ComikeEntry>();
     ComikeEntry? selected, hovered;
+    IReadOnlyList<ComikeLeg> route = [];
 
     /// <summary>画面の左上の、図での位置。</summary>
     Point origin;
@@ -107,6 +109,15 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
 
     /// <summary>印（行きたさ・カットの有無など）が変わった。</summary>
     public void Refresh() => DrawMarks();
+
+    /// <summary>回る順の線（空なら出さない）。番号は <see cref="ComikeEntry.RouteNumber"/>。</summary>
+    public void SetRoute(IReadOnlyList<ComikeLeg> legs)
+    {
+        if (route.Count == 0 && legs.Count == 0)
+            return;
+        route = legs;
+        DrawMarks();
+    }
 
     /// <summary>選んだサークルを変える。見えていなければ、見えるところへ動かす。</summary>
     public void Select(ComikeEntry? entry)
@@ -347,6 +358,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             if (map.DeskSize * zoom >= 5)
                 Center(dc, Text("WC", Math.Max(0.8 * map.DeskSize, 9 * px), ToiletBrush, dpi), toilet.Center);
 
+        DrawRoute(dc, px);
         var labels = new List<(ComikeEntry Entry, MapRect Part)>();
         foreach (var entry in byPlace.Values.Where(e => e.IsMarked).OrderBy(e => e.Priority ?? 0))
         {
@@ -357,7 +369,9 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             taken.Add(Mark(dc, entry, part, px, dpi));
             if (entry.IsVisited)
                 dc.Pop();
-            if (!ReferenceEquals(entry, selected) && (entry.Priority == ComikePriority.Must || map.DeskSize * zoom >= 9))
+            if (entry.RouteNumber is { } number)
+                taken.Add(Badge(dc, number, part.Center, px, dpi));
+            if (route.Count == 0 && !ReferenceEquals(entry, selected) && (entry.Priority == ComikePriority.Must || map.DeskSize * zoom >= 9))
                 labels.Add((entry, part));
         }
         // 札は、札どうしで重なるものを出さない（本命を先に）
@@ -372,6 +386,35 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         if (map.DeskSize * NumberRatio * zoom < SmallestNumber) // 番号が読める大きさなら、札は要らない
             foreach (var (entry, part) in labels.OrderByDescending(l => l.Entry.Priority ?? 0))
                 Label(dc, map.HasArea ? entry.Circle.Place : entry.Circle.Place[1..], part, 12, px, dpi, tags, taken, selected: false);
+    }
+
+    /// <summary>回る順の線。次に行く所までを濃く、その先は薄く。</summary>
+    void DrawRoute(DrawingContext dc, double px)
+    {
+        foreach (var (leg, i) in route.Select((l, i) => (l, i)).Reverse())
+        {
+            if (leg.Path.Count < 2)
+                continue;
+            var line = new StreamGeometry();
+            using (var g = line.Open())
+            {
+                g.BeginFigure(At(leg.Path[0]), false, false);
+                g.PolyLineTo([.. leg.Path.Skip(1).Select(At)], true, true);
+            }
+            var next = i == (route[0].Path.Count > 1 ? 0 : 1);
+            dc.PushOpacity(next ? 1 : 0.55);
+            dc.DrawGeometry(null, new Pen(RouteBrush, (next ? 5 : 3) * px) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, line);
+            dc.Pop();
+        }
+    }
+
+    /// <summary>回る順の番号。</summary>
+    static Rect Badge(DrawingContext dc, int number, MapPoint at, double px, double dpi)
+    {
+        var radius = 10 * px;
+        dc.DrawEllipse(number == 1 ? RouteBrush : DarkText, new Pen(Brushes.White, 1.5 * px), At(at), radius, radius);
+        Center(dc, Text($"{number}", 11 * px, Brushes.White, dpi), at);
+        return new Rect(at.X - radius, at.Y - radius, radius * 2, radius * 2);
     }
 
     /// <summary>

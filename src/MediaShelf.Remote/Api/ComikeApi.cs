@@ -40,6 +40,12 @@ internal static class ComikeApi
             Encoding.UTF8.GetBytes((c.Map(e, (string)ctx.Request.RouteValues["hall"]!) ?? throw ApiError.NotFound("配置図がありません")).ToJsonString()))));
         Route("GET", "/api/comike/circles/{id:long}", (ctx, c, e) => Task.FromResult(Endpoints.Json(CircleJson(c.Circle(e, Id(ctx)) ?? throw NotFound()))));
         Route("PUT", "/api/comike/circles/{id:long}", Save);
+        Route("PUT", "/api/comike/plan", async (ctx, c, e) =>
+        {
+            var req = await Req.JsonAsync(ctx);
+            var plan = c.SavePlan(e, Req.Str(req, "key") ?? "", Req.Str(req, "value") ?? "") ?? throw ApiError.BadRequest("準備の名前か中身が違います");
+            return Endpoints.Json(new JsonObject { ["plan"] = PlanJson(plan) });
+        });
         Route("GET", "/api/comike/circles/{id:long}/cut", (ctx, c, e) => Cut(st, ctx, c, e));
         foreach (var (kind, path) in new[] { (ComikeShotKind.Menu, "menus"), (ComikeShotKind.New, "new"), (ComikeShotKind.Sample, "samples") })
             Route("GET", $"/api/comike/circles/{{id:long}}/{path}/{{number:int}}", (ctx, c, e) => Shot(st, ctx, c, e, kind));
@@ -93,6 +99,7 @@ internal static class ComikeApi
             ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)new JsonObject { ["id"] = h.Id, ["name"] = h.Name })]),
             ["allCount"] = b.AllCount,
             ["genres"] = b.HasGenres,
+            ["plan"] = PlanJson(b.Plan),
             ["dataVersion"] = b.DataVersion,
             ["blur"] = b.Blur,
             ["circles"] = new JsonArray([.. b.Circles.Select(c => (JsonNode)CircleJson(c))]),
@@ -128,7 +135,7 @@ internal static class ComikeApi
         if (NameOf(c.Mark) is { } mark) o["mark"] = mark;
         if (!string.IsNullOrEmpty(c.Memo)) o["memo"] = c.Memo;
         if (!string.IsNullOrEmpty(c.Buys)) o["buys"] = c.Buys;
-        if (c.Visited) o["visited"] = true;
+        if (c.Visited is { } visited) o["visited"] = visited.ToUnixTimeMilliseconds();
         if (c.Creator is not null) o["creator"] = c.Creator;
         return o;
     }
@@ -197,13 +204,18 @@ internal static class ComikeApi
     /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変える。送られたものだけを変え、変えたあとのサークルを返す。
     /// 外す（none）ときは、端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。PC のものが違えば外さないので、返ってきたサークルに印が残る。
     /// </summary>
+    private static JsonObject PlanJson(IReadOnlyDictionary<string, string> plan) => new(plan.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
+
+    /// <summary>端末の時計の時刻（とんでもない値は、今として扱う）。</summary>
+    private static DateTimeOffset? TimeOf(long? ms) => ms is > 0 and < 253_402_300_799_999 ? DateTimeOffset.FromUnixTimeMilliseconds(ms.Value) : null;
+
     private static async Task<IResult> Save(HttpContext ctx, IComike comike, string eventId)
     {
         var req = await Req.JsonAsync(ctx);
         var (mark, memo, buys, visited) = (Req.Str(req, "mark"), Req.Str(req, "memo"), Req.Str(req, "buys"), Req.Bool(req, "visited"));
         if (mark is null && memo is null && buys is null && visited is null) throw ApiError.BadRequest("mark・memo・buys・visited のどれかを付けてください");
         if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 }) throw ApiError.BadRequest("メモか買うものが長すぎます（1 万文字まで）");
-        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited }) ?? throw NotFound();
+        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited, VisitedAt = TimeOf(Req.Long(req, "visitedAt")) }) ?? throw NotFound();
         return Endpoints.Json(CircleJson(saved));
     }
 

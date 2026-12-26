@@ -529,6 +529,30 @@ a { color: inherit; text-decoration: none; }
 .crow.pics .grow { padding-right: 48px; }
 .crow.pics .cdone { position: absolute; right: 12px; top: 10px; }
 .done .grow, .done .cslots, .done .cpic { opacity: 0.4; }
+.chead { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.chead > :first-child { flex: 1; min-width: 0; margin: 0 0 0 4px; }
+.circle .chead { margin-top: 24px; }
+/* 押すと ✓ が付く行（買うもの・持ち物。js/comike-plan.js） */
+.list .ccheck { width: 100%; text-align: left; font-size: 16px; }
+.cbox { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--ink3); display: inline-flex; align-items: center; justify-content: center; color: transparent; }
+.ccheck[aria-checked="true"] .cbox { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
+.ccheck[aria-checked="true"] .grow, .ccheck[aria-checked="true"] .val { opacity: 0.55; }
+.ccheck .val { font-variant-numeric: tabular-nums; }
+.cbuys { margin-bottom: 8px; }
+.list .cbudget { flex-direction: column; align-items: stretch; gap: 4px; }
+.cb-in { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.cb-in b { flex: 1; }
+.cmemo-box[hidden] { display: none; }
+.list .ccheck .cbox svg { color: inherit; }
+.ctotal span { display: inline-block; }
+.cbudget input, .cpay input { width: 116px; min-height: 44px; padding: 0 12px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-align: right; }
+.cbudget .short { color: var(--danger); font-weight: 700; }
+.cpay { display: grid; gap: 10px; margin: 8px 0 20px; }
+.cpay-in { display: flex; align-items: center; gap: 12px; }
+.cpay-in input { flex: none; width: 132px; background: var(--white); }
+.cpay-in b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.cpay .chips { margin: 0; }
+.cpay [hidden], .cbuys[hidden], .chead [hidden], .cpay[hidden] { display: none; }
 .ctotal { margin: 0 4px 8px; font-variant-numeric: tabular-nums; color: var(--ink2); }
 .ccard { display: flex; align-items: center; max-width: 720px; margin: 0 auto; padding-right: 12px; }
 .ccard .crow { flex: 1; min-width: 0; }
@@ -592,6 +616,15 @@ img.blur { filter: blur(9px); }
 .cmap-note { color: #4A5060; position: absolute; left: 24px; right: 24px; top: 40%; text-align: center; pointer-events: none; }
 .cmap-zoom { position: absolute; right: 12px; bottom: calc(var(--safe-b) + 12px); display: flex; flex-direction: column; gap: 8px; }
 .cmap-zoom .icon-btn { background: var(--white); border: 1px solid var(--line); box-shadow: var(--shadow-badge); font-size: 13px; font-weight: 700; }
+.cmap-route { position: absolute; left: 12px; bottom: calc(var(--safe-b) + 12px); display: flex; gap: 8px; }
+.cmap-route[hidden], .cmap-route:not(.on) [data-act="must"] { display: none; }
+.cmap-route .chip { min-height: 44px; border: 1px solid var(--line); background: var(--white); box-shadow: var(--shadow-badge); }
+.cmap-route .chip[aria-pressed="true"] { background: var(--ink); }
+.cstep { display: flex; align-items: center; gap: 10px; max-width: 720px; margin: 0 auto; padding: 10px 12px 0 16px; }
+.cstep .note { flex: 1; margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cstep .left { flex: none; }
+.cstep.end { flex-direction: column; align-items: flex-start; padding-bottom: 14px; }
+.cstep.end .chips { margin: 0; }
 .cmap-card { flex: none; background: var(--white); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
 .cmap-card .crow { border-bottom: 0; max-width: 720px; margin: 0 auto; }
 .cmap-card .crow > svg { flex: none; color: var(--ink3); }

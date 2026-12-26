@@ -1,0 +1,270 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>品物・持ち物 1 つ（押すと「✓」が付く）。</summary>
+public sealed record ComikeCheck(int Index, string Name, string Price, bool Done);
+
+/// <summary>1 日分の軍資金。</summary>
+public sealed partial class ComikeDayBudget(int day, string text, string summary, string budget, Action<ComikeDayBudget> changed) : ObservableObject
+{
+    public int Day => day;
+    public string Text => text;
+
+    /// <summary>買うものの合計と、もう使った金額。</summary>
+    public string Summary => summary;
+
+    [ObservableProperty]
+    public partial string Budget { get; set; } = budget;
+
+    [ObservableProperty]
+    public partial string Rest { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsShort { get; set; }
+
+    partial void OnBudgetChanged(string value) => changed(this);
+}
+
+/// <summary>
+/// 買い物の準備と、回る順（2026-12-27 ユーザー希望「全部入れたい」。とれはんっ！の軍資金・持ち物・ルート案内を参考に）。
+/// 軍資金・持ち物・次に行く所は、回ごとに collect.db の comike_plan に覚え、Go と共通（<see cref="ComikePlan"/>）。
+/// </summary>
+public partial class ComikePage
+{
+    Dictionary<string, string> plan = [];
+    bool planOpen;
+
+    void SetPlan(string key, string value)
+    {
+        value = value.Trim();
+        if (value.Length == 0)
+            plan.Remove(key);
+        else
+            plan[key] = value;
+        store.SetComikePlan(comike.Id, key, value);
+    }
+
+    // ───────────── 買えた・おつり ─────────────
+
+    void ShowBuys()
+    {
+        var text = BuysBox.Text;
+        var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
+        BuyChecks.ItemsSource = ChecksOf(text);
+        AllBought.Visibility = items.Any(b => !b.Bought) ? Visibility.Visible : Visibility.Collapsed;
+        ChangePane.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var free = items.Count(b => b.Price is null);
+        BuysTotal.Text = items.Count == 0 ? "" : total == 0 ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (free > 0 ? $"（値段なし {free}）" : "");
+        ShowChange();
+    }
+
+    static List<ComikeCheck> ChecksOf(string text) =>
+        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought))];
+
+    void OnPaidChanged(object sender, TextChangedEventArgs e) => ShowChange();
+
+    /// <summary>おつり：まだ買っていないものの合計（全部買えていれば、全部の合計）を払うとき。</summary>
+    void ShowChange()
+    {
+        var text = BuysBox.Text;
+        var cost = ComikeBuys.Total(text) - ComikeBuys.Spent(text) is > 0 and var rest ? rest : ComikeBuys.Total(text);
+        ChangeText.Text = Digits(PaidBox.Text) is not { } paid ? $"代金 {ComikeBuys.Yen(cost)}" : paid >= cost ? $"おつり {ComikeBuys.Yen(paid - cost)}" : $"あと {ComikeBuys.Yen(cost - paid)}";
+    }
+
+    /// <summary>金額の欄（全角・「,」・「円」も可）。</summary>
+    static long? Digits(string text) => ComikePlan.Yen(text.Normalize(System.Text.NormalizationForm.FormKC).Replace(",", "").Replace("円", "").Trim()) is { } yen and < 100_000_000 ? yen : null;
+
+    void OnBuyCheck(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is ComikeCheck item && selected is { } entry)
+        {
+            SaveMemo(); // 書いている途中の文から
+            SetBuys(entry, ComikeBuys.WithBought(entry.Buys, item.Index, !item.Done));
+        }
+    }
+
+    /// <summary>一覧の行の品物の「✓」。</summary>
+    void OnRowBuyCheck(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ComikeBuyLine { Index: { } index } line, Tag: ComikeEntry entry })
+            return;
+        e.Handled = true;
+        if (ReferenceEquals(entry, selected))
+            SaveMemo();
+        SetBuys(entry, ComikeBuys.WithBought(entry.Buys, index, !line.Bought));
+    }
+
+    /// <summary>全部買えたら、そのサークルは回ったことにする。</summary>
+    void OnAllBought(object sender, RoutedEventArgs e)
+    {
+        if (selected is not { } entry)
+            return;
+        SaveMemo();
+        SetBuys(entry, ComikeBuys.WithBought(entry.Buys, null, true));
+        SetVisited(entry, true);
+    }
+
+    internal void SetBuys(ComikeEntry entry, string buys)
+    {
+        entry.Buys = buys;
+        store.SetComikeBuys(comike.Id, entry.Circle.Id, buys);
+        if (ReferenceEquals(entry, selected))
+            BuysBox.Text = buys;
+        ShowTotals();
+    }
+
+    // ───────────── 準備（軍資金・持ち物） ─────────────
+
+    void OnPlan(object sender, RoutedEventArgs e)
+    {
+        (planOpen, bulkOpen) = (!planOpen, false);
+        ShowPane();
+        ShowMapList();
+    }
+
+    void ShowPlan()
+    {
+        PlanButton.IsChecked = PlanPane.Visibility == Visibility.Visible;
+        if (PlanPane.Visibility != Visibility.Visible)
+            return;
+        Budgets.ItemsSource = Enumerable.Range(1, comike.DayCount).Select(day =>
+        {
+            var circles = favorites.Where(f => f.Circle.Day == day).ToList();
+            var row = new ComikeDayBudget(day, comike.DayText(day),
+                $"買うもの {ComikeBuys.Yen(circles.Sum(c => ComikeBuys.Total(c.Buys)))}　使った {ComikeBuys.Yen(circles.Sum(c => ComikeBuys.Spent(c.Buys)))}",
+                plan.GetValueOrDefault(ComikePlan.Budget(day), ""), OnBudget);
+            ShowRest(row);
+            return row;
+        }).ToList();
+        ShowItems();
+    }
+
+    /// <summary>軍資金から、もう使った分と、これから回る所の買うものを引いた残り。回ったのに買えなかったものは数えない。</summary>
+    void ShowRest(ComikeDayBudget row)
+    {
+        var need = favorites.Where(f => f.Circle.Day == row.Day).Sum(f => f.IsVisited ? ComikeBuys.Spent(f.Buys) : ComikeBuys.Total(f.Buys));
+        var rest = (Digits(row.Budget) ?? 0) - need;
+        row.IsShort = Digits(row.Budget) is not null && rest < 0;
+        row.Rest = Digits(row.Budget) is null ? "" : rest < 0 ? $"{ComikeBuys.Yen(-rest)} 足りません" : $"全部買っても {ComikeBuys.Yen(rest)} 残ります";
+    }
+
+    void OnBudget(ComikeDayBudget row)
+    {
+        SetPlan(ComikePlan.Budget(row.Day), Digits(row.Budget)?.ToString(CultureInfo.InvariantCulture) ?? "");
+        ShowRest(row);
+    }
+
+    string ItemsText => plan.GetValueOrDefault(ComikePlan.Items, ComikePlan.DefaultItems);
+
+    void ShowItems()
+    {
+        var checks = ItemsText.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0)
+            .Select((l, i) => new ComikeCheck(i, l.TrimStart('✓', ' '), "", l.StartsWith('✓'))).ToList();
+        ItemChecks.ItemsSource = checks;
+        ItemsHead.Text = $"持ち物　{checks.Count(c => c.Done)} / {checks.Count}";
+        ItemsBox.Visibility = ItemsEdit.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ItemChecks.Visibility = ItemsEdit.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void OnItemCheck(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not ComikeCheck item)
+            return;
+        SetPlan(ComikePlan.Items, string.Join('\n', ((IEnumerable<ComikeCheck>)ItemChecks.ItemsSource).Select(c => (c.Index == item.Index ? !c.Done : c.Done) ? $"✓ {c.Name}" : c.Name)));
+        ShowItems();
+    }
+
+    /// <summary>「直す」：文字のまま書き足す・消す。もう一度押すと一覧に戻る。</summary>
+    void OnItemsEdit(object sender, RoutedEventArgs e)
+    {
+        if (ItemsEdit.IsChecked == true)
+            ItemsBox.Text = ItemsText;
+        else
+            SetPlan(ComikePlan.Items, ItemsBox.Text.ReplaceLineEndings("\n"));
+        ShowItems();
+    }
+
+    // ───────────── 回る順 ─────────────
+
+    IReadOnlyList<ComikeLeg> route = [];
+    int routeVersion;
+
+    /// <summary>回る順を出しているか。コミケ以外の地図は、本当の並びではないので出さない。</summary>
+    bool Routing => RouteMode.IsChecked == true && comike.IsComike;
+
+    /// <summary>道順の計算（テストで待つため）。</summary>
+    internal Task RouteTask { get; private set; } = Task.CompletedTask;
+
+    void OnRoute(object sender, RoutedEventArgs e) => ShowRoute();
+
+    void OnMustFirst(object sender, RoutedEventArgs e)
+    {
+        SetPlan(ComikePlan.MustFirst, MustFirst.IsChecked == true ? "" : "0");
+        ShowRoute();
+    }
+
+    /// <summary>「次はここへ」：その所から先を並べ直す。</summary>
+    void OnRouteFirst(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
+            return;
+        SetPlan(ComikePlan.First(entry.Circle.Day, entry.Circle.Hall), entry.Circle.Id.ToString(CultureInfo.InvariantCulture));
+        ShowRoute();
+    }
+
+    void ShowRoute() => RouteTask = ShowRouteAsync();
+
+    /// <summary>地図に出ているホールの、まだ回っていないお気に入り（絞り込んだもの）を並べる。計算は裏でする（多い日で 0.2 秒ほど）。</summary>
+    async Task ShowRouteAsync()
+    {
+        var version = ++routeVersion;
+        RouteBar.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
+        MustFirst.Visibility = Routing ? Visibility.Visible : Visibility.Collapsed;
+        MustFirst.IsChecked = plan.GetValueOrDefault(ComikePlan.MustFirst) != "0";
+        if (!Routing || Mode != View.Map || Hall.Length == 0 && comike.Halls.Count > 1 || MapOf(MapHall()) is not { } map)
+        {
+            SetRoute([]);
+            return;
+        }
+        var (day, hall) = (Day, MapHall());
+        MapRect? PlaceOf(ComikeEntry e) => ComikePlace.Parse(e.Circle.Place) is { } place ? map.Find(place, day) : null;
+        var stops = shown.Where(e => e.IsFavorite && !e.IsVisited && e.Circle.Day == day && e.Circle.Hall == hall)
+            .Select(e => PlaceOf(e) is { } rect ? new ComikeStop(e.Circle.Id, rect, e.Priority == ComikePriority.Must) : null).OfType<ComikeStop>().ToList();
+        var from = favorites.Where(f => f.VisitedAt is not null && f.Circle.Day == day && f.Circle.Hall == hall).MaxBy(f => f.VisitedAt) is { } last ? PlaceOf(last) : null;
+        var first = ComikePlan.Yen(plan.GetValueOrDefault(ComikePlan.First(day, hall)));
+        var must = MustFirst.IsChecked == true;
+        var legs = await Run(() => ComikeRoute.Of(map, day, stops, from, first, must));
+        if (version == routeVersion)
+            SetRoute(legs);
+    }
+
+    void SetRoute(IReadOnlyList<ComikeLeg> legs)
+    {
+        foreach (var leg in route)
+            if (entries.TryGetValue(leg.Id, out var old))
+                (old.RouteNumber, old.LegText) = (null, "");
+        route = legs;
+        for (var i = 0; i < legs.Count; i++)
+            if (entries.TryGetValue(legs[i].Id, out var entry))
+                (entry.RouteNumber, entry.LegText) = (i + 1, legs[i].Meters is { } m ? $"約 {Math.Max(5, (int)Math.Round(m / 5.0) * 5)} m" : "");
+        Map.SetRoute(legs);
+        ShowMapList();
+    }
+
+    /// <summary>地図の右の一覧の並び：回る順では、これから回る所（順番）→ 回った所 → そのほか。</summary>
+    IReadOnlyList<ComikeEntry> MapOrder() =>
+        route.Count == 0 ? shown : [.. shown.OrderBy(e => e.RouteNumber ?? (e.IsVisited ? 10_000 : 20_000))];
+
+    string ListNote() => shown.Count == 0 ? "この絞り込みに合うサークルは、このホールにはありません。"
+        : !Routing ? "場所の順。押すと、地図で場所を見せます"
+        : route.Count == 0 ? "このホールには、これから回るお気に入りがありません。"
+        : $"近い順に {route.Count} サークル、全部で約 {route.Sum(l => l.Meters ?? 0):N0} m。混雑や通行止めは分からないので、目安です";
+}

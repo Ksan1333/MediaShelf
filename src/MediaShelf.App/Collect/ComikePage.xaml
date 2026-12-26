@@ -270,7 +270,10 @@
                                     <ItemsControl ItemsSource="{Binding BuyLines}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type local:ComikeBuyLine}">
-                                                <DockPanel Margin="0,3,0,0">
+                                                <DockPanel Margin="0,3,0,0" Opacity="{Binding Shade}">
+                                                    <Border Background="Transparent" Padding="0,0,7,0" ToolTip="買えたら押す" MouseLeftButtonDown="OnRowBuyCheck" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                                        <TextBlock Text="{Binding Tick}" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}"/>
+                                                    </Border>
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Price}" FontSize="13" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
                                                     <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
                                                 </DockPanel>
@@ -300,6 +303,18 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- 品物・持ち物の 1 行（押すと ✓） -->
+        <DataTemplate x:Key="CheckRow" DataType="{x:Type local:ComikeCheck}">
+            <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnCheck" Margin="0,0,0,7" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Price}" FontSize="14" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                </DockPanel>
+            </CheckBox>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
         <DataTemplate x:Key="MapOpened" DataType="{x:Type local:ComikeEntry}">
             <StackPanel Margin="0,10,0,2">
                 <ItemsControl ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource MiniSlot}" Focusable="False">
@@ -308,6 +323,7 @@
                 <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
                     <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,0,8,0" Click="OnMapDetail" ToolTip="買うもの・メモ・リンク・作品を見る"/>
                     <ToggleButton Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Visibility="{Binding FavoriteVisibility}" IsChecked="{Binding IsVisited, Mode=OneWay}" Content="{Binding VisitedText}" Click="OnVisited"/>
+                    <Button Style="{StaticResource FilterButton}" Content="次はここへ" Padding="11,4" Margin="5,0,0,0" Visibility="{Binding FirstVisibility}" Click="OnRouteFirst" ToolTip="ここから先を、近い順に並べ直す"/>
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
@@ -321,7 +337,13 @@
                             <Image DataContext="{Binding Face}" Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" VerticalAlignment="Top"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding PlaceText}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Border MinWidth="22" Height="22" CornerRadius="11" Padding="5,0" Margin="0,0,7,0" Background="{DynamicResource AccentBrush}" Visibility="{Binding RouteVisibility}">
+                                    <TextBlock Text="{Binding RouteNumber}" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="{Binding PlaceText}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}"/>
+                                <TextBlock Text="{Binding LegText}" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="9,1,0,0"/>
+                            </StackPanel>
                             <TextBlock Text="{Binding Name}" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </DockPanel>
@@ -408,6 +430,7 @@
 
         <!-- ───── 絞り込み ───── -->
         <DockPanel x:Name="TabsRow" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10">
+            <ToggleButton x:Name="PlanButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="10,0,0,0" Content="準備" Click="OnPlan" ToolTip="軍資金と持ち物"/>
             <TextBlock x:Name="ShownText" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,2,0"/>
             <WrapPanel x:Name="FilterPanel">
                 <TextBox x:Name="SearchBox" Width="220" Margin="0,0,12,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="サークル・作者・場所"
@@ -604,6 +627,10 @@
         <!-- 地図の右：そのホールのサークル（場所の順） -->
         <Border x:Name="MapListPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" Padding="10,10,4,4" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
             <DockPanel>
+                <WrapPanel x:Name="RouteBar" DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <ToggleButton x:Name="RouteMode" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Content="回る順" Click="OnRoute" ToolTip="まだ回っていないお気に入りを、近い順に並べて道を出す"/>
+                    <ToggleButton x:Name="MustFirst" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="2,0,0,0" Content="◎を先に" Click="OnMustFirst" ToolTip="本命を全部回ってから、ほかへ行く"/>
+                </WrapPanel>
                 <TextBlock x:Name="MapListText" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="2,0,6,9" TextWrapping="Wrap"/>
                 <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" Padding="0" ItemTemplate="{StaticResource MapRow}" Focusable="False"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
@@ -615,6 +642,92 @@
                         </Style>
                     </ListBox.ItemContainerStyle>
                 </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- 準備：軍資金と持ち物 -->
+        <Border x:Name="PlanPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="16,14,16,16">
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnPlan" ToolTip="閉じる" AutomationProperties.Name="準備を閉じる">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="12"/>
+                        </Button>
+                        <TextBlock Style="{StaticResource Section}" Margin="0" Text="軍資金" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ItemsControl x:Name="Budgets" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type local:ComikeDayBudget}">
+                                <StackPanel Margin="0,0,0,14">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="円" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                                        <ui:TextBox DockPanel.Dock="Right" Width="110" HorizontalContentAlignment="Right" PlaceholderText="0" ClearButtonEnabled="False" Text="{Binding Budget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="持っていく金額"/>
+                                        <TextBlock Text="{Binding Text}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="Rest" Text="{Binding Rest}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsShort}" Value="True"><Setter TargetName="Rest" Property="Foreground" Value="{DynamicResource DangerBrush}"/></DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <DockPanel Margin="0,8,0,8">
+                        <ToggleButton x:Name="ItemsEdit" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0" Content="直す" Click="OnItemsEdit" ToolTip="書き足す・消す（1 行に 1 つ）"/>
+                        <TextBlock x:Name="ItemsHead" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ItemsControl x:Name="ItemChecks" Focusable="False" ItemTemplate="{StaticResource CheckRow}"/>
+                    <ui:TextBox x:Name="ItemsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" VerticalContentAlignment="Top" Visibility="Collapsed"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- まとめて登録：名前や X の ID を貼って、お気に入りに入れる -->
+        <Border x:Name="BulkPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" Padding="16,14,12,12" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnBulkClose" ToolTip="閉じる" AutomationProperties.Name="まとめて入れるのを閉じる">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="12"/>
+                    </Button>
+                    <TextBlock Style="{StaticResource Section}" Margin="0" Text="まとめて入れる" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ui:TextBox x:Name="BulkBox" DockPanel.Dock="Top" PlaceholderText="1 行に 1 つ。サークル名・作者名・X の URL や @ID・場所（東ア05a）" MinHeight="96" MaxHeight="170" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"/>
+                <Button x:Name="BulkFind" DockPanel.Dock="Top" Style="{StaticResource FilterButton}" Content="サークルを探す" Padding="13,6" Margin="0,8,0,4" HorizontalAlignment="Left" Click="OnBulkFind"/>
+                <DockPanel x:Name="BulkFooter" DockPanel.Dock="Bottom" Margin="0,10,0,0" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <RadioButton x:Name="BulkMust" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnBulkMark" ToolTip="本命で入れる"/>
+                        <RadioButton x:Name="BulkWant" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" IsChecked="True" Click="OnBulkMark" ToolTip="行きたいで入れる"/>
+                        <RadioButton x:Name="BulkMaybe" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="△" Click="OnBulkMark" ToolTip="余裕があればで入れる"/>
+                    </StackPanel>
+                    <Button x:Name="BulkSave" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Click="OnBulkSave"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="BulkLines" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type local:ComikeBulkLine}">
+                                <StackPanel Margin="0,8,8,4">
+                                    <DockPanel Margin="0,0,0,5">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" Style="{StaticResource Sub}" Margin="10,0,0,0"/>
+                                        <TextBlock Text="{Binding Line}" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding Picks}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:ComikeBulkPick}">
+                                                <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsNew}" Margin="0,0,0,6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Place}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
+                                                        <TextBlock Text="{Binding Text}" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
+                                                    </StackPanel>
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
@@ -719,9 +832,17 @@
                                 <ToggleButton x:Name="VisitedButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0" Click="OnVisited"/>
                                 <TextBlock Style="{StaticResource Section}" Margin="0" Text="買うもの" VerticalAlignment="Center"/>
                             </DockPanel>
+                            <ItemsControl x:Name="BuyChecks" Focusable="False" ItemTemplate="{StaticResource CheckRow}" Margin="0,0,0,6"/>
                             <ui:TextBox x:Name="BuysBox" PlaceholderText="新刊セット 1500（1 行に 1 つ）" MinHeight="56" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                         VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus" TextChanged="OnBuysChanged" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」"/>
-                            <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" Margin="2,5,0,0" HorizontalAlignment="Right"/>
+                            <DockPanel Margin="0,6,0,0">
+                                <Button x:Name="AllBought" DockPanel.Dock="Left" Style="{StaticResource FilterButton}" Content="全部買えた" Padding="11,4" Click="OnAllBought" ToolTip="全部に ✓ を付けて、回ったことにする"/>
+                                <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <DockPanel x:Name="ChangePane" Margin="0,8,0,0">
+                                <ui:TextBox x:Name="PaidBox" Width="120" PlaceholderText="出した金額" ClearButtonEnabled="False" TextChanged="OnPaidChanged" ToolTip="出した金額を入れると、おつりを出します"/>
+                                <TextBlock x:Name="ChangeText" FontSize="14" Margin="11,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                            </DockPanel>
                         </StackPanel>
 
                         <ItemsControl x:Name="SiteButtons" Focusable="False" Margin="0,12,0,0">

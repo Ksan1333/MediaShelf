@@ -25,6 +25,7 @@ public sealed partial class Store
             creator_id INTEGER REFERENCES creator(id) ON DELETE SET NULL,
             added_at TEXT NOT NULL, data TEXT NOT NULL, buys TEXT, visited_at TEXT,
             PRIMARY KEY(event, circle_id));
+        CREATE TABLE IF NOT EXISTS comike_plan(event TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(event, key));
         """;
 
     /// <summary>お気に入りのサークルがある開催の回（新しい順）。</summary>
@@ -112,12 +113,34 @@ public sealed partial class Store
         Exec(c, "UPDATE comike_circle SET buys=$b WHERE event=$e AND circle_id=$i", ("$b", Blank(buys)), ("$e", eventId), ("$i", circleId));
     }
 
+    /// <summary>その回の準備（軍資金・持ち物など。名前は <see cref="ComikePlan"/>）。</summary>
+    public Dictionary<string, string> GetComikePlan(string eventId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT key, value FROM comike_plan WHERE event=$e", ("$e", eventId));
+        using var r = cmd.ExecuteReader();
+        var plan = new Dictionary<string, string>();
+        while (r.Read()) plan[r.GetString(0)] = r.GetString(1);
+        return plan;
+    }
+
+    /// <summary>準備を 1 つ書く（空なら消す）。</summary>
+    public void SetComikePlan(string eventId, string key, string? value)
+    {
+        using var c = Open();
+        if (string.IsNullOrWhiteSpace(value))
+            Exec(c, "DELETE FROM comike_plan WHERE event=$e AND key=$k", ("$e", eventId), ("$k", key));
+        else
+            Exec(c, "INSERT INTO comike_plan(event, key, value) VALUES($e, $k, $v) ON CONFLICT(event, key) DO UPDATE SET value=$v", ("$e", eventId), ("$k", key), ("$v", value.Trim()));
+    }
+
     /// <summary>「回った」を付ける・外す。もう付いていれば、付けた日時は変えない。</summary>
-    public void SetComikeVisited(string eventId, long circleId, bool visited)
+    /// <param name="at">回った日時（端末で付けた分があとから届いたとき。なければ今）。</param>
+    public void SetComikeVisited(string eventId, long circleId, bool visited, DateTimeOffset? at = null)
     {
         using var c = Open();
         Exec(c, "UPDATE comike_circle SET visited_at=CASE WHEN $v THEN COALESCE(visited_at, $now) END WHERE event=$e AND circle_id=$i",
-            ("$v", visited ? 1 : 0), ("$now", Iso(Now)), ("$e", eventId), ("$i", circleId));
+            ("$v", visited ? 1 : 0), ("$now", Iso(at ?? Now)), ("$e", eventId), ("$i", circleId));
     }
 
     /// <summary>お気に入りのサークルと、作者別の作者をつなぐ。</summary>

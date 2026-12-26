@@ -7,7 +7,12 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>一覧の行に出す、買うもの 1 つ。</summary>
-public sealed record ComikeBuyLine(string Name, string Price);
+/// <param name="Index">何番目の品物か（まとめた行は null）。</param>
+public sealed record ComikeBuyLine(string Name, string Price, int? Index = null, bool Bought = false)
+{
+    public string Tick => Index is null ? "" : Bought ? "\uE73A" : "\uE739";
+    public double Shade => Bought ? 0.5 : 1;
+}
 
 /// <summary>即売会のサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
 public sealed partial class ComikeEntry : ObservableObject
@@ -47,8 +52,25 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>もう回った（一覧では淡く、地図では薄く出す）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisitedText))]
+    [NotifyPropertyChangedFor(nameof(VisitedText), nameof(FirstVisibility))]
     public partial bool IsVisited { get; set; }
+
+    /// <summary>「回った」を押した日時（最後に回った所から、次の道を出す）。</summary>
+    public DateTimeOffset? VisitedAt { get; set; }
+
+    /// <summary>回る順の番号（地図で「回る順」を出しているときの、これから回る所だけ）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RouteVisibility), nameof(FirstVisibility))]
+    public partial int? RouteNumber { get; set; }
+
+    /// <summary>前の所からの長さの目安。</summary>
+    [ObservableProperty]
+    public partial string LegText { get; set; } = "";
+
+    public Visibility RouteVisibility => RouteNumber is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>「次はここへ」（もう次の所なら要らない）。</summary>
+    public Visibility FirstVisibility => RouteNumber > 1 ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>一覧の行に出す買うもの（入りきらない分は、最後の 1 行にまとめる）。</summary>
     public IReadOnlyList<ComikeBuyLine> BuyLines
@@ -57,7 +79,7 @@ public sealed partial class ComikeEntry : ObservableObject
         {
             const int most = 3;
             var all = ComikeBuys.Parse(Buys);
-            var lines = all.Take(all.Count > most ? most - 1 : most).Select(b => new ComikeBuyLine(b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : ""));
+            var lines = all.Take(all.Count > most ? most - 1 : most).Select((b, i) => new ComikeBuyLine(b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", i, b.Bought));
             return all.Count > most ? [.. lines, new($"ほか {all.Count - most + 1} つ", $"計 {ComikeBuys.Yen(ComikeBuys.Total(Buys))}")] : [.. lines];
         }
     }

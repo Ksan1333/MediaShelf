@@ -2,7 +2,8 @@
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { net } from './api.js';
-import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf } from './comike-data.js';
+import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
+import { routeOf } from './comike-route.js';
 import { ALL_DAYS, V, bindPics, dayText, doneHtml, hallShort, hallName, markHtml, noteHtml, picHtml, pictureOf, remember } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
@@ -10,6 +11,7 @@ import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 const NUMBER = 0.56;        // 番号の文字（机の奥行きに対して）
 const READABLE = 6.5;       // これより小さい番号は読めないので出さない（px）
 const LARGEST = 64;         // いちばん大きくしたときの、机の奥行き（px）
+const ROUTE = '#C4204A';    // 回る順の線（白の上で 5.6:1）
 const RANK = { must: 3, want: 2, maybe: 1 };
 const FONT = (px, weight = 700) => `${weight} ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif`;
 
@@ -56,7 +58,8 @@ class MapScreen {
         <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div></div>
       <div class="chips tight cmap-halls" role="group" aria-label="ホール"></div>
       <div class="cmap-stage"><canvas role="img"></canvas><p class="note cmap-note"></p>
-        <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div></div>
+        <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div>
+        <div class="cmap-route" hidden><button class="chip" data-act="route">回る順</button><button class="chip" data-act="must">◎を先に</button></div></div>
       <div class="cmap-card" hidden></div></div>`);
     document.body.append(this.el);
     this.canvas = this.el.querySelector('canvas');
@@ -65,9 +68,13 @@ class MapScreen {
     this.note = this.el.querySelector('.cmap-note');
     this.card = this.el.querySelector('.cmap-card');
     this.card.addEventListener('click', (e) => {
+      const hall = e.target.closest('[data-hall]')?.dataset.hall;
+      if (hall) { this.toHall(hall); return; }
+      if (e.target.closest('[data-act="first"]')) { setPlan(this.firstKey, String(this.sel.id)); this.planRoute(); return; }
       if (!e.target.closest('.cdone')) return;
       const c = comike.byId.get(this.sel.id);
       changeCircle(c, { visited: !c.visited });
+      if (this.routing) { this.planRoute(!!comike.byId.get(c.id).visited); return; }   // 回ったら、次の所を選ぶ
       this.showCard();
       this.draw();
     });
@@ -76,8 +83,10 @@ class MapScreen {
     on('in', () => this.zoomBy(1.6));
     on('out', () => this.zoomBy(1 / 1.6));
     on('fit', () => { this.fit(); this.draw(); });
-    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); this.index(); this.select(null); } });
-    this.el.querySelector('.cmap-halls').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b && b.dataset.hall !== this.hall) { this.keep(); this.hall = b.dataset.hall; this.sel = null; this.load(); } });
+    on('route', () => { V.route = !V.route; remember(); this.planRoute(true); });
+    on('must', () => { setPlan('must', planOf('must') === '0' ? '' : '0'); this.planRoute(true); });
+    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); this.index(); this.select(null); this.planRoute(true); } });
+    this.el.querySelector('.cmap-halls').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b && b.dataset.hall !== this.hall) this.toHall(b.dataset.hall); });
     this.onKey = (e) => { if (e.key === 'Escape') goBack('#/comike'); };
     document.addEventListener('keydown', this.onKey);
     this.resize = new ResizeObserver(() => this.size());
@@ -87,6 +96,7 @@ class MapScreen {
     this.load();
   }
 
+  toHall(hall) { this.keep(); this.hall = hall; this.sel = null; this.load(); }
   close() {
     this.keep();
     this.resize.disconnect();
@@ -99,6 +109,7 @@ class MapScreen {
   async load() {
     const hall = this.hall;
     this.map = null;
+    this.route = []; this.sorted = false;
     this.index();
     this.heads();
     this.el.querySelector('.cmap-halls [aria-pressed="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -119,6 +130,7 @@ class MapScreen {
     else this.fit();
     this.place();
     this.draw();
+    this.planRoute(!this.sel);
     // お気に入りでない机も押せるように、すべてのサークルを裏で読む
     if (!comike.all) loadAll().then((all) => { if (all && cur === this) { this.index(); this.heads(); this.draw(); } }).catch(() => { /* お気に入りと作者別の人だけ押せる */ });
   }
@@ -138,6 +150,74 @@ class MapScreen {
     this.el.querySelector('.cmap-halls').innerHTML = (comike.board.halls.length < 2 ? [] : comike.board.halls).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
     this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(shownDay)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
     replaceHash(`#/comike/map?h=${this.hall}${V.day === ALL_DAYS ? `&d=${shownDay}` : ''}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
+  }
+
+  // ---------- 回る順（2026-12-27。並べ方は comike-route.js） ----------
+  /** 回る順を出しているか。コミケ以外の地図は、本当の並びではないので出さない */
+  get routing() { return V.route && !!this.map && !this.map.area; }
+  get firstKey() { return `first:${shownDay}:${this.hall}`; }
+  /** その日に置く机（道の計算を使い回せるよう、日ごとに同じ並びを返す） */
+  rects() {
+    this.byDay ??= new WeakMap();
+    if (!this.byDay.has(this.map)) this.byDay.set(this.map, {});
+    return (this.byDay.get(this.map)[shownDay] ??= this.map.desks.filter((d) => !String(d[9]).includes(shownDay)));
+  }
+  /** まだ回っていないお気に入りを、最後に回った所から近い順に並べ直す。pick なら、次に行く所を選ぶ */
+  planRoute(pick = false) {
+    const bar = this.el.querySelector('.cmap-route'), must = planOf('must') !== '0', turn = this.turn = (this.turn ?? 0) + 1;
+    bar.hidden = !this.map || !!this.map.area;
+    bar.classList.toggle('on', this.routing);
+    bar.querySelector('[data-act="route"]').setAttribute('aria-pressed', String(this.routing));
+    bar.querySelector('[data-act="must"]').setAttribute('aria-pressed', String(must));
+    if (!this.routing) { this.route = []; this.showCard(); this.size(); return; }
+    setTimeout(() => {   // 押したボタンの色を先に描く
+      if (cur !== this || this.turn !== turn || !this.map) return;
+      const favs = this.marked.map((c) => comike.byId.get(c.id) ?? c).filter((c) => c.mark && this.part(c));
+      const last = favs.filter((c) => c.visited).sort((a, b) => b.visited - a.visited)[0];
+      this.route = routeOf(this.map, this.rects(), favs.filter((c) => !c.visited).map((c) => ({ id: c.id, rect: this.part(c), must: c.mark === 'must' })),
+        { from: last ? this.part(last) : null, first: Number(planOf(this.firstKey)) || null, mustFirst: must });
+      this.sorted = true;
+      if (pick) this.sel = comike.byId.get(this.route[0]?.id) ?? null;
+      this.select(this.sel);
+    }, 30);
+  }
+  /** 回る順の線と番号。次に行く所までを濃く */
+  drawRoute(X, Y) {
+    const { ctx } = this, next = this.route[0]?.path.length > 1 ? 0 : 1;
+    ctx.strokeStyle = ROUTE; ctx.lineCap = ctx.lineJoin = 'round';
+    for (let i = this.route.length - 1; i >= 0; i--) {
+      const { path } = this.route[i];
+      if (path.length < 2) continue;
+      ctx.globalAlpha = i === next ? 1 : 0.45; ctx.lineWidth = i === next ? 5 : 3;
+      ctx.beginPath(); path.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  }
+  drawNumbers(X, Y) {
+    const { ctx } = this;
+    for (let i = this.route.length - 1; i >= 0; i--) {
+      const c = comike.byId.get(this.route[i].id), p = c && this.part(c);
+      if (!p) continue;
+      const [x, y] = [X(p[0] + p[2] / 2), Y(p[1] + p[3] / 2)];
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.fillStyle = i ? '#15181F' : ROUTE; ctx.fill();
+      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = FONT(13); ctx.fillText(String(i + 1), x, y + 0.5);
+    }
+  }
+  /** 下のカードの上に出す、回る順での番号と長さ */
+  stepHtml(c) {
+    const i = this.route.findIndex((r) => r.id === c.id);
+    if (i < 0) return '';
+    const { meters } = this.route[i], far = meters === null ? '' : `${i ? '前の所から' : ''}約 ${Math.max(5, Math.round(meters / 5) * 5)} m`;
+    const length = this.route.reduce((n, r) => n + (r.meters ?? 0), 0);
+    return `<div class="cstep"><b>${i ? `${i + 1} 番目` : '次はここ'}</b><span class="note">${far}</span>${i ? '<button class="chip" data-act="first">次はここへ</button>' : `<span class="note left">あと ${this.route.length} か所${length ? `・約 ${length.toLocaleString()} m` : ''}</span>`}</div>`;
+  }
+  /** このホールを回り終わったら、まだ残っているホールへ */
+  doneCard() {
+    const left = comike.board.halls.map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length]).filter(([id, n]) => n && id !== this.hall);
+    const some = this.marked.some((c) => c.mark);
+    return `<div class="cstep end"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}</div>` : ''}</div>`;
   }
 
   // ---------- 大きさと場所 ----------
@@ -258,13 +338,14 @@ class MapScreen {
     if (map.desk * z >= 5) for (const [x, y] of map.toilets) { ctx.font = FONT(Math.max(0.8 * map.desk * z, 10)); ctx.fillText('WC', X(x), Y(y)); }
     const tags = [];
     const named = [];
+    this.drawRoute(X, Y);
     for (const c of this.marked) {
       const part = this.part(c);
       if (!part || !seen(...part, 12)) continue;
       ctx.globalAlpha = c.visited ? 0.35 : 1;   // 回ったところは薄く
       taken.push(this.mark(c, part, X, Y));
       ctx.globalAlpha = 1;
-      if (c !== this.sel && !numbers && (c.mark === 'must' || map.desk * z >= 9)) named.push([c, part]);
+      if (!this.route.length && c !== this.sel && !numbers && (c.mark === 'must' || map.desk * z >= 9)) named.push([c, part]);
     }
     const part = this.sel && this.part(this.sel);
     if (part) {
@@ -274,6 +355,7 @@ class MapScreen {
       ctx.beginPath(); ctx.arc(X(part[0] + part[2] / 2), Y(part[1] + part[3] / 2), r, 0, Math.PI * 2); ctx.stroke();
       tags.push([X(part[0] + part[2] / 2) - r, Y(part[1] + part[3] / 2) - r, r * 2, r * 2]);
     }
+    this.drawNumbers(X, Y);
     for (const [c, p] of named.reverse()) this.tag(this.map.area ? c.place : c.place.slice(1), p, X, Y, tags, taken, hit);
   }
   /** お気に入り・作者別の人の机。塗った範囲を返す */
@@ -368,10 +450,11 @@ class MapScreen {
   }
   showCard() {
     const c = this.sel && (comike.byId.get(this.sel.id) ?? this.sel);
-    this.card.hidden = !c;
-    if (!c) { this.card.innerHTML = ''; return; }
+    const ended = !c && this.routing && this.sorted && !this.route.length;
+    this.card.hidden = !c && !ended;
+    if (!c) { this.card.innerHTML = ended ? this.doneCard() : ''; return; }
     const pic = pictureOf(c);
-    this.card.innerHTML = `<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
+    this.card.innerHTML = `${this.stepHtml(c)}<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
       ${noteHtml(c)}</span>${pic ? `<span class="cpic">${picHtml(pic)}</span>` : ''}${icon.chevron(20)}</a>${doneHtml(c)}</div>`;
   }
 

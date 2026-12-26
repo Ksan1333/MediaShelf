@@ -397,13 +397,19 @@ public partial class ComikePage : UserControl
         var mode = Mode;
         var ready = FilterPanel.Visibility == Visibility.Visible;
         var tweet = mode == View.Site && tweets is not null;
-        var detail = !tweet && selected is not null && (mode == View.Site || detailOpen && ready && mode != View.Genres);
-        var list = !detail && mode == View.Map && MapPane.Visibility == Visibility.Visible;
+        var shelf = !tweet && mode is View.Cuts or View.Map;
+        var bulk = shelf && bulkOpen;
+        var preparing = shelf && !bulk && planOpen && ready;
+        var detail = !tweet && !bulk && !preparing && selected is not null && (mode == View.Site || detailOpen && ready && mode != View.Genres);
+        var list = !detail && !bulk && !preparing && mode == View.Map && MapPane.Visibility == Visibility.Visible;
         TweetPane.Visibility = tweet ? Visibility.Visible : Visibility.Collapsed;
         DetailPane.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
         MapListPane.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
         DetailClose.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible;
-        DetailColumn.Width = new GridLength(tweet ? ActualWidth < 900 ? 330 : 440 : !detail && !list ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
+        BulkPane.Visibility = bulk ? Visibility.Visible : Visibility.Collapsed;
+        PlanPane.Visibility = preparing ? Visibility.Visible : Visibility.Collapsed;
+        ShowPlan();
+        DetailColumn.Width = new GridLength(tweet ? ActualWidth < 900 ? 330 : 440 : !detail && !list && !preparing && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
     }
 
     void OnDetailClose(object sender, RoutedEventArgs e)
@@ -415,7 +421,7 @@ public partial class ComikePage : UserControl
 
     void OpenDetail(ComikeEntry entry)
     {
-        detailOpen = true;
+        (detailOpen, planOpen, bulkOpen) = (true, false, false);
         Select(entry);
         ShowPane();
     }
@@ -444,12 +450,14 @@ public partial class ComikePage : UserControl
         var (current, have, haveAt) = (files, circles, circlesAt);
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
+        Dictionary<string, string> prepared = [];
         (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending, Dictionary<(ComikePictureKind, long), int> Counts) data;
         try
         {
             data = await Run(() =>
             {
                 var at = current.FetchedAt;
+                prepared = store.GetComikePlan(current.EventId);
                 var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), at is not null && (have.Count == 0 || at != haveAt) ? current.LoadCircles() : have);
                 return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)), current.CountPictures());
             });
@@ -465,6 +473,7 @@ public partial class ComikePage : UserControl
         }
         if (version != reloadVersion || !ReferenceEquals(current, files))
             return;
+        plan = prepared;
         if (wanted is not null)
             (ShowKnown.IsChecked, SearchBox.Text) = (true, "");
         circlesAt = data.At;
@@ -505,12 +514,12 @@ public partial class ComikePage : UserControl
         }
         var byCreator = creators.ToDictionary(c => c.Id);
         foreach (var entry in favorites.Concat(known))
-            (entry.Priority, entry.Creator, entry.Memo, entry.Buys, entry.IsVisited) = (null, null, null, null, false);
+            (entry.Priority, entry.Creator, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (null, null, null, null, false, null);
         favorites = [];
         foreach (var favorite in saved)
         {
             var entry = EntryOf(favorite.Circle);
-            (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited) = (favorite.Priority, favorite.Memo, favorite.Buys, favorite.VisitedAt is not null);
+            (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (favorite.Priority, favorite.Memo, favorite.Buys, favorite.VisitedAt is not null, favorite.VisitedAt);
             entry.Creator = favorite.CreatorId is { } id ? byCreator.GetValueOrDefault(id) : null;
             favorites.Add(entry);
         }
@@ -627,6 +636,7 @@ public partial class ComikePage : UserControl
     void ShowTotals()
     {
         var (price, visited) = (shown.Sum(e => ComikeBuys.Total(e.Buys)), shown.Count(e => e.IsVisited));
+        ShowPlan();
         ShownText.Text = $"{shown.Count:N0} サークル　うち、お品書きあり {shown.Count(e => Has(e, ComikePictureKind.Menu)):N0}"
             + (price > 0 ? $"　買うもの {ComikeBuys.Yen(price)}" : "") + (visited > 0 ? $"　回った {visited:N0}" : "");
     }
@@ -797,7 +807,7 @@ public partial class ComikePage : UserControl
             if (circle.Day == Day && circle.Hall == hall)
                 byPlace.TryAdd(circle.Place, EntryOf(circle));
         Map.Show(map, Day, byPlace, selected);
-        ShowMapList();
+        ShowRoute();
     }
 
     /// <summary>地図の右に、そのホールのサークルを場所の順に並べる。</summary>
@@ -811,9 +821,9 @@ public partial class ComikePage : UserControl
         foreach (var entry in shown)
             entry.ShowFace(Has(entry, ComikePictureKind.Menu) ? ComikePictureKind.Menu : Has(entry, ComikePictureKind.New) ? ComikePictureKind.New : Has(entry, ComikePictureKind.Cut) ? ComikePictureKind.Cut
                 : entry.Circle.Works.Any(w => Comike.IsShop(w.Site)) ? ComikePictureKind.New : ComikePictureKind.Sample);
-        if (!ReferenceEquals(MapList.ItemsSource, shown))
-            MapList.ItemsSource = shown;
-        MapListText.Text = shown.Count > 0 ? "場所の順。押すと、地図で場所を見せます" : "この絞り込みに合うサークルは、このホールにはありません。";
+        if (MapOrder() is var order && !(MapList.ItemsSource is IEnumerable<ComikeEntry> now && now.SequenceEqual(order)))
+            MapList.ItemsSource = order;
+        MapListText.Text = ListNote();
         if (selected is not null && shown.Contains(selected))
             MapList.ScrollIntoView(selected);
     }
@@ -1063,7 +1073,7 @@ public partial class ComikePage : UserControl
                     "即売会", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
                 return;
             store.DeleteComikeFavorite(comike.Id, entry.Circle.Id);
-            (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited) = (null, null, null, false);
+            (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (null, null, null, false, null);
             favorites.Remove(entry);
             status($"「{entry.Name}」をお気に入りから外しました。");
         }
@@ -1096,11 +1106,14 @@ public partial class ComikePage : UserControl
         }
     }
 
-    void OnBuysChanged(object sender, TextChangedEventArgs e)
+    void OnBuysChanged(object sender, TextChangedEventArgs e) => ShowBuys();
+
+    void OnCheck(object sender, RoutedEventArgs e)
     {
-        var (items, total) = (ComikeBuys.Parse(BuysBox.Text), ComikeBuys.Total(BuysBox.Text));
-        var free = items.Count(b => b.Price is null);
-        BuysTotal.Text = items.Count == 0 ? "" : total == 0 ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (free > 0 ? $"（値段なし {free}）" : "");
+        if (ItemsControl.ItemsControlFromItemContainer(VisualTreeHelper.GetParent((DependencyObject)sender)) == ItemChecks)
+            OnItemCheck(sender, e);
+        else
+            OnBuyCheck(sender, e);
     }
 
     /// <summary>一覧の行の「買うもの」：右の欄を開いて、すぐ書けるようにする。</summary>
@@ -1130,13 +1143,17 @@ public partial class ComikePage : UserControl
         if (!entry.IsFavorite)
             return;
         store.SetComikeVisited(comike.Id, entry.Circle.Id, visited);
-        entry.IsVisited = visited;
+        (entry.IsVisited, entry.VisitedAt) = (visited, visited ? entry.VisitedAt ?? DateTimeOffset.Now : null);
         if (ReferenceEquals(entry, selected))
             ShowMark(entry);
         if (OnlyNotVisited.IsChecked == true)
             ShowCircles();
         else
+        {
             ShowTotals();
+            if (Routing && Mode == View.Map)
+                ShowRoute();
+        }
         Map.Refresh();
     }
 
@@ -1312,6 +1329,7 @@ public partial class ComikePage : UserControl
             return;
         }
         menu.Items.Add(Item("お気に入りの PDF を取り込む…", Import));
+        menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
         menu.Items.Add(Item(files.FetchedAt is { } at ? $"コミケラボのデータを取り直す（前回 {at:M/d H:mm}）" : "コミケラボからデータを取る", () => _ = FetchAsync(refresh: true)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("コミケラボを開く", () => OpenPage(new(Labo, "", $"{Comike.SiteRoot}/{comike.Id.ToLowerInvariant()}/"))));
@@ -1322,6 +1340,7 @@ public partial class ComikePage : UserControl
     /// <summary>コミケ以外の催しの「…」。</summary>
     void FillEventMenu(ContextMenu menu)
     {
+        menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
         if (comike.ListUrl is not null)
             menu.Items.Add(Item(files.FetchedAt is { } at ? $"一覧を取り直す（前回 {at:M/d H:mm}）" : "一覧を今すぐ取る", () => _ = comike.Series is null ? RereadAsync() : LookForEventsAsync()));
         if (comike.Site is { } site)
@@ -1575,6 +1594,21 @@ public partial class ComikePage : UserControl
             DayTabs.SelectedIndex = 0;
         if (mode == "detail" && selected is { } open)
             OpenDetail(open);
+        if (mode == "plan")
+            OnPlan(this, new RoutedEventArgs());
+        if (mode == "bulk")
+        {
+            OpenBulk();
+            var some = circles.Where(c => !entries.TryGetValue(c.Id, out var e) || !e.IsFavorite).Take(2).ToList();
+            BulkBox.Text = string.Join('\n', some.Append(favorites[0].Circle).Select(c => $"{c.Place} {c.Name}").Append("架空サークル1021").Append("どこにもない名前"));
+            OnBulkFind(this, new RoutedEventArgs());
+        }
+        if (mode == "route")
+        {
+            RouteMode.IsChecked = true;
+            GoTo(View.Map);
+            ShowRoute();
+        }
         if (mode == "large" && selected is { } shownNow)
             ShowLarge(shownNow);
         if (mode == "tweets")

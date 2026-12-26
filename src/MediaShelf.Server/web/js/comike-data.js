@@ -89,6 +89,7 @@ export async function loadBoard() {
   comike.byId = new Map(data.circles.map((c) => [c.id, c]));
   store.set('comike.days', data.days.map((d) => d.date));
   for (const p of pending) if (p.event === data.event) applyChange(p);
+  applyPlan();
   return true;
 }
 
@@ -189,8 +190,15 @@ export async function saveForVenue() {
 // ---------- 買うもの ----------
 // 1 行に 1 つ。行の終わりの数を値段と読む（PC の ComikeBuys と同じ決まり。「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から）
 const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
-export function buysOf(text) {
-  return (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+// 行の頭の「✓」は、もう買えたもの（持ち物では、用意したもの）
+export const untick = (line) => line.replace(/^[✓✔☑\uFE0F \u3000]+/, '');
+export const isBought = (line) => /^[✓✔☑]/.test(line);
+export const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
+/** 「買えた」の印を付ける・外す（at は buysOf の並び。null なら全部） */
+export const withBought = (text, at, bought) => linesOf(text).map((l, i) => (at !== null && at !== i ? l : bought ? `✓ ${untick(l)}` : untick(l))).join('\n');
+export const buysOf = (text) => linesOf(text).map((l) => ({ ...readBuys(untick(l))[0], bought: isBought(l) }));
+function readBuys(text) {
+  return [text].map((line) => {
     const m = BUY.exec(line.normalize('NFKC'));
     if (!m) return { name: line, price: null, count: 1 };
     const name = m[1].trimEnd(), digits = m[3].replaceAll(',', ''), price = Number(digits);
@@ -200,15 +208,18 @@ export function buysOf(text) {
   });
 }
 export const totalOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.price ?? 0) * b.count, 0);
+export const spentOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.bought ? (b.price ?? 0) * b.count : 0), 0);
+/** 金額の欄の中身（全角・「,」・「円」も読む。金額でなければ null） */
+export const yenOf = (text) => { const t = text.normalize('NFKC').replace(/[,円\s]/g, ''); return /^\d{1,8}$/.test(t) ? Number(t) : null; };
 export const yen = (n) => `${n.toLocaleString('ja-JP')} 円`;
 
 // ---------- 印・メモ・買うもの・回った ----------
-// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買うもの, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
+// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買うもの, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, visitedAt?: 押した時刻, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
 let pending = store.get('comike.pending', []);
 const persist = () => store.set('comike.pending', pending);
-export const unsent = () => pending.length;
+export const unsent = () => pending.length + planned.length;
 /** 送ろうとして送れなかった変更の数（つながっていて、これから送るだけの分は数えない） */
-export const undelivered = () => (net.online && !stuck ? 0 : pending.length);
+export const undelivered = () => (net.online && !stuck ? 0 : unsent());
 
 const HALL = (hall) => { const i = comike.board.halls.findIndex((h) => h.id === hall); return i < 0 ? 99 : i; };
 /** 場所を [ブロック, 番号, a・b] に分ける。コミケ以外（「A01a」「む56b」）も読む（PC の ComikePlace と同じ） */
@@ -240,7 +251,7 @@ function applyChange(p) {
   }
   if (p.mark === 'none') { for (const k of ['mark', 'memo', 'buys', 'visited']) delete c[k]; return; }
   if (p.mark) c.mark = p.mark;
-  for (const k of ['memo', 'buys', 'visited']) if (p[k] !== undefined) { if (p[k]) c[k] = p[k]; else delete c[k]; }
+  for (const k of ['memo', 'buys', 'visited']) if (p[k] !== undefined) { if (p[k]) c[k] = k === 'visited' ? p.visitedAt ?? 1 : p[k]; else delete c[k]; }
 }
 function putIn(c) {
   const list = comike.board.circles;
@@ -262,7 +273,7 @@ export function changeCircle(c, change) {
     if (change.mark) p.mark = change.mark; else { p.mark = 'none'; delete p.memo; delete p.buys; delete p.visited; }
   }
   for (const k of ['memo', 'buys']) if (k in change) p[k] = change[k].trim();
-  if ('visited' in change) p.visited = change.visited;
+  if ('visited' in change) { p.visited = change.visited; p.visitedAt = change.visited ? Date.now() : undefined; }
   if (!('mark' in change) && !now.mark && (p.memo || p.buys || p.visited)) p.mark = 'want';
   p.rev++;
   if (i >= 0) pending[i] = p; else pending.push(p);
@@ -279,7 +290,7 @@ function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { i
 
 /** ためた変更を PC へ送る。つながらなければ残しておく */
 export async function sendChanges() {
-  if (sending || !pending.length) return;
+  if (sending || !unsent()) return;
   sending = true;
   let failed = true;
   try {
@@ -289,7 +300,7 @@ export async function sendChanges() {
       if (!p) continue;
       let now;
       try {
-        now = await request('PUT', `comike/circles/${id}?event=${encodeURIComponent(event)}`, { mark: p.mark, memo: p.memo, buys: p.buys, visited: p.visited, ...(p.mark === 'none' ? { seenMemo: p.base, seenBuys: p.baseBuys ?? '' } : {}) });
+        now = await request('PUT', `comike/circles/${id}?event=${encodeURIComponent(event)}`, { mark: p.mark, memo: p.memo, buys: p.buys, visited: p.visited, visitedAt: p.visitedAt, ...(p.mark === 'none' ? { seenMemo: p.base, seenBuys: p.baseBuys ?? '' } : {}) });
       } catch (e) {
         if (e.status !== 400 && e.status !== 404) return;   // つながらない・PC が忙しい：あとで
         now = null;                                          // PC に受け取れない変更（その回のサークルではないなど）は、ためておいても送れない
@@ -305,18 +316,41 @@ export async function sendChanges() {
         if (p.mark === 'none' && now.mark) window.dispatchEvent(new CustomEvent('msgo:comike-kept', { detail: now }));
       }
     }
+    for (const p of [...planned]) {
+      let now = null;
+      try { now = (await request('PUT', `comike/plan?event=${encodeURIComponent(p.event)}`, { key: p.key, value: p.value })).plan; } catch (e) { if (e.status !== 400 && e.status !== 404) return; }
+      planned = planned.filter((x) => x !== p);   // 送っている間にまた変えた分は、別の 1 件になっている
+      persistPlan();
+      if (now && p.event === comike.board?.event) { comike.board.plan = now; applyPlan(); keepBoard(); }
+    }
     failed = false;
   } finally {
     sending = false;
     stuck = failed;
     changed();
-    if (pending.length && net.online) { clearTimeout(sendTimer); sendTimer = setTimeout(sendChanges, 5000); }
+    if (unsent() && net.online) { clearTimeout(sendTimer); sendTimer = setTimeout(sendChanges, 5000); }
   }
 }
 // 会場の弱い電波では online の知らせが来ないので、見ている間は 1 分ごとに、開き直したときにも送ってみる
 window.addEventListener('online', () => setTimeout(sendChanges, 500));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendChanges(); });
-setInterval(() => { if (pending.length && document.visibilityState === 'visible') sendChanges(); }, 60_000);
+setInterval(() => { if (unsent() && document.visibilityState === 'visible') sendChanges(); }, 60_000);
+
+// ---------- 準備（軍資金・持ち物・次に行く所。PC の Collecting/ComikePlan.cs と同じ名前） ----------
+// 送る前の変更：{ event, key, value }（名前ごとに最後の 1 つ）
+let planned = store.get('comike.plan', []);
+const persistPlan = () => store.set('comike.plan', planned);
+export const planOf = (key) => comike.board?.plan?.[key] ?? '';
+function applyPlan() { for (const p of planned) if (p.event === comike.board.event) comike.board.plan = { ...comike.board.plan, [p.key]: p.value }; }
+export function setPlan(key, value) {
+  const event = comike.board.event;
+  planned = [...planned.filter((p) => p.event !== event || p.key !== key), { event, key, value: value.trim() }];
+  persistPlan();
+  applyPlan();
+  keepBoard();
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(sendChanges, 700);
+}
 
 // ---------- 探す ----------
 // 全角・半角と大文字・小文字を区別しない。空白で区切った言葉の全部が、名前・作者・場所・ジャンル・X・原作のどこかにあるもの（PC と同じ）

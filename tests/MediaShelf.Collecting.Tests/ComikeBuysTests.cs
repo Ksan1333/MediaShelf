@@ -22,6 +22,17 @@ public class ComikeBuysTests
         Assert.Equal([new ComikeBuy(name, price, count)], ComikeBuys.Parse(line));
 
     [Fact]
+    public void ATickAtTheHead_MeansBought()
+    {
+        const string text = "✓ 新刊セット 1500\r\n既刊 500×2\n✔無料配布\n✓";
+        Assert.Equal([new("新刊セット", 1500, 1) { Bought = true }, new("既刊", 500, 2), new("無料配布", null, 1) { Bought = true }], ComikeBuys.Parse(text));
+        Assert.Equal((2500, 1500), (ComikeBuys.Total(text), ComikeBuys.Spent(text)));
+        Assert.Equal("✓ 新刊セット 1500\n✓ 既刊 500×2\n✔無料配布", ComikeBuys.WithBought(text, 1, true));
+        Assert.Equal("新刊セット 1500\n既刊 500×2\n✔無料配布", ComikeBuys.WithBought(text, 0, false));
+        Assert.Equal("✓ 新刊セット 1500\n✓ 既刊 500×2\n✓ 無料配布", ComikeBuys.WithBought(text, null, true));
+    }
+
+    [Fact]
     public void Total_AddsWhatHasAPrice_AndSkipsEmptyLines()
     {
         Assert.Equal(1500 + 1000, ComikeBuys.Total("新刊セット 1500\r\n\r\n既刊 500×2\n無料配布"));

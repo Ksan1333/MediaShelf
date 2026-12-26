@@ -91,10 +91,18 @@ public sealed class PhoneComikeTests : IDisposable
         Assert.Null(Saved());
 
         // 買うものと「回った」も同じ。PC で書き換えた買うものを、端末が知らずに消さない
-        Assert.Equal((ComikeMark.Want, "新刊 1000", true), phone.Save(Event, circle.Id, new(null, null, null) { Buys = " 新刊 1000 ", Visited = true }) is { } c ? (c.Mark, c.Buys, c.Visited) : default);
+        Assert.Equal((ComikeMark.Want, "新刊 1000", true), phone.Save(Event, circle.Id, new(null, null, null) { Buys = " 新刊 1000 ", Visited = true }) is { } c ? (c.Mark, c.Buys, c.Visited is not null) : default);
         Assert.Equal(("新刊 1000", true), (Saved()!.Buys, Saved()!.VisitedAt is not null));
         Assert.Equal(ComikeMark.Want, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "" })!.Mark);
-        Assert.False(phone.Save(Event, circle.Id, new(null, null, null) { Visited = false })!.Visited);
+        Assert.Null(phone.Save(Event, circle.Id, new(null, null, null) { Visited = false })!.Visited);
+        // つながらない間に押した分は、押したときの時刻で入る
+        var at = new DateTimeOffset(2026, 12, 29, 11, 5, 0, TimeSpan.FromHours(9));
+        Assert.Equal(at, phone.Save(Event, circle.Id, new(null, null, null) { Visited = true, VisitedAt = at })!.Visited);
+        phone.Save(Event, circle.Id, new(null, null, null) { Visited = false });
+        Assert.Equal("40000", phone.SavePlan(Event, "budget:1", "40000")!["budget:1"]);
+        Assert.Equal("40000", phone.Board(Event).Plan["budget:1"]);
+        Assert.Equal(ComikePlan.DefaultItems, phone.SavePlan(Event, "items", "")!["items"]); // まだ直していなければ、はじめの一覧
+        Assert.Null(phone.SavePlan(Event, "budget:1", "たくさん"));
         Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "新刊 1000" })!.Mark);
         Assert.Null(Saved());
 

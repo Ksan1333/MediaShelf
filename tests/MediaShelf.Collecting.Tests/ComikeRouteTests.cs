@@ -1,0 +1,60 @@
+namespace MediaShelf.Collecting.Tests;
+
+/// <summary>回る順（Go の web/js/comike-route.js と同じ図・同じ答え。変えるときは tools/go-mock/check.mjs も直す）。</summary>
+public class ComikeRouteTests
+{
+    /// <summary>架空の図：4 つの島（机 2 列 × 8 台。4 台目のあとに短い切れ目）と、真ん中の壁。</summary>
+    static readonly ComikeMap Map = new(new(0, 0, 1000, 700), 20,
+        [.. from b in Enumerable.Range(0, 4) from n in Enumerable.Range(0, 16)
+            select new ComikeDesk(new(150 + b * 200 + (n > 7 ? 20 : 0), 100 + n % 8 * 56 + (n % 8 > 3 ? 30 : 0), 20, 56), "ABCD"[b].ToString(), n + 1, true, false, false, "")],
+        [], [[[new(500, 0), new(530, 0), new(530, 420), new(500, 420)]]], [], [], []);
+
+    static MapRect At(int block, int number) => Map.Desks[block * 16 + number - 1].Rect;
+
+    static readonly ComikeStop[] Stops =
+        [new(1, At(0, 2), false), new(2, At(3, 10), true), new(3, At(1, 12), false), new(4, At(0, 15), true), new(5, At(2, 5), false), new(6, At(1, 3), false), new(7, At(3, 1), false)];
+
+    static string Show(IReadOnlyList<ComikeLeg> legs) => string.Join(' ', legs.Select(l => $"{l.Id}:{(l.Meters is { } m ? m : "-")}:{l.Path.Count}"));
+
+    [Fact]
+    public void Route_GoesAlongTheAisles_FromNearToFar()
+    {
+        var legs = ComikeRoute.Of(Map, 1, Stops, mustFirst: false);
+        Assert.Equal("2:-:0 7:5:4 5:17:4 3:10:5 6:13:4 4:13:3 1:17:4", Show(legs));
+        Assert.Equal([new(795, 185), new(795, 95), new(745, 95), new(745, 125)], legs[1].Path);
+        // 線は、机の上と壁を通らない
+        Assert.All(legs.SelectMany(l => l.Path.Zip(l.Path.Skip(1))), s =>
+            Assert.DoesNotContain(Map.Desks.Select(d => d.Rect).Append(new(500, 0, 30, 420)), r =>
+                Math.Max(s.First.X, s.Second.X) > r.X && Math.Min(s.First.X, s.Second.X) < r.X + r.Width && Math.Max(s.First.Y, s.Second.Y) > r.Y && Math.Min(s.First.Y, s.Second.Y) < r.Y + r.Height));
+    }
+
+    [Fact]
+    public void Route_TakesTheFavoritesFirst_AndGoesOnFromWhereYouAre()
+    {
+        Assert.Equal("2:-:0 4:35:5 1:17:4 6:14:5 3:13:4 5:10:4 7:17:5", Show(ComikeRoute.Of(Map, 1, Stops)));
+        Assert.Equal("5:9:4 3:10:5 6:13:4 4:13:3 1:17:4 7:30:5 2:5:4", Show(ComikeRoute.Of(Map, 1, Stops, At(2, 16), mustFirst: false)));
+        Assert.Equal("1:29:4 4:17:4 6:13:3 3:13:4 5:10:4 7:17:5 2:5:4", Show(ComikeRoute.Of(Map, 1, Stops, At(2, 16), first: 1, mustFirst: false)));
+    }
+
+    [Fact]
+    public void Route_IsEmptyWithoutPlaces_AndOnePlaceHasNoLine()
+    {
+        Assert.Empty(ComikeRoute.Of(Map, 1, []));
+        Assert.Equal("3:-:0", Show(ComikeRoute.Of(Map, 1, [Stops[2]])));
+        Assert.Equal("3:0:2", Show(ComikeRoute.Of(Map, 1, [Stops[2]], At(1, 12))));
+    }
+
+    [Fact]
+    public void Plan_AcceptsOnlyKnownNames()
+    {
+        Assert.True(ComikePlan.IsValid("budget:1", "40000") && ComikePlan.IsValid("first:2:east123", "18000001") && ComikePlan.IsValid("must", "0") && ComikePlan.IsValid("items", "✓ 水\nカイロ"));
+        Assert.False(ComikePlan.IsValid("budget:1", "多め") || ComikePlan.IsValid("other", "1") || ComikePlan.IsValid("budget:1\n", "1") || ComikePlan.IsValid("must", "1") || ComikePlan.IsValid("items", new string('あ', 10_001)));
+        using var db = new TestDb();
+        db.Store.SetComikePlan("C109", "budget:1", "40000");
+        db.Store.SetComikePlan("C109", "budget:1", "30000");
+        db.Store.SetComikePlan("C109", "items", "水");
+        db.Store.SetComikePlan("C109", "items", " ");
+        Assert.Equal([new("budget:1", "30000")], db.Store.GetComikePlan("C109"));
+        Assert.Empty(db.Store.GetComikePlan("C110"));
+    }
+}

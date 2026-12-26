@@ -4,13 +4,13 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v40';
+const SHELL = 'msgo-shell-v41';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
   'js/theme.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
-  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
+  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-route.js', 'js/comike-plan.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

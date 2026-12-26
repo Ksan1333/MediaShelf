@@ -113,7 +113,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 c.Favorite?.CreatorId is { } id && names.GetValueOrDefault(id) is { } name ? name : known.GetValueOrDefault(c.Circle.Id), context))],
-            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
+            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? PlanOf(plans, eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
@@ -153,7 +153,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Mark = favorite is null ? ComikeMark.None : (ComikeMark)(int)favorite.Priority,
             Memo = favorite?.Memo,
             Buys = favorite?.Buys,
-            Visited = favorite?.VisitedAt is not null,
+            Visited = favorite?.VisitedAt,
             Creator = creator,
         };
 
@@ -216,6 +216,22 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         await _fetch.WaitAsync(ct);
         try { return await cache.FetchAsync(work.Site, ComikeThumbnails.IdOf(work), work.Thumbnail, ComikeThumbnails.RefererOf(work)); }
         finally { _fetch.Release(); }
+    }
+
+    public IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value) => Guarded(() =>
+    {
+        if (OpenStore() is not { } store || !ComikePlan.IsValid(key, value.Trim()))
+            return null;
+        store.SetComikePlan(eventId, key, value);
+        return (IReadOnlyDictionary<string, string>)PlanOf(store, eventId);
+    });
+
+    /// <summary>準備の中身。持ち物をまだ直していなければ、はじめの一覧を渡す。</summary>
+    static Dictionary<string, string> PlanOf(Store store, string eventId)
+    {
+        var plan = store.GetComikePlan(eventId);
+        plan.TryAdd(ComikePlan.Items, ComikePlan.DefaultItems);
+        return plan;
     }
 
     public JsonObject? Map(string eventId, string hall)
@@ -281,7 +297,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             if (change.Buys is { } buys)
                 store.SetComikeBuys(eventId, circleId, buys.Trim());
             if (change.Visited is { } visited)
-                store.SetComikeVisited(eventId, circleId, visited);
+                store.SetComikeVisited(eventId, circleId, visited, change.VisitedAt);
         }
         return ReadCircle(eventId, circleId);
 

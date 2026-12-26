@@ -27,7 +27,8 @@ public sealed class DevComike : IComike
     private readonly List<ComikeBoardCircle> _circles = [], _others = [];
     private readonly Dictionary<long, (ComikeMark Mark, string? Memo)> _marks = [];
     private readonly Dictionary<long, string> _buys = [];
-    private readonly HashSet<long> _visited = [];
+    private readonly Dictionary<long, DateTimeOffset> _visited = [];
+    private readonly Dictionary<string, string> _plan = new() { ["budget:1"] = "40000", ["items"] = "✓ リストバンド\n現金\n飲み物" };
     private readonly Dictionary<long, string> _creators = [];
     private readonly Dictionary<long, string> _cuts = [];
     private readonly string[] _pictures;
@@ -89,7 +90,7 @@ public sealed class DevComike : IComike
             var mark = i % 9 == 0 ? ComikeMark.Must : i % 6 == 1 ? ComikeMark.Maybe : ComikeMark.Want;
             _marks[c.Id] = (mark, i % 8 == 2 ? "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る" : null);
             if (i % 4 != 3) _buys[c.Id] = i % 4 == 0 ? "新刊セット 1500\n既刊 500×2" : "新刊 1000";
-            if (i % 10 == 4) _visited.Add(c.Id);
+            if (i % 10 == 4) _visited[c.Id] = DateTimeOffset.UnixEpoch.AddDays(20_000).AddMinutes(i);
             if (i % 3 != 0) _cuts[c.Id] = cuts[i % cuts.Length];
             if (i % 4 != 0) _creators[c.Id] = c.Author;
         }
@@ -126,7 +127,7 @@ public sealed class DevComike : IComike
     private ComikeBoardCircle WithMark(ComikeBoardCircle c)
     {
         var (mark, memo) = _marks.GetValueOrDefault(c.Id);
-        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.Contains(c.Id), Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
+        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
     }
 
     private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];
@@ -146,7 +147,7 @@ public sealed class DevComike : IComike
             if (eventId == Other)
                 return new(Other, [new(1, new(2027, 2, 14))], [new("all", "会場")], [.. _others.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _others.Count, "v2", false) { Title = "架空オンリー 3" };
             return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name))],
-                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true };
+                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true, Plan = new Dictionary<string, string>(_plan) };
         }
     }
 
@@ -196,12 +197,23 @@ public sealed class DevComike : IComike
                 if (change.Visited is { } visited)
                 {
                     _visited.Remove(circleId);
-                    if (visited) _visited.Add(circleId);
+                    if (visited) _visited[circleId] = change.VisitedAt ?? DateTimeOffset.UtcNow;
                 }
                 _marks[circleId] = (change.Mark ?? (had ? now.Mark : ComikeMark.Want), change.Memo is { } memo ? memo.Trim() is { Length: > 0 } m ? m : null : now.Memo);
             }
         }
         return Circle(eventId, circleId);
+    }
+
+    public IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value)
+    {
+        if (key.Length == 0 || key.Contains(' ')) return null;
+        lock (_lock)
+        {
+            _plan.Remove(key);
+            if (value.Trim() is { Length: > 0 } text) _plan[key] = text;
+            return new Dictionary<string, string>(_plan);
+        }
     }
 
     // ---- 配置図 ----

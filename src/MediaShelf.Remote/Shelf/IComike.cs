@@ -53,7 +53,8 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public string? Memo { get; init; }
     /// <summary>買うもの（1 行に 1 つ。行の終わりの数が値段）。</summary>
     public string? Buys { get; init; }
-    public bool Visited { get; init; }
+    /// <summary>「回った」を押した日時（まだなら null）。</summary>
+    public DateTimeOffset? Visited { get; init; }
     /// <summary>作者別に登録してある作者の名前（いなければ null）。</summary>
     public string? Creator { get; init; }
 }
@@ -72,6 +73,8 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
     public string Title { get; init; } = Event;
     /// <summary>ジャンルか原作の書いてあるサークルがいる（ジャンルの一覧を出せる）。</summary>
     public bool HasGenres { get; init; }
+    /// <summary>準備（軍資金・持ち物など。名前と中身の決まりは PC の ComikePlan）。</summary>
+    public IReadOnlyDictionary<string, string> Plan { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>選べる催し 1 つ。</summary>
@@ -87,6 +90,8 @@ public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMe
     /// <summary>お気に入りから外すとき、端末が見ていた買うもの（<paramref name="SeenMemo"/> と同じ使い方）。</summary>
     public string? SeenBuys { get; init; }
     public bool? Visited { get; init; }
+    /// <summary>端末で「回った」を押した日時（つながらない間に押した分が、あとから届くため）。</summary>
+    public DateTimeOffset? VisitedAt { get; init; }
 }
 
 /// <summary>
@@ -122,4 +127,7 @@ public interface IComike
 
     /// <summary>印・メモを変え、変えたあとのサークルを返す。知らないサークルなら null。</summary>
     ComikeBoardCircle? Save(string eventId, long circleId, ComikeChange change);
+
+    /// <summary>準備を 1 つ書き（空なら消す）、書いたあとの全部を返す。使えない名前や中身なら null。</summary>
+    IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value);
 }
