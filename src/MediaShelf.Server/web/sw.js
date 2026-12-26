@@ -4,7 +4,7 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v37';
+const SHELL = 'msgo-shell-v38';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）
@@ -118,7 +118,11 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(SHELL);
     const key = req.mode === 'navigate' ? './' : req;
     const hit = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
-    const fresh = fetch(req).then((res) => { if (res.ok) cache.put(key, res.clone()); return res; }).catch(() => null);
+    const fresh = fetch(req).then((res) => {
+      const mark = res.headers.get('ETag');
+      if (res.ok && !(hit && mark && mark === hit.headers.get('ETag'))) cache.put(key, res.clone());   // 変わっていなければ、書き直さない
+      return res;
+    }).catch(() => null);
     if (hit) { e.waitUntil(fresh); return hit; }
     return (await fresh) ?? new Response('つながっていません', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   })());

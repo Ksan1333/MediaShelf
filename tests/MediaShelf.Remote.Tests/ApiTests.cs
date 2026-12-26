@@ -169,7 +169,12 @@ internal static class ApiTests
         Check.True(page.Header("Content-Security-Policy")!.Contains("default-src 'self'"));
         Check.True(page.Text.Contains("MediaShelf Go"), "埋め込んだ画面");
         Check.Eq((await e.Get("anon", "/gallery")).Status, HttpStatusCode.OK, "拡張子のない道は index.html");
-        Check.Eq((await e.Get("anon", "/js/main.js")).Header("Content-Type"), "text/javascript; charset=utf-8");
+        var script = await e.Get("anon", "/js/main.js");
+        Check.Eq(script.Header("Content-Type"), "text/javascript; charset=utf-8");
+        // 端末は開くたびに確かめるので、変わっていなければ中身を送らない
+        var same = await e.Get("anon", "/js/main.js", ("If-None-Match", script.Header("ETag")!));
+        Check.Eq(same.Status, HttpStatusCode.NotModified);
+        Check.Eq((await e.Get("anon", "/js/main.js", ("If-None-Match", "W/\"kakuu\""))).Status, HttpStatusCode.OK);
         Check.Eq((await e.Get("anon", "/nothing.js")).Status, HttpStatusCode.NotFound);
         var nf = await e.Get("anon", "/api/nothing");
         Check.Eq((nf.Status, (string?)nf.Json()["error"]), (HttpStatusCode.NotFound, "not_found"));

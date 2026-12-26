@@ -10,7 +10,7 @@ import { lazyList } from './lazy.js';
 import { finder, scriptPane, soundTools, toolsHtml, wakeIfUsed } from './listen.js';
 import { barHtml, captions, clock, lineAt, parseVtt, playBar } from './playbar.js';
 import { findWorks } from './desk.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, goBack, h, replaceHash, setScreen, stillHere, workPlace } from './main.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, goBack, h, replaceHash, setScreen, stillHere, whyClosed, workPlace } from './main.js';
 import { saved, savedFiles, savedUrl, renewCaption } from './offline.js';
 import { keepOffline, offlineAction, thumbOf } from './saved.js';
 import { pushOver } from './trail.js';
@@ -90,7 +90,7 @@ export async function bindTransferSection(root) {
   const slot = root.querySelector('[data-files-roots]');
   drawUploads(root);
   const look = `<a class="item" href="#/files">${icon.folder(22)}<span class="grow">PC の公開フォルダーを見る</span>${icon.chevron(18)}</a>`;
-  if (!net.online) { slot.innerHTML = '<div class="list"><div class="item"><span class="grow">PC につながっていません</span></div></div>'; return; }
+  if (!net.online) { slot.innerHTML = `<div class="list"><div class="item"><span class="grow">${whyClosed()}</span></div></div>`; return; }
   let roots = [];
   if (net.canReadFiles) {
     try { roots = S.roots = (await request('GET', 'roots')).roots; } catch (e) { slot.innerHTML = `<div class="list"><div class="item"><span class="grow">${esc(e.message)}</span></div></div>`; return; }
@@ -196,7 +196,7 @@ const placeHead = (buttons = '') => `<div class="top"><h1>公開フォルダー<
 
 function drawClosed() {
   const el = setScreen(`${placeHead()}
-    <div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
+    <div class="empty">${icon.cloudOff(40)}<h2>${whyClosed()}</h2>
     <p>${net.online ? 'PC のフォルダーを開くと、一覧とサムネイル、開いた本を読むのにデータを使います（小さくして読みます）。動画・音声の再生と保存は、その前にもう一度量を出します。' : '家の Wi-Fi か Tailscale でつないでいるときに開けます。'}</p>
     <p style="margin-top:16px"><button class="btn ${net.online ? 'primary' : ''}" data-act="go">${net.online ? 'モバイル通信で開く' : 'もう一度つなぐ'}</button></p></div>`);
   el.querySelector('[data-act="go"]').addEventListener('click', async () => {

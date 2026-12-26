@@ -23,11 +23,16 @@ export const prefs = {
 };
 
 // ---------- 保存済み ----------
+let known = { text: null, all: {} };   // 一覧は 1 冊ごとに「保存済みか」を聞くので、変わっていなければ読み解き直さない（300 冊で 1 秒以上かかっていた。2026-12-26）
 export const saved = {
-  all() { return store.get('saved', {}); },
+  all() {
+    const text = store.text('saved');
+    if (text !== known.text) known = { text, all: store.get('saved', {}) };
+    return known.all;
+  },
   get(id) { return this.all()[id] ?? null; },
   has(id) { return !!this.all()[id]; },
-  put(meta) { const a = this.all(); a[meta.id] = meta; store.set('saved', a); },
+  put(meta) { store.set('saved', { ...this.all(), [meta.id]: meta }); },
   /** 前の版で保存した作品に、探すためのタグを足す（端末に入っている作品の情報から。PC には聞かない） */
   async fillTags(read) {
     for (const m of this.list().filter((x) => !x.tags)) {
@@ -35,7 +40,7 @@ export const saved = {
       if (w && this.get(m.id)) this.put({ ...this.get(m.id), tags: w.tags ?? [] });
     }
   },
-  drop(id) { const a = this.all(); delete a[id]; store.set('saved', a); },
+  drop(id) { const { [id]: _, ...rest } = this.all(); store.set('saved', rest); },
   list() { return Object.values(this.all()).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)); },
   total() { return this.list().reduce((n, m) => n + (m.size || 0), 0); },
 };

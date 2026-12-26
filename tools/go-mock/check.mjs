@@ -622,6 +622,28 @@ try {
   await check('外出先では保存済みから始まる', (await js(`location.hash`)) === '#/saved');
   await go('#/gallery'); await js(`document.querySelector('[data-act="go"]').click()`);
   await check('外出先でも、押せばメディア別を出す', await until(`document.querySelectorAll('.mcard').length === 6`));
+  // ---------- PC が眠っているとき（返事が来ない。2026-12-26） ----------
+  const sleepPc = (on) => js(`fetch('/api/mock/sleep?on=${on ? 1 : 0}').then(() => true)`);
+  const kept1 = torn, opens = `document.querySelector('.reader .spread img')?.naturalWidth > 0`;
+  await moveTo('home'); await go('#/saved'); await js(`import('/js/offline.js').then((m) => m.enqueue({ id: '${kept1}', title: '架空の本' }))`);
+  await until(`import('/js/offline.js').then((m) => m.saved.has('${kept1}'))`, 15000);
+  await sleepPc(true); await go(`#/read/${kept1}`);
+  await check('使っている途中で PC が眠っても、保存した本はすぐ開く', await until(opens, 2500));
+  const start = async (hash) => { await send('Page.navigate', { url: 'about:blank' }); await sleep(200); await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/${hash}` }); };
+  await start('');
+  await check('PC の返事を待たずに画面を出す', await until(`!!document.querySelector('.nav') && document.querySelector('.screen').textContent.includes('PC につないでいます')`, 2500));
+  await check('つながらなければ、保存済みに移る', await until(`location.hash === '#/saved' && document.querySelector('.screen .banner') && document.querySelectorAll('.book, .dwork').length > 0`, 9000));
+  await start('#/saved');
+  await check('保存済みは、PC の返事を待たずに出す', await until(`document.querySelectorAll('.book, .dwork').length > 0 && !document.querySelector('.banner')`, 2500));
+  await press(`.book[data-key="work:${kept1}"]`); await check('そのまま保存した本を開く', await until(opens, 2500));
+  await sleep(6500);
+  await check('あきらめたあとも、読んでいる本はそのまま', await js(opens));
+  await js(`history.back()`); await until(`location.hash === '#/saved' && document.querySelector('.banner')`);
+  await sleepPc(false);
+  await check('PC が起きたら、つながったことにする', await until(`!document.querySelector('.banner') && import('/js/api.js').then((m) => m.net.canReadPc)`));
+  await sleepPc(true); await start('#/gallery'); await until(`document.querySelector('.screen .empty')`); await sleepPc(false);
+  await check('待っている間に PC が答えたら、そのままギャラリーを出す', await until(`document.querySelectorAll('.mcard').length === 6`));
+
   const wide = await js(`document.querySelector('.screen').scrollWidth - document.querySelector('.screen').clientWidth`);
   await check('横にはみ出さない', wide <= 0);
   await check('画面のエラーが 0 件', errors.length === 0);

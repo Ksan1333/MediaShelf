@@ -7,7 +7,7 @@ import { toast } from './files.js';
 import { saveGuide } from './guide.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, holdScroll, placeTabs, setScreen, swapTo } from './main.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, holdScroll, placeTabs, setScreen, swapTo, whyClosed } from './main.js';
 import { offlineSupported } from './offline.js';
 export { closeComikeMap };
 
@@ -90,7 +90,7 @@ const head = (buttons = '') => `<div class="top"><h1>ギャラリー</h1>${butto
 
 function drawNothing() {
   const away = net.online && !net.canReadComike;
-  const el = setScreen(`${head()}<div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? '即売会を読めませんでした' : 'PC につながっていません'}</h2>
+  const el = setScreen(`${head()}<div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? '即売会を読めませんでした' : whyClosed()}</h2>
     <p>${away ? 'この端末には、即売会をまだ保存していません。PC から読むのに約 1.5 MB を使います（一覧・すべてのサークル・配置図）。絵は、見えた分だけ別に読みます。'
       : net.online ? esc(comike.why) : 'この端末には、即売会をまだ保存していません。家の Wi-Fi か Tailscale でつないで一度開くと、会場でも見られます。'}</p>
     <p style="margin-top:16px"><button class="btn ${away ? 'primary' : ''}" data-act="go">${away ? 'モバイル通信で読む' : 'もう一度読む'}</button></p></div>`);

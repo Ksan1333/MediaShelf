@@ -5,7 +5,7 @@ import './sha256.js';
 import { wordsOf } from './comike-data.js';
 import { net, reconnect, request } from './api.js';
 import { icon } from './icons.js';
-import { applyPendingScroll, esc, setScreen } from './main.js';
+import { applyPendingScroll, esc, setScreen, whyClosed } from './main.js';
 import { offlineSupported } from './offline.js';
 
 const CACHE = 'msgo-guide', INDEX = '/api/guide';
@@ -174,7 +174,7 @@ async function showIndex() {
 
 function drawNothing(retry = showIndex, back = false) {
   const away = net.online && !net.canReadComike;
-  const el = setScreen(`<div class="top">${back ? backHtml : ''}<h1>お役立ち情報</h1></div><div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? 'まだ読めません' : 'PC につながっていません'}</h2>
+  const el = setScreen(`<div class="top">${back ? backHtml : ''}<h1>お役立ち情報</h1></div><div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? 'まだ読めません' : whyClosed()}</h2>
     <p>${away ? 'この端末には、お役立ち情報をまだ保存していません。PC から読むのに約 1.5 MB を使います（絵は、見えた分だけ別に読みます）。'
       : net.online ? esc(G.why) : 'この端末には、お役立ち情報をまだ保存していません。家の Wi-Fi でつないで一度開くと、会場でも見られます。'}</p>
     <p style="margin-top:16px"><button class="btn ${away ? 'primary' : ''}" data-act="go">${away ? 'モバイル通信で読む' : 'もう一度読む'}</button></p></div>`);

@@ -7,7 +7,7 @@ import { closeSite, showCollect, showSite } from './desk-collect.js';
 import { openPlayer, primeAudio } from './play.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet, whyClosed } from './main.js';
 import { offlineAction } from './saved.js';
 
 const S = { inboxMedia: '', authorMedia: '', sort: store.get('desk.sort', 'new'), hand: true, q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
@@ -115,7 +115,7 @@ export function ready(head, again) {
     setScreen(`${head}<div class="empty">${icon.inbox(40)}<h2>この PC では使えません</h2><p>この画面は、PC の MediaShelf に頼んで動かします。PC の MediaShelf を新しい版にすると使えます。</p></div>`);
     return false;
   }
-  const el = setScreen(`${head}<div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
+  const el = setScreen(`${head}<div class="empty">${icon.cloudOff(40)}<h2>${whyClosed()}</h2>
     <p>${net.online ? '一覧と小さな絵を読むのにデータを使います。動画・音声は、開く前にもう一度量を出します。' : 'PC が眠っているか、インターネットにつながっていません。保存したものは、下の「保存済み」から開けます。'}</p>
     <p style="margin-top:16px"><button class="btn ${net.online ? 'primary' : ''}" data-act="go">${net.online ? 'モバイル通信で開く' : 'もう一度つなぐ'}</button></p></div>`);
   el.querySelector('[data-act="go"]').addEventListener('click', async () => {

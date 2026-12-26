@@ -5,6 +5,7 @@
 //   --slow <ミリ秒> でページの返事を遅らせる（読み込み中・保存の進み具合の見た目を確かめる）。
 //   --wake <回数> で、整理・集めるの初めの何回かを「PC の MediaShelf を起こしています」にする。
 //   ペアリングのコードは --code（既定 123456）。--paired でペアリングなしに見られる（画面を撮るとき）。
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
@@ -21,6 +22,7 @@ const port = Number(opt('port', '8766'));
 let place = opt('place', 'home');
 const pageDown = new Map();   // ページの番号 → 503 を返す残りの回数
 let off = [];   // PC の設定で切ってある機能
+let asleep = null;   // PC が眠っている間、返さずに待たせている /api/ の要求（眠っていなければ null）
 const slow = Number(opt('slow', '0'));
 const pairCode = opt('code', '123456');
 const openAll = args.includes('--paired');
@@ -214,6 +216,8 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   try {
+    if (p === '/api/mock/sleep') { const held = asleep ?? []; asleep = url.searchParams.get('on') === '1' ? held : null; if (!asleep) held.forEach((go) => go()); return send(res, 200, {}); }
+    if (asleep && p.startsWith('/api/')) await new Promise((go) => asleep.push(go));
     if (p === '/api/ping') return send(res, 200, { app: 'MediaShelf', version: '0.0.0-mock', serverName: '[PC名]', paused: false });
     if (p === '/api/mock/place' && req.method === 'POST') { place = (await readBody(req)).place === 'away' ? 'away' : 'home'; return send(res, 200, { place }); }
     if (p === '/api/pair' && req.method === 'POST') {
@@ -308,8 +312,10 @@ createServer(async (req, res) => {
     const rel = normalize(p === '/' ? '/index.html' : p).replace(/^([/\\])+/, '');
     const file = join(webRoot, rel);
     if (!file.startsWith(webRoot)) return send(res, 403, 'forbidden', 'text/plain');
-    const body = await readFile(file);
-    return send(res, 200, body, types[extname(file)] ?? 'application/octet-stream');
+    const body = await readFile(file), mark = `W/"${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`;
+    const keep = { ETag: mark, 'Cache-Control': 'no-cache' };
+    if (req.headers['if-none-match'] === mark) { res.writeHead(304, keep); return res.end(); }
+    return send(res, 200, body, types[extname(file)] ?? 'application/octet-stream', keep);
   } catch (e) {
     if (e.code === 'ENOENT') return send(res, 404, 'not found', 'text/plain');
     console.error(e);

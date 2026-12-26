@@ -1,7 +1,7 @@
 // MediaShelf Go：画面の切り替えと、ギャラリー（メディア別のいちばん上と漫画の棚）・シリーズ・作品・送る・設定・ペアリングの画面。
 // 下のメニューは「ギャラリー／保存済み／最後に見たメディア（真ん中・大きく）／集める／作る」、ギャラリーの上は「メディア別／作者別／コミケモード」、
 // 残り（公開フォルダー・新着の整理・送る・設定など）はサイドバー（drawer.js）。2026-12-17 ユーザー決定（ADR 0020）。
-import { api, coverUrl, isOff, marks, net, progress, reconnect, settings, store } from './api.js';
+import { after, api, coverUrl, isOff, marks, net, progress, reconnect, settings, store } from './api.js';
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
@@ -56,18 +56,59 @@ function watchUpdate() {
 }
 
 // ---------- 起動 ----------
+// PC の返事がこれより早ければ、待ってから画面を出す（すぐ切り替わって、ちらつかないように）。遅ければ先に画面を出し、保存したものから使えるようにする
+// （2026-12-26 ユーザー指摘「立ち上がりが遅いことがある。オフラインコンテンツの表示にも時間がかかる」：PC が眠っていると 1 分近く「読み込んでいます…」のままだった）
+const GRACE = 300;
 async function boot() {
   if (offlineSupported) {
     navigator.serviceWorker.register('sw.js').catch(() => { /* 保存が使えないだけ */ });
     watchUpdate();
   }
+  net.asking = true;
+  const asked = reconnect().finally(() => { net.asking = false; });
+  let met;   // true：つながった・false：つながらない・null：まだ分からない
   try {
-    if (!(await reconnect())) net.online = false;
+    met = store.get('off', null) ? await Promise.race([asked, after(GRACE, null)]) : await asked;   // 一度もつないでいない端末は、ペアリングが要るかを確かめてから
   } catch { showPair(); return; }
+  if (!met) net.online = false;
   // 会場では、ほかのアプリと行き来するうちに iOS がこの画面を閉じることがある。開催日に少し前までコミケモードを見ていたら、そこから始める
   if (!location.hash && comikeToday() && Date.now() - store.get('comike.seen', 0) < 6 * 36e5) history.replaceState(null, '', '#/comike');
-  else if (!location.hash && !net.canReadPc) history.replaceState(null, '', '#/saved');   // 外出先・PC が閉じているときは、読めるものから
+  else if (!location.hash && !net.canReadPc && met !== null) history.replaceState(null, '', '#/saved');   // 外出先・PC が閉じているときは、読めるものから
+  const chosen = !!location.hash;
   start();
+  if (met !== null) { begin(); return; }
+  const first = location.hash;
+  asked.then(() => settle(!chosen && location.hash === first), () => { /* ペアリングの画面に移る */ });
+}
+/** つながるかが決まってから始めること：保存の続き・できたものの受け取り・PC との突き合わせ */
+function begin() {
+  if (net.place === 'home' && net.online) resumeWifi(); else run();
+  startDelivery();
+  dropLocked().catch(() => { /* つながったときに、また確かめる */ });
+  sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
+}
+/** 先に画面を出したあと、PC の返事が届いた（か、あきらめた）。untouched：起動したときの画面のまま、何も選んでいない */
+function settle(untouched) {
+  if (!screen) return;   // ペアリングの画面に移った
+  begin();
+  refreshRecent();
+  if (untouched && !net.canReadPc) { swapTo('#/saved'); return; }
+  const r = currentRoute();
+  if (r === 'read' || r === 'resume') return;   // 読んでいる本はそのまま
+  if (r === 'saved') { lateBanner(); return; }
+  const blocked = !!screen.querySelector('.empty, .banner') || r === 'transfer' || r === 'settings';
+  if (!blocked && (!net.online || screen.contains(document.activeElement) && document.activeElement.matches('input, textarea'))) return;
+  scrollMemo.set(lastHash, screen.scrollTop);
+  route();
+}
+/** 保存済みの一覧に、つながらない・外出先の知らせを後から足す。見ている途中の並びは動かさず、押そうとした指が別の作品に当たらないようにする */
+function lateBanner() {
+  const banner = awayBanner(), top = screen.querySelector('.top');
+  if (!banner || !top || top.querySelector('.back') || screen.querySelector('.banner') || screen.scrollTop > 0) return;
+  top.after(h(banner));
+  bindBanner(screen);
+  screen.style.pointerEvents = 'none';
+  setTimeout(() => { if (screen) screen.style.pointerEvents = ''; }, 350);
 }
 
 function start() {
@@ -98,16 +139,12 @@ function start() {
     if (net.online && net.place === 'home') resumeWifi();
     else if (net.online && !net.canReadPc) pauseAll();   // 家で頼んだ保存を、モバイル通信で続けない（家に戻ると続ける）
     const r = currentRoute();
-    if (screen.querySelector('.banner, [data-act="go"], [data-act="connect"]') || (!net.canReadPc && ['gallery', 'authors', 'collections', 'files', 'desk'].includes(r))) route();
+    if (r !== 'read' && r !== 'resume' && screen.querySelector('.banner, [data-act="go"], [data-act="connect"]') || (!net.canReadPc && ['gallery', 'authors', 'collections', 'files', 'desk'].includes(r))) route();
     refreshRecent();
     startDelivery();
   });
-  if (net.place === 'home' && net.online) resumeWifi(); else run();
   route();
   refreshRecent();
-  startDelivery();
-  dropLocked().catch(() => { /* つながったときに、また確かめる */ });
-  sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
 }
 
 window.addEventListener('msgo:unauthorized', () => { if (paired) showPair('もう一度ペアリングしてください（PC で解除されたか、期限が切れました）'); });
@@ -263,7 +300,10 @@ export function setScreen(html, keepScroll = false) {
   return screen.firstElementChild;
 }
 
+/** PC の一覧を読めないときの見出し */
+export const whyClosed = () => (net.online ? '外出先です' : net.asking ? 'PC につないでいます…' : 'PC につながっていません');
 export function awayBanner() {
+  if (net.asking) return '';   // まだ分からない
   if (!net.online) return `<div class="banner">${icon.cloudOff(20)}<div class="grow">PC につながっていません（PC の MediaShelf が閉じているか、PC が眠っています）。保存したものだけ開けます。</div><button class="act" data-act="connect">つなぐ</button></div>`;
   if (net.place === 'home') return '';
   if (net.canReadPc) return `<div class="banner light">${icon.wifi(20)}<div class="grow">外出先です。データを少なくするため、表紙とページを小さくして読みます。</div></div>`;
@@ -604,7 +644,7 @@ async function showMedia(params) {
   const t = newTurn(), id = params.get('m');
   const top = `<div class="top"><h1>ギャラリー</h1>${net.canUseDesk && store.get('desk', false) ? `<a class="icon-btn" href="#/gallery?q=" aria-label="全部のメディアから探す">${icon.search()}</a>` : ''}</div>${placeTabs('media')}`;
   if (!net.canReadPc && !net.deskHere) {
-    const root = setScreen(`${top}${awayBanner()}<div class="empty">${icon.gallery(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2><p>PC の作品の一覧は、${net.online ? '読むのにデータを使います。' : 'つながると出ます。'}保存したものは、いつでも開けます。</p>
+    const root = setScreen(`${top}${awayBanner()}<div class="empty">${icon.gallery(40)}<h2>${whyClosed()}</h2><p>PC の作品の一覧は、${net.online ? '読むのにデータを使います。' : 'つながると出ます。'}保存したものは、いつでも開けます。</p>
       <p style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn primary" href="#/saved">保存済みを見る</a>${net.online ? '<button class="btn" data-act="go">モバイル通信で開く</button>' : ''}</p></div>`);
     bindBanner(root);
     root.querySelector('[data-act="go"]')?.addEventListener('click', () => { net.deskHere = net.filesHere = true; showMedia(params); });

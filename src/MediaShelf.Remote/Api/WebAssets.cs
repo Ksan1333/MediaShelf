@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Reflection;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 
 namespace MediaShelf.Remote.Api;
@@ -25,6 +27,8 @@ internal static class WebAssets
     });
 
     public static bool Has(string path) => Names.Value.ContainsKey(path);
+
+    private static readonly ConcurrentDictionary<string, string> Marks = new(StringComparer.Ordinal);
 
     private static string MimeOf(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
@@ -55,8 +59,17 @@ internal static class WebAssets
             }
         }
         await using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res)!;
-        ctx.Response.ContentType = MimeOf(path);
+        // 端末は開くたびに全部のファイルを確かめるので、変わっていなければ中身（約 600 KB）を送らない（2026-12-26）
+        var etag = Marks.GetOrAdd(res, _ => $"W/\"{Convert.ToHexStringLower(SHA256.HashData(s))[..24]}\"");
+        s.Position = 0;
+        ctx.Response.Headers.ETag = etag;
         ctx.Response.Headers.CacheControl = "no-cache";
+        if (TransferApi.EtagMatches(ctx, etag))
+        {
+            ctx.Response.StatusCode = 304;
+            return;
+        }
+        ctx.Response.ContentType = MimeOf(path);
         if (path.EndsWith(".html", StringComparison.Ordinal)) ctx.Response.Headers.ContentSecurityPolicy = Csp;
         if (path == "sw.js") ctx.Response.Headers["Service-Worker-Allowed"] = "/";
         ctx.Response.ContentLength = s.Length;

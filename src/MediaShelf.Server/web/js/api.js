@@ -2,6 +2,8 @@
 // API は設計書の 4 章（/api/shelf/...）。ログインは MediaRelay と同じ Cookie（ペアリングは別の画面）。
 
 const store = {
+  /** 覚えた文字のまま（変わったかを見るため） */
+  text(key) { try { return localStorage.getItem(`msgo.${key}`); } catch { return null; } },
   get(key, def) {
     try { const v = localStorage.getItem(`msgo.${key}`); return v == null ? def : JSON.parse(v); } catch { return def; }
   },
@@ -40,6 +42,7 @@ export const net = {
   deskHere: false,       // 外出先で、確かめてから整理・集めるを PC から読んだ（この起動の間だけ）
   comikeHere: false,     // 外出先で、確かめてからコミケモードを PC から読んだ（この起動の間だけ）
   online: navigator.onLine,
+  asking: false,         // 起動して、PC の返事を待っている（その間は online も false）
   /** PC の棚を読んでよいか */
   get canReadPc() {
     if (!this.online) return false;
@@ -66,6 +69,9 @@ function pcDown() {
   window.dispatchEvent(new CustomEvent('msgo:pcdown'));
 }
 const downStatus = (s) => s === 502 || s === 503 || s === 504;
+
+/** 待つ間に先へ進むための時計。ms たったら value を返す */
+export const after = (ms, value) => new Promise((r) => { setTimeout(r, ms, value); });
 
 /** PC のフォルダーから直接開いた本（棚にない書庫・PDF）。続きからはこの端末だけが覚える */
 export const isFileBook = (id) => String(id ?? '').startsWith('file.');
@@ -103,9 +109,11 @@ async function fromSaved(id, kind) {
   if (net.canReadPc) return null;
   return readSaved(id, kind);
 }
-/** PC に聞いてだめなら（PC が閉じている・つながらない）、保存したものを返す。保存していなければ PC のエラーのまま */
+const SOON = 800;   // 保存してある作品は、PC の返事をこれより長く待たない
+/** PC に聞いてだめなら（PC が閉じている・つながらない）か、返事が遅ければ、保存したものを返す。保存していなければ PC の返事を待ち、エラーもそのまま */
 async function orSaved(id, kind, ask) {
-  try { return await ask(); } catch (e) {
+  const asked = ask();
+  try { return (await Promise.race([asked, after(SOON, null)])) ?? (await readSaved(id, kind)) ?? await asked; } catch (e) {
     const hit = e.status && !downStatus(e.status) ? null : await readSaved(id, kind);
     if (hit) return hit;
     throw e;
@@ -143,10 +151,28 @@ export const api = {
   book: async (root, path) => (await call('GET', `book?${new URLSearchParams({ root, path })}`)).id,
 };
 
-/** PC にもう一度聞き、つながれば今いる場所（家・外出先）とコミケモードの有無も新しくする。だめなら false（ペアリングが切れていたら投げる） */
+const PATIENCE = 6000;   // これだけ待って返事がなければ、つながらないとみる（PC が眠っていると、fetch は 1 分ほど返らない）
+let asks = 0, heard = 0;
+/**
+ * PC にもう一度聞き、つながれば今いる場所（家・外出先）とコミケモードの有無も新しくする。だめなら false（ペアリングが切れていたら投げる）。
+ * 返事があきらめた後に届いたら、そこでつながったことにして、msgo:net で画面に知らせる
+ */
 export async function reconnect() {
-  let me;
-  try { me = await api.me(); } catch (e) { if (e.status === 401) throw e; return false; }
+  const n = ++asks;
+  let late = false;
+  const asked = api.me().then((me) => {
+    if (n < heard) return true;   // 後から聞いた返事が、もう届いている
+    heard = n;
+    const before = `${net.online} ${net.place}`;
+    welcome(me);
+    if (late && before !== `${net.online} ${net.place}`) window.dispatchEvent(new Event('msgo:net'));
+    return true;
+  }).catch((e) => { if (e.status === 401 && !late) throw e; return false; });
+  const met = await Promise.race([asked, after(PATIENCE, null)]);
+  if (met === null) { late = true; pcDown(); }
+  return !!met;
+}
+function welcome(me) {
   net.online = true;
   net.place = me.place === 'away' ? 'away' : 'home';
   store.set('comike', !!me.comike);
@@ -155,7 +181,6 @@ export async function reconnect() {
   store.set('bookmarks', !!me.bookmarks);
   store.set('off', me.off ?? []);
   window.dispatchEvent(new Event('msgo:features'));
-  return true;
 }
 
 /** 表紙の URL（外の Wi-Fi では 240 px・品質 70） */
