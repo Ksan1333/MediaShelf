@@ -286,7 +286,8 @@ public sealed class PictureEditTests : IDisposable
         var cut = Save("途中.jpg", picture, SKEncodedImageFormat.Png, b => b[..(b.Length / 2)]);
         Assert.NotNull(PictureEditor.Load(cut).Problem);
         Assert.True(PictureEditor.Supports("架空.JPG"));
-        Assert.False(PictureEditor.Supports("架空.gif"));
+        Assert.True(PictureEditor.Supports("架空.gif"));
+        Assert.False(PictureEditor.Supports("架空.heic"));
         Assert.Equal(".png", PictureEditor.ExtensionFor("架空.bmp"));
     }
 

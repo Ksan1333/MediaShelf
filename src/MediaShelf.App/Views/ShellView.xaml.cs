@@ -1037,6 +1037,15 @@ public partial class ShellView : UserControl
         }
         if (pressed.Modifiers.HasFlag(ModifierKeys.Control) && pressed.Key is Key.Tab or Key.T or Key.W)
             return null;
+        if (editor.IsMotion && pressed.Modifiers == ModifierKeys.None && pressed.Key is Key.Space or Key.Left or Key.Right)
+        {
+            // Space は、押したばかりのボタンでなく再生に（ボタンは Enter で押せる）
+            if (pressed.Key != Key.Space)
+                editor.Seek(editor.At + (pressed.Key == Key.Left ? -1 : 1));
+            else if (!isRepeat)
+                editor.PlayCommand.Execute(null);
+            return true;
+        }
         // ボタンをキーで選んで押せるように。矢印は、選んでいるスライダーを動かすときだけ
         return pressed.Key is not (Key.Tab or Key.Enter or Key.Space or Key.LeftShift or Key.RightShift)
             && !(Keyboard.FocusedElement is Slider && pressed.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End);

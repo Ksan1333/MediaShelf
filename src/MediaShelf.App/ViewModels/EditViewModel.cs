@@ -29,15 +29,28 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
         (Source, FullPath, Row) = (source, path, row);
         var size = source.Bitmap.Info;
         var scale = Math.Min(1, PreviewLong / (double)Math.Max(size.Width, size.Height));
+        if (source.Motion is { } motion)
+            scale = Math.Min(scale, Math.Sqrt(MostPreviewBytes / (4d * size.Width * size.Height * motion.FrameCount)));
         using var srgb = SKColorSpace.CreateSrgb();
         _small = new SKBitmap(new SKImageInfo(Math.Max(1, (int)Math.Round(size.Width * scale)), Math.Max(1, (int)Math.Round(size.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
-        using (var canvas = new SKCanvas(_small))
-        using (var image = SKImage.FromPixels(source.Bitmap.PeekPixels()))
-        using (var paint = new SKPaint { BlendMode = SKBlendMode.Src })
-            canvas.DrawImage(image, new SKRect(0, 0, _small.Width, _small.Height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+        Shrink(source.Bitmap, _small);
+        if (source.Motion is not null)
+            ReadFrames(source.Motion);
         Picture = Draw(PictureEdit.None);
-        SaveText = $"元の画像は残し、「{System.IO.Path.GetFileName(LibraryService.EditedPath(path, PictureEditor.ExtensionFor(path)))}」を同じフォルダーに作ります";
+        IsPlaying = IsMotion;
+        SaveText = $"元の{Noun}は残し、「{System.IO.Path.GetFileName(LibraryService.EditedPath(path, source.ExtensionFor(path)))}」を同じフォルダーに作ります";
     }
+
+    private static void Shrink(SKBitmap from, SKBitmap to)
+    {
+        using var canvas = new SKCanvas(to);
+        using var image = SKImage.FromPixels(from.PeekPixels());
+        using var paint = new SKPaint { BlendMode = SKBlendMode.Src };
+        canvas.DrawImage(image, new SKRect(0, 0, to.Width, to.Height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+    }
+
+    /// <summary>編集しているものの呼び方。</summary>
+    public string Noun => IsMotion ? " GIF " : "画像";
 
     public EditSource Source { get; }
 
@@ -102,7 +115,7 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
         get
         {
             var (w, h) = Edit.Result(Size.Width, Size.Height);
-            return $"{w:N0} × {h:N0}" + (LongSide > Math.Max(w, h) ? "（小さい画像は大きくしません）" : "");
+            return $"{w:N0} × {h:N0}" + (LongSide > Math.Max(w, h) ? "（小さい画像は大きくしません）" : "") + (IsMotion ? MotionSizeText() : "");
         }
     }
 
@@ -117,7 +130,11 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     public int Warmth { get => Edit.Warmth; set => Apply(Edit with { Warmth = value }, Ratio, nameof(Warmth)); }
 
     /// <summary>1 つの操作（ドラッグ）の終わり。続けて同じ所を直しても、次は別の「1 つ戻す」になる。</summary>
-    public void EndStep() => _lastGroup = null;
+    public void EndStep()
+    {
+        _lastGroup = null;
+        Resume();
+    }
 
     [RelayCommand]
     private void SetRatio(string ratio)
@@ -173,9 +190,17 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     {
         var before = Edit;
         (Edit, Ratio, _lastGroup, Problem) = (next, ratio, null, null);
+        if (before.Motion != next.Motion)
+            Replan();
         if (before.Turns != next.Turns || before.Flip != next.Flip)
-            Picture = Draw(next); // 枠と絵の向きがずれて見えないように、その場で描く
-        else if ((before with { Crop = default, LongSide = 0 }) != (next with { Crop = default, LongSide = 0 }))
+        {
+            // 枠と絵の向きがずれて見えないように、その場で描く
+            if (IsMotion)
+                ShowFrame(At);
+            else
+                Picture = Draw(next);
+        }
+        else if (!IsMotion && (before with { Crop = default, LongSide = 0 }) != (next with { Crop = default, LongSide = 0 }))
             _ = RedrawAsync();
         Refresh();
     }
@@ -236,6 +261,7 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
                 return;
             _disposed = true;
             _small.Dispose();
+            _frames = [];
         }
         Source.Dispose();
     }

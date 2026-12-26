@@ -5,7 +5,8 @@ namespace MediaShelf.App.Services;
 /// 画面を描くたびに「今どのコマを出すべきか」を経過時間から決める（遅れたらコマを飛ばして追いつく）。
 /// 2026-10-30 ユーザー指摘: 20ms ごとの GIF が約 31ms ごとにしか進まず、遅く見えた。
 /// </summary>
-public sealed class FramePacer(IReadOnlyList<TimeSpan> delays)
+/// <param name="start">始めるコマの番号。</param>
+public sealed class FramePacer(IReadOnlyList<TimeSpan> delays, int start = 0)
 {
     /// <summary>これより遅れたら（画面から外れていた・重かった）追いつかずに今から数え直す。</summary>
     public static readonly TimeSpan MaxLag = TimeSpan.FromSeconds(1);
@@ -13,7 +14,7 @@ public sealed class FramePacer(IReadOnlyList<TimeSpan> delays)
     private TimeSpan? _due;
 
     /// <summary>出しているコマの番号。</summary>
-    public int Index { get; private set; }
+    public int Index { get; private set; } = start;
 
     /// <summary>now の時点で進めるコマの数を返す（0 ならそのまま）。最初の呼び出しで数え始める。</summary>
     public int Advance(TimeSpan now)

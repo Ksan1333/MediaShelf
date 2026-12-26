@@ -45,6 +45,8 @@ public static class SnapshotScenario
             if (options.Demo)
             {
                 var root = DemoLibrary.Create(temp);
+                if (options.Dialog is "edit-gif" or "edit-gif-changed")
+                    DemoLibrary.AddGif(root);
                 var added = library.AddRoot(root);
                 if (added.Error is not null)
                     throw new InvalidOperationException(added.Error);
@@ -865,6 +867,20 @@ public static class SnapshotScenario
                 else if (shell.Viewer is { } looseViewer)
                     Wait(looseViewer.LoadTask);
                 WaitUntil(() => shell.ViewerItems.All(r => r.Thumbnail is not null)); // 左の一覧のサムネイル
+            }
+            if (options.Dialog is "edit-gif" or "edit-gif-changed")
+            {
+                library.EditFfmpeg = () => "ffmpeg.exe"; // 書き出さないので、なくてもよい
+                Wait(shell.EditContentCommand.ExecuteAsync(shell.Works.First(w => w.CanEditContent && w.Title == "架空の夕日")));
+                if (options.Dialog == "edit-gif-changed" && shell.Editor is { } motion)
+                {
+                    motion.SetRatioCommand.Execute("4:3");
+                    motion.Crop = MediaShelf.App.Views.CropFrame.Drag(motion.Crop, MediaShelf.App.Views.CropGrip.Right | MediaShelf.App.Views.CropGrip.Bottom, -0.15, -0.15,
+                        motion.Aspect * motion.Source.Bitmap.Height / motion.Source.Bitmap.Width);
+                    (motion.First, motion.Last) = (5, 58);
+                    motion.SetOrderCommand.Execute("Bounce");
+                    motion.Seek(36);
+                }
             }
             if (options.Dialog is "edit-image" or "edit-image-changed")
             {

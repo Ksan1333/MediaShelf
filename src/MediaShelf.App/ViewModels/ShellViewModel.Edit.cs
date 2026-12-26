@@ -2,7 +2,10 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
+using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -28,7 +31,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>「編集…」の説明（できないときは理由）。</summary>
     public string EditToolTip => CanEditViewed ? "切り抜き・向き・明るさ・大きさを直して、新しいファイルとして保存する"
-        : "編集できるのは、1 つのファイルの画像（JPEG・PNG・WebP・BMP）だけです";
+        : "編集できるのは、1 つのファイルの画像（JPEG・PNG・WebP・BMP・GIF）だけです";
 
     [RelayCommand]
     private async Task EditContentAsync(WorkRow? row)
@@ -50,6 +53,12 @@ public sealed partial class ShellViewModel
         if (picture is null)
         {
             StatusText = $"「{Path.GetFileName(path)}」を編集できません: {problem}";
+            return;
+        }
+        if (picture.Motion is not null && _library.EditFfmpeg() is null)
+        {
+            picture.Dispose();
+            StatusText = "GIF の編集には ffmpeg が必要です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください";
             return;
         }
         var editor = await Task.Run(() => new EditViewModel(picture, path, row));
@@ -94,13 +103,60 @@ public sealed partial class ShellViewModel
             editor.Dispose();
     }
 
-    [RelayCommand]
+    /// <summary>編集した GIF を動画（MP4）にする。編集の画面は開いたまま。</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task MakeEditorVideoAsync()
+    {
+        if (Editor is not { CanMakeVideo: true } editor)
+            return;
+        editor.StartedVideo();
+        await MakeMotionAsync(editor, video: true);
+    }
+
+    /// <summary>GIF・動画の書き出しは長くかかるので、裏の作業の列に入れる。待つ間に編集の画面を閉じてもよい。</summary>
+    private async Task MakeMotionAsync(EditViewModel editor, bool video)
+    {
+        var (path, gif, edit) = (editor.FullPath, editor.Source.Bytes, editor.Edit);
+        var work = LibraryWorkOf(editor);
+        var name = Path.GetFileName(path);
+        EditSaved? saved = null;
+        var job = Jobs.Queue.AddOnce($"「{name}」を編集した{(video ? "動画" : " GIF ")}を作る", JobPriority.Started, turns =>
+        {
+            try
+            {
+                turns.Run([JobResource.HeavyCpu], () => saved = _library.SaveMotionEdit(path, gif, edit, video, work, p => turns.Report(p * 100, ""), turns.Cancel));
+            }
+            catch (System.Data.Common.DbException ex)
+            {
+                saved = new(null, null, "ライブラリに入れられませんでした: " + ex.Message);
+            }
+            return saved?.Problem is { } problem ? throw new JobFailedException(problem) : Task.CompletedTask;
+        });
+        if (!video)
+            StatusText = $"「{name}」を編集した GIF を裏で作っています";
+        await job.Completion;
+        if (saved is { Path: not null })
+            await AfterEditSavedAsync(saved, " GIF ", $"（{MoveExecutor.FormatBytes(gif.Length)} → {MoveExecutor.FormatBytes(saved.Size)}）");
+        else
+            StatusText = saved?.Problem is { } why ? $"「{name}」を編集したものを作れませんでした: {why}" : $"「{name}」を編集したものを作るのを止めました";
+    }
+
+    private WorkSummary? LibraryWorkOf(EditViewModel editor) => editor.Row is { } row && !IsLoose(row.Work) ? row.Work : null;
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SaveEditorAsync()
     {
         if (Editor is not { CanSave: true } editor)
             return;
+        if (editor.IsMotion)
+        {
+            var made = MakeMotionAsync(editor, video: false);
+            DropEditor();
+            await made;
+            return;
+        }
         editor.IsSaving = true;
-        var work = editor.Row is { } row && !IsLoose(row.Work) ? row.Work : null;
+        var work = LibraryWorkOf(editor);
         EditSaved saved;
         try
         {
@@ -111,12 +167,19 @@ public sealed partial class ShellViewModel
             saved = new(null, null, "ライブラリに入れられませんでした: " + ex.Message);
         }
         editor.IsSaving = false;
-        if (saved.Path is not { } path)
+        if (saved.Path is null)
         {
             editor.Problem = "保存できませんでした: " + saved.Problem;
             return;
         }
         DropEditor();
+        await AfterEditSavedAsync(saved, "画像");
+    }
+
+    /// <summary>できたものを一覧に出し、「元に戻す」（ごみ箱へ移す）を積む。</summary>
+    private async Task AfterEditSavedAsync(EditSaved saved, string noun, string size = "")
+    {
+        var path = saved.Path!;
         var name = Path.GetFileName(path);
         if (saved.Work is { } made)
             await MergeWorksAsync([made.Id]);
@@ -135,7 +198,7 @@ public sealed partial class ShellViewModel
             await AfterEditedFileAsync();
             return error;
         }));
-        StatusText = $"「{name}」を保存しました（元の画像はそのままです）" + (saved.Note is { } note ? "。" + note : "");
+        StatusText = $"「{name}」を保存しました{size}。元の{noun}はそのままです" + (saved.Note is { } note ? "。" + note : "");
     }
 
     /// <summary>フォルダー画面なら、作った・消したファイルを一覧に反映する。</summary>

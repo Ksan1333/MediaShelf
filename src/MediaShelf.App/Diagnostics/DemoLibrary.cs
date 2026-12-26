@@ -370,6 +370,29 @@ public static class DemoLibrary
         return new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     }
 
+    /// <summary>編集の見本の GIF（夕日が左から右へ動く 65 コマ）。</summary>
+    public static void AddGif(string root)
+    {
+        const int Width = 480, Height = 270, Frames = 65;
+        var encoder = new GifBitmapEncoder();
+        for (var i = 0; i < Frames; i++)
+        {
+            var scene = new DrawingVisual();
+            using (var dc = scene.RenderOpen())
+            {
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x2B, 0x2F, 0x55), Color.FromRgb(0xF0, 0x8A, 0x5D), 90), null, new(0, 0, Width, Height));
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xFF, 0xE3, 0xA8)), null, new(60 + (i * 5.5), 160 - (Math.Sin(i * Math.PI / Frames) * 100)), 26, 26);
+                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x46, 0x46, 0x74)), null, Geometry.Parse("M 0,270 L 0,210 L 100,130 L 190,215 L 290,110 L 400,215 L 480,160 L 480,270 Z"));
+                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0x1E, 0x22, 0x40)), null, Geometry.Parse("M 0,270 L 0,235 L 130,195 L 260,240 L 370,190 L 480,240 L 480,270 Z"));
+            }
+            var picture = new RenderTargetBitmap(Width, Height, 96, 96, PixelFormats.Pbgra32);
+            picture.Render(scene);
+            encoder.Frames.Add(BitmapFrame.Create(picture));
+        }
+        using var stream = Create(root, @"60_picture\架空の夕日.gif");
+        encoder.Save(stream);
+    }
+
     private static void Encode(Stream stream, string name, int width, int height, int seed)
     {
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, Art(width, height, seed), width * 4);

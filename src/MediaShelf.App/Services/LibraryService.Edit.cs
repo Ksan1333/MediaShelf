@@ -10,7 +10,8 @@ namespace MediaShelf.App.Services;
 
 /// <summary>編集したものを保存した結果。できなければ Problem。Note は、できたが知らせておくこと。</summary>
 /// <param name="Work">ライブラリに入ったときの作品。</param>
-public sealed record EditSaved(string? Path, WorkSummary? Work, string? Problem, string? Note = null);
+/// <param name="Size">できたファイルの大きさ（GIF・動画だけ）。</param>
+public sealed record EditSaved(string? Path, WorkSummary? Work, string? Problem, string? Note = null, long Size = 0);
 
 // 編集（docs/design/features/edit.md）。元のファイルは変えず、同じフォルダーに「名前_編集」で新しく作る。
 public sealed partial class LibraryService
@@ -49,6 +50,51 @@ public sealed partial class LibraryService
             if (made is null || (made.Width, made.Height) != edit.Result(picture.Bitmap.Width, picture.Bitmap.Height))
                 return new(null, null, "できた画像を読み直せませんでした");
         return KeepEdited(source, PictureEditor.ExtensionFor(source), partial => File.WriteAllBytes(partial, bytes), work);
+    }
+
+    /// <summary>GIF の編集に使う ffmpeg（なければ null）。</summary>
+    public Func<string?> EditFfmpeg { get; set; } = () => FfmpegOf(store.DataDirectory);
+
+    /// <summary>編集した GIF を、元の隣に GIF か動画（MP4）として保存する。長くかかるので、裏の作業の列から呼ぶ。</summary>
+    /// <param name="gif">元の GIF の中身（編集を始めたときに読んだもの）。</param>
+    public EditSaved SaveMotionEdit(string source, byte[] gif, PictureEdit edit, bool video, WorkSummary? work, Action<double>? progress = null, CancellationToken cancel = default)
+    {
+        if (EditProblem(source) is { } refused)
+            return new(null, null, refused);
+        if (EditFfmpeg() is not { } ffmpeg)
+            return new(null, null, "ffmpeg が見つかりません");
+        string? folder = null;
+        try
+        {
+            folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "MediaShelf", "edit", Guid.NewGuid().ToString("N"))).FullName;
+            var (made, problem) = MotionEditor.Make(ffmpeg, gif, edit, video, folder, progress, cancel);
+            if (made is null)
+                return new(null, null, problem);
+            if (work is not null)
+                work = ListWorks([work.Id]).FirstOrDefault() ?? work; // 待っている間に、タグが変わっていることがある
+            return KeepEdited(source, Path.GetExtension(made), partial => File.Copy(made, partial), work) with { Size = new FileInfo(made).Length };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or System.ComponentModel.Win32Exception)
+        {
+            return new(null, null, ex is OutOfMemoryException ? "メモリが足りませんでした" : ex.Message);
+        }
+        finally
+        {
+            if (folder is not null)
+                DeleteWorking(folder);
+        }
+    }
+
+    private static void DeleteWorking(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 一時フォルダーなので、残っても Windows が片付ける
+        }
     }
 
     /// <summary>できたものを、一時の名前で書いてから「名前_編集」にする。途中で失敗したら何も残さない。</summary>

@@ -36,6 +36,9 @@ public sealed record PictureEdit
     /// <summary>長い辺をこの大きさまで縮める（0 はそのまま。小さい絵は広げない）。</summary>
     public int LongSide { get; init; }
 
+    /// <summary>コマの出し方（動く GIF だけ）。</summary>
+    public MotionEdit Motion { get; init; } = MotionEdit.None;
+
     public bool HasColor => (Brightness, Contrast, Saturation, Warmth) != (0, 0, 0, 0);
 
     /// <summary>見えている絵を回す（1 で右、−1 で左）。枠も一緒に回る。</summary>
@@ -74,9 +77,15 @@ public sealed record PictureEdit
 }
 
 /// <summary>編集のために読んだ画像（向きの情報は、もう絵に反映してある）。</summary>
-public sealed class EditSource(SKBitmap bitmap, byte[] bytes, SKEncodedImageFormat format) : IDisposable
+/// <param name="motion">動く GIF のコマ（止まった絵なら null。Bitmap は最初のコマ）。</param>
+public sealed class EditSource(SKBitmap bitmap, byte[] bytes, SKEncodedImageFormat format, GifAnimation? motion = null) : IDisposable
 {
     public SKBitmap Bitmap { get; } = bitmap;
+
+    public GifAnimation? Motion { get; } = motion;
+
+    /// <summary>編集したものの拡張子。</summary>
+    public string ExtensionFor(string path) => Motion is null ? PictureEditor.ExtensionFor(path) : ".gif";
 
     internal byte[] Bytes { get; } = bytes;
 
@@ -93,13 +102,13 @@ public static class PictureEditor
     /// <summary>これより多い点の画像は、メモリが足りなくなるので編集しない。</summary>
     private const long MostPixels = 200_000_000;
 
-    private static readonly string[] Extensions = [".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp"];
+    private static readonly string[] Extensions = [".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp", ".gif"];
 
     /// <summary>編集できる形式か（名前だけで見る。動く画像かどうかは開いたときに分かる）。</summary>
     public static bool Supports(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
-    /// <summary>新しいファイルの拡張子（BMP は、書き出せる PNG にする）。</summary>
-    public static string ExtensionFor(string path) => Path.GetExtension(path).Equals(".bmp", StringComparison.OrdinalIgnoreCase) ? ".png" : Path.GetExtension(path);
+    /// <summary>止まった絵を編集したファイルの拡張子（BMP と 1 コマの GIF は、書き出せる PNG にする）。</summary>
+    public static string ExtensionFor(string path) => Path.GetExtension(path).ToLowerInvariant() is ".bmp" or ".gif" ? ".png" : Path.GetExtension(path);
 
     /// <summary>編集のために読む。できなければ理由。</summary>
     public static (EditSource? Source, string? Problem) Load(string path)
@@ -113,12 +122,19 @@ public static class PictureEditor
         {
             return (null, ex is FileNotFoundException or DirectoryNotFoundException ? "ファイルが見つかりません" : ex.Message);
         }
+        if (GifAnimation.Decode(bytes, int.MaxValue) is { } motion)
+        {
+            var first = MotionEditor.CanvasFor(motion);
+            using var cursor = motion.CreateCursor();
+            MotionEditor.Fill(first, cursor.Canvas);
+            return (new(first, bytes, SKEncodedImageFormat.Gif, motion), null);
+        }
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
         if (codec is null)
             return (null, "画像として読めません");
         if (codec.FrameCount > 1 || PngChunks(bytes).Any(c => c.Type == "acTL"))
-            return (null, "動く画像は、まだ編集できません");
+            return (null, codec.EncodedFormat == SKEncodedImageFormat.Gif ? "GIF が大きすぎるか、途中で壊れています" : "動く WebP・PNG は編集できません");
         if ((long)codec.Info.Width * codec.Info.Height > MostPixels)
             return (null, "画像が大きすぎて編集できません");
         var opaque = codec.Info.AlphaType == SKAlphaType.Opaque;
@@ -187,9 +203,17 @@ public static class PictureEditor
     /// <summary>編集したあとの絵。</summary>
     public static SKBitmap Render(SKBitmap picture, PictureEdit edit)
     {
-        var crop = edit.CropPixels(picture.Width, picture.Height);
         var (width, height) = edit.Result(picture.Width, picture.Height);
         var to = Allocate(picture.Info.WithSize(width, height));
+        Render(picture, edit, to);
+        return to;
+    }
+
+    /// <summary>編集したあとの絵を、できあがりの大きさの to に描く。</summary>
+    internal static void Render(SKBitmap picture, PictureEdit edit, SKBitmap to)
+    {
+        var crop = edit.CropPixels(picture.Width, picture.Height);
+        var (width, height) = (to.Width, to.Height);
         using var canvas = new SKCanvas(to);
         canvas.Clear(SKColors.Transparent);
         canvas.Scale(width / (float)crop.Width, height / (float)crop.Height);
@@ -215,7 +239,6 @@ public static class PictureEditor
         using var color = edit.HasColor ? SKColorFilter.CreateColorMatrix(ColorMatrix(edit)) : null;
         // 大きさを変えないときは、点をそのまま写す（ぼけない）
         Draw(canvas, picture, crop.Width == width && crop.Height == height ? new(SKFilterMode.Nearest) : new(SKFilterMode.Linear, SKMipmapMode.Linear), color);
-        return to;
     }
 
     /// <summary>色の直し（あざやかさ → コントラスト → 明るさ・暖かさ）。4 列 × 4 行と、足す分。</summary>

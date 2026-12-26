@@ -10,12 +10,29 @@
             <ResourceDictionary.MergedDictionaries>
                 <themes:DarkTheme />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <views:SameTextConverter x:Key="Same" />
             <views:HasTextConverter x:Key="HasText" />
+            <views:UnlessConverter x:Key="Unless" />
             <Style x:Key="Part" TargetType="Border">
                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
                 <Setter Property="Padding" Value="18,14,12,10" />
+            </Style>
+            <!-- 止まった絵だけ・動く GIF だけに出す節 -->
+            <Style x:Key="StillPart" TargetType="Border" BasedOn="{StaticResource Part}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMotion}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="MotionPart" TargetType="Border" BasedOn="{StaticResource Part}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMotion}" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
             </Style>
             <Style x:Key="PartHead" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="14" />
@@ -68,9 +85,47 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="316" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <views:CropFrame x:Name="Frame" Picture="{Binding Picture}" Crop="{Binding Crop, Mode=TwoWay}" Aspect="{Binding Aspect, Mode=OneWay}" />
             <views:LoadingIndicator Diameter="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsPill="True" Text="保存しています…" IsActive="{Binding IsSaving, Mode=OneWay}" />
-            <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
+            <!-- 前後を切る帯（動く GIF だけ） -->
+            <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,12,14,10"
+                    Visibility="{Binding IsMotion, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" Command="{Binding PlayCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource BarPlayButton}">
+                                <Setter Property="Content" Value="&#xE768;" />
+                                <Setter Property="ToolTip" Value="再生（Space）" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                        <Setter Property="Content" Value="&#xE769;" />
+                                        <Setter Property="ToolTip" Value="一時停止（Space）" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <StackPanel>
+                        <views:FrameStrip x:Name="Strip" Height="62" Tiles="{Binding Tiles, Mode=OneWay}" Count="{Binding FrameCount, Mode=OneWay}" First="{Binding First, Mode=TwoWay}" Last="{Binding Last, Mode=TwoWay}"
+                                          At="{Binding At, Mode=OneWay}" AutomationProperties.Name="前後を切る帯" ToolTip="両はしのつまみで前後を切ります。中を押すと、そのコマを出します（← → で 1 コマずつ）" />
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="13" Text="{Binding FirstText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" FontSize="13" FontWeight="SemiBold" Margin="8,0" Text="{Binding LengthText, Mode=OneWay}" />
+                            <TextBlock Grid.Column="2" FontSize="13" HorizontalAlignment="Right" Text="{Binding LastText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="1" Grid.RowSpan="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                 <StackPanel>
                 <Border Style="{StaticResource Part}">
@@ -113,7 +168,28 @@
                     </WrapPanel>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Part}">
+                <Border Style="{StaticResource MotionPart}">
+                    <StackPanel>
+                    <TextBlock Style="{StaticResource PartHead}" Text="速さ" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Speed, Converter={StaticResource Same}, ConverterParameter=0.5}" Command="{Binding SetSpeedCommand}" CommandParameter="0.5" Content="0.5×" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Speed, Converter={StaticResource Same}, ConverterParameter=1}" Command="{Binding SetSpeedCommand}" CommandParameter="1" Content="1×" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Speed, Converter={StaticResource Same}, ConverterParameter=1.5}" Command="{Binding SetSpeedCommand}" CommandParameter="1.5" Content="1.5×" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Speed, Converter={StaticResource Same}, ConverterParameter=2}" Command="{Binding SetSpeedCommand}" CommandParameter="2" Content="2×" />
+                    </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource MotionPart}">
+                    <StackPanel>
+                    <TextBlock Style="{StaticResource PartHead}" Text="再生" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Order, Converter={StaticResource Same}, ConverterParameter=Forward}" Command="{Binding SetOrderCommand}" CommandParameter="Forward" Content="ふつう" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Order, Converter={StaticResource Same}, ConverterParameter=Backward}" Command="{Binding SetOrderCommand}" CommandParameter="Backward" Content="逆再生" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding Order, Converter={StaticResource Same}, ConverterParameter=Bounce}" Command="{Binding SetOrderCommand}" CommandParameter="Bounce" Content="行って戻る" />
+                    </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StillPart}">
                     <StackPanel>
                     <TextBlock Style="{StaticResource PartHead}" Text="明るさと色" />
                     <Grid Margin="0,0,0,2">
@@ -171,11 +247,29 @@
                     <TextBlock Style="{StaticResource PartHead}" Text="大きさ" />
                     <WrapPanel>
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=0}" Command="{Binding SetLongSideCommand}" CommandParameter="0" ToolTip="元の大きさのまま" Content="そのまま" />
-                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=1920}" Command="{Binding SetLongSideCommand}" CommandParameter="1920" ToolTip="長い辺を 1920 まで縮める" Content="1920" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=1920}" Command="{Binding SetLongSideCommand}" CommandParameter="1920" ToolTip="長い辺を 1920 まで縮める" Content="1920"
+                                Visibility="{Binding IsMotion, Converter={StaticResource Unless}}" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=1080}" Command="{Binding SetLongSideCommand}" CommandParameter="1080" ToolTip="長い辺を 1080 まで縮める" Content="1080" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=720}" Command="{Binding SetLongSideCommand}" CommandParameter="720" ToolTip="長い辺を 720 まで縮める" Content="720" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=480}" Command="{Binding SetLongSideCommand}" CommandParameter="480" ToolTip="長い辺を 480 まで縮める" Content="480"
+                                Visibility="{Binding IsMotion, Converter={StaticResource BoolToVisibility}}" />
                     </WrapPanel>
                     <TextBlock Style="{StaticResource PartNote}" Text="{Binding ResultText}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource MotionPart}">
+                    <StackPanel>
+                    <TextBlock Style="{StaticResource PartHead}" Text="この GIF から作る" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource GhostButton}" Margin="0,0,6,6" IsEnabled="{Binding CanMakeVideo}" ToolTip="今の編集のまま、同じフォルダーに動画（MP4）を作る" AutomationProperties.Name="動画（MP4）にする"
+                                Command="{Binding DataContext.MakeEditorVideoCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE714;" VerticalAlignment="Center" />
+                                <TextBlock Margin="7,0,0,0" Text="動画（MP4）にする" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource PartNote}" Text="{Binding VideoNote}" Visibility="{Binding VideoNote, Converter={StaticResource HasText}}" />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Part}">
