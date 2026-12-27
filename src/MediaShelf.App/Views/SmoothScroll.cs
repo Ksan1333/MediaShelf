@@ -21,8 +21,12 @@ public static class SmoothScroll
 
     public static void SetIsOn(DependencyObject element, bool value) => element.SetValue(IsOnProperty, value);
 
-    /// <summary>1 目盛り（120）で進む長さ。</summary>
-    private const double PerNotch = 120;
+    /// <summary>1 目盛り（120）で進む長さ。背の高い行の一覧では、およそ 1 行分にする。</summary>
+    public static readonly DependencyProperty StepProperty = DependencyProperty.RegisterAttached("Step", typeof(double), typeof(SmoothScroll), new PropertyMetadata(120d));
+
+    public static double GetStep(DependencyObject element) => (double)element.GetValue(StepProperty);
+
+    public static void SetStep(DependencyObject element, double value) => element.SetValue(StepProperty, value);
 
     private static void OnIsOnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -38,7 +42,7 @@ public static class SmoothScroll
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || ViewerOf((DependencyObject)sender) is not { ScrollableHeight: > 0 } viewer)
             return;
         e.Handled = true;
-        By(viewer, -e.Delta / 120.0 * PerNotch);
+        By(viewer, -e.Delta / 120.0 * GetStep((DependencyObject)sender));
     }
 
     internal static ScrollViewer? ViewerOf(DependencyObject element)

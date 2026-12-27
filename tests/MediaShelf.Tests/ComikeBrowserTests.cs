@@ -156,6 +156,53 @@ public sealed class ComikeBrowserTests : IDisposable
         }
     });
 
+    /// <summary>戻るは、最後に開いたページまで。前に開いたサークルのページへは戻らず、マウスの戻るボタンなら知らせる。</summary>
+    [Fact]
+    public void Back_StopsAtThePageOpenedLast() => UiThread.Run(async () =>
+    {
+        var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
+        var browser = new ComikeBrowser(_ => { }, () => Task.FromResult<CoreWebView2Environment?>(environment));
+        var root = new Grid { Width = 900, Height = 700 };
+        root.Children.Add(browser);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 900, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
+        browser.View.CoreWebView2InitializationCompleted += (_, _) =>
+        {
+            var core = browser.View.CoreWebView2;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) => a.Response = environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes("<!doctype html><title>架空</title><body>架空のページ")), 200, "OK", "Content-Type: text/html; charset=utf-8");
+        };
+        var left = 0;
+        browser.LeavingBack += () => left++;
+        Task PressAsync() => browser.View.CoreWebView2.ExecuteScriptAsync("document.body.dispatchEvent(new MouseEvent('mousedown', { button: 3, bubbles: true }))");
+        Task AtAsync(string url) => UntilAsync(async () => browser.View.CoreWebView2?.Source == url && !browser.IsLoading && await browser.View.CoreWebView2.ExecuteScriptAsync("document.readyState") == "\"complete\"");
+        try
+        {
+            browser.Open("https://x.com/fic_first");
+            await AtAsync("https://x.com/fic_first");
+            browser.Open("https://x.com/fic_second"); // 別のサークル
+            await AtAsync("https://x.com/fic_second");
+            Assert.True(browser.CanGoBack);
+            await browser.View.CoreWebView2.ExecuteScriptAsync("history.pushState(null, '', '/fic_second/media')"); // ページの中で移った
+            await AtAsync("https://x.com/fic_second/media");
+            await PressAsync();
+            Assert.True(await browser.GoBackAsync());
+            await AtAsync("https://x.com/fic_second");
+            Assert.Equal(0, left);
+            Assert.False(await browser.GoBackAsync());
+            Assert.Equal("https://x.com/fic_second", browser.Url);
+            await PressAsync();
+            await UntilAsync(() => Task.FromResult(left == 1));
+        }
+        finally
+        {
+            var exited = new TaskCompletionSource();
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+            browser.Close();
+            window.Dispose();
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+    });
+
     /// <summary>X と同じ形の架空のページから、投稿の絵を大きいほうで受け取る（引用した投稿の絵は入れない・まだ出ていない絵は待つ）。</summary>
     [Fact]
     public void Tweet_IsReadFromThePage() => UiThread.Run(async () =>

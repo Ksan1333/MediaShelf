@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MediaShelf.App.Collect;
@@ -686,6 +687,88 @@ public sealed class ComikePageTests : IDisposable
         o.Page.TakeTweet(new(target.Circle.X, "お品書き", [Photo(1)]));
         Assert.Contains("前に入れて", o.Find<TextBlock>("TweetNote").Text);
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
+    });
+
+    /// <summary>投稿の文の値段は、選んだものだけを買うものに入れる。絵を入れなくてもよく、同じものは 2 度入れない。</summary>
+    [Fact]
+    public void PricesInTweets_GoToTheThingsToBuy_WhenChosen() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var target = o.Page.Shown.First(e => e.Circle.X is not null && string.IsNullOrWhiteSpace(e.Memo) && string.IsNullOrWhiteSpace(e.Buys));
+        o.Page.SetPriority(target, null);
+        const string text = "架空の新刊 500円\n架空のセット 1,500円";
+        async Task PasteAsync(int photos)
+        {
+            o.Page.StartTweets("https://x.com/a/status/2000000011");
+            o.Page.TakeTweet(new(target.Circle.X, text, [.. Enumerable.Range(1, photos).Select(n => new ComikeTweetPhoto(n, Picture(300, 400), false))]));
+            await Task.CompletedTask;
+        }
+
+        await PasteAsync(1);
+        Assert.Equal([("架空の新刊", "500", false), ("架空のセット", "1500", false)], o.Page.TweetPickList.Select(p => (p.Name, p.Price, p.IsChecked)));
+        Assert.Equal((Visibility.Visible, "1 枚を入れる"), (o.Find<Border>("TweetPrices").Visibility, o.Find<Button>("TweetSave").Content));
+        o.Page.TweetPickList[1].IsChecked = true;
+        o.Page.TweetPickList[1].Price = "1400"; // 入れる前に直せる
+        o.Page.TakeTweet(new(target.Circle.X, text, [])); // 読み直しても、選んだものは消えない
+        Assert.Equal("1 枚・買うもの 1 つを入れる", o.Find<Button>("TweetSave").Content);
+        await o.Page.SaveTweetAsync();
+        Assert.Equal(("架空のセット 1400", ComikePriority.Want), (target.Buys, target.Priority!.Value));
+        Assert.Contains("買うもの 1 つを入れ、○", Said(o).Status[^1]);
+
+        // 前に絵を入れた投稿でも、値段だけ足せる
+        await PasteAsync(0);
+        Assert.Equal("入れる", o.Find<Button>("TweetSave").Content);
+        (o.Page.TweetPickList[0].IsChecked, o.Page.TweetPickList[1].IsChecked, o.Page.TweetPickList[1].Price) = (true, true, "1400");
+        await o.Page.SaveTweetAsync();
+        Assert.Equal("架空のセット 1400\n架空の新刊 500", o.Store.GetComikeFavorite(o.Files.EventId, target.Circle.Id)!.Buys);
+        Assert.Empty(o.Page.TweetPickList);
+    });
+
+    /// <summary>広い窓では一覧を 2 列にし、↑ ↓ で上下の段、← → で隣へ移る。</summary>
+    [Fact]
+    public void WideWindow_ShowsTwoColumns() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var cards = o.Find<ListBox>("Cards");
+        Assert.IsType<ComikeEntry>(cards.Items[0]);
+        o.Layout(2300, 1100);
+        var rows = cards.Items.Cast<ComikeCardRow>().ToList();
+        Assert.Equal(o.Page.Shown, rows.SelectMany(r => r.Entries));
+        Assert.All(rows.SkipLast(1), r => Assert.Equal(2, r.Entries.Count));
+        void Press(Key key) => o.Page.Select(o.Page.CardBeside(key));
+        o.Page.Select(o.Page.Shown[0]);
+        Press(Key.Right);
+        Assert.Same(o.Page.Shown[1], o.Page.Selected);
+        Press(Key.Down);
+        Assert.Same(o.Page.Shown[3], o.Page.Selected);
+        Press(Key.Up);
+        Press(Key.Left);
+        Assert.Same(o.Page.Shown[0], o.Page.Selected);
+        o.Layout(1200, 800);
+        Assert.IsType<ComikeEntry>(cards.Items[0]);
+        Press(Key.Down);
+        Assert.Same(o.Page.Shown[1], o.Page.Selected);
+        Assert.Null(o.Page.CardBeside(Key.Right));
+    });
+
+    /// <summary>サイトを出しているとき、アプリの「戻る」は、まずサイトを閉じて一覧へ戻す。</summary>
+    [Fact]
+    public void AppBack_ClosesTheSiteFirst() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var closed = 0;
+        o.Shell.SetInside(this, () => { closed++; o.Shell.SetInside(this, null); });
+        Assert.True(o.Shell.CanPageBack);
+        o.Shell.SetInside(o, null); // ほかの画面が閉じても、消えない
+        o.Shell.PageBackCommand.Execute(null);
+        Assert.Equal(1, closed);
+        o.Page.ShowSample("site", null);
+        Assert.Equal(Visibility.Visible, o.Find<DockPanel>("SitePane").Visibility);
+        await o.Page.BackInSiteAsync(); // 戻るページがなければ、一覧へ
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible), (o.Find<DockPanel>("SitePane").Visibility, o.Find<ListBox>("Cards").Visibility));
+        o.Page.StartTweets("https://x.com/a/status/2000000021 https://x.com/a/status/2000000022");
+        await o.Page.BackInSiteAsync(); // 貼った投稿の途中なら、残りをなくさない
+        Assert.Equal(Visibility.Visible, o.Find<Border>("TweetPane").Visibility);
     });
 
     /// <summary>投稿から絵を入れたサークルは ○ にする。◎ は下げず、投稿でない絵では付けない。</summary>

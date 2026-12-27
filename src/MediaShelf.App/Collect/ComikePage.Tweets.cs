@@ -64,7 +64,12 @@ public partial class ComikePage
     int tweetAt, tweetLooks, tweetCalm;
     bool tweetLooking, tweetChosen, tweetSeen, tweetBrowsing, tweetFound, tweetUnreadable;
     string tweetWhy = "", tweetSaid = "";
-    string? tweetUser, tweetAwaiting, tweetLeaving;
+    string? tweetUser, tweetAwaiting, tweetLeaving, tweetText;
+
+    /// <summary>投稿の文から見つけた値段（選んだものだけを買うものに入れる）。</summary>
+    internal IReadOnlyList<ComikeMenuPick> TweetPickList { get; private set; } = [];
+
+    IReadOnlyList<string> TweetLines => [.. TweetPickList.Select(p => p.Line).OfType<string>()];
 
     /// <summary>絵を入れるサークルと、始めたときに選んでいたサークル（投稿した人から分からないときに使う）。</summary>
     ComikeEntry? tweetEntry, tweetFallback;
@@ -114,7 +119,10 @@ public partial class ComikePage
         if (found.Count > 0)
             OpenTweet(0);
         else if (page is null && Uri.TryCreate(browser.Url, UriKind.Absolute, out var now) && now.Host is ("x.com" or "twitter.com"))
+        {
+            _ = browser.MarkFirstAsync();
             FollowTweet(); // もう投稿を開いていれば、それを読む
+        }
         else
             browser.Open(page ?? (selected?.Circle.XUrl is { Length: > 0 } x ? x : "https://x.com/home"));
     }
@@ -127,6 +135,7 @@ public partial class ComikePage
         tweetTimer.Stop();
         tweetShots.Clear();
         (tweetEntry, tweetFallback, tweetAwaiting, tweetLeaving) = (null, null, null, null);
+        ReadPrices(null);
         TweetBar.Visibility = Visibility.Collapsed;
         SiteBar.Visibility = Visibility.Visible;
     }
@@ -152,6 +161,7 @@ public partial class ComikePage
         tweetShots.Clear();
         (tweetLooks, tweetCalm, tweetChosen, tweetSeen, tweetFound, tweetUnreadable, tweetEntry, tweetUser, tweetWhy) = (0, 0, false, false, false, false, null, null, "");
         TweetFinder.Visibility = Visibility.Collapsed;
+        ReadPrices(null);
         ShowTweet();
         CheckSeen();
     }
@@ -210,6 +220,19 @@ public partial class ComikePage
         finally { tweetLooking = false; }
     }
 
+    /// <summary>投稿の文の値段を並べる（文が変わったときだけ。直した名前や印を消さない）。</summary>
+    void ReadPrices(string? text)
+    {
+        if (text == tweetText)
+            return;
+        tweetText = text;
+        TweetPickList = [.. ComikeMenuText.ReadPost(text).Select(i => new ComikeMenuPick(i.Name, i.Price))];
+        foreach (var pick in TweetPickList)
+            pick.PropertyChanged += (_, _) => ShowTweet();
+        TweetPicks.ItemsSource = TweetPickList;
+        TweetPrices.Visibility = TweetPickList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>読めた投稿（まだ出ていなければ null）を、右の欄に出す。</summary>
     internal void TakeTweet(ComikeTweet? found)
     {
@@ -217,6 +240,7 @@ public partial class ComikePage
         if (found is not null)
         {
             tweetFound = true;
+            ReadPrices(found.Text);
             if (found.User is { } user && user != tweetUser)
             {
                 tweetUser = user;
@@ -276,11 +300,12 @@ public partial class ComikePage
                 : tweetUnreadable ? "絵ごとに種類を選んでください。受け取れない絵は、左の画面で右クリックして入れてください。" : "絵ごとに種類を選んでください。"
             : tweetUnreadable ? "絵を受け取れませんでした。左の画面で絵を右クリックして「この画像をお品書きにする」などを選んでください。"
             : tweetLooks < 12 ? "投稿を読んでいます…"
-            : tweetFound ? "この投稿の絵がまだ見えません。左の画面に「表示」が出ていたら押してください。絵のない投稿なら、飛ばしてください。"
+            : tweetFound ? "この投稿の絵がまだ見えません。左の画面に「表示」が出ていたら押してください。絵のない投稿なら、" + (TweetPickList.Count > 0 ? "値段だけ入れられます。" : "飛ばしてください。")
             : "投稿がまだ見えません。左の画面で X にログインするか、「開き直す」を押してください。";
-        var count = tweetShots.Count(s => s.Kind is not null);
-        TweetSave.Content = count == 0 ? "入れる" : last ? $"{count} 枚を入れる" : $"{count} 枚を入れて次へ";
-        TweetSave.IsEnabled = count > 0 && tweetEntry is not null;
+        var (count, buys) = (tweetShots.Count(s => s.Kind is not null), TweetLines.Count);
+        var what = string.Join("・", new[] { count > 0 ? $"{count} 枚" : "", buys > 0 ? $"買うもの {buys} つ" : "" }.Where(t => t.Length > 0));
+        TweetSave.Content = what.Length == 0 ? "入れる" : last ? $"{what}を入れる" : $"{what}を入れて次へ";
+        TweetSave.IsEnabled = what.Length > 0 && tweetEntry is not null;
         TweetSkip.Content = last ? "入れずに終える" : "飛ばす";
     }
 
@@ -289,12 +314,31 @@ public partial class ComikePage
     internal async Task SaveTweetAsync()
     {
         var chosen = tweetShots.Where(s => s.Kind is not null).Select(s => (s.Kind!.Value, s.Image)).ToList();
-        if (chosen.Count == 0 || tweetEntry is not { } entry || Tweet is not { } tweet)
+        var lines = TweetLines;
+        if (chosen.Count == 0 && lines.Count == 0 || tweetEntry is not { } entry || Tweet is not { } tweet)
             return;
         TweetSave.IsEnabled = false;
-        if (!await AddPicturesAsync(entry, chosen, (tweet with { User = tweetUser ?? tweet.User }).Url))
+        var (from, before) = (files, entry.Priority);
+        if (chosen.Count > 0 && !await AddPicturesAsync(entry, chosen, (tweet with { User = tweetUser ?? tweet.User }).Url, quiet: true))
+        {
             ShowTweet();
-        else if (Tweet?.Id == tweet.Id)
+            return;
+        }
+        if (!ReferenceEquals(from, files))
+            return; // 入れている間に、別の回へ切り替えた
+        if (lines.Count > 0)
+        {
+            MarkWanted(entry); // 買うものは、お気に入りに付ける
+            SaveMemo(); // 書いている途中の文のあとに足す
+            var have = ComikeBuys.Parse(entry.Buys).Select(b => (b.Name, b.Price)).ToHashSet();
+            lines = [.. lines.Where(l => ComikeBuys.Parse(l) is [var buy] && !have.Contains((buy.Name, buy.Price)))]; // もう書いてあるものは、2 度入れない
+            AddBuys(entry, lines);
+        }
+        if (chosen.Count == 0 && lines.Count == 0)
+            status($"「{entry.Name}」の買うものに、もう入っています。");
+        else
+            SayAdded(entry, chosen.Select(c => c.Value), lines.Count, entry.Priority != before);
+        if (Tweet?.Id == tweet.Id)
             NextTweet(entry);
     }
 
@@ -326,7 +370,7 @@ public partial class ComikePage
 
     void OnTweetReload(object sender, RoutedEventArgs e) => OpenTweet(tweetAt);
 
-    void OnTweetBack(object sender, RoutedEventArgs e) => browser.GoBack();
+    async void OnTweetBack(object sender, RoutedEventArgs e) => await BackInSiteAsync();
 
     /// <summary>貼った文字は、何行あっても全部読む（1 行の欄なので、そのままだと最初の行しか入らない）。</summary>
     void OnTweetPaste(object sender, DataObjectPastingEventArgs e)
@@ -397,6 +441,6 @@ public partial class ComikePage
         SiteBar.Visibility = Visibility.Collapsed;
         ResetTweet();
         ShowEmpty();
-        TakeTweet(new(tweetFallback?.Circle.X ?? "fic_sample", "お品書きと新刊のサンプルです", [.. pictures.Take(3).Select((s, i) => new ComikeTweetPhoto(i + 1, s.Image as BitmapSource, false))]));
+        TakeTweet(new(tweetFallback?.Circle.X ?? "fic_sample", "お品書きと新刊のサンプルです\n新刊セット 1,500円\n既刊 500円", [.. pictures.Take(3).Select((s, i) => new ComikeTweetPhoto(i + 1, s.Image as BitmapSource, false))]));
     }
 }

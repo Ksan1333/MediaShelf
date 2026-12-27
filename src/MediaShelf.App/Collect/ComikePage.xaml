@@ -238,6 +238,12 @@
                 <TextBlock Text="{Binding Mark}" FontSize="13" FontWeight="Bold" Foreground="#FF101012" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
         </DataTemplate>
+        <!-- 広い窓の 1 段：サークルを横に並べる -->
+        <DataTemplate DataType="{x:Type local:ComikeCardRow}">
+            <ItemsControl ItemsSource="{Binding Entries}" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" Columns="{Binding Columns}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </DataTemplate>
         <!-- 一覧の 1 行：場所・名前と、4 つの絵 -->
         <DataTemplate DataType="{x:Type local:ComikeEntry}">
             <Border x:Name="Card" Margin="0,0,8,10" Padding="12,12,12,8" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
@@ -499,7 +505,7 @@
 
         <!-- ───── 真ん中 ───── -->
         <Grid x:Name="Center" Grid.Row="3" Grid.Column="2" SizeChanged="OnCenterSizeChanged">
-            <ListBox x:Name="Cards" Background="Transparent" BorderThickness="0" Padding="0" Focusable="True" KeyboardNavigation.DirectionalNavigation="None" PreviewKeyDown="OnCardsKeyDown"
+            <ListBox x:Name="Cards" views:SmoothScroll.IsOn="True" Background="Transparent" BorderThickness="0" Padding="0" Focusable="True" KeyboardNavigation.DirectionalNavigation="None" PreviewKeyDown="OnCardsKeyDown"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="サークルの一覧">
                 <ListBox.ItemContainerStyle>
@@ -534,17 +540,17 @@
             <DockPanel x:Name="SitePane" Visibility="Collapsed">
                 <!-- ツイートから入れるとき：貼った URL と、何件目か -->
                 <DockPanel x:Name="TweetBar" DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="Collapsed">
-                    <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="OnTweetsClose" ToolTip="一覧へ戻る（Esc）">
-                        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="戻る" VerticalAlignment="Center"/></StackPanel>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="OnTweetsClose" ToolTip="サイトを閉じる（Esc）">
+                        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock x:Name="TweetCloseText" Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                     </Button>
                     <TextBlock x:Name="TweetCount" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,2,0"/>
-                    <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,6,0" Click="OnTweetBack" ToolTip="X の前のページへ" AutomationProperties.Name="X の前のページへ"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;"/></Button>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,6,0" Click="OnTweetBack" ToolTip="X の前のページへ" AutomationProperties.Name="X の前のページへ"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;"/></Button>
                     <Button x:Name="TweetReload" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnTweetReload" Content="開き直す" ToolTip="今の投稿を、もう一度開く（ログインしたあとなど）"/>
                     <ui:TextBox x:Name="TweetBox" PlaceholderText="X の投稿の URL を貼る（何件でも）" KeyDown="OnTweetBoxKey" DataObject.Pasting="OnTweetPaste" VerticalContentAlignment="Center"/>
                 </DockPanel>
                 <DockPanel x:Name="SiteBar" DockPanel.Dock="Top" Margin="0,0,0,8" SizeChanged="OnSiteBarSizeChanged">
                     <Decorator x:Name="SitesBelow" DockPanel.Dock="Bottom"/>
-                    <Button x:Name="SiteClose" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" VerticalAlignment="Top" Click="OnCloseOver" ToolTip="一覧へ戻る（Esc）">
+                    <Button x:Name="SiteClose" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" VerticalAlignment="Top" Click="OnCloseOver" ToolTip="サイトを閉じる（Esc）">
                         <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock x:Name="SiteCloseText" Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                     </Button>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
@@ -556,7 +562,7 @@
                                    ToolTip="このページを「集める › サイト」で開く（作品の保存ができる）"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button x:Name="SiteBack" Style="{StaticResource ToolButton}" Click="OnSiteBack" ToolTip="戻る" AutomationProperties.Name="戻る"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;"/></Button>
+                        <Button x:Name="SiteBack" Style="{StaticResource ToolButton}" Click="OnSiteBack" ToolTip="前のページへ（最初のページなら、サイトを閉じる）" AutomationProperties.Name="戻る"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;"/></Button>
                         <Button x:Name="SiteForward" Style="{StaticResource ToolButton}" Click="OnSiteForward" ToolTip="進む" AutomationProperties.Name="進む"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72A;"/></Button>
                         <Button Style="{StaticResource ToolButton}" Click="OnSiteReload" ToolTip="再読み込み" AutomationProperties.Name="再読み込み"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;"/></Button>
                         <views:LoadingIndicator x:Name="SiteLoading" Diameter="16" Margin="4,0,4,0" VerticalAlignment="Center"/>
@@ -632,7 +638,7 @@
                     <ToggleButton x:Name="MustFirst" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="2,0,0,0" Content="◎を先に" Click="OnMustFirst" ToolTip="本命を全部回ってから、ほかへ行く"/>
                 </WrapPanel>
                 <TextBlock x:Name="MapListText" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="2,0,6,9" TextWrapping="Wrap"/>
-                <ListBox x:Name="MapList" Background="Transparent" BorderThickness="0" Padding="0" ItemTemplate="{StaticResource MapRow}" Focusable="False"
+                <ListBox x:Name="MapList" views:SmoothScroll.IsOn="True" Background="Transparent" BorderThickness="0" Padding="0" ItemTemplate="{StaticResource MapRow}" Focusable="False"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="このホールのサークル">
                     <ListBox.ItemContainerStyle>
@@ -767,6 +773,25 @@
                     </DockPanel>
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,10,0,0">
+                    <StackPanel>
+                    <!-- 文にあった値段 -->
+                    <Border x:Name="TweetPrices" Margin="0,0,4,8" Padding="11,9" CornerRadius="10" Background="{DynamicResource Surface2Brush}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Text="文に値段がありました。買うものを選んでください。"/>
+                            <ItemsControl x:Name="TweetPicks" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ComikeMenuPick}">
+                                        <DockPanel Margin="0,7,0,0">
+                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="円" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                                            <ui:TextBox DockPanel.Dock="Right" Text="{Binding Price, UpdateSourceTrigger=PropertyChanged}" Width="70" Padding="6,5" Margin="6,0,0,0" ClearButtonEnabled="False" AutomationProperties.Name="値段"/>
+                                            <ui:TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="6,5" ClearButtonEnabled="False" AutomationProperties.Name="名前"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
                     <ItemsControl x:Name="TweetShots" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:TweetShot}">
@@ -787,6 +812,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </StackPanel>
                 </ScrollViewer>
             </DockPanel>
         </Border>

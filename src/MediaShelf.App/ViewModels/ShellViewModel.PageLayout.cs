@@ -117,7 +117,7 @@ public sealed partial class ShellViewModel
         : PlainCrumbs.Count > 1;
 
     /// <summary>戻れるか（画面の中の 1 段・フォルダーの履歴・前に見た画面の順。前に見た画面がなければ、上へと同じ）。</summary>
-    public bool CanPageBack => ShowSiteAddress ? SiteBrowser!.CanGoBack : HasPageBack || (IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp);
+    public bool CanPageBack => _inside is not null || (ShowSiteAddress ? SiteBrowser!.CanGoBack || HasPageBack : HasPageBack || (IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp));
 
     public bool CanPageForward => ShowSiteAddress ? SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward || HasPageForward;
 
@@ -153,11 +153,27 @@ public sealed partial class ShellViewModel
         RaisePageArrows();
     }
 
+    /// <summary>画面の中に重ねて出しているもの（即売会のサイトなど）と、その閉じ方。</summary>
+    private (object Owner, Action Close)? _inside;
+
+    /// <summary>重ねて出しているものを知らせる（なくなったら null）。「戻る」は、画面を移る前に、まずこれを閉じる。</summary>
+    internal void SetInside(object owner, Action? close)
+    {
+        if (close is null && (_inside is null || !ReferenceEquals(_inside.Value.Owner, owner)))
+            return;
+        _inside = close is null ? null : (owner, close);
+        RaisePageArrows();
+    }
+
     [RelayCommand]
     private void PageBack()
     {
-        if (ShowSiteAddress)
-            SiteBrowser!.GoBack();
+        if (_inside is { } inside)
+            inside.Close();
+        else if (ShowSiteAddress && SiteBrowser!.CanGoBack)
+            SiteBrowser.GoBack();
+        else if (ShowSiteAddress)
+            MoveToPage(_activeTab.PagesBack, _activeTab.PagesForward); // 履歴の初めまで戻ったら、来る前の画面へ
         else if (IsFolderMode && !ShowGroupBar && CanGoBack)
             GoBack();
         else if (IsInsidePage)

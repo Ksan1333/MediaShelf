@@ -32,6 +32,9 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
 /// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
 public sealed record ComikeDayRow(string Text);
 
+/// <summary>広い窓の一覧の 1 段（サークルを横に並べる）。</summary>
+public sealed record ComikeCardRow(IReadOnlyList<ComikeEntry> Entries, int Columns);
+
 /// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv など）。</summary>
 public sealed record ComikeSite(string Kind, string Label, string Url, bool IsCurrent = false);
 
@@ -107,6 +110,7 @@ public partial class ComikePage : UserControl
         browser = new ComikeBrowser(status, environment);
         BrowserHost.Child = browser;
         browser.PageChanged += () => { UpdateSiteBar(); FollowTweet(); };
+        browser.LeavingBack += LeaveSite;
         browser.ImagePicked += (image, kind, source) =>
         {
             if ((tweets is null ? selected : tweetEntry) is not { } entry)
@@ -143,6 +147,7 @@ public partial class ComikePage : UserControl
             else
                 SaveMemo();
             WatchTweet();
+            ShowInside();
         };
         ShowEventParts();
         ShowDetail();
@@ -350,18 +355,33 @@ public partial class ComikePage : UserControl
 
     void OnCenterSizeChanged(object sender, SizeChangedEventArgs e) => FitRows();
 
+    /// <summary>一覧を横に並べる 1 つ分の幅の目安。これの 2 倍あれば 2 列にする（2026-12-27 ユーザー指摘「全画面だと右半分が無駄」）。</summary>
+    const double CardWidth = 780;
+
+    /// <summary>一覧の列の数。</summary>
+    int columns = 1;
+
     void FitRows()
     {
-        var width = Center.ActualWidth - SystemParameters.VerticalScrollBarWidth - 48; // 行の余白と枠
+        var full = Center.ActualWidth - SystemParameters.VerticalScrollBarWidth;
+        var count = Math.Max(1, (int)(full / CardWidth));
+        var width = full / count - 48; // 行の余白と枠
         if (width <= 0)
             return;
         NameWidth = width < 480 ? 150 : width < 900 ? 170 : 210;
         IsStacked = width < 640;
         BuyWidth = width < 900 ? 140 : width < 1400 ? 190 : 240;
         var each = (IsStacked ? width : width - NameWidth - BuyWidth - 18) / (comike.IsComike ? 4 : 3) - 10;
-        PictureHeight = Math.Round(Math.Clamp(each * CutRatio, 84, width < 900 ? 132 : width < 1400 ? 146 : 196));
+        PictureHeight = Math.Round(Math.Clamp(each * CutRatio, 84, count > 1 ? 190 : width < 900 ? 132 : 146));
         PictureWidth = Math.Round(PictureHeight / CutRatio);
         PicturesWidth = (comike.IsComike ? 4 : 3) * (PictureWidth + 10); // カットのない企業ブースも、「買うもの」の場所をそろえる
+        Views.SmoothScroll.SetStep(Cards, PictureHeight + (IsStacked ? 140 : 58)); // 1 目盛りで、およそ 1 段
+        if (count == columns)
+            return;
+        columns = count;
+        ShowCards();
+        if (Mode == View.Cuts && selected is not null)
+            ScrollToCard(selected);
     }
 
     /// <summary>日のタブが横に入らない幅では、下の段に出す。</summary>
@@ -632,9 +652,13 @@ public partial class ComikePage : UserControl
         ShowGenres();
     }
 
-    void ShowCards() => Cards.ItemsSource = Mode != View.Cuts ? null
-        : Day != 0 || comike.DayCount == 1 ? shown
-        : shown.GroupBy(e => e.Circle.Day).SelectMany(day => day.Prepend<object>(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
+    void ShowCards()
+    {
+        IEnumerable<object> Rows(IEnumerable<ComikeEntry> list) => columns == 1 ? list : list.Chunk(columns).Select(c => new ComikeCardRow(c, columns));
+        Cards.ItemsSource = Mode != View.Cuts ? null
+            : Day != 0 || comike.DayCount == 1 ? columns == 1 ? shown : Rows(shown).ToList()
+            : shown.GroupBy(e => e.Circle.Day).SelectMany(day => Rows(day).Prepend(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
+    }
 
     /// <summary>右上の数：サークルとお品書き、書いてあれば買うものの合計と回った数（どれも、今出しているサークルの分）。</summary>
     void ShowTotals()
@@ -669,7 +693,8 @@ public partial class ComikePage : UserControl
         KeyboardNavigation.SetTabNavigation(DayTabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
         SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
         SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
-        SiteCloseText.Text = MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
+        SiteCloseText.Text = TweetCloseText.Text = MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
+        ShowInside();
         FilterPanel.Visibility = ModeButtons.Visibility = TweetButton.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
         TabsRow.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 開いたページを広く見せる
         ShownText.Visibility = mode is View.Cuts or View.Map && !nothing ? Visibility.Visible : Visibility.Collapsed;
@@ -742,6 +767,20 @@ public partial class ComikePage : UserControl
     void OnCloseOver(object sender, RoutedEventArgs e) => CloseOver();
 
     void CloseOver() => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
+
+    /// <summary>重ねて出しているもの（サイト・ジャンルの表・大きい絵）があれば、アプリの「戻る」とマウスの戻るボタンで、まずそれを閉じる。</summary>
+    void ShowInside() => shell.SetInside(this, !IsVisible ? null : LargePane.Visibility == Visibility.Visible ? () => ShowLarge(null) : over is not null ? CloseOver : null);
+
+    /// <summary>開いた最初のページから、さらに戻った：一覧へ。貼った投稿の途中なら、残りをなくさないよう閉じない。</summary>
+    void LeaveSite()
+    {
+        if (Mode != View.Site)
+            return;
+        if (Tweet is not null && !tweetBrowsing)
+            status($"最初のページです。やめるときは「{SiteCloseText.Text}」を押してください。");
+        else
+            CloseOver();
+    }
 
     /// <summary>真ん中に出すものを替える。</summary>
     void GoTo(View mode)
@@ -937,7 +976,25 @@ public partial class ComikePage : UserControl
     void ScrollToCard(ComikeEntry entry)
     {
         if (shown.Contains(entry))
-            Cards.ScrollIntoView(entry);
+            Cards.ScrollIntoView(columns == 1 ? entry : Cards.Items.OfType<ComikeCardRow>().FirstOrDefault(r => r.Entries.Contains(entry)));
+    }
+
+    /// <summary>キーで移る先。何列かのときは、↑ ↓ で上下の段、← → で隣へ。</summary>
+    internal ComikeEntry? CardBeside(Key key)
+    {
+        var at = selected is null ? -1 : shown.IndexOf(selected);
+        if (key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.PageUp or Key.PageDown or Key.Home or Key.End) || shown.Count == 0 || columns == 1 && key is Key.Left or Key.Right)
+            return null;
+        if (at < 0 || key is Key.Home)
+            return shown[0];
+        if (key is Key.End)
+            return shown[^1];
+        if (columns == 1 || key is Key.Left or Key.Right)
+            return shown[Math.Clamp(at + key switch { Key.Up or Key.Left => -1, Key.Down or Key.Right => 1, Key.PageUp => -4, _ => 4 }, 0, shown.Count - 1)];
+        var rows = Cards.Items.OfType<ComikeCardRow>().ToList();
+        var row = rows.FindIndex(r => r.Entries.Contains(selected!));
+        var to = rows[Math.Clamp(row + key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -4, _ => 4 }, 0, rows.Count - 1)].Entries;
+        return to[Math.Min(rows[row].Entries.ToList().IndexOf(selected!), to.Count - 1)];
     }
 
     void OnCardClick(object sender, MouseButtonEventArgs e)
@@ -963,16 +1020,14 @@ public partial class ComikePage : UserControl
     /// <summary>一覧のキー：↑ ↓ で選ぶサークルを動かし、Enter で地図の場所を見る。</summary>
     void OnCardsKeyDown(object sender, KeyEventArgs e)
     {
-        var step = e.Key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -4, Key.PageDown => 4, Key.Home => -shown.Count, Key.End => shown.Count, _ => 0 };
         if (e.Key == Key.Enter && selected is not null)
         {
             ShowOnMap(selected);
             e.Handled = true;
         }
-        else if (step != 0 && shown.Count > 0)
+        else if (CardBeside(e.Key) is { } next)
         {
-            var at = selected is null ? -1 : shown.IndexOf(selected);
-            Select(shown[at < 0 ? 0 : Math.Clamp(at + step, 0, shown.Count - 1)]);
+            Select(next);
             e.Handled = true;
         }
     }
@@ -1248,7 +1303,14 @@ public partial class ComikePage : UserControl
 
     void OnSiteTab(object sender, RoutedEventArgs e) => OnSiteButton(sender, e);
 
-    void OnSiteBack(object sender, RoutedEventArgs e) => browser.GoBack();
+    async void OnSiteBack(object sender, RoutedEventArgs e) => await BackInSiteAsync();
+
+    /// <summary>サイトの中で 1 つ戻る。開いた最初のページまで戻っていたら、一覧へ（前に開いたサークルのページへは戻らない）。</summary>
+    internal async Task BackInSiteAsync()
+    {
+        if (!await browser.GoBackAsync())
+            LeaveSite();
+    }
 
     void OnSiteForward(object sender, RoutedEventArgs e) => browser.GoForward();
 
@@ -1265,7 +1327,6 @@ public partial class ComikePage : UserControl
         var url = browser.Url;
         var catalog = url is not null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.EndsWith("circle.ms", StringComparison.OrdinalIgnoreCase);
         SiteTabs.ItemsSource = selected is { } entry ? SitesOf(entry).Select(s => s with { IsCurrent = catalog ? s.Kind == Catalog : s.Kind == siteKind }).ToList() : null;
-        SiteBack.IsEnabled = browser.CanGoBack;
         SiteForward.IsEnabled = browser.CanGoForward;
         SiteLoading.IsActive = browser.IsLoading;
         SaveCutButton.Visibility = catalog ? Visibility.Visible : Visibility.Collapsed;

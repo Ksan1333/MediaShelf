@@ -78,7 +78,7 @@ public partial class ComikePage
     }
 
     /// <summary>金額の欄（全角・「,」・「円」も可）。</summary>
-    static long? Digits(string text) => ComikePlan.Yen(text.Normalize(System.Text.NormalizationForm.FormKC).Replace(",", "").Replace("円", "").Trim()) is { } yen and < 100_000_000 ? yen : null;
+    internal static long? Digits(string text) => ComikePlan.Yen(text.Normalize(System.Text.NormalizationForm.FormKC).Replace(",", "").Replace("円", "").Trim()) is { } yen and < 100_000_000 ? yen : null;
 
     void OnBuyCheck(object sender, RoutedEventArgs e)
     {

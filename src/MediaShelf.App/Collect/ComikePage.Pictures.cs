@@ -175,14 +175,24 @@ public partial class ComikePage
             foreach (var (kind, image) in pictures)
                 into.SetSource(ComikeCuts.SavePicture(into, kind, entry.Circle.Id, image), source);
         });
-        var marks = saved && ReferenceEquals(from, files) && TweetLink.IdOf(source) is not null && entry.Priority is null or ComikePriority.Maybe;
-        if (marks)
-            SetPriority(entry, ComikePriority.Want);
+        var marked = saved && ReferenceEquals(from, files) && TweetLink.IdOf(source) is not null && MarkWanted(entry);
         if (saved && !quiet)
-            status($"「{entry.Name}」に、{string.Join("・", pictures.GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚"))}を入れ"
-                + (marks ? $"、{Comike.MarkOf(ComikePriority.Want)} {Comike.NameOf(ComikePriority.Want)} にしました。" : "ました。"));
+            SayAdded(entry, pictures.Select(p => p.Kind), 0, marked);
         return saved;
     }
+
+    /// <summary>投稿から入れたサークルに ○ を付ける（◎ はそのまま）。付けたら true。</summary>
+    bool MarkWanted(ComikeEntry entry)
+    {
+        if (entry.Priority is ComikePriority.Want or ComikePriority.Must)
+            return false;
+        SetPriority(entry, ComikePriority.Want);
+        return true;
+    }
+
+    void SayAdded(ComikeEntry entry, IEnumerable<ComikePictureKind> kinds, int buys, bool marked) =>
+        status($"「{entry.Name}」に、{string.Join("・", kinds.GroupBy(k => k).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚").Concat(buys > 0 ? [$"買うもの {buys} つ"] : []))}を入れ"
+            + (marked ? $"、{Comike.MarkOf(ComikePriority.Want)} {Comike.NameOf(ComikePriority.Want)} にしました。" : "ました。"));
 
     internal void AddPicture(ComikeEntry entry, ComikePictureKind kind, BitmapSource image, string? source = null) => _ = AddPicturesAsync(entry, [(kind, image)], source);
 
@@ -451,6 +461,7 @@ public partial class ComikePage
             (largeEntry, largeShots, LargeImage.Source) = (null, [], null);
             LargePane.Visibility = Visibility.Collapsed;
             BrowserHost.Visibility = Visibility.Visible;
+            ShowInside();
             return;
         }
         (largeEntry, largeShots) = (entry, shots);
@@ -469,6 +480,7 @@ public partial class ComikePage
         LargeForward.IsEnabled = index < largeShots.Count - 1;
         LargePane.Visibility = Visibility.Visible;
         BrowserHost.Visibility = Visibility.Hidden; // ブラウザーは、いつもいちばん手前に出る
+        ShowInside();
         LargePane.Focus();
         var (image, source) = await Run(() => (ComikeCuts.Load(shot.Path, 0), from.SourceOf(shot.Path)));
         if (version != largeVersion)

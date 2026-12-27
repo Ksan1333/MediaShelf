@@ -61,6 +61,19 @@ public class ComikeMenuTextTests
     [Fact]
     public void Read_WithoutAName_IsLeftOut() => Assert.Empty(Read(Line(0, 0, "500円"), Line(0, 300, "架空の新刊")));
 
+    [Theory]
+    [InlineData("【お品書き】\n・架空の新刊セット：1,500円(税込)\n・既刊 ￥500\n東ア05a でお待ちしています", "架空の新刊セット=1500|既刊=500")]
+    [InlineData("C109 1日目 東ア05a\n新刊「架空の物語」\nB5/28P/会場価格600円\n通販は800円です https://example.com/500円", "新刊「架空の物語」=600")]
+    [InlineData("📕新刊500円、既刊(300円)、アクスタ→1000円 #架空タグ300円", "新刊=500|既刊=300|アクスタ=1000")]
+    [InlineData("新刊2種\n各500円\nセットで1000円", "新刊2種=500|セットで=1000")]
+    [InlineData("500円です！", "新刊=500")]
+    [InlineData("12/30 東ア05a 新刊 28P C109 500", "")] // 印のない数は、日付や場所と見分けられない
+    [InlineData("1000円以上のお買い上げで配布、500円玉があると助かります。送料は370円", "")]
+    [InlineData("当日はいつもの場所で新刊を持ってお待ちしていますのでぜひ来てください！架空の本は500円", "架空の本は=500")]
+    [InlineData(null, "")]
+    public void ReadPost_TakesOnlyMarkedPrices(string? text, string expected) =>
+        Assert.Equal(expected, string.Join('|', ComikeMenuText.ReadPost(text).Select(i => $"{i.Name}={i.Price}")));
+
     [Fact]
     public void Line_IsReadBackAsThePrice()
     {

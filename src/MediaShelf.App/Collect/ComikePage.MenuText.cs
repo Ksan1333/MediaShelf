@@ -7,10 +7,13 @@ using MediaShelf.Reading;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>お品書きから読んだ品物 1 つ（名前と値段は、入れる前に直せる）。</summary>
-public sealed partial class ComikeMenuPick(string name, int price, ImageSource picture) : ObservableObject
+/// <summary>お品書きの絵か投稿の文から読んだ品物 1 つ（名前と値段は、入れる前に直せる）。</summary>
+public sealed partial class ComikeMenuPick(string name, int price, ImageSource? picture = null) : ObservableObject
 {
-    public ImageSource Picture => picture;
+    public ImageSource? Picture => picture;
+
+    /// <summary>買うものに入れる 1 行（選んでいない・名前がないなら null）。</summary>
+    internal string? Line => IsChecked && Name.Trim().Length > 0 ? ComikeMenuText.Line(Name, (int?)ComikePage.Digits(Price)) : null;
 
     [ObservableProperty]
     public partial bool IsChecked { get; set; }
@@ -78,11 +81,14 @@ public partial class ComikePage
         if (selected is not { IsFavorite: true } entry)
             return;
         SaveMemo(); // 書いている途中の文のあとに足す
-        var lines = MenuPickList.Where(p => p.IsChecked && p.Name.Trim().Length > 0).Select(p => ComikeMenuText.Line(p.Name, (int?)Digits(p.Price))).ToList();
-        SetBuys(entry, string.Join('\n', new[] { entry.Buys ?? "" }.Where(t => t.Length > 0).Concat(lines)));
+        var lines = MenuPickList.Select(p => p.Line).OfType<string>().ToList();
+        AddBuys(entry, lines);
         CloseMenuText();
         status($"「{entry.Name}」の買うものに {lines.Count} つ入れました。");
     }
+
+    void AddBuys(ComikeEntry entry, IEnumerable<string> lines) =>
+        SetBuys(entry, string.Join('\n', new[] { entry.Buys ?? "" }.Where(t => t.Length > 0).Concat(lines)));
 
     void OnCloseMenuText(object sender, RoutedEventArgs e) => CloseMenuText();
 

@@ -161,7 +161,7 @@ public sealed class CollectBrowserStartTests : IDisposable
     });
 
     /// <summary>
-    /// サイトの画面では、窓の最上段に URL の欄を出し、パンくずの代わりに巡回の帯を出す。← → ⟳ は開いているページのもの（2026-12-16）。
+    /// サイトの画面では、窓の最上段に URL の欄を出し、パンくずの代わりに巡回の帯を出す。← → ⟳ は開いているページのもの（2026-12-16）。ページの履歴がなければ、← は来る前の画面へ。
     /// 新着の整理と、集めるの画面をほかの窓に出しているときは、ほかの画面と同じ形のまま。
     /// </summary>
     [Fact]
@@ -179,12 +179,15 @@ public sealed class CollectBrowserStartTests : IDisposable
             shell.SiteBrowser = collect.View;
             Assert.Equal((true, false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb, shell.ShowPlaceholderSearch));
             Assert.Contains(nameof(ShellViewModel.ShowSiteAddress), changed);
-            Assert.Equal((false, false, false), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload)); // まだどのページも出していない
+            Assert.Equal((true, false, false), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload)); // まだどのページも出していない。戻るは、来る前の画面へ
             collect.View.Show(ShellViewModel.SitesLabel);
-            Assert.Equal((false, false, true), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload));
+            Assert.Equal((true, false, true), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload));
 
             shell.ShowNavPage("新着の整理");
             Assert.Equal((false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb));
+            shell.ShowNavPage(ShellViewModel.SitesLabel);
+            shell.PageBackCommand.Execute(null); // ページの履歴がなければ、来る前の画面へ戻る（2026-12-27 ユーザー指摘）
+            Assert.Equal("新着の整理", shell.SelectedNav?.Label);
             shell.ShowNavPage(ShellViewModel.SitesLabel);
             shell.SiteBrowser = null;
             Assert.Equal((false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb));

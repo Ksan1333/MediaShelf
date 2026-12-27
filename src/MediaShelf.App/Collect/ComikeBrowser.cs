@@ -66,6 +66,9 @@ public sealed partial class ComikeBrowser : UserControl
     /// <summary>ページの絵を右クリックして、入れる種類を選んだ（X の投稿の絵なら、その URL も）。</summary>
     public event Action<BitmapSource, ComikePictureKind, string?>? ImagePicked;
 
+    /// <summary>開いた最初のページで、マウスの戻るボタンを押した。</summary>
+    public event Action? LeavingBack;
+
     /// <summary>右クリックに「サークルカットにする」も出す（コミケだけ）。</summary>
     public bool OffersCut { get; set; } = true;
 
@@ -74,6 +77,7 @@ public sealed partial class ComikeBrowser : UserControl
     {
         if (!WebUrl.IsValidUrl(url, out var valid))
             return;
+        opening = true;
         if (view.CoreWebView2 is { } core && IsVisible)
         {
             pending = null;
@@ -91,6 +95,48 @@ public sealed partial class ComikeBrowser : UserControl
         if (CanGoBack)
             view.CoreWebView2.GoBack();
     }
+
+    /// <summary>最後に <see cref="Open"/> で開いたページの、履歴の番号。これより前は、前に開いたサークルのページ。</summary>
+    int? first;
+    bool opening;
+
+    /// <summary>1 つ戻る。最後に開いた最初のページにいる（か、まだ開いている途中）なら、戻らずに false。</summary>
+    public async Task<bool> GoBackAsync()
+    {
+        if (await IsAtFirstAsync())
+            return false;
+        GoBack();
+        return true;
+    }
+
+    async Task<bool> IsAtFirstAsync() => opening || !CanGoBack || await ReadHistoryAsync() is var (at, ids) && first is { } id && ids.IndexOf(id) is >= 0 and var start && at <= start;
+
+    /// <summary>今開いているページを、戻るの終わりにする。</summary>
+    public async Task MarkFirstAsync()
+    {
+        first = await ReadHistoryAsync() is var (at, ids) && at >= 0 && at < ids.Count ? ids[at] : null;
+        opening = false;
+    }
+
+    /// <summary>履歴の中の今の場所と、ページごとの番号（WebView2 には数える手だてがないので、開発者用の口に聞く。ページには触らない）。</summary>
+    async Task<(int At, List<int> Ids)?> ReadHistoryAsync()
+    {
+        if (view.CoreWebView2 is not { } core)
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Page.getNavigationHistory", "{}"));
+            return (doc.RootElement.GetProperty("currentIndex").GetInt32(), [.. doc.RootElement.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("id").GetInt32())]);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or KeyNotFoundException)
+        {
+            return null; // 閉じた・ページを移っている途中
+        }
+    }
+
+    /// <summary>マウスの戻るボタンは、ページの上ではブラウザーが受ける。押したことだけを知らせてもらう（戻るのはブラウザー）。</summary>
+    const string BackPressed = "mediashelf:back";
+    const string TellBack = $"addEventListener('mousedown', e => {{ if (e.button === 3) window.chrome?.webview?.postMessage('{BackPressed}'); }}, true);";
 
     public void GoForward()
     {
@@ -138,6 +184,17 @@ public sealed partial class ComikeBrowser : UserControl
         var core = view.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(MediaPause.Script);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(TellBack);
+        core.WebMessageReceived += async (_, a) =>
+        {
+            if (a.WebMessageAsJson == $"\"{BackPressed}\"" && await IsAtFirstAsync())
+                LeavingBack?.Invoke();
+        };
+        core.ContentLoading += async (_, _) =>
+        {
+            if (opening)
+                await MarkFirstAsync();
+        };
         ExternalLaunch.OnlyWhenClicked(core);
         // 新しい窓で開くリンク（コミケラボから pixiv・X など）は、押したときだけ、この画面で開く
         core.NewWindowRequested += (_, a) =>
