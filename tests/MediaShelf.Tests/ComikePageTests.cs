@@ -688,6 +688,33 @@ public sealed class ComikePageTests : IDisposable
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
     });
 
+    /// <summary>投稿から絵を入れたサークルは ○ にする。◎ は下げず、投稿でない絵では付けない。</summary>
+    [Fact]
+    public void PicturesFromTweets_MarkTheCircleAsWanted() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var entry = o.Page.Shown.First(e => e.IsFavorite && string.IsNullOrWhiteSpace(e.Memo) && string.IsNullOrWhiteSpace(e.Buys)); // 書いてあると、外すときに確かめる
+        var circle = entry.Circle.Id;
+        ComikePriority? Saved() => o.Store.GetComikeFavorite(o.Files.EventId, circle)?.Priority;
+        Task Add(string? source) => o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Sample, Picture(300, 400))], source);
+        const string tweet = "https://x.com/fic/status/2000000009";
+
+        o.Page.SetPriority(entry, null);
+        await Add(null);
+        await Add("https://example.com/a.png");
+        Assert.Equal((null, null), (entry.Priority, Saved()));
+        await Add(tweet);
+        Assert.Equal((ComikePriority.Want, ComikePriority.Want), (entry.Priority!.Value, Saved()!.Value));
+        Assert.Contains(entry, o.Page.Shown);
+
+        o.Page.SetPriority(entry, ComikePriority.Must);
+        await Add(tweet);
+        Assert.Equal(ComikePriority.Must, Saved());
+        o.Page.SetPriority(entry, ComikePriority.Maybe);
+        await Add(tweet);
+        Assert.Equal(ComikePriority.Want, Saved());
+    });
+
     /// <summary>画面に出て、絵が読めるまで待つ。</summary>
     private static async Task ShownAsync(ComikeSlot slot)
     {

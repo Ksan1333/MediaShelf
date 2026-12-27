@@ -163,19 +163,24 @@ public partial class ComikePage
     }
 
     /// <summary>絵を入れる（カットは 1 枚なので置き換える）。入れられたら true。</summary>
-    /// <param name="source">元の投稿の URL（分かれば。あとで開ける）。</param>
+    /// <param name="source">元の投稿の URL（分かれば。あとで開ける）。投稿から入れたサークルは、◎ でなければ ○ にする（2026-12-27 ユーザー希望）。</param>
     internal async Task<bool> AddPicturesAsync(ComikeEntry entry, IReadOnlyList<(ComikePictureKind Kind, BitmapSource Image)> pictures, string? source = null, bool quiet = false)
     {
         foreach (var (_, image) in pictures)
             if (image.CanFreeze)
                 image.Freeze();
+        var from = files;
         var saved = await WriteAsync(entry, into =>
         {
             foreach (var (kind, image) in pictures)
                 into.SetSource(ComikeCuts.SavePicture(into, kind, entry.Circle.Id, image), source);
         });
+        var marks = saved && ReferenceEquals(from, files) && TweetLink.IdOf(source) is not null && entry.Priority is null or ComikePriority.Maybe;
+        if (marks)
+            SetPriority(entry, ComikePriority.Want);
         if (saved && !quiet)
-            status($"「{entry.Name}」に、{string.Join("・", pictures.GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚"))}を入れました。");
+            status($"「{entry.Name}」に、{string.Join("・", pictures.GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚"))}を入れ"
+                + (marks ? $"、{Comike.MarkOf(ComikePriority.Want)} {Comike.NameOf(ComikePriority.Want)} にしました。" : "ました。"));
         return saved;
     }
 
