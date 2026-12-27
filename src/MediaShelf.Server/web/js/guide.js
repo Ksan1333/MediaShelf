@@ -3,8 +3,9 @@
 // 会場では電波が弱いので、家にいるときに目次・ページ・絵を端末の「msgo-guide」へ入れておく（絵は sw.js が返す）。サイトへは読みに行かない。
 import './sha256.js';
 import { wordsOf } from './comike-data.js';
-import { net, reconnect, request } from './api.js';
+import { after, net, reconnect, request } from './api.js';
 import { icon } from './icons.js';
+import { find } from './kept.js';
 import { applyPendingScroll, esc, setScreen, whyClosed } from './main.js';
 import { offlineSupported } from './offline.js';
 
@@ -16,7 +17,7 @@ const picturePath = (url) => `/api/guide/pictures/${new globalThis.Sha256().upda
 // ---------- 読む・端末に残す ----------
 async function kept(path) {
   if (!offlineSupported) return null;
-  try { return await (await (await caches.open(CACHE)).match(path))?.json() ?? null; } catch { return null; }
+  try { return await (await find(CACHE, path))?.json() ?? null; } catch { return null; }
 }
 async function keep(path, data) {
   if (!offlineSupported) return;
@@ -27,7 +28,10 @@ async function loadIndex() {
   G.why = '';
   let data = null;
   if (net.canReadComike) {
-    try { data = await request('GET', INDEX.slice('/api/'.length)); keep(INDEX, data); } catch (e) { G.why = e.message; }
+    const asked = request('GET', INDEX.slice('/api/'.length)).then((d) => { keep(INDEX, d); return d; });
+    asked.catch(() => { /* 待つのをやめたあとの失敗 */ });
+    // 保存した目次があれば、PC の返事を長く待たない
+    try { data = G.index ? await asked : await Promise.race([asked, after(800, null)]) ?? await kept(INDEX) ?? await asked; } catch (e) { G.why = e.message; }
   }
   G.index = data ?? G.index ?? await kept(INDEX);
   return !!G.index;

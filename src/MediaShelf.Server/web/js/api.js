@@ -1,6 +1,8 @@
 // PC（MediaShelf Server）とのやり取りと、この端末だけに覚える設定。
 // API は設計書の 4 章（/api/shelf/...）。ログインは MediaRelay と同じ Cookie（ペアリングは別の画面）。
 
+import { find } from './kept.js';
+
 const store = {
   /** 覚えた文字のまま（変わったかを見るため） */
   text(key) { try { return localStorage.getItem(`msgo.${key}`); } catch { return null; } },
@@ -122,7 +124,7 @@ async function orSaved(id, kind, ask) {
 async function readSaved(id, kind) {
   if (typeof caches === 'undefined') return null;
   try {
-    const r = await (await caches.open('msgo-saved')).match(`/saved/${encodeURIComponent(id)}/${kind}`);
+    const r = await find('msgo-saved', `/saved/${encodeURIComponent(id)}/${kind}`);
     return r ? r.json() : null;
   } catch { return null; }
 }

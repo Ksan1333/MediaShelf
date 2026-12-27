@@ -1,7 +1,7 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, shotUrls, todayText, spentOf, totalOf, undelivered, unsent, withBought, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
+import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, matches, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsent, withBought, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { checkHtml, showPlan } from './comike-plan.js';
 import { openComikeView } from './comike-view.js';
@@ -63,7 +63,8 @@ export const markHtml = (c) => (c.mark ? `<span class="cmark ${c.mark}" title="$
 export function picturesOf(c, kind) {
   const name = KINDS.find(([k]) => k === kind)[1];
   if (kind === 'cut') return c.cut && canShow(cutUrl(c)) ? [{ kind, name, src: cutUrl(c), adult: c.adult }] : [];
-  const mine = shotUrls(c, kind).filter(canShow).map((src) => ({ kind, name, src, adult: kind !== 'menu' && c.adult }));
+  // 片方しか保存していなければ（保存の途中・前の版で保存した分）、あるほうを出す
+  const mine = shotUrls(c, kind).map((url) => [url, smallOf(url)].filter(canShow)).filter((x) => x.length).map((x) => ({ kind, name, src: x[0], small: x.at(-1), adult: kind !== 'menu' && c.adult }));
   if (mine.length || kind === 'menu') return mine;
   const works = (c.works ?? []).filter((w) => !!w.shop === (kind === 'new') && canShow(workUrl(c, w)));
   const w = works.find((x) => x.saved) ?? works[0];   // PC がもう持っているものを先に
@@ -71,9 +72,9 @@ export function picturesOf(c, kind) {
 }
 /** 1 枚だけ出すときの絵：カット、なければお品書き・新刊・サンプルの順 */
 export const pictureOf = (c) => KINDS.map(([kind]) => picturesOf(c, kind)[0]).find(Boolean) ?? null;
-export const picHtml = (pic, extra = '') => `<img src="${esc(pic.src)}" alt="" decoding="async" ${extra}${comike.board.blur && pic.adult ? ' class="blur"' : ''}>`;
+export const picHtml = (pic, extra = '') => `<img src="${esc(pic.small ?? pic.src)}" alt="" decoding="async" ${extra}${comike.board.blur && pic.adult ? ' class="blur"' : ''}>`;
 /** 取れなかった絵は外す（下に置いた文字が見える） */
-export const bindPics = (root) => root.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
+export const bindPics = (root) => root.addEventListener('error', (e) => { if (!e.target.matches?.('img')) return; lostPicture(e.target.getAttribute('src')); e.target.remove(); }, true);
 
 // ---------- 一覧 ----------
 /** 買うものを 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
@@ -98,9 +99,14 @@ function rowHtml(c) {
 }
 
 async function showList() {
-  // 前に読んだ一覧があれば、すぐ出してから新しくする
+  // 前に読んだ一覧か、端末に保存した一覧があれば、すぐ出してから新しくする
+  if (!comike.board) {
+    setScreen(`${head()}<p class="note">読み込んでいます…</p>`);
+    await loadKept();
+    if (!onList()) return;
+    if (comike.board) chooseDay();
+  }
   if (comike.board) drawList();
-  else setScreen(`${head()}<p class="note">読み込んでいます…</p>`);
   const before = comike.board ? JSON.stringify(comike.board) : '';
   const ok = await loadBoard();
   if (!onList()) return;
@@ -134,6 +140,7 @@ function stateText() {
     : !offlineSupported ? 'このアドレスでは端末に保存できません。会場で見るには https://…ts.net のアドレスで開いてください'
       : !info ? '' : !net.canReadComike ? `端末に保存した ${when(info.at)} の内容です`
         : info.missed ? `端末に保存しました（${info.missed.toLocaleString()} 件はまだです。もう一度開くと続けます）` : `端末に保存済み${info.pictures ? '' : '（絵は除く）'}。電波がなくても見られます`];
+  if (comike.lost.size) parts.push(`端末から読めない絵が ${comike.lost.size} 枚ありました（次に家で開くと取り直します）`);
   if (undelivered()) parts.push(`PC にまだ送っていない変更が ${undelivered()} 件あります（つながったら送ります）`);
   return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts].filter(Boolean).join('・');
 }
@@ -400,7 +407,7 @@ async function showCircle(id) {
   // PC に入れた絵（通販・作品の代わりの絵は、下の「作品」に出るので並べない）。お品書きは字を読むので幅いっぱい、ほかは 2 列
   const shots = (kind, name) => {
     const list = picturesOf(c, kind).filter((p) => !p.badge);
-    return list.length ? `<h2 class="section-title">${name}</h2><div class="cshots ${kind}">${list.map((p, n) => `<button class="cshot" data-kind="${kind}" data-n="${n}" aria-label="${name}を大きく見る">${picHtml(p, 'loading="lazy"')}</button>`).join('')}</div>` : '';
+    return list.length ? `<h2 class="section-title">${name}</h2><div class="cshots ${kind}">${list.map((p, n) => `<button class="cshot" data-kind="${kind}" data-n="${n}" aria-label="${name}を大きく見る">${picHtml({ ...p, small: null }, 'loading="lazy"')}</button>`).join('')}</div>` : '';
   };
   const work = (w) => `<a class="cwork" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer"><span class="cw"><span class="note">${esc(w.name)}</span>${canShow(workUrl(c, w)) ? picHtml({ src: workUrl(c, w), adult: w.adult }, 'loading="lazy"') : ''}</span><span class="a">${esc(w.name)}</span></a>`;
   const out = (url, text) => `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;

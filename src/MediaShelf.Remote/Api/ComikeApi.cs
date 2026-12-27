@@ -228,12 +228,13 @@ internal static class ComikeApi
         return ShelfApi.Resized(st, ctx, file, CutPx, Media.Thumbs.DefaultQuality, cache);
     }
 
-    /// <summary>お品書き・新刊・サンプル。値段などの細かい字が読めるように、カットより大きく渡す。</summary>
+    /// <summary>お品書き・新刊・サンプル。値段などの細かい字が読めるように、カットより大きく渡す（一覧の枠に並べる分は、size で小さく）。</summary>
     private static Task<IResult> Shot(RemoteState st, HttpContext ctx, IComike comike, string eventId, ComikeShotKind kind)
     {
         var number = int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);
         var file = comike.ShotFile(eventId, Id(ctx), kind, number) ?? throw ApiError.NotFound("その絵はありません");
-        return ShelfApi.Resized(st, ctx, file, ShotPx, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
+        var px = int.TryParse(ctx.Request.Query["size"], out var size) ? Math.Clamp(size, 64, ShotPx) : ShotPx;
+        return ShelfApi.Resized(st, ctx, file, px, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
     }
 
     private static async Task<IResult> Work(RemoteState st, HttpContext ctx, IComike comike, string eventId)

@@ -5,6 +5,7 @@
 // - 外出先（モバイル通信かもしれない）では、使う量を出して確かめてから始める（9.1）
 import { api, net, request, store } from './api.js';
 import { findWorks } from './desk.js';
+import { find, hold } from './kept.js';
 import { isHeavy, lightFiles, lightSize } from './lightaudio.js';
 
 const CACHE = 'msgo-saved';
@@ -12,6 +13,7 @@ const MB = 1024 * 1024;
 export const fmtSize = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} GB` : `${Math.max(1, Math.round(b / MB))} MB`);
 
 export const offlineSupported = typeof caches !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext;
+if (offlineSupported) hold(CACHE);   // 起動したら開き始め、閉じさせない
 
 export const prefs = {
   get autoNext() { return store.get('autoNext', true); },      // 保存した巻を家で読んだら、次の巻も保存する
@@ -465,7 +467,7 @@ export async function renewCaption(id, f) {
 
 /** 保存した作品の中のファイルの一覧 */
 export async function savedFiles(id) {
-  try { return await (await (await caches.open(CACHE)).match(`/saved/${encodeURIComponent(id)}/files`))?.json() ?? []; } catch { return []; }
+  try { return await (await find(CACHE, `/saved/${encodeURIComponent(id)}/files`))?.json() ?? []; } catch { return []; }
 }
 
 window.addEventListener('msgo:net', () => { if (net.online && net.wifiHere) resumeWifi(); });   // 家に戻ったときは main.js

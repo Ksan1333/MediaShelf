@@ -4,11 +4,11 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v41';
+const SHELL = 'msgo-shell-v42';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）
-const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
+const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/kept.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
   'js/theme.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
   'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-route.js', 'js/comike-plan.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
@@ -22,6 +22,18 @@ self.addEventListener('activate', (e) => {
     await self.clients.claim();
   })());
 });
+
+// 保存場所は、開いたら持ったままにする。見つからなければ、開き直してもう一度だけ探す（わけは js/kept.js）
+const held = new Map();
+async function find(name, key, options) {
+  const old = held.get(name);
+  try { const hit = await old?.match(key, options); if (hit) return hit; } catch { /* 閉じられていた */ }
+  try {
+    const cache = await caches.open(name), hit = await cache.match(key, options);
+    if (hit || !old) held.set(name, cache);
+    return hit;
+  } catch { return undefined; }
+}
 
 const savedKey = (path) => {
   let m = path.match(/^\/api\/shelf\/works\/([^/]+)\/pages\/(\d+)$/);
@@ -38,7 +50,6 @@ const savedKey = (path) => {
 // 動画・音声などの保存（2026-12-17）：js/offline.js が 8 MB ずつのかけら（/saved/<作品 ID>/f/<番号>/<何個目>）で入れてある。
 // 再生は「何バイト目から」で頼んでくるので、その範囲だけをかけらから順に返す（全部をメモリに載せない）
 async function savedFile(req, url) {
-  const cache = await caches.open(SAVED);
   const q = url.searchParams, size = Number(q.get('size')), part = Number(q.get('part'));
   const headers = { 'Content-Type': q.get('type') || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
@@ -47,7 +58,7 @@ async function savedFile(req, url) {
   if (ranged && m[1] === '') from = Math.max(0, size - Number(m[2]));
   else if (ranged) { from = Number(m[1]); if (m[2] !== '') to = Math.min(to, Number(m[2])); }
   if (!(size > 0) || !(part > 0) || from > to) return new Response(null, { status: ranged ? 416 : 404, headers: { 'Content-Range': `bytes */${size || 0}` } });
-  const read = async (n) => (await cache.match(`${url.pathname}/${n}`))?.blob();
+  const read = async (n) => (await find(SAVED, `${url.pathname}/${n}`))?.blob();
   let n = Math.floor(from / part), blob = await read(n), at = from;
   if (!blob) return new Response('保存したものが見つかりません', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   const body = new ReadableStream({
@@ -62,7 +73,7 @@ async function savedFile(req, url) {
   }, { highWaterMark: 1 });
   return new Response(body, { status: ranged ? 206 : 200, headers: { ...headers, 'Content-Length': String(to - from + 1), ...(ranged ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}) } });
 }
-const savedThumb = async (id) => (await caches.open(SAVED)).match(`/saved/${encodeURIComponent(id)}/thumb`);
+const savedThumb = (id) => find(SAVED, `/saved/${encodeURIComponent(id)}/thumb`);
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -71,16 +82,16 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
   if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+|(menus|new|samples)\/\d+)$/.test(path)) {
-    e.respondWith((async () => (await (await caches.open(COMIKE)).match(path + url.search)) ?? fetch(req))());
+    e.respondWith((async () => (await find(COMIKE, path + url.search)) ?? fetch(req))());
     return;
   }
   if (path.startsWith('/api/guide/pictures/')) {
-    e.respondWith((async () => (await (await caches.open(GUIDE)).match(path)) ?? fetch(req))());
+    e.respondWith((async () => (await find(GUIDE, path)) ?? fetch(req))());
     return;
   }
   if (/^\/saved\/[^/]+\/f\/\d+$/.test(path)) { e.respondWith(savedFile(req, url)); return; }
   if (/^\/saved\/[^/]+\/(thumb|s\/\d+)$/.test(path)) {   // 絵と、起こした文の字幕（2026-12-21）
-    e.respondWith((async () => (await (await caches.open(SAVED)).match(path)) ?? new Response(null, { status: 404 }))());
+    e.respondWith((async () => (await find(SAVED, path)) ?? new Response(null, { status: 404 }))());
     return;
   }
   if (path === '/api/desk/thumb') {   // 保存した作品の絵は、PC に聞かない
@@ -91,9 +102,8 @@ self.addEventListener('fetch', (e) => {
     const s = savedKey(decodeURIComponent(path).replace(/\/api\/shelf\/works\/([^/]+)/, (_, id) => `/api/shelf/works/${encodeURIComponent(id)}`));
     if (!s) return;
     e.respondWith((async () => {
-      const cache = await caches.open(SAVED);
       if (s.first === 'cache') {
-        const hit = await cache.match(s.key);
+        const hit = await find(SAVED, s.key);
         if (hit) return hit;
         return fetch(req);
       }
@@ -101,12 +111,12 @@ self.addEventListener('fetch', (e) => {
       // 5xx も「PC が読めない」とみなして、保存したものを返す（2026-12-02 ユーザー指摘「保存済みなのに作品を読めないと出る」）
       let res;
       try { res = await fetch(req); } catch (err) {
-        const hit = await cache.match(s.key);
+        const hit = await find(SAVED, s.key);
         if (hit) return hit;
         throw err;
       }
       if (res.status >= 500) {
-        const hit = await cache.match(s.key);
+        const hit = await find(SAVED, s.key);
         if (hit) return hit;
       }
       return res;
@@ -115,12 +125,12 @@ self.addEventListener('fetch', (e) => {
   }
   // 画面のファイル：覚えたものを先に返し、裏で新しくする（次に開いたときに新しい版になる）
   e.respondWith((async () => {
-    const cache = await caches.open(SHELL);
     const key = req.mode === 'navigate' ? './' : req;
-    const hit = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
+    const hit = await find(SHELL, key, { ignoreSearch: req.mode === 'navigate' });
+    if (hit && !self.navigator.onLine) return hit;
     const fresh = fetch(req).then((res) => {
       const mark = res.headers.get('ETag');
-      if (res.ok && !(hit && mark && mark === hit.headers.get('ETag'))) cache.put(key, res.clone());   // 変わっていなければ、書き直さない
+      if (res.ok && !(hit && mark && mark === hit.headers.get('ETag'))) { const copy = res.clone(); e.waitUntil(caches.open(SHELL).then((c) => c.put(key, copy))); }   // 変わっていなければ、書き直さない
       return res;
     }).catch(() => null);
     if (hit) { e.waitUntil(fresh); return hit; }

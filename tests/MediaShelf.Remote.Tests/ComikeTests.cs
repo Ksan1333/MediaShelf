@@ -66,6 +66,9 @@ internal static class ComikeTests
         var with = j["circles"]!.AsArray().First(c => c!["shots"] is not null)!;
         var id = (long)with["id"]!;
         Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/1?v=1-1&event={other}")).Header("Content-Type"), "image/jpeg");
+async Task<string?> Made(string size) => (await e.Get(dev, $"/api/comike/circles/{id}/menus/1?v=1-1&event={other}{size}")).Header("ETag");
+        Check.True(await Made("&size=100") != await Made(""), "一覧の枠に出す小さい絵は、別に作る");
+        Check.Eq(await Made("&size=99999"), await Made(""), "いつもの大きさより大きくはしない");
         Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/2?event={other}")).Status, HttpStatusCode.NotFound);
         Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/1")).Status, HttpStatusCode.NotFound, "ほかの回のサークル");
         Check.Eq((await e.Get("anon", $"/api/comike/circles/{id}/menus/1?event={other}")).Status, HttpStatusCode.Unauthorized);

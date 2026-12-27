@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -644,7 +645,7 @@ try {
       { id: 3, day: 1, hall: 'e1', place: '東ア03a', name: '架空の通販の人', author: '架空', genre: '創作', mark: 'must', shots: ['1-a'], works: [{ key: 'ab', site: 'melonbooks', name: '架空の通販', url: 'https://example.com/w', saved: true, shop: true }] }] };
     window.fetch = (u, o) => { const p = String(u); return p === '/api/comike' || p.startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : p.startsWith('/api/comike/') ? Promise.resolve(new Response('', { status: 500 })) : realFetch(u, o); }; })()`);
   await go('#/comike'); await until(`document.querySelector('.crow')`);
-  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('7 件はまだです')`));
+  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('12 件はまだです')`));
   const slots = (n) => js(`[...document.querySelectorAll('.crow')[${n}].querySelectorAll('.cslot')].map((s) => s.dataset.kind ? s.dataset.kind + (s.querySelector('b')?.textContent ?? '') : '-').join(' ')`);
   await check('即売会：カット・お品書き・新刊・サンプルを並べ、新刊がなければ通販の絵を出す', (await slots(1)) === '- menu new sample2枚' && (await slots(2)) === '- menu new通販 -');
   const seen = () => js(`[...document.querySelectorAll('.cview .title, .cview .cv-kinds [aria-pressed="true"]')].map((x) => x.textContent).join('|')`);
@@ -748,6 +749,44 @@ try {
   await check('PC が起きたら、つながったことにする', await until(`!document.querySelector('.banner') && import('/js/api.js').then((m) => m.net.canReadPc)`));
   await sleepPc(true); await start('#/gallery'); await until(`document.querySelector('.screen .empty')`); await sleepPc(false);
   await check('待っている間に PC が答えたら、そのままギャラリーを出す', await until(`document.querySelectorAll('.mcard').length === 6`));
+
+  // ---------- 本当につながらないとき（2026-12-27。iPhone の保存場所は、使い終わると閉じ、閉じている間は「ない」と答える） ----------
+  {
+    let opens = 0, asked = 0, closed = false, onFetch;
+    const cache = { match: async (key) => (closed ? undefined : String(key).includes('/menus/1') ? new Response('絵') : undefined), put: async () => {} };
+    const self = { addEventListener: (type, f) => { if (type === 'fetch') onFetch = f; }, location: { origin: 'http://x' }, navigator: { onLine: false } };
+    vm.runInNewContext(fs.readFileSync(path.join(here, '../../src/MediaShelf.Server/web/sw.js'), 'utf8'), { self, URL, Response, Headers, caches: { open: async () => { opens++; closed = false; return cache; } }, fetch: async () => { asked++; throw new TypeError('offline'); } });
+    const get = (p) => new Promise((ok) => onFetch({ request: { method: 'GET', url: `http://x${p}`, headers: new Headers() }, waitUntil() {}, respondWith: (r) => ok(r.then((x) => x.text(), () => null)) }));
+    const pic = '/api/comike/circles/2/menus/1?v=1-a&event=c1', many = [];
+    for (let i = 0; i < 20; i++) many.push(await get(pic));
+    await check('保存した絵を 20 枚出しても、保存場所を開くのは 1 回', many.every((x) => x === '絵') && opens === 1 && !asked);
+    closed = true;
+    await check('保存場所が閉じられていたら、開き直して出す', (await get(pic)) === '絵' && opens === 2 && !asked);
+  }
+  await start('#/settings'); await until(`document.querySelector('.nav')`);
+  await js(`(() => { const real = window.fetch, board = { event: 'c9', title: '架空の催し', dataVersion: null, allCount: 0, events: [{ id: 'c9', title: '架空の催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {},
+      circles: [1, 2, 3].map((id) => ({ id, day: 1, hall: 'e1', place: '東ア0' + id + 'a', name: '架空サークル' + id, author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] })) };
+    localStorage.setItem('msgo.comike.event', '"c9"'); localStorage.setItem('msgo.comike.view', JSON.stringify({ day: 1, show: 'fav', hall: '', pics: true }));
+    window.fetch = (u, o) => (String(u).startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : real(u, o)); location.hash = '#/comike'; })()`);
+  await check('即売会：絵を全部、端末に保存する', await until(`document.querySelector('.cstate')?.textContent.includes('端末に保存済み')`, 15000));
+  server.kill(); await sleep(300);
+  const slotsIn = (n) => `(() => { const all = [...document.querySelectorAll('.cslot img')]; return all.length === ${n} && all.every((i) => i.complete && i.naturalWidth > 0); })()`;
+  await start('#/comike');
+  await check('電波がなくても、即売会の絵が全部出る', await until(slotsIn(9), 4000) && (await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.getAttribute('src').includes('size=400'))`)));
+  await js(`document.querySelector('.cslot[data-kind="menu"]').click()`);
+  await check('大きく見るときは、大きい絵', await until(`document.querySelector('.cview .fv-img')?.naturalWidth > 0 && !document.querySelector('.cview .fv-img').getAttribute('src').includes('size=')`));
+  await js(`history.back()`); await until(`!document.querySelector('.cview')`);
+  await send('Network.enable'); await send('Network.setBypassServiceWorker', { bypass: true }); await send('Network.setCacheDisabled', { cacheDisabled: true });
+  await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
+  await check('Service Worker が答えなくても、保存場所から直接読んで出す', await until(slotsIn(9), 4000) && await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.src.startsWith('blob:'))`));
+  await js(`caches.open('msgo-comike').then((c) => c.delete('/api/comike/circles/1/menus/1?v=1-a&event=c9&size=400'))`);
+  await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
+  await check('端末にない絵は枠の名前だけにして、取り直すことを知らせる', await until(`document.querySelector('.cstate').textContent.includes('読めない絵が 1 枚') && document.querySelectorAll('.cslot img').length === 8`, 4000));
+  await send('Network.setBypassServiceWorker', { bypass: false }); await send('Network.setCacheDisabled', { cacheDisabled: false });
+  await start('#/saved');
+  await check('電波がなくても、保存済みの表紙が出る', await until(`document.querySelector('.book[data-key="work:${kept1}"] img')?.naturalWidth > 0`, 4000));
+  await press(`.book[data-key="work:${kept1}"]`); await check('電波がなくても、保存した本が開く', await until(opens, 2500));
+  await js(`history.back()`); await until(`location.hash === '#/saved'`);
 
   const wide = await js(`document.querySelector('.screen').scrollWidth - document.querySelector('.screen').clientWidth`);
   await check('横にはみ出さない', wide <= 0);

@@ -1,7 +1,7 @@
 // 即売会の絵を大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。
 // 横のスワイプでそのサークルの絵を順に、終わりまで来たら次のサークルへ。下の「前へ・次へ」は、同じ種類の絵だけをたどる（お品書きだけを次々に見られる）
 // 開いた一覧の並びをそのままたどるので、日・ホール・探した言葉の絞り込みがそのまま効く。端末に保存した絵は sw.js が返す。
-import { changeCircle, comike } from './comike-data.js';
+import { changeCircle, comike, lostPicture } from './comike-data.js';
 import { KINDS, MARKS, picturesOf, setMark } from './comike.js';
 import { icon } from './icons.js';
 import { esc, h } from './main.js';
@@ -106,7 +106,7 @@ function draw() {
       <div class="cv-bar"><button class="icon-btn" data-go="-1" aria-label="前のサークルの${pic.name}" ${back ? '' : 'disabled'}>${icon.back()}</button>
         <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}" aria-label="${name}"><span class="cmark ${k}">${sign}</span></button>`).join('')}<button data-act="visit">${icon.check(18)}回った</button></div>
         <button class="icon-btn" data-go="1" aria-label="次のサークルの${pic.name}" ${next ? '' : 'disabled'}>${icon.chevron()}</button></div></div>`;
-  el.querySelector('.fv-img').addEventListener('error', (e) => e.target.replaceWith(h('<div class="fv-msg"><p>この絵を読めませんでした。端末に保存していない絵は、PC につながっているときに見られます。</p></div>')));
+  el.querySelector('.fv-img').addEventListener('error', (e) => { lostPicture(pic.src); e.target.replaceWith(h('<div class="fv-msg"><p>この絵を読めませんでした。端末に保存していない絵は、PC につながっているときに見られます。</p></div>')); });
   marks();
   const ahead = view.pics[view.i + 1] ?? next?.pics.find((p) => p.kind === pic.kind);   // 次の絵を先に読んでおく
   if (ahead) new Image().src = ahead.src;
