@@ -215,6 +215,15 @@ public static partial class Pixiv
         return works;
     }
 
+    /// <summary>作品の説明（HTML）を、行の分かれた文字にする。</summary>
+    public static string PlainText(string html) => System.Net.WebUtility.HtmlDecode(Tag().Replace(LineBreak().Replace(html, "\n"), "")).Trim();
+
+    [GeneratedRegex(@"<br\s*/?>|</p>", RegexOptions.IgnoreCase)]
+    private static partial Regex LineBreak();
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tag();
+
     /// <summary>ファイル名の元「yyyymmdd-タイトル」（タイトルがなければ作品ID）。</summary>
     public static string BaseName(PixivIllust illust, string id)
     {

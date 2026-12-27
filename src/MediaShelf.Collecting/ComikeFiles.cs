@@ -106,7 +106,7 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     }
 
     /// <summary>その投稿から入れた絵が、今もあるか（消した絵の記録は、元に戻したときのために残っている）。</summary>
-    public bool HasSource(string tweetId) => ReadSources().Any(s => TweetLink.IdOf(s.Value) == tweetId && File.Exists(Path.Combine(Folder, s.Key)));
+    public bool HasSource(string key) => ReadSources().Any(s => PostLink.KeyOf(s.Value) == key && File.Exists(Path.Combine(Folder, s.Key)));
 
     /// <summary>絵を別の種類に移し、新しい場所を返す（カットは形が違うので、ここでは扱わない）。</summary>
     public string MovePicture(string path, ComikePictureKind to, long circleId)

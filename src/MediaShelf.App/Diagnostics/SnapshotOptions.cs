@@ -128,7 +128,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public static IReadOnlyList<string> ArtistTabs => DemoCreators.Scenes;
 
     /// <summary>コミケモードの見本（2026-12-15）: 「--page コミケモード --settings-tab 配置図」。--open で選ぶサークルの場所（例: 西く12a）。</summary>
-    public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "詳しい欄", "大きく見る", "ツイート", "すべての日", "配置図", "配置図を拡大", "サークルのサイト", "催し", "催しの地図", "催しのお品書き", "お気に入りなし", "ジャンル", "原作", "準備", "回る順", "まとめて入れる", "企業ブース", "企業ブースの地図", "お品書きを読む"];
+    public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "詳しい欄", "大きく見る", "ツイート", "pixiv", "すべての日", "配置図", "配置図を拡大", "サークルのサイト", "催し", "催しの地図", "催しのお品書き", "お気に入りなし", "ジャンル", "原作", "準備", "回る順", "まとめて入れる", "企業ブース", "企業ブースの地図", "お品書きを読む"];
 
     /// <summary>撮影会の見本（2026-12-23）: 「--page 撮影会 --settings-tab コスプレイベント」。</summary>
     public static readonly IReadOnlyList<string> ShootTabs = ["コスプレイベント", "主催者なし", "日程にない人"];

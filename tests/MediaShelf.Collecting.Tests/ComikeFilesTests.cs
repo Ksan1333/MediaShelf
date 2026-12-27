@@ -138,14 +138,28 @@ public class ComikeFilesTests
     [Fact]
     public void 投稿の_URL_は書き方が違っても読める()
     {
-        var found = TweetLink.Find("""
+        var found = PostLink.Find("""
             https://x.com/fic_a/status/1000000001?s=20 と https://twitter.com/fic_b/status/1000000002/photo/2
             mobile.twitter.com/fic_c/statuses/1000000003、https://x.com/i/web/status/1000000004 https://fxtwitter.com/fic_d/status/1000000005
             https://x.com/fic_a/status/1000000001/photo/1 https://x.com/fic_a https://notx.com/fic_e/status/1000000009 https://example.com/status/1000000010
             """);
         Assert.Equal([("fic_a", "1000000001"), ("fic_b", "1000000002"), ("fic_c", "1000000003"), (null, "1000000004"), ("fic_d", "1000000005")], found.Select(t => (t.User, t.Id)));
         Assert.Equal(["https://x.com/fic_a/status/1000000001", "https://x.com/i/status/1000000004"], new[] { found[0].Url, found[3].Url });
-        Assert.Empty(TweetLink.Find(null));
+        Assert.Empty(PostLink.Find(null));
+    }
+
+    [Fact]
+    public void pixiv_の作品の_URL_も_X_の投稿と混ぜて読める()
+    {
+        var found = PostLink.Find("""
+            https://www.pixiv.net/artworks/1000001#3 https://x.com/fic_a/status/1000000001 https://www.pixiv.net/en/artworks/1000002?p=1
+            https://www.pixiv.net/member_illust.php?mode=medium&illust_id=1000003、pixiv.net/i/1000004 https://www.phixiv.net/artworks/1000005
+            https://www.pixiv.net/artworks/1000001 https://www.pixiv.net/users/1000006/artworks https://www.pixiv.net/novel/show.php?id=1000007 https://notpixiv.net/artworks/1000008
+            """);
+        Assert.Equal(["pixiv:1000001", "1000000001", "pixiv:1000002", "pixiv:1000003", "pixiv:1000004", "pixiv:1000005"], found.Select(t => t.Key));
+        Assert.Equal("https://www.pixiv.net/artworks/1000005", found[^1].Url);
+        Assert.Equal([ComikePictureKind.Sample, ComikePictureKind.Sample], PostLink.GuessKinds("架空の絵", 2, ComikePictureKind.Sample));
+        Assert.Equal([ComikePictureKind.New, ComikePictureKind.Sample], PostLink.GuessKinds("新刊", 2, ComikePictureKind.Sample));
     }
 
     [Theory]
@@ -158,6 +172,6 @@ public class ComikeFilesTests
     public void 投稿の文から絵の種類の見当を付ける(string text, string expected)
     {
         var kinds = expected.Split(',').Select(k => Enum.Parse<ComikePictureKind>(k)).ToList();
-        Assert.Equal(kinds, TweetLink.GuessKinds(text, kinds.Count));
+        Assert.Equal(kinds, PostLink.GuessKinds(text, kinds.Count));
     }
 }

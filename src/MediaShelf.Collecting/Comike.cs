@@ -141,6 +141,9 @@ public static partial class Comike
     public static string MenuSearchUrl(string eventId, ComikeCircle circle) => circle.X is not { } name ? ""
         : "https://x.com/search?q=" + Uri.EscapeDataString($"from:{name} (お品書き OR おしながき OR 新刊 OR 頒布 OR {eventId})") + "&f=live";
 
+    /// <summary>そのサークルの pixiv の作品の一覧（分からなければ空）。</summary>
+    public static string PixivWorksUrl(ComikeCircle circle) => circle.PixivUrl is { Length: > 0 } url ? url + "/artworks" : "";
+
     /// <summary>コミックマーケットの回（C109）か。</summary>
     public static bool IsComike(string id) => ComikeId().IsMatch(id);
 

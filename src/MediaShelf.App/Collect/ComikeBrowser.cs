@@ -16,12 +16,16 @@ namespace MediaShelf.App.Collect;
 /// <param name="Text">そのカットの枠の文字（場所・サークル名）。</param>
 public sealed record ComikePageCut(long? CircleId, string Text, BitmapSource Image);
 
-/// <summary>X の画面に出ている投稿。</summary>
+/// <summary>画面に出ている X の投稿か pixiv の作品。</summary>
+/// <param name="User">投稿した人（X の名前か、pixiv の番号）。</param>
 /// <param name="Photos">まだ受け取っていない絵（全部そろっていれば空）。</param>
-public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<ComikeTweetPhoto> Photos);
+/// <param name="Name">投稿した人の、画面に出す名前（pixiv だけ）。</param>
+/// <param name="Total">作品の全部の枚数（pixiv だけ。何十枚もある作品は、頼んだ枚数だけを読む）。</param>
+public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<ComikeTweetPhoto> Photos, string? Name = null, int Total = 0);
 
 /// <summary>投稿の絵 1 枚。まだ読み込み中なら <paramref name="Image"/> は null（<paramref name="Failed"/> なら、受け取れなかった）。</summary>
-public sealed record ComikeTweetPhoto(int Number, BitmapSource? Image, bool Failed);
+/// <param name="Large">もっと大きい元の絵の URL（pixiv だけ。お品書きにするときに受け取る）。</param>
+public sealed record ComikeTweetPhoto(int Number, BitmapSource? Image, bool Failed, string? Large = null);
 
 /// <summary>
 /// 即売会の「サイト」：公式の Web カタログ・コミケラボ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
@@ -63,7 +67,7 @@ public sealed partial class ComikeBrowser : UserControl
     /// <summary>ページ・読み込みの状態・戻れるかが変わった。</summary>
     public event Action? PageChanged;
 
-    /// <summary>ページの絵を右クリックして、入れる種類を選んだ（X の投稿の絵なら、その URL も）。</summary>
+    /// <summary>ページの絵を右クリックして、入れる種類を選んだ（X の投稿・pixiv の作品の絵なら、その URL も）。</summary>
     public event Action<BitmapSource, ComikePictureKind, string?>? ImagePicked;
 
     /// <summary>開いた最初のページで、マウスの戻るボタンを押した。</summary>
@@ -252,7 +256,7 @@ public sealed partial class ComikeBrowser : UserControl
         if (target is not { Kind: CoreWebView2ContextMenuTargetKind.Image, HasSourceUri: true })
             return [];
         var source = target.SourceUri;
-        var post = (TweetLink.Find(target.HasLinkUri ? target.LinkUri : null) is [var linked, ..] ? linked : TweetLink.Find(view.Source?.ToString()).FirstOrDefault())?.Url;
+        var post = (PostLink.Find(target.HasLinkUri ? target.LinkUri : null) is [var linked, ..] ? linked : PostLink.Find(view.Source?.ToString()).FirstOrDefault())?.Url;
         return Enum.GetValues<ComikePictureKind>().Where(k => k != ComikePictureKind.Cut).Append(ComikePictureKind.Cut).Where(k => OffersCut || k != ComikePictureKind.Cut)
             .Select(kind => new WebMenuItem($"この画像を{(kind == ComikePictureKind.Cut ? "サークルカット" : ComikeFiles.NameOf(kind))}にする", () => _ = PickAsync(source, kind, post)));
     }
@@ -267,16 +271,21 @@ public sealed partial class ComikeBrowser : UserControl
             status("この画像は読めませんでした。");
     }
 
-    /// <summary>X の投稿の絵なら、押して大きく見るときと同じ大きさの URL（ほかの絵・もう大きい絵は null）。</summary>
+    /// <summary>X の投稿か pixiv の一覧の小さい絵なら、開いて見るときと同じ大きさの URL（ほかの絵・もう大きい絵は null）。</summary>
     internal static string? LargeOf(string source) =>
-        Uri.TryCreate(source, UriKind.Absolute, out var url) && url is { Scheme: "https", Host: "pbs.twimg.com" } && url.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal) && SmallName().IsMatch(url.Query)
+        !Uri.TryCreate(source, UriKind.Absolute, out var url) || url.Scheme != "https" ? null
+        : url.Host == "i.pximg.net" ? SmallOnPixiv().Match(url.AbsolutePath) is { Success: true } m ? $"https://i.pximg.net/img-master/img/{m.Groups[1].Value}_master1200.jpg" : null
+        : url.Host == "pbs.twimg.com" && url.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal) && SmallName().IsMatch(url.Query)
             ? $"https://pbs.twimg.com{url.AbsolutePath}{SmallName().Replace(url.Query, "${1}name=large").Replace("format=webp", "format=jpg", StringComparison.Ordinal)}" : null;
 
     [GeneratedRegex(@"([?&])name=(?!large|orig|4096)[^&]*")]
     private static partial Regex SmallName();
 
-    /// <summary>ページに絵を読ませて、終わるのを待つ（5 秒まで）。読めたら true。</summary>
-    async Task<bool> LoadAsync(string url)
+    [GeneratedRegex(@"^/c/[^/]+/(?:img-master|custom-thumb)/img/([\d/]+_p\d+)_(?:square|master|custom)1200\.jpg$")]
+    private static partial Regex SmallOnPixiv();
+
+    /// <summary>ページに絵を読ませて、終わるのを待つ（<paramref name="seconds"/> 秒まで）。読めたら true。</summary>
+    async Task<bool> LoadAsync(string url, int seconds = 5)
     {
         if (view.CoreWebView2 is not { } core)
             return false;
@@ -290,7 +299,7 @@ public sealed partial class ComikeBrowser : UserControl
             """.Replace("%URL%", JsonSerializer.Serialize(url), StringComparison.Ordinal);
         try
         {
-            for (var i = 0; i < 25; i++)
+            for (var i = 0; i < seconds * 5; i++)
             {
                 if (await core.ExecuteScriptAsync(script) is not "\"loading\"" and var state)
                     return state == "\"ready\"";
@@ -301,19 +310,24 @@ public sealed partial class ComikeBrowser : UserControl
         return false;
     }
 
-    // ───────────── X の投稿 ─────────────
+    // ───────────── X の投稿・pixiv の作品 ─────────────
+
+    /// <summary>元の大きさの絵（10 秒待っても読めなければ null）。</summary>
+    public async Task<BitmapSource?> ReadLargeAsync(string url) => await LoadAsync(url, 10) ? await ReadImageAsync(url) : null;
 
     /// <summary>
-    /// 今のページに出ている投稿（まだ出ていなければ null）。絵は、押して大きく見るときと同じ大きさのものをページに読ませて、ブラウザの中から受け取る。
+    /// 今のページに出ている投稿か作品（まだ出ていなければ null）。絵は、押して大きく見るときと同じ大きさのものをページに読ませて、ブラウザの中から受け取る。
     /// </summary>
     /// <param name="have">もう受け取った絵の番号。</param>
-    public async Task<ComikeTweet?> ReadTweetAsync(string id, IReadOnlySet<int> have)
+    /// <param name="most">pixiv の作品の、はじめの何枚を読むか。</param>
+    public async Task<ComikeTweet?> ReadPostAsync(PostLink post, IReadOnlySet<int> have, int most = int.MaxValue)
     {
-        if (view.CoreWebView2 is not { } core || !id.All(char.IsAsciiDigit))
+        if (view.CoreWebView2 is not { } core || !post.Id.All(char.IsAsciiDigit))
             return null;
         try
         {
-            var found = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(FindTweet.Replace("%ID%", id, StringComparison.Ordinal)));
+            var script = (post.IsPixiv ? FindWork : FindTweet).Replace("%ID%", post.Id, StringComparison.Ordinal).Replace("%MOST%", most.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var found = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(script));
             if (string.IsNullOrEmpty(found))
                 return null;
             using var doc = JsonDocument.Parse(found);
@@ -330,15 +344,56 @@ public sealed partial class ComikeBrowser : UserControl
                     "failed" => await ReadImageAsync(p.GetProperty("src").GetString() ?? ""),
                     _ => null,
                 };
-                photos.Add(new(number, image, image is null && state is ("ready" or "failed")));
+                photos.Add(new(number, image, image is null && state is ("ready" or "failed"), Text(p, "large")));
             }
-            return new(root.GetProperty("user").GetString() is { Length: > 0 } user ? user : null, root.GetProperty("text").GetString() ?? "", photos);
+            var text = root.GetProperty("text").GetString() ?? "";
+            if (Text(root, "html") is { } html)
+                text += "\n" + Pixiv.PlainText(html);
+            return new(Text(root, "user"), text, photos, Text(root, "name"), root.TryGetProperty("total", out var total) ? total.GetInt32() : 0);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or KeyNotFoundException)
         {
             return null; // ページを移っている途中
         }
+
+        static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var value) && value.GetString() is { Length: > 0 } text ? text : null;
     }
+
+    /// <summary>
+    /// 開いている pixiv の作品を読む。題・説明・作者と、ページごとの絵の URL は、pixiv の画面が使うのと同じ所（/ajax/illust/番号）を、そのページの中から
+    /// 1 回だけ読む（<see cref="Pixiv"/> の保存と同じ）。絵は長いほうが 1200px のものを、3 枚ずつ順に読ませる。
+    /// ログインしないと見られない作品は、絵の URL が返らない。
+    /// </summary>
+    internal const string FindWork = """
+        (() => {
+          const id = '%ID%', most = %MOST%;
+          if (!/^(www\.)?pixiv\.net$/.test(location.hostname) || !new RegExp('(/artworks/|/i/|[?&]illust_id=)' + id + '(?!\\d)').test(location.pathname + location.search)) return '';
+          const works = window.__mediaShelfWorks ||= new Map(), kept = window.__mediaShelfPhotos ||= new Map();
+          if (!works.has(id)) {
+            const work = {}, get = (path) => fetch(path, { credentials: 'include', headers: { accept: 'application/json' } }).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.message); return j.body; });
+            works.set(id, work);
+            get(`/ajax/illust/${id}?lang=ja`).then((info) => { work.info = info; return get(`/ajax/illust/${id}/pages?lang=ja`); }).then((pages) => { work.pages = pages; }).catch(() => { work.failed = true; });
+          }
+          const { info, pages, failed } = works.get(id);
+          if (!info || !pages && !failed) return '';
+          const photos = [], all = Array.isArray(pages) ? pages : [];
+          let busy = 0;
+          for (const [i, p] of all.slice(0, most).entries()) {
+            const src = p.urls?.regular;
+            if (!src || !/(^|\.)pximg\.net$/.test(new URL(src).hostname)) continue;
+            if (!kept.has(src)) {
+              if (busy >= 3) { photos.push({ n: i + 1, src: '', big: '', state: 'loading' }); continue; }
+              const image = new Image(); image.src = src; kept.set(src, image);
+            }
+            const image = kept.get(src), state = !image.complete ? 'loading' : image.naturalWidth > 0 ? 'ready' : 'failed';
+            if (state === 'loading') busy++;
+            photos.push({ n: i + 1, src, big: src, state, large: Math.max(p.width, p.height) > 1200 && p.urls.original || '' });
+          }
+          const cut = (text, most) => [...String(text ?? '')].slice(0, most).join('');
+          return JSON.stringify({ user: String(info.userId ?? ''), name: cut(info.userName, 100), total: photos.length ? all.length : 0,
+            text: cut(info.illustTitle ?? info.title, 200) + '\n' + cut((info.tags?.tags ?? []).map((t) => t.tag).join(' '), 500), html: cut(info.description ?? info.illustComment, 8000), photos });
+        })()
+        """;
 
     /// <summary>
     /// その番号の投稿を探す。絵は「/status/番号/photo/1」へのリンクの中の img（引用した別の投稿の絵は番号が違うので入らない）、

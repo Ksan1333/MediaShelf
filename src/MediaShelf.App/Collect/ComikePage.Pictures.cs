@@ -189,7 +189,7 @@ public partial class ComikePage
                 throw;
             }
         });
-        var marked = saved && ReferenceEquals(from, files) && TweetLink.IdOf(source) is not null && MarkWanted(entry);
+        var marked = saved && ReferenceEquals(from, files) && PostLink.KeyOf(source) is not null && MarkWanted(entry);
         if (saved && !quiet)
             SayAdded(entry, pictures.Select(p => p.Kind), 0, marked);
         return saved;
@@ -281,7 +281,9 @@ public partial class ComikePage
         if (kind == ComikePictureKind.Cut)
             menu.Items.Add(Item("公式カタログを開いてカットを保存", () => OpenPage(SitesOf(entry)[0])));
         else if (Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
-            menu.Items.Add(Item("X で投稿を探す", () => FindOnX(entry, url)));
+            menu.Items.Add(Item("X で投稿を探す", () => FindPosts(entry, url)));
+        if (kind != ComikePictureKind.Cut && Comike.PixivWorksUrl(entry.Circle) is { Length: > 0 } works)
+            menu.Items.Add(Item("pixiv で作品を探す", () => FindPosts(entry, works)));
         menu.Items.Add(Item("画像を選ぶ…", () => PickPictures(entry, kind)));
         menu.Items.Add(Item("コピーした画像を入れる", () => PastePicture(entry, kind)));
     }
@@ -385,8 +387,9 @@ public partial class ComikePage
         var (version, from) = (++shotsVersion, files);
         var some = Kinds.Any(k => k != ComikePictureKind.Cut && Has(entry, k));
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
+        FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = "「ツイートから入れる」に投稿の URL を貼るか、画像をここへ落とすと、お品書き・新刊・サンプルに入ります。";
+        MenuHint.Text = "「X・pixiv から入れる」に投稿か作品の URL を貼るか、画像をここへ落とすと、お品書き・新刊・サンプルに入ります。";
         if (!some || MenuShots.Tag != entry)
             MenuShots.ItemsSource = null;
         MenuShots.Tag = entry;
@@ -403,18 +406,24 @@ public partial class ComikePage
     static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width) =>
         [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id).Select(p => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0)))];
 
-    void FindOnX(ComikeEntry entry, string url)
+    void FindPosts(ComikeEntry entry, string url)
     {
         EndTweets();
         if (Mode is View.Cuts or View.Map)
             Select(entry);
-        StartTweets(null, url); // 見つけた投稿を押すと、右の欄で種類を選んで入れられる
+        StartTweets(null, url); // 見つけた投稿・作品を押すと、右の欄で種類を選んで入れられる
     }
 
     void OnFindMenu(object sender, RoutedEventArgs e)
     {
         if (selected is { } entry && Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
-            FindOnX(entry, url);
+            FindPosts(entry, url);
+    }
+
+    void OnFindWork(object sender, RoutedEventArgs e)
+    {
+        if (selected is { } entry && Comike.PixivWorksUrl(entry.Circle) is { Length: > 0 } url)
+            FindPosts(entry, url);
     }
 
     void OnPickMenu(object sender, RoutedEventArgs e)
@@ -595,10 +604,10 @@ public partial class ComikePage
             e.Handled = Paste();
     }
 
-    /// <summary>Ctrl+V：投稿の URL ならツイートから入れる、画像なら選んだサークルのお品書きに入れる。</summary>
+    /// <summary>Ctrl+V：X の投稿か pixiv の作品の URL なら「X・pixiv から入れる」、画像なら選んだサークルのお品書きに入れる。</summary>
     public bool Paste()
     {
-        if (ClipboardText() is { } text && TweetLink.Find(text).Count > 0)
+        if (ClipboardText() is { } text && PostLink.Find(text).Count > 0)
             StartTweets(text);
         else if (ComikeCuts.FromClipboard() is not { } image)
             return false;
@@ -615,11 +624,11 @@ public partial class ComikePage
         catch (System.Runtime.InteropServices.COMException) { return null; } // ほかのアプリがクリップボードを使っている
     }
 
-    /// <summary>PDF を落とすとお気に入りの取り込み、画像を落とすとその枠の種類（枠の外ならお品書き）、投稿のリンクを落とすとツイートから入れる。</summary>
+    /// <summary>PDF を落とすとお気に入りの取り込み、画像を落とすとその枠の種類（枠の外ならお品書き）、投稿・作品のリンクを落とすと「X・pixiv から入れる」。</summary>
     void OnDragOver(object sender, DragEventArgs e)
     {
         e.Effects = Dropped(e) is { } files ? files.Any(IsPdf) && comike.IsComike || PlaceUnder(e).Entry is not null ? DragDropEffects.Copy : DragDropEffects.None
-            : TweetLink.Find(DroppedText(e)).Count > 0 ? DragDropEffects.Copy | DragDropEffects.Link : DragDropEffects.None;
+            : PostLink.Find(DroppedText(e)).Count > 0 ? DragDropEffects.Copy | DragDropEffects.Link : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -627,7 +636,7 @@ public partial class ComikePage
     {
         if (Dropped(e) is not { } dropped)
         {
-            if (DroppedText(e) is { } text && TweetLink.Find(text).Count > 0)
+            if (DroppedText(e) is { } text && PostLink.Find(text).Count > 0)
             {
                 e.Handled = true;
                 StartTweets(text);

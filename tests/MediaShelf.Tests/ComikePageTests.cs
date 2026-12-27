@@ -704,6 +704,42 @@ public sealed class ComikePageTests : IDisposable
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
     });
 
+    /// <summary>pixiv の作品：作者の番号でサークルを選び、はじめの 10 枚だけを入れる候補にし、残りは選んだものだけを入れる。X の投稿と混ぜて貼れる。</summary>
+    [Fact]
+    public void PixivWorks_GoToTheCircleOfTheAuthor() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var target = o.Page.Shown.First(e => e.Circle.Pixiv is not null && o.Files.PicturesOf(ComikePictureKind.Sample, e.Circle.Id).Count == 0);
+        List<TweetShot> Shots() => [.. o.Find<ItemsControl>("TweetShots").Items.Cast<TweetShot>()];
+        ComikeTweetPhoto Photo(int n) => new(n, Picture(300, 400), false);
+        o.Page.StartTweets("https://www.pixiv.net/artworks/2000001 https://x.com/a/status/2000000041 https://www.pixiv.net/en/artworks/2000001#2 https://www.pixiv.net/artworks/2000002");
+        Assert.Equal("3 件中 1 件目", o.Find<TextBlock>("TweetCount").Text);
+        o.Page.TakeTweet(new(target.Circle.Pixiv, "架空の本文見本", [.. Enumerable.Range(1, 8).Select(Photo), new(9, null, false), new(10, null, false)], "架空の作者", 12));
+        Assert.Contains("8 / 10 枚", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Equal((target.PlaceText + "　" + target.Name, Visibility.Visible, "残り 2 枚も出す"), (o.Find<TextBlock>("TweetCircle").Text, o.Find<Button>("TweetMore").Visibility, o.Find<Button>("TweetMore").Content));
+        o.Page.TakeTweet(new(target.Circle.Pixiv, "架空の本文見本", [Photo(9), Photo(10)], "架空の作者", 12));
+        Assert.All(Shots(), s => Assert.Equal(ComikePictureKind.Sample, s.Kind)); // 手がかりがなければサンプル
+        Click(o, "TweetMore");
+        o.Page.TakeTweet(new(target.Circle.Pixiv, "架空の本文見本", [Photo(11), Photo(12)], "架空の作者", 12));
+        Assert.Equal((12, 10, Visibility.Collapsed), (Shots().Count, Shots().Count(s => s.Kind is not null), o.Find<Button>("TweetMore").Visibility));
+        foreach (var shot in Shots().Take(9))
+            shot.IsNone = true;
+        Shots()[11].IsMenu = true;
+        await o.Page.SaveTweetAsync();
+        var menu = Assert.Single(o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).TakeLast(1));
+        Assert.Equal(("https://www.pixiv.net/artworks/2000001", true, false), (o.Files.SourceOf(menu), o.Files.HasSource("pixiv:2000001"), o.Files.HasSource("2000001")));
+        Assert.Single(o.Files.PicturesOf(ComikePictureKind.Sample, target.Circle.Id));
+        Assert.True(o.Store.GetComikeFavorite(o.Files.EventId, target.Circle.Id)!.Priority <= ComikePriority.Want);
+
+        Assert.Equal((Visibility.Collapsed, "3 件中 2 件目"), (o.Find<Button>("TweetMore").Visibility, o.Find<TextBlock>("TweetCount").Text));
+        Click(o, "TweetSkip");
+        o.Page.TakeTweet(new("999999999", "ログインの要る架空の作品", [], "だれでもない架空の人", 0)); // 絵が返らない
+        for (var i = 0; i < 12; i++)
+            o.Page.TakeTweet(null);
+        Assert.Contains("pixiv にログイン", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Contains("「だれでもない架空の人」 のサークルは見つかりません", o.Find<TextBlock>("TweetWhy").Text);
+    });
+
     /// <summary>投稿の文の値段は、選んだものだけを買うものに入れる。絵を入れなくてもよく、同じものは 2 度入れない。</summary>
     [Fact]
     public void PricesInTweets_GoToTheThingsToBuy_WhenChosen() => UiThread.Run(async () =>

@@ -229,13 +229,13 @@ public sealed class ComikeBrowserTests : IDisposable
         };
         try
         {
-            Assert.Null(await browser.ReadTweetAsync("3000000001", new HashSet<int>()));
+            Assert.Null(await browser.ReadPostAsync(Post("3000000001"), new HashSet<int>()));
             browser.Open("https://x.com/i/status/3000000001");
             var photos = new Dictionary<int, BitmapSource>();
             ComikeTweet? tweet = null;
             await UntilAsync(async () =>
             {
-                tweet = await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet());
+                tweet = await browser.ReadPostAsync(Post("3000000001"), photos.Keys.ToHashSet());
                 foreach (var p in tweet?.Photos ?? [])
                     if (p.Image is not null)
                         photos[p.Number] = p.Image;
@@ -247,9 +247,9 @@ public sealed class ComikeBrowserTests : IDisposable
             await Task.Run(() => { foreach (var kind in Enum.GetValues<ComikePictureKind>()) ComikeCuts.SavePicture(files, kind, 7, photos[1]); }); // 裏で保存できる
             Assert.Equal(4, files.CountPictures().Count);
             await Script("document.querySelector('#late').innerHTML = '<img src=\"https://pbs.twimg.com/media/C?format=png&name=small\">'"); // 「表示」を押して出た絵
-            await UntilAsync(async () => (await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet()))?.Photos is [{ Number: 3, Image: not null }]);
+            await UntilAsync(async () => (await browser.ReadPostAsync(Post("3000000001"), photos.Keys.ToHashSet()))?.Photos is [{ Number: 3, Image: not null }]);
             Assert.DoesNotContain(requests, r => r.Contains("/media/Q", StringComparison.Ordinal) && r.Contains("large", StringComparison.Ordinal)); // 引用した投稿の絵
-            Assert.Null(await browser.ReadTweetAsync("3000000002", new HashSet<int>())); // ページにない投稿
+            Assert.Null(await browser.ReadPostAsync(Post("3000000002"), new HashSet<int>())); // ページにない投稿
 
             // 右クリックで入れるときも、大きいほうを受け取る。取れなければ、出ている絵
             var picked = new List<int>();
@@ -262,7 +262,7 @@ public sealed class ComikeBrowserTests : IDisposable
 
             // 長い文を切る所が、絵文字の途中でも読める
             await Script("document.querySelector('[data-testid=\"tweetText\"]').textContent = 'あ'.repeat(1999) + '😀😀'");
-            Assert.EndsWith("あ😀", (await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet()))!.Text);
+            Assert.EndsWith("あ😀", (await browser.ReadPostAsync(Post("3000000001"), photos.Keys.ToHashSet()))!.Text);
         }
         finally
         {
@@ -276,13 +276,99 @@ public sealed class ComikeBrowserTests : IDisposable
         Task<string> Script(string script) => browser.View.CoreWebView2.ExecuteScriptAsync(script);
     });
 
+    /// <summary>pixiv と同じ形の架空のページから、題・説明・作者と絵を読む（何枚もある作品は、頼んだ枚数だけ。ログインが要る作品は絵がない）。</summary>
+    [Fact]
+    public void PixivWork_IsReadFromThePage() => UiThread.Run(async () =>
+    {
+        var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
+        var browser = new ComikeBrowser(_ => { }, () => Task.FromResult<CoreWebView2Environment?>(environment));
+        var root = new Grid { Width = 900, Height = 700 };
+        root.Children.Add(browser);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 900, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
+        var requests = new List<string>();
+        browser.View.CoreWebView2InitializationCompleted += (_, _) =>
+        {
+            var core = browser.View.CoreWebView2;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                requests.Add(a.Request.Uri);
+                var url = new Uri(a.Request.Uri);
+                var (type, body) = url.Host == "i.pximg.net" ? ("image/png", Png(1, url.AbsolutePath.Contains("original", StringComparison.Ordinal) ? 480 : 120))
+                    : url.AbsolutePath == "/ajax/illust/1000001" ? ("application/json", Encoding.UTF8.GetBytes("""{"error":false,"body":{"illustTitle":"架空の新刊サンプル","description":"お品書き &amp; 通販<br />新刊セット 1,500円<br><a href=\"/jump.php?x\">案内</a>","userId":"77","userName":"架空の作者","tags":{"tags":[{"tag":"C109"}]}}}"""))
+                    : url.AbsolutePath == "/ajax/illust/1000001/pages" ? ("application/json", Encoding.UTF8.GetBytes($$"""{"error":false,"body":[{{string.Join(",", Enumerable.Range(0, 12).Select(PixivPage))}}]}"""))
+                    : url.AbsolutePath == "/ajax/illust/1000002" ? ("application/json", Encoding.UTF8.GetBytes("""{"error":false,"body":{"illustTitle":"ログインの要る架空の作品","userId":"77","userName":"架空の作者"}}"""))
+                    : url.AbsolutePath == "/ajax/illust/1000002/pages" ? ("application/json", Encoding.UTF8.GetBytes("""{"error":false,"body":[{"urls":{"regular":null,"original":null},"width":100,"height":100}]}"""))
+                    : url.AbsolutePath.StartsWith("/ajax/", StringComparison.Ordinal) ? ("application/json", Encoding.UTF8.GetBytes("""{"error":true,"message":"","body":[]}"""))
+                    : ("text/html; charset=utf-8", Encoding.UTF8.GetBytes("<!doctype html><title>架空</title><body>架空の作品のページ"));
+                a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", $"Content-Type: {type}");
+            };
+        };
+        try
+        {
+            var post = PostLink.Find("https://www.pixiv.net/artworks/1000001")[0];
+            var photos = new Dictionary<int, ComikeTweetPhoto>();
+            ComikeTweet? work = null;
+            async Task<bool> ReadAsync(int most)
+            {
+                work = await browser.ReadPostAsync(post, photos.Keys.ToHashSet(), most);
+                foreach (var p in work?.Photos ?? [])
+                    if (p.Image is not null)
+                        photos[p.Number] = p;
+                return photos.Count == Math.Min(most, 12);
+            }
+
+            browser.Open(post.Url);
+            await UntilAsync(() => ReadAsync(4));
+            Assert.Equal(("77", "架空の作者", 12), (work!.User, work.Name, work.Total));
+            Assert.Equal("架空の新刊サンプル\nC109\nお品書き & 通販\n新刊セット 1,500円\n案内", work.Text);
+            Assert.Equal(4, requests.Count(r => r.Contains("pximg", StringComparison.Ordinal))); // 頼んだ枚数だけ
+            Assert.All(photos.Values, p => Assert.Equal(120, p.Image!.PixelWidth));
+            Assert.Equal([true, false], new[] { photos[1].Large is not null, photos[2].Large is not null }); // 1200px より大きい絵だけ、元の絵がある
+            Assert.Equal(480, (await browser.ReadLargeAsync(photos[1].Large!))!.PixelWidth);
+            await UntilAsync(() => ReadAsync(int.MaxValue)); // 残りも出す
+            Assert.Equal(2, requests.Count(r => r.Contains("/ajax/", StringComparison.Ordinal))); // 作品の情報を読むのは 1 回だけ
+            Assert.Null(await browser.ReadPostAsync(PostLink.Find("https://www.pixiv.net/artworks/100000")[0], new HashSet<int>())); // 開いていない作品
+
+            post = PostLink.Find("https://www.pixiv.net/artworks/1000002")[0]; // ログインが要る作品
+            browser.Open(post.Url);
+            await UntilAsync(async () => (work = await browser.ReadPostAsync(post, new HashSet<int>())) is not null);
+            Assert.Equal(("架空の作者", 0, 0), (work!.Name, work.Total, work.Photos.Count));
+            post = PostLink.Find("https://www.pixiv.net/artworks/1000003")[0]; // 消えた作品
+            browser.Open(post.Url);
+            await UntilAsync(async () =>
+            {
+                work = await browser.ReadPostAsync(post, new HashSet<int>());
+                return requests.Exists(r => r.Contains("/ajax/illust/1000003", StringComparison.Ordinal));
+            });
+            Assert.Null(work);
+            Assert.Null(await browser.ReadPostAsync(post, new HashSet<int>()));
+        }
+        finally
+        {
+            var exited = new TaskCompletionSource();
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+            browser.Close();
+            window.Dispose();
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+
+        static string PixivPage(int n) => $$"""{"urls":{"regular":"https://i.pximg.net/img-master/img/2026/12/27/00/00/00/1000001_p{{n}}_master1200.jpg","original":"https://i.pximg.net/img-original/img/2026/12/27/00/00/00/1000001_p{{n}}.png"},"width":{{(n == 1 ? 800 : 2000)}},"height":1100}""";
+    });
+
+    private static PostLink Post(string id) => new(Sources.X, null, id);
+
     [Theory]
+    [InlineData("https://i.pximg.net/c/250x250_80_a2/img-master/img/2026/12/27/00/00/00/1000001_p0_square1200.jpg", "https://i.pximg.net/img-master/img/2026/12/27/00/00/00/1000001_p0_master1200.jpg")]
+    [InlineData("https://i.pximg.net/c/250x250_80_a2/custom-thumb/img/2026/12/27/00/00/00/1000001_p3_custom1200.jpg", "https://i.pximg.net/img-master/img/2026/12/27/00/00/00/1000001_p3_master1200.jpg")]
+    [InlineData("https://i.pximg.net/img-master/img/2026/12/27/00/00/00/1000001_p0_master1200.jpg", null)]
+    [InlineData("https://i.pximg.net/user-profile/img/2026/12/27/00/00/00/1_170.jpg", null)]
     [InlineData("https://pbs.twimg.com/media/A?format=webp&name=small", "https://pbs.twimg.com/media/A?format=jpg&name=large")]
     [InlineData("https://pbs.twimg.com/media/A?name=360x360&format=png", "https://pbs.twimg.com/media/A?name=large&format=png")]
     [InlineData("https://pbs.twimg.com/media/A?format=jpg&name=orig", null)]
     [InlineData("https://pbs.twimg.com/profile_images/1/a.jpg?name=small", null)]
     [InlineData("https://example.com/media/A?format=jpg&name=small", null)]
-    public void SmallPicturesOnX_HaveALargerOne(string source, string? large) => Assert.Equal(large, ComikeBrowser.LargeOf(source));
+    public void SmallPictures_HaveALargerOne(string source, string? large) => Assert.Equal(large, ComikeBrowser.LargeOf(source));
 
     private const string TweetPage = """
         <html><body><article>

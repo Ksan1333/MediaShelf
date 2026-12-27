@@ -386,7 +386,7 @@
             <ColumnDefinition x:Name="DetailColumn" Width="340"/>
         </Grid.ColumnDefinitions>
 
-        <!-- ───── 上の段：回・日・ツイートから入れる・切り替え（画面の上の段へ移す） ───── -->
+        <!-- ───── 上の段：回・日・X・pixiv から入れる・切り替え（画面の上の段へ移す） ───── -->
         <DockPanel x:Name="TopBar" Grid.ColumnSpan="4" Margin="0,0,0,10" SizeChanged="OnTopBarSizeChanged">
             <Decorator x:Name="DaysBelow" DockPanel.Dock="Bottom"/>
             <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" VerticalAlignment="Top" Margin="6,0,0,0" Click="OnMore" ToolTip="PDF を取り込む・データを取り直すなど" AutomationProperties.Name="その他">
@@ -399,10 +399,10 @@
                 </StackPanel>
             </Border>
             <Button x:Name="TweetButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Height="32" Padding="13,0" Margin="8,0,0,0" VerticalAlignment="Top" Click="OnTweets"
-                    ToolTip="X の投稿の URL を貼ると、お品書き・新刊・サンプルに入れられます（何件でも。この画面で Ctrl+V でも）">
+                    ToolTip="X の投稿か pixiv の作品の URL を貼ると、お品書き・新刊・サンプルに入れられます（何件でも。この画面で Ctrl+V でも）">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="ツイートから入れる" FontSize="13" VerticalAlignment="Center"/>
+                    <TextBlock Text="X・pixiv から入れる" FontSize="13" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
             <WrapPanel>
@@ -538,15 +538,15 @@
             </Border>
 
             <DockPanel x:Name="SitePane" Visibility="Collapsed">
-                <!-- ツイートから入れるとき：貼った URL と、何件目か -->
+                <!-- X・pixiv から入れるとき：貼った URL と、何件目か -->
                 <DockPanel x:Name="TweetBar" DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="Collapsed">
                     <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="OnTweetsClose" ToolTip="サイトを閉じる（Esc）">
                         <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock x:Name="TweetCloseText" Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                     </Button>
                     <TextBlock x:Name="TweetCount" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,2,0"/>
-                    <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,6,0" Click="OnTweetBack" ToolTip="X の前のページへ" AutomationProperties.Name="X の前のページへ"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;"/></Button>
+                    <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Margin="0,0,6,0" Click="OnTweetBack" ToolTip="前のページへ" AutomationProperties.Name="前のページへ"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;"/></Button>
                     <Button x:Name="TweetReload" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnTweetReload" Content="開き直す" ToolTip="今の投稿を、もう一度開く（ログインしたあとなど）"/>
-                    <ui:TextBox x:Name="TweetBox" PlaceholderText="X の投稿の URL を貼る（何件でも）" KeyDown="OnTweetBoxKey" DataObject.Pasting="OnTweetPaste" VerticalContentAlignment="Center"/>
+                    <ui:TextBox x:Name="TweetBox" PlaceholderText="X の投稿か pixiv の作品の URL を貼る（何件でも）" KeyDown="OnTweetBoxKey" DataObject.Pasting="OnTweetPaste" VerticalContentAlignment="Center"/>
                 </DockPanel>
                 <DockPanel x:Name="SiteBar" DockPanel.Dock="Top" Margin="0,0,0,8" SizeChanged="OnSiteBarSizeChanged">
                     <Decorator x:Name="SitesBelow" DockPanel.Dock="Bottom"/>
@@ -737,7 +737,7 @@
             </DockPanel>
         </Border>
 
-        <!-- ツイートから入れるとき：どのサークルの、どの種類の絵か -->
+        <!-- X・pixiv から入れるとき：どのサークルの、どの種類の絵か -->
         <Border x:Name="TweetPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" Padding="14,12,12,12" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -812,6 +812,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button x:Name="TweetMore" Style="{StaticResource FilterButton}" Margin="0,2,0,8" HorizontalAlignment="Left" Click="OnTweetMore" Visibility="Collapsed" ToolTip="続きの絵は「入れない」で出るので、入れる絵だけ種類を選ぶ"/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -913,11 +914,15 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- お品書き・新刊・サンプル（2026-12-26 に 3 つに分けた）。X の投稿から選ぶか、画像を入れる -->
+                        <!-- お品書き・新刊・サンプル（2026-12-26 に 3 つに分けた）。X の投稿か pixiv の作品から選ぶか、画像を入れる -->
                         <DockPanel Margin="0,16,0,8">
-                            <Button x:Name="PickMenuButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Padding="11,4" Margin="0" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・サンプルの画像を選ぶ・貼り付ける"/>
-                            <Button x:Name="FindMenuButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Padding="11,4" Margin="0,0,6,0" Content="X で探す" Click="OnFindMenu" ToolTip="この人のお品書き・新刊の投稿を X で探す（投稿を押すと、右で種類を選んで入れられます）"/>
-                            <TextBlock Style="{StaticResource Section}" Text="絵" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Section}" Text="絵" Margin="0,5,8,0" VerticalAlignment="Top"/>
+                            <!-- 狭い窓では、ボタンを次の段へ -->
+                            <WrapPanel HorizontalAlignment="Right">
+                                <Button x:Name="FindMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="X で探す" Click="OnFindMenu" ToolTip="この人のお品書き・新刊の投稿を X で探す（投稿を押すと、右で種類を選んで入れられます）"/>
+                                <Button x:Name="FindWorkButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="pixiv で探す" Click="OnFindWork" ToolTip="この人の pixiv の作品を開く（作品を押すと、右で種類を選んで入れられる）"/>
+                                <Button x:Name="PickMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・サンプルの画像を選ぶ・貼り付ける"/>
+                            </WrapPanel>
                         </DockPanel>
                         <ItemsControl x:Name="MenuShots" Focusable="False">
                             <ItemsControl.ItemTemplate>

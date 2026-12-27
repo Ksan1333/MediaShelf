@@ -1819,8 +1819,8 @@ public partial class ComikePage : UserControl
         }
         if (mode == "large" && selected is { } shownNow)
             ShowLarge(shownNow);
-        if (mode == "tweets")
-            ShowTweetSample();
+        if (mode is "tweets" or "pixiv")
+            ShowTweetSample(mode == "pixiv");
     }
 
     internal ComikeBrowser Browser => browser;
