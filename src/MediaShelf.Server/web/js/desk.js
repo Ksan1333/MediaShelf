@@ -6,7 +6,7 @@ import { isOff, marks as uses, net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
 import { openPlayer, primeAudio } from './play.js';
 import { icon } from './icons.js';
-import { canOpenWork, openWork } from './files.js';
+import { canOpenWork, openWork, toast } from './files.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet, whyClosed } from './main.js';
 import { offlineAction } from './saved.js';
 
@@ -30,16 +30,8 @@ export async function desk(op, args = {}, { waiting = null, alive = () => true }
   }
 }
 
-// ---------- 小さな知らせ（「元に戻す」つき） ----------
-let noteTimer = 0;
-export function say(msg, action = null) {
-  document.querySelectorAll('.note-toast').forEach((x) => x.remove());
-  const el = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}</div>`);
-  el.querySelector('button')?.addEventListener('click', () => { el.remove(); action.run(); });
-  document.body.append(el);
-  clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => el.remove(), action ? 8000 : 3600);
-}
+/** 小さな知らせ（「元に戻す」つき） */
+export function say(msg, action = null) { toast(msg, action ? 8000 : 3600, action); }
 
 /** 変える操作を頼む。長い操作（別のドライブへの移動など）は、終わるまで様子を聞く。できたら true */
 async function change(op, args, after) {

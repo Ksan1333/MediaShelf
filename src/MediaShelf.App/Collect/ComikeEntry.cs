@@ -34,7 +34,7 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>行きたさ（お気に入りに入れていなければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(FavoriteVisibility))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(FavoriteVisibility), nameof(AddVisibility))]
     public partial ComikePriority? Priority { get; set; }
 
     /// <summary>作者別に登録してある作者（いなければ null）。</summary>
@@ -89,6 +89,9 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>買うもの・回った印は、お気に入りに付ける。</summary>
     public Visibility FavoriteVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>まだお気に入りに入れていないサークルの、入れるボタン。</summary>
+    public Visibility AddVisibility => IsFavorite ? Visibility.Collapsed : Visibility.Visible;
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
@@ -162,9 +165,16 @@ public sealed partial class ComikeEntry : ObservableObject
     {
         if (words.Count == 0)
             return true;
-        searchKey ??= KeyOf(string.Join("\n", [Circle.Name, Circle.Author, Circle.Place, Circle.Genre, Circle.X ?? "", .. Circle.Originals]));
-        return words.All(w => searchKey.Contains(w, StringComparison.Ordinal));
+        searchKey ??= KeyOf(Circle);
+        return Matches(searchKey, words);
     }
+
+    /// <summary>一覧に出していないサークルが合うか（裏で数えるとき。<see cref="Matches(IReadOnlyList{string})"/> と同じ決まり）。</summary>
+    internal static bool Matches(ComikeCircle circle, IReadOnlyList<string> words) => Matches(KeyOf(circle), words);
+
+    static bool Matches(string key, IReadOnlyList<string> words) => words.All(w => key.Contains(w, StringComparison.Ordinal));
+
+    static string KeyOf(ComikeCircle circle) => KeyOf(string.Join("\n", [circle.Name, circle.Author, circle.Place, circle.Genre, circle.X ?? "", .. circle.Originals]));
 
     /// <summary>比べる形（全角・半角と大文字・小文字の違いを見ない）。</summary>
     public static string KeyOf(string text) => Core.Catalog.UnicodeForm.Nfkc(text).ToLowerInvariant();

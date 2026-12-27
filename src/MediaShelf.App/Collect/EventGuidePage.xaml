@@ -135,12 +135,9 @@
             <Border x:Name="BrowserHost" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}"/>
         </DockPanel>
         <!-- 絵を大きく見る。ホイールで拡大、ドラッグで動かす、押すと閉じる -->
-        <Grid x:Name="LargePane" Grid.ColumnSpan="4" Margin="-16,-10,-16,-8" ClipToBounds="True" Visibility="Collapsed" Background="Transparent" MouseWheel="OnLargeWheel" MouseLeftButtonDown="OnLargeDown" MouseMove="OnLargeMove" MouseLeftButtonUp="OnLargeUp"
-              ToolTip="ホイールで拡大・ドラッグで動かす・押すと閉じる">
+        <Grid x:Name="LargePane" Grid.ColumnSpan="4" Margin="-16,-10,-16,-8" ClipToBounds="True" Visibility="Collapsed" Background="Transparent" ToolTip="ホイールで拡大・ドラッグで動かす・押すと閉じる">
             <Rectangle Fill="{DynamicResource BgBrush}" Opacity="0.95"/>
-            <Image x:Name="LargeImage" Margin="20" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality">
-                <Image.RenderTransform><MatrixTransform x:Name="LargeView"/></Image.RenderTransform>
-            </Image>
+            <Image x:Name="LargeImage" Margin="20" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
         </Grid>
     </Grid>
 </UserControl>

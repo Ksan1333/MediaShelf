@@ -238,6 +238,18 @@
                 <TextBlock Text="{Binding Mark}" FontSize="13" FontWeight="Bold" Foreground="#FF101012" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
         </DataTemplate>
+        <!-- まだお気に入りに入れていないサークルに、印を付ける（一覧と、地図の右の一覧） -->
+        <DataTemplate x:Key="AddMarks" DataType="{x:Type local:ComikeEntry}">
+            <StackPanel Orientation="Horizontal">
+                <ToggleButton Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnAddMark" ToolTip="本命で、お気に入りに入れる"/>
+                <ToggleButton Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnAddMark" ToolTip="行きたいで、お気に入りに入れる"/>
+                <ToggleButton Style="{StaticResource MarkChip}" Content="△" Click="OnAddMark" ToolTip="余裕があればで、お気に入りに入れる"/>
+            </StackPanel>
+        </DataTemplate>
+        <!-- 1 つも出せないときの、ほかの所へ移るボタン -->
+        <DataTemplate x:Key="Jump" DataType="{x:Type local:ComikeJump}">
+            <Button Style="{StaticResource FilterButton}" Margin="0,0,8,8" Click="OnJump" Content="{Binding Text}" ToolTip="{Binding Hint}"/>
+        </DataTemplate>
         <!-- 広い窓の 1 段：サークルを横に並べる -->
         <DataTemplate DataType="{x:Type local:ComikeCardRow}">
             <ItemsControl ItemsSource="{Binding Entries}" Focusable="False">
@@ -257,7 +269,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel x:Name="Who" Width="{Binding NameWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Margin="0,0,12,0">
                         <StackPanel Orientation="Horizontal">
-                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Center" Margin="0,1,8,0"/>
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Center" Margin="0,1,8,0" Visibility="{Binding MarkVisibility}"/>
                             <TextBlock Text="{Binding PlaceText}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
                         </StackPanel>
                         <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,6,0,0" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"/>
@@ -267,8 +279,12 @@
                     <ItemsControl x:Name="Pictures" Grid.Column="1" MinWidth="{Binding PicturesWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource SlotTile}" Focusable="False">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     </ItemsControl>
-                    <!-- 買うもの・回った印（お気に入りだけ）と、メモ -->
+                    <!-- 買うもの・回った印（お気に入りだけ。ほかのサークルは、入れるボタン）と、メモ -->
                     <StackPanel Grid.Column="2" MaxWidth="320" HorizontalAlignment="Left" Margin="6,0,0,0">
+                        <StackPanel Visibility="{Binding AddVisibility}" HorizontalAlignment="Left">
+                            <TextBlock Text="お気に入りに入れる" Style="{StaticResource Sub}" Margin="0,0,0,6"/>
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AddMarks}"/>
+                        </StackPanel>
                         <StackPanel Visibility="{Binding FavoriteVisibility}" HorizontalAlignment="Left" Width="{Binding BuyWidth, RelativeSource={RelativeSource AncestorType=local:ComikePage}}">
                             <Border Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnBuysClick" ToolTip="買うものと値段を書く（1 行に 1 つ。「新刊セット 1500」）">
                                 <StackPanel>
@@ -328,6 +344,7 @@
                 </ItemsControl>
                 <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
                     <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,0,8,0" Click="OnMapDetail" ToolTip="買うもの・メモ・リンク・作品を見る"/>
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AddMarks}" Visibility="{Binding AddVisibility}"/>
                     <ToggleButton Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Visibility="{Binding FavoriteVisibility}" IsChecked="{Binding IsVisited, Mode=OneWay}" Content="{Binding VisitedText}" Click="OnVisited"/>
                     <Button Style="{StaticResource FilterButton}" Content="次はここへ" Padding="11,4" Margin="5,0,0,0" Visibility="{Binding FirstVisibility}" Click="OnRouteFirst" ToolTip="ここから先を、近い順に並べ直す"/>
                 </StackPanel>
@@ -505,7 +522,7 @@
 
         <!-- ───── 真ん中 ───── -->
         <Grid x:Name="Center" Grid.Row="3" Grid.Column="2" SizeChanged="OnCenterSizeChanged">
-            <ListBox x:Name="Cards" views:SmoothScroll.IsOn="True" Background="Transparent" BorderThickness="0" Padding="0" Focusable="True" KeyboardNavigation.DirectionalNavigation="None" PreviewKeyDown="OnCardsKeyDown"
+            <ListBox x:Name="Cards" views:SmoothScroll.IsOn="True" Background="Transparent" BorderThickness="0" Padding="0" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.DirectionalNavigation="None" PreviewKeyDown="OnCardsKeyDown"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="サークルの一覧">
                 <ListBox.ItemContainerStyle>
@@ -594,6 +611,9 @@
                     <ui:Button x:Name="EmptyOfficial" Content="公式のページを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOfficialMap"/>
                     <ui:Button x:Name="EmptyLabo" Content="コミケラボを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOpenLabo"/>
                 </StackPanel>
+                <ItemsControl x:Name="EmptyJumps" ItemTemplate="{StaticResource Jump}" Focusable="False" HorizontalAlignment="Center">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
             </StackPanel>
             <views:LoadingIndicator x:Name="Loading" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
@@ -638,6 +658,9 @@
                     <ToggleButton x:Name="MustFirst" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="2,0,0,0" Content="◎を先に" Click="OnMustFirst" ToolTip="本命を全部回ってから、ほかへ行く"/>
                 </WrapPanel>
                 <TextBlock x:Name="MapListText" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="2,0,6,9" TextWrapping="Wrap"/>
+                <ItemsControl x:Name="MapJumps" DockPanel.Dock="Top" ItemTemplate="{StaticResource Jump}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
                 <ListBox x:Name="MapList" views:SmoothScroll.IsOn="True" Background="Transparent" BorderThickness="0" Padding="0" ItemTemplate="{StaticResource MapRow}" Focusable="False"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="このホールのサークル">
@@ -667,7 +690,7 @@
                                 <StackPanel Margin="0,0,0,14">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Text="円" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                                        <ui:TextBox DockPanel.Dock="Right" Width="110" HorizontalContentAlignment="Right" PlaceholderText="0" ClearButtonEnabled="False" Text="{Binding Budget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="持っていく金額"/>
+                                        <ui:TextBox DockPanel.Dock="Right" Width="96" HorizontalContentAlignment="Right" PlaceholderText="0" ClearButtonEnabled="False" Text="{Binding Budget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="持っていく金額"/>
                                         <TextBlock Text="{Binding Text}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
                                     </DockPanel>
                                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"/>
@@ -985,18 +1008,36 @@
             </Grid>
         </Border>
 
-        <!-- 絵を大きく見る。← → でそのサークルの絵、↑ ↓ で次のサークル -->
+        <!-- 絵を大きく見る。← → でそのサークルの絵、↑ ↓ で次のサークル。ホイールで拡大、ドラッグで動かす。下の段で、見ながら印と買うものを付ける -->
         <Grid x:Name="LargePane" Grid.RowSpan="4" Grid.ColumnSpan="4" Background="#F2101012" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="78"/></Grid.RowDefinitions>
             <DockPanel Margin="16,10,12,6">
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnLargeClose" ToolTip="閉じる（Esc）" AutomationProperties.Name="閉じる"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" Foreground="White"/></Button>
-                <Button x:Name="LargeNextCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,8,0" Click="OnLargeNextCircle" Content="次のサークル" ToolTip="次のサークルの絵（↓。前は ↑）"/>
+                <Button x:Name="LargeNextCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,8,0" Click="OnLargeNextCircle" Content="次のサークル" ToolTip="次のサークルの絵（↓）"/>
                 <Button x:Name="LargePost" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePost" Content="元の投稿を開く"/>
+                <Button x:Name="LargePreviousCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePreviousCircle" Content="前のサークル" ToolTip="前のサークルの絵（↑）"/>
                 <TextBlock x:Name="LargeText" FontSize="15" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
-            <Image x:Name="LargeImage" Grid.Row="1" Margin="56,0,56,16" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Cursor="Hand" MouseLeftButtonUp="OnLargeClick" MouseRightButtonUp="OnLargeRightClick" ToolTip="押すと閉じます（Esc でも）。右クリックで、移す・消すなど"/>
+            <Border x:Name="LargeArea" Grid.Row="1" Background="Transparent" ClipToBounds="True">
+                <Image x:Name="LargeImage" Margin="56,0,56,6" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Cursor="Hand" MouseRightButtonUp="OnLargeRightClick" ToolTipService.ShowDuration="4000"
+                       ToolTip="ホイールで拡大・ドラッグで動かす・押すと閉じる（Esc でも）。右クリックで、移す・消すなど"/>
+            </Border>
             <Button x:Name="LargeBack" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" Click="OnLargeBack" ToolTip="前の絵（←）" AutomationProperties.Name="前の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;" FontSize="18" Foreground="White"/></Button>
             <Button x:Name="LargeForward" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Click="OnLargeForward" ToolTip="次の絵（→）" AutomationProperties.Name="次の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="18" Foreground="White"/></Button>
+            <!-- 買うものの欄は、書いている間だけ上へ伸びる（絵の大きさは変えない） -->
+            <Grid Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Bottom" Margin="16,0,16,12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MaxWidth="560"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,15">
+                    <ToggleButton x:Name="LargeMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnLargeMark" ToolTip="本命"/>
+                    <ToggleButton x:Name="LargeWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnLargeMark" ToolTip="行きたい"/>
+                    <ToggleButton x:Name="LargeMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnLargeMark" ToolTip="余裕があれば"/>
+                    <ToggleButton x:Name="LargeVisited" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="9,0,0,0" Click="OnLargeVisited"/>
+                    <TextBlock x:Name="LargeMarkText" FontSize="13" Foreground="#C8FFFFFF" VerticalAlignment="Center" Margin="9,0,0,0" Text="押すとお気に入りに入れます"/>
+                </StackPanel>
+                <ui:TextBox x:Name="LargeBuys" Grid.Column="1" Margin="14,0,0,0" MinHeight="58" MaxHeight="58" PlaceholderText="買うもの：新刊セット 1500（1 行に 1 つ）" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                            VerticalContentAlignment="Top" TextChanged="OnLargeBuysChanged" GotKeyboardFocus="OnLargeBuysFocus" LostKeyboardFocus="OnLargeBuysFocus" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」" AutomationProperties.Name="買うもの"/>
+                <TextBlock x:Name="LargeTotal" Grid.Column="2" FontSize="13" Foreground="#C8FFFFFF" MaxWidth="190" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="12,0,0,20"/>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

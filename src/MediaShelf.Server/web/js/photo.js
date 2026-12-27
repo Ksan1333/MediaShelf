@@ -1,6 +1,9 @@
 // 絵を大きく見る画面の、指の操作（フォルダーの写真・動画と、即売会の絵で同じもの）。
 // v は { el: 画面の入れ物（中に .spread）, zoom: { s, x, y } }。絵を替えたら、呼ぶ側が zoom を元に戻す。
-/** 指の操作（漫画のビューアと同じ）：横のスワイプで前後へ、下へ払うと閉じる。写真はタップで上下のバーを出す・隠す、ダブルタップ・2 本指で拡大し、拡大中は指で動かす */
+/**
+ * 指の操作（漫画のビューアと同じ）：横のスワイプで前後へ、下へ払うと閉じる。写真はタップで上下のバーを出す・隠す、ダブルタップ・2 本指で拡大し、拡大中は指で動かす。
+ * v.foot は、拡大中も下に出したままのものの高さ（その上まで絵を引き上げられる）
+ */
 export function bindPhoto(v, { image, step, leave }) {
   const el = v.el, pts = new Map();
   let start = null, pinch = null, moved = false, lastTap = 0, timer = 0;
@@ -11,7 +14,7 @@ export function bindPhoto(v, { image, step, leave }) {
   };
   const moveTo = (x, y, s) => {
     const W = el.clientWidth, H = el.clientHeight;
-    v.zoom = { s, x: Math.min(0, Math.max(W - W * s, x)), y: Math.min(0, Math.max(H - H * s, y)) };
+    v.zoom = { s, x: Math.min(0, Math.max(W - W * s, x)), y: Math.min(0, Math.max(H - H * s - (s > 1 ? v.foot ?? 0 : 0), y)) };
     el.querySelector('.spread').style.transform = s === 1 ? '' : `translate(${v.zoom.x}px, ${v.zoom.y}px) scale(${s})`;
     if (s > 1 && !el.classList.contains('zoomed')) el.classList.add('hide-chrome');
     el.classList.toggle('zoomed', s > 1);   // 拡大中にバーを出しても、写真の場所を変えない

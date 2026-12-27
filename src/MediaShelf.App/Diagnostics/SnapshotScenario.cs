@@ -1101,9 +1101,10 @@ public static class SnapshotScenario
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "企業ブース" => "company", "企業ブースの地図" => "company-map", "お品書きを読む" => "menutext", "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "準備" => "plan", "回る順" => "route", "まとめて入れる" => "bulk", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", "詳しい欄" => "detail", "大きく見る" => "large", "ツイート" => "tweets", "pixiv" => "pixiv", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "企業ブース" => "company", "企業ブースの地図" => "company-map", "お品書きを読む" => "menutext", "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "準備" => "plan", "回る順" => "route", "まとめて入れる" => "bulk", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", "詳しい欄" => "detail", "大きく見る" => "large", "すべてのサークル" => "everything", "見つからない" => "none", "地図で見つからない" => "none-map", "ツイート" => "tweets", "pixiv" => "pixiv", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(comikePage.MenuTextTask);
+                Wait(comikePage.JumpsTask);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）

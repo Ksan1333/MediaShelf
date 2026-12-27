@@ -48,6 +48,7 @@ public partial class ComikePage
         else
             plan[key] = value;
         store.SetComikePlan(comike.Id, key, value);
+        writes++;
     }
 
     // ───────────── 買えた・おつり ─────────────
@@ -59,9 +60,15 @@ public partial class ComikePage
         BuyChecks.ItemsSource = ChecksOf(text);
         AllBought.Visibility = items.Any(b => !b.Bought) ? Visibility.Visible : Visibility.Collapsed;
         ChangePane.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var free = items.Count(b => b.Price is null);
-        BuysTotal.Text = items.Count == 0 ? "" : total == 0 ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (free > 0 ? $"（値段なし {free}）" : "");
+        BuysTotal.Text = TotalText(text);
         ShowChange();
+    }
+
+    static string TotalText(string text)
+    {
+        var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
+        var free = items.Count(b => b.Price is null);
+        return items.Count == 0 ? "" : total == 0 ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (free > 0 ? $"（値段なし {free}）" : "");
     }
 
     static List<ComikeCheck> ChecksOf(string text) =>
@@ -114,8 +121,8 @@ public partial class ComikePage
     internal void SetBuys(ComikeEntry entry, string buys)
     {
         entry.Buys = store.EditComikeBuys(comike.Id, entry.Circle.Id, entry.Buys, buys);
-        if (ReferenceEquals(entry, selected))
-            BuysBox.Text = entry.Buys;
+        writes++;
+        ShowTexts(entry);
         ShowTotals();
     }
 
@@ -135,9 +142,8 @@ public partial class ComikePage
             return;
         Budgets.ItemsSource = Enumerable.Range(1, comike.DayCount).Select(day =>
         {
-            var circles = favorites.Where(f => f.Circle.Day == day).ToList();
-            var row = new ComikeDayBudget(day, comike.DayText(day),
-                $"買うもの {ComikeBuys.Yen(circles.Sum(c => ComikeBuys.Total(c.Buys)))}　使った {ComikeBuys.Yen(circles.Sum(c => ComikeBuys.Spent(c.Buys)))}",
+            var (left, spent) = MoneyOf(day);
+            var row = new ComikeDayBudget(day, comike.DayText(day), $"これから買うもの {ComikeBuys.Yen(left)}　使った {ComikeBuys.Yen(spent)}",
                 plan.GetValueOrDefault(ComikePlan.Budget(day), ""), OnBudget);
             ShowRest(row);
             return row;
@@ -145,11 +151,17 @@ public partial class ComikePage
         ShowItems();
     }
 
-    /// <summary>軍資金から、もう使った分と、これから回る所の買うものを引いた残り。回ったのに買えなかったものは数えない。</summary>
+    /// <summary>その日の、これから回る所でまだ買っていないものと、もう使った分。回ったのに買えなかったものは数えない。</summary>
+    (long Left, long Spent) MoneyOf(int day)
+    {
+        var circles = favorites.Where(f => f.Circle.Day == day).ToList();
+        return (circles.Where(c => !c.IsVisited).Sum(c => ComikeBuys.Total(c.Buys) - ComikeBuys.Spent(c.Buys)), circles.Sum(c => ComikeBuys.Spent(c.Buys)));
+    }
+
     void ShowRest(ComikeDayBudget row)
     {
-        var need = favorites.Where(f => f.Circle.Day == row.Day).Sum(f => f.IsVisited ? ComikeBuys.Spent(f.Buys) : ComikeBuys.Total(f.Buys));
-        var rest = (Digits(row.Budget) ?? 0) - need;
+        var (left, spent) = MoneyOf(row.Day);
+        var rest = (Digits(row.Budget) ?? 0) - spent - left;
         row.IsShort = Digits(row.Budget) is not null && rest < 0;
         row.Rest = Digits(row.Budget) is null ? "" : rest < 0 ? $"{ComikeBuys.Yen(-rest)} 足りません" : $"全部買っても {ComikeBuys.Yen(rest)} 残ります";
     }
@@ -212,6 +224,9 @@ public partial class ComikePage
     IReadOnlyList<ComikeLeg> route = [];
     int routeVersion;
 
+    /// <summary>「回った」にしたばかりのサークル（道を出し直したら、次に行く所を選ぶ）。</summary>
+    ComikeEntry? leaving;
+
     /// <summary>回る順を出しているか。コミケ以外の地図は、本当の並びではないので出さない。</summary>
     bool Routing => RouteMode.IsChecked == true && comike.IsComike;
 
@@ -272,6 +287,12 @@ public partial class ComikePage
             if (entries.TryGetValue(legs[i].Id, out var entry))
                 (entry.RouteNumber, entry.LegText) = (i + 1, legs[i].Meters is { } m ? $"約 {Math.Max(5, (int)Math.Round(m / 5.0) * 5)} m" : "");
         Map.SetRoute(legs);
+        if (leaving is not null && ReferenceEquals(leaving, selected) && legs.Count > 0 && entries.TryGetValue(legs[0].Id, out var next))
+        {
+            Select(next);
+            swapped = true; // 指している所に、次の所の「回ったら押す」が来る
+        }
+        leaving = null;
         ShowMapList();
     }
 
@@ -279,7 +300,7 @@ public partial class ComikePage
     IReadOnlyList<ComikeEntry> MapOrder() =>
         route.Count == 0 ? shown : [.. shown.OrderBy(e => e.RouteNumber ?? (e.IsVisited ? 10_000 : 20_000))];
 
-    string ListNote() => shown.Count == 0 ? "この絞り込みに合うサークルは、このホールにはありません。"
+    string ListNote() => shown.Count == 0 ? NoneText().Text
         : !Routing ? "場所の順。押すと、地図で場所を見せます"
         : route.Count == 0 ? "このホールには、これから回るお気に入りがありません。"
         : $"近い順に {route.Count} サークル、全部で約 {route.Sum(l => l.Meters ?? 0):N0} m。混雑や通行止めは分からないので、目安です";

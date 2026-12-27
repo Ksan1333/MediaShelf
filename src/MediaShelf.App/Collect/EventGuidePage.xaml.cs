@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
@@ -26,6 +27,7 @@ public sealed partial class EventGuidePage : UserControl
     private readonly DispatcherTimer searchTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly HashSet<GuideBlock> opened = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, Task<ImageSource?>> pictures = [];
+    private readonly PictureZoom zoom;
     private Dictionary<string, GuidePage> pages = [];
     private GuideIndex index = GuideIndex.Empty;
     private CancellationTokenSource? reading;
@@ -34,8 +36,6 @@ public sealed partial class EventGuidePage : UserControl
     private string? current;
     private bool filling;
     private int version;
-    private Point? grabbed;
-    private bool dragged;
 
     /// <param name="openUrl">ガイドの外のページを開く。</param>
     /// <param name="createBrowser">サイトを読むブラウザー（使えなければ null）。</param>
@@ -43,6 +43,7 @@ public sealed partial class EventGuidePage : UserControl
     {
         (this.shell, this.openUrl, this.createBrowser) = (shell, openUrl, createBrowser);
         InitializeComponent();
+        zoom = new PictureZoom(LargePane, LargeImage, _ => CloseLarge());
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); Fill(); };
         PreviewKeyDown += (_, e) =>
         {
@@ -343,7 +344,8 @@ public sealed partial class EventGuidePage : UserControl
     {
         if (PathOf(url) is not { } path || ComikeCuts.Load(path, 3200) is not { } image)
             return;
-        (LargeImage.Source, LargeView.Matrix) = (image, Matrix.Identity);
+        zoom.Reset();
+        LargeImage.Source = image;
         LargePane.Visibility = Visibility.Visible;
         Focusable = true;
         Focus(); // Esc で閉じられるように
@@ -353,42 +355,5 @@ public sealed partial class EventGuidePage : UserControl
     {
         LargeImage.Source = null;
         LargePane.Visibility = Visibility.Collapsed;
-    }
-
-    private void OnLargeWheel(object sender, MouseWheelEventArgs e)
-    {
-        var (matrix, at) = (LargeView.Matrix, e.GetPosition(LargeImage));
-        var scale = Math.Clamp(matrix.M11 * Math.Pow(1.2, e.Delta / 120.0), 1, 8) / matrix.M11;
-        at = matrix.Transform(at);
-        matrix.ScaleAt(scale, scale, at.X, at.Y);
-        LargeView.Matrix = matrix.M11 <= 1.001 ? Matrix.Identity : matrix;
-        e.Handled = true;
-    }
-
-    private void OnLargeDown(object sender, MouseButtonEventArgs e)
-    {
-        (grabbed, dragged) = (e.GetPosition(LargePane), false);
-        LargePane.CaptureMouse();
-    }
-
-    private void OnLargeMove(object sender, MouseEventArgs e)
-    {
-        if (grabbed is not { } from || e.LeftButton != MouseButtonState.Pressed)
-            return;
-        var move = e.GetPosition(LargePane) - from;
-        if (!dragged && move.Length < 5)
-            return;
-        (grabbed, dragged) = (from + move, true);
-        var matrix = LargeView.Matrix;
-        matrix.Translate(move.X, move.Y);
-        LargeView.Matrix = matrix;
-    }
-
-    private void OnLargeUp(object sender, MouseButtonEventArgs e)
-    {
-        LargePane.ReleaseMouseCapture();
-        if (grabbed is not null && !dragged)
-            CloseLarge();
-        grabbed = null;
     }
 }

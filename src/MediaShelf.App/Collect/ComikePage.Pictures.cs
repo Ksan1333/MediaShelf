@@ -473,6 +473,10 @@ public partial class ComikePage
     List<ComikeShot> largeShots = [];
     int largeAt, largeVersion;
     string? largeSource;
+    readonly Views.PictureZoom largeZoom;
+
+    /// <summary>見ているサークルが最後に入っていた一覧。印を変えて絞り込みから外れても、その続きへ進める（別の一覧にしたら空）。</summary>
+    List<ComikeEntry> largeList = [];
 
     /// <summary>絵を画面いっぱいに見せる（null で閉じる）。場所を言わなければ、その種類の最初の絵。</summary>
     void ShowLarge(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null) => _ = ShowLargeAsync(entry, path, kind);
@@ -484,18 +488,21 @@ public partial class ComikePage
         var shots = entry is null ? [] : await Run(() => ShotsOf(from, entry, 0, 0));
         if (version != largeVersion)
             return;
+        SaveMemo(); // ほかのサークルへ移る前に、下の段に書いた買うものを入れる
         if (entry is null || shots.Count == 0)
         {
             (largeEntry, largeShots, LargeImage.Source) = (null, [], null);
+            swapped |= LargePane.Visibility == Visibility.Visible;
             var focused = LargePane.IsKeyboardFocusWithin;
             LargePane.Visibility = Visibility.Collapsed;
             BrowserHost.Visibility = Visibility.Visible;
             ShowInside();
-            if (focused) // 一覧のキー（↑ ↓ など）を、すぐ使えるように
-                (Mode == View.Map ? (UIElement)Map : Cards).Focus();
+            if (focused)
+                FocusInside();
             return;
         }
         (largeEntry, largeShots) = (entry, shots);
+        ShowLargeBar();
         var index = path is null ? -1 : shots.FindIndex(s => s.Path == path);
         if (index < 0 && shots.FindIndex(s => s.Kind == kind) is >= 0 and var start)
             index = start + Math.Min(at, shots.Count(s => s.Kind == kind) - 1);
@@ -512,10 +519,12 @@ public partial class ComikePage
         LargeText.Text = $"{shot.Entry.PlaceText}　{shot.Entry.Name}　—　{ComikeFiles.NameOf(shot.Kind)}{(same.Count > 1 ? $" {same.IndexOf(shot) + 1} / {same.Count}" : "")}";
         LargeBack.IsEnabled = index > 0;
         LargeForward.IsEnabled = index < largeShots.Count - 1;
+        swapped |= LargePane.Visibility != Visibility.Visible;
         LargePane.Visibility = Visibility.Visible;
         BrowserHost.Visibility = Visibility.Hidden; // ブラウザーは、いつもいちばん手前に出る
         ShowInside();
-        LargePane.Focus();
+        if (!LargeBuys.IsKeyboardFocusWithin) // 書いている途中で絵が替わっても（消した・足した）、続けて書けるように
+            LargePane.Focus();
         var (image, source) = await Run(() => (ComikeCuts.Load(shot.Path, 0), from.SourceOf(shot.Path)));
         if (version != largeVersion)
             return;
@@ -526,8 +535,57 @@ public partial class ComikePage
         // 小さいカットは 3 倍まで大きくする
         (LargeImage.MaxWidth, LargeImage.MaxHeight) = image is BitmapSource b ? (b.PixelWidth * 3d, b.PixelHeight * 3d) : (double.PositiveInfinity, double.PositiveInfinity);
         LargeImage.Source = image;
+        largeZoom.Reset();
         if (image is null)
             LargeText.Text += "　（この絵は開けませんでした）";
+    }
+
+    /// <summary>下の段：見ているサークルの印・回った・買うもの。</summary>
+    void ShowLargeBar()
+    {
+        if (largeEntry is not { } entry)
+            return;
+        ShowMarks(entry, LargeMust, LargeWant, LargeMaybe);
+        LargeMarkText.Visibility = entry.AddVisibility;
+        LargeVisited.Visibility = LargeBuys.Visibility = LargeTotal.Visibility = entry.FavoriteVisibility;
+        (LargeVisited.IsChecked, LargeVisited.Content) = (entry.IsVisited, entry.VisitedText);
+        ShowTexts(entry);
+    }
+
+    void OnLargeMark(object sender, RoutedEventArgs e)
+    {
+        if (largeEntry is not { } entry)
+            return;
+        SetPriority(entry, PressedMark(entry, sender));
+        ShowLargeBar(); // 外すのをやめたら、印を元に戻す
+        LargePane.Focus(); // 続けて ↓ や Space を押したとき、印が変わらないように
+    }
+
+    void OnLargeVisited(object sender, RoutedEventArgs e)
+    {
+        if (largeEntry is { } entry)
+            SetVisited(entry, !entry.IsVisited);
+        LargePane.Focus();
+    }
+
+    void OnLargeBuysChanged(object sender, TextChangedEventArgs e) => LargeTotal.Text = TotalText(LargeBuys.Text);
+
+    /// <summary>書いている間は欄を上へ伸ばし、離れたら入れる。</summary>
+    void OnLargeBuysFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var writing = e.RoutedEvent == Keyboard.GotKeyboardFocusEvent;
+        LargeBuys.MaxHeight = writing ? 230 : LargeBuys.MinHeight;
+        if (!writing)
+            SaveMemo();
+    }
+
+    /// <summary>絵を動かさずに押した：買うものを書いていれば、書くのを終える。そうでなければ閉じる。</summary>
+    void OnLargePressed(bool onPicture)
+    {
+        if (LargeBuys.IsKeyboardFocusWithin)
+            LargePane.Focus();
+        else if (onPicture)
+            ShowLarge(null);
     }
 
     /// <summary>前（-1）・次（+1）の、絵を入れてあるサークルへ。同じ種類の絵から見せる。</summary>
@@ -536,9 +594,10 @@ public partial class ComikePage
         if (largeEntry is null)
             return;
         var kind = largeShots[largeAt].Kind;
-        for (var i = shown.IndexOf(largeEntry) + step; i >= 0 && i < shown.Count; i += step)
+        var list = shown.Contains(largeEntry) || !largeList.Contains(largeEntry) ? shown : largeList;
+        for (var i = list.IndexOf(largeEntry) + step; i >= 0 && i < list.Count; i += step)
         {
-            var next = shown[i];
+            var next = list[i];
             if (!Kinds.Any(k => Has(next, k)))
                 continue;
             if (Mode is View.Cuts or View.Map)
@@ -549,8 +608,6 @@ public partial class ComikePage
         status(step > 0 ? "この後ろに、絵を入れたサークルはありません。" : "この前に、絵を入れたサークルはありません。");
     }
 
-    void OnLargeClick(object sender, MouseButtonEventArgs e) => ShowLarge(null);
-
     void OnLargeClose(object sender, RoutedEventArgs e) => ShowLarge(null);
 
     void OnLargeBack(object sender, RoutedEventArgs e) => _ = ShowLargeAtAsync(largeAt - 1);
@@ -558,6 +615,8 @@ public partial class ComikePage
     void OnLargeForward(object sender, RoutedEventArgs e) => _ = ShowLargeAtAsync(largeAt + 1);
 
     void OnLargeNextCircle(object sender, RoutedEventArgs e) => _ = ShowLargeBesideAsync(1);
+
+    void OnLargePreviousCircle(object sender, RoutedEventArgs e) => _ = ShowLargeBesideAsync(-1);
 
     void OnLargePost(object sender, RoutedEventArgs e)
     {
@@ -581,11 +640,12 @@ public partial class ComikePage
         {
             switch (e.Key)
             {
+                case Key.Escape when LargeBuys.IsKeyboardFocusWithin: LargePane.Focus(); break; // 書くのを終える。もう一度で閉じる
                 case Key.Escape: ShowLarge(null); break;
-                case Key.Left: _ = ShowLargeAtAsync(largeAt - 1); break;
-                case Key.Right: _ = ShowLargeAtAsync(largeAt + 1); break;
-                case Key.Up: _ = ShowLargeBesideAsync(-1); break;
-                case Key.Down: _ = ShowLargeBesideAsync(1); break;
+                case Key.Left when !typing: _ = ShowLargeAtAsync(largeAt - 1); break;
+                case Key.Right when !typing: _ = ShowLargeAtAsync(largeAt + 1); break;
+                case Key.Up when !typing: _ = ShowLargeBesideAsync(-1); break;
+                case Key.Down when !typing: _ = ShowLargeBesideAsync(1); break;
                 default: return;
             }
             e.Handled = true;
@@ -595,14 +655,31 @@ public partial class ComikePage
             CloseOver();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && !typing && detailOpen)
-        {
-            OnDetailClose(this, e);
+        else if (e.Key == Key.Escape && CloseSide(typing))
             e.Handled = true;
-        }
         else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && !typing)
             e.Handled = Paste();
     }
+
+    /// <summary>右に開いているもの（準備・まとめて入れる・詳しい欄）を、Esc で閉じる。詳しい欄に書いているときは、まず書くのを終える。</summary>
+    bool CloseSide(bool typing)
+    {
+        if (Mode is not (View.Cuts or View.Map) || typing && !(PlanPane.IsKeyboardFocusWithin || BulkPane.IsKeyboardFocusWithin || DetailPane.IsKeyboardFocusWithin))
+            return false; // 上の検索欄に書いているときなど
+        if (PlanPane.Visibility == Visibility.Visible)
+            OnPlan(this, new RoutedEventArgs());
+        else if (BulkPane.Visibility == Visibility.Visible)
+            OnBulkClose(this, new RoutedEventArgs());
+        else if (DetailPane.Visibility != Visibility.Visible)
+            return false;
+        else if (!typing)
+            OnDetailClose(this, new RoutedEventArgs());
+        FocusInside();
+        return true;
+    }
+
+    /// <summary>一覧か地図のキー（↑ ↓ など）を、すぐ使えるようにする。</summary>
+    void FocusInside() => (Mode == View.Map ? (UIElement)Map : Cards).Focus();
 
     /// <summary>Ctrl+V：X の投稿か pixiv の作品の URL なら「X・pixiv から入れる」、画像なら選んだサークルのお品書きに入れる。</summary>
     public bool Paste()

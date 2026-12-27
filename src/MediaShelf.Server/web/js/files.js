@@ -364,7 +364,7 @@ const trackRank = (name) => (/(^|[^a-z])(mp3|m4a|aac|ogg|opus)([^a-z]|$)/i.test(
 const byTrack = (a, b) => trackRank(a.name) - trackRank(b.name) || byName(a, b);
 /** フォルダーの作品の曲：曲のある最初のフォルダー（直下になければ、形の良いフォルダーから 3 段下まで）と、その曲を名前の順で。なければ null */
 async function firstTrack(root, here) {
-  toast('曲を探しています…', 30000);
+  const done = toast('曲を探しています…', 30000);
   try {
     let level = [''];
     for (let depth = 0; depth < 4 && level.length; depth++) {
@@ -379,7 +379,7 @@ async function firstTrack(root, here) {
       level = below;
     }
     return null;
-  } catch { return null; } finally { hideToast(); }
+  } catch { return null; } finally { done(); }
 }
 const deskThumb = (w) => `/api/desk/thumb?${qs({ id: w.id, v: w.v })}`;
 const workSheet = (w) => actionSheet({ title: w.title, sub: [w.author, fmtBytes(w.size)].filter(Boolean).join('、') }, offlineAction([w]));
@@ -423,11 +423,11 @@ export async function openAgain(last) {
   if (m) { openSaved(m, last.path); return; }
   if (!net.canReadFiles && !(await confirmData('モバイル通信で開きますか？', null, '開くの'))) return;
   if (!last.id) { openIn(last.root, last.path); return; }
-  toast('PC に聞いています…', 30000);
+  const done = toast('PC に聞いています…', 30000);
   const here = stillHere();
   try {
     const [w] = await findWorks([last.id]);
-    hideToast();
+    done();
     if (!here()) return;
     if (!w?.file) toast('PC に見つかりません。移したか、消したのかもしれません。');
     else if (w.file.kind === 'dir') { works.set(w.file.root, { id: w.file.root, name: w.file.name, work: w }); openIn(w.file.root, last.path); } else openWork(w, [w]);
@@ -582,15 +582,15 @@ function downloadFile(e, path) {
 async function shareFile(e, path) {
   // 準備の間に次の写真へ進んだ・閉じたら、やめる（違う写真に、前の写真の共有ボタンを出さない）
   const v = viewer, still = () => viewer === v && v.files[v.i] === e;
-  toast('準備しています…', 60000);
+  const done = toast('準備しています…', 60000);
   try {
     const res = await fetch(srcOf(e), { credentials: 'same-origin' });
     if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
     const blob = await res.blob();
-    if (!still()) { hideToast(); return; }
+    if (!still()) { done(); return; }
     // 名前と更新日時は PC のまま。写真アプリの日付は撮影日時（ファイルの中の Exif）になる
     const file = new File([blob], e.name, { type: blob.type || e.mime || 'application/octet-stream', lastModified: e.modified ?? Date.now() });
-    hideToast();
+    done();
     if (!navigator.canShare?.({ files: [file] })) { toast('この端末では共有できません。「ファイルとして保存」を使ってください。'); return; }
     try { await navigator.share({ files: [file] }); } catch (err) {
       // 読み込みに時間がかかると、押したことにならず共有シートが開かない：もう一度押してもらう
@@ -1049,10 +1049,13 @@ async function openText() {
 // ---------- 小さな知らせ ----------
 let toastEl = null, toastTimer = 0;
 function hideToast() { toastEl?.remove(); toastEl = null; }
-export function toast(msg, ms = 3200) {
+/** action：右に出すボタン { label, run }（「元に戻す」など。run が false を返したら、押さなかったことにする）。返すのは、この知らせだけを消す関数 */
+export function toast(msg, ms = 3200, action = null) {
   hideToast();
-  toastEl = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span></div>`);
-  document.body.append(toastEl);
+  const el = toastEl = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}</div>`), close = () => { if (toastEl === el) hideToast(); };
+  el.querySelector('button')?.addEventListener('click', () => { if (action.run() !== false) close(); });
+  document.body.append(el);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, ms);
+  return close;
 }

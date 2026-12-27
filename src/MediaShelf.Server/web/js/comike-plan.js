@@ -24,10 +24,10 @@ export function showPlan() {
 
   const budgets = () => root.querySelectorAll('.cbudget').forEach((el) => {
     const day = Number(el.dataset.day), favs = comike.board.circles.filter((c) => c.mark && c.day === day), sum = (of) => favs.reduce((n, c) => n + of(c), 0);
-    const budget = yenOf(el.querySelector('input').value);
+    const budget = yenOf(el.querySelector('input').value), spent = sum((c) => spentOf(c.buys));
     // 回ったのに買えなかったものは、もう要らない
-    const rest = budget - sum((c) => (c.visited ? spentOf(c.buys) : totalOf(c.buys))), out = el.querySelector('[data-rest]');
-    el.querySelector('[data-sum]').textContent = `買うもの ${yen(sum((c) => totalOf(c.buys)))}　使った ${yen(sum((c) => spentOf(c.buys)))}`;
+    const left = sum((c) => (c.visited ? 0 : totalOf(c.buys) - spentOf(c.buys))), rest = budget - spent - left, out = el.querySelector('[data-rest]');
+    el.querySelector('[data-sum]').textContent = `これから買うもの ${yen(left)}　使った ${yen(spent)}`;
     out.textContent = budget === null ? '' : rest < 0 ? `${yen(-rest)} 足りません` : `全部買っても ${yen(rest)} 残ります`;
     out.classList.toggle('short', rest < 0);
   });

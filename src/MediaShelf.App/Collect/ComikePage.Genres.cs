@@ -89,9 +89,10 @@ public partial class ComikePage
             OpenGenre(tile.Genre, ByOriginal.IsChecked == true);
     }
 
-    /// <summary>表で選んだ: この回のすべてのサークルから、全部のホールを並べる。いくつもの日にいるものは「すべての日」で出す。</summary>
+    /// <summary>表で選んだ: この回のすべてのサークルから、全部のホールを並べる。いくつもの日にいるものは「すべての日」で出す。ジャンルをやめたら、前の見かたに戻す。</summary>
     internal void OpenGenre(ComikeGenre picked, bool isOriginal)
     {
+        before ??= Now();
         loading = true;
         (genre, original) = isOriginal ? (null, picked.Name) : (picked.Name, (string?)null);
         ShowEverything.IsChecked = true;

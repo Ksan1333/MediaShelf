@@ -1,10 +1,10 @@
 // 即売会の配置図（2026-12-16。コミケ以外は、PC が場所の番号から描いた地図）。スマホでは広さが要るので、画面いっぱいに出す。PC の配置図（ComikeMapView）と同じデータ・同じ決まりで描く。
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
-import { after, net } from './api.js';
+import { after, net, store } from './api.js';
 import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
 import { routeOf } from './comike-route.js';
-import { ALL_DAYS, V, bindPics, dayText, doneHtml, hallShort, hallName, markHtml, noteHtml, picHtml, pictureOf, remember } from './comike.js';
+import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, justSwapped, markHtml, noteHtml, picHtml, pictureOf, remember, sayUndo } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -20,13 +20,28 @@ let shownDay = 1;           // 図は 1 日ずつ。一覧が「すべて」の�
 const kept = new Map();     // 回とホールごとの、前に見ていた所 { x, y, z }（詳しい画面から戻ったとき、同じ所を出す）
 
 export function closeComikeMap() { cur?.close(); cur = null; }
+window.addEventListener('msgo:comike-undo', (e) => cur?.changed(e.detail));
 
 function showDay(day) { shownDay = day; if (V.day !== ALL_DAYS) V.day = day; }
 
 /** 配置図のあるホール（企業ブースにはない） */
 const mapHalls = () => comike.board.halls.filter((x) => x.map !== false);
 
-/** params：h（ホール）・c（場所を見せるサークル） */
+/** お気に入りがいちばん多い日・ホール（まだ回っていない分で比べ、どこも残っていなければ全部で） */
+function busiest(ids, has) {
+  const favs = comike.board.circles.filter((c) => c.mark);
+  const most = (list) => ids.map((id) => [id, list.filter((c) => has(c, id)).length]).sort((a, b) => b[1] - a[1])[0];
+  const left = most(favs.filter((c) => !c.visited));
+  return (left[1] ? left : most(favs))[0];
+}
+/** 見ていたホールを覚える（サークルの場所をのぞいただけのときは覚えない）。一覧へ戻って開き直しても、同じホールから続ける */
+const keepHall = (hall) => store.set('comike.mapHall', { event: comike.board.event, day: shownDay, hall });
+function lastHall() {
+  const last = store.get('comike.mapHall', null);
+  return last?.event === comike.board.event && last.day === shownDay ? last.hall : null;
+}
+
+/** params：h（ホール）・c（場所を見せるサークル）・see=1（その画面から戻ったので、動かさない）・go=1（回る順の途中で開いたので、回っていたら次の所を選ぶ） */
 export async function openComikeMap(params) {
   closeComikeMap();
   const id = Number(params.get('c')), hash = location.hash;
@@ -36,12 +51,12 @@ export async function openComikeMap(params) {
     if (location.hash !== hash) return;
   }
   const circle = comike.byId.get(id) ?? comike.all?.rows.find((x) => x.id === id) ?? null;
-  const most = () => comike.board.days.map((d) => [d.day, comike.board.circles.filter((c) => c.mark && c.day === d.day).length]).sort((a, b) => b[1] - a[1])[0][0];
-  showDay(circle?.day ?? (V.day === ALL_DAYS ? (comike.board.days.some((d) => d.day === Number(params.get('d'))) ? Number(params.get('d')) : most()) : V.day));
+  const days = comike.board.days.map((d) => d.day), asked = Number(params.get('d'));
+  showDay(circle?.day ?? (V.day !== ALL_DAYS ? V.day : days.includes(asked) ? asked : dayNow() ?? busiest(days, (c, day) => c.day === day)));
   const halls = mapHalls().map((x) => x.id);
-  const busiest = () => halls.map((id) => [id, comike.board.circles.filter((c) => c.mark && c.day === shownDay && c.hall === id).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const hall = (halls.includes(circle?.hall) ? circle.hall : null) ?? (halls.includes(params.get('h')) ? params.get('h') : halls.includes(V.hall) ? V.hall : busiest());
-  cur = new MapScreen(hall, circle, params.get('see') !== '1');
+  const hall = [circle?.hall, params.get('h'), V.hall, lastHall()].find((x) => halls.includes(x)) ?? busiest(halls, (c, id) => c.day === shownDay && c.hall === id);
+  if (!circle) keepHall(hall);
+  cur = new MapScreen(hall, circle, params.get('see') !== '1', params.get('go') === '1' && !!circle?.visited);
 }
 
 /** 場所の四角（a・b だけのサークルは、机の半分） */
@@ -54,8 +69,9 @@ function partOf(desk, side) {
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 class MapScreen {
-  constructor(hall, circle, zoomTo) {
+  constructor(hall, circle, zoomTo, goOn) {
     this.hall = hall;
+    this.goOn = goOn;   // 詳しい画面で「回った」にして戻った：次の所を選ぶ
     this.event = comike.board.event;
     this.sel = circle;
     this.zoomTo = zoomTo && circle;
@@ -64,7 +80,8 @@ class MapScreen {
     this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper']].map(([k, v]) => [k, cssColor(v)]));
     this.el = h(`<div class="cmap" role="dialog" aria-label="配置図">
       <div class="cmap-top"><button class="icon-btn" data-act="close" aria-label="戻る">${icon.back()}</button>
-        <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div></div>
+        <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div>
+        <p class="note cmap-about" hidden>場所の番号から描いた図です。本当の並びとは違います。</p></div>
       <div class="chips tight cmap-halls" role="group" aria-label="ホール"></div>
       <div class="cmap-stage"><canvas role="img"></canvas><p class="note cmap-note"></p>
         <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div>
@@ -77,15 +94,18 @@ class MapScreen {
     this.note = this.el.querySelector('.cmap-note');
     this.card = this.el.querySelector('.cmap-card');
     this.card.addEventListener('click', (e) => {
+      if (justSwapped()) { e.preventDefault(); return; }
       const hall = e.target.closest('[data-hall]')?.dataset.hall;
       if (hall) { this.toHall(hall); return; }
       if (e.target.closest('[data-act="first"]')) { setPlan(this.firstKey, String(this.sel.id)); this.planRoute(); return; }
+      if (e.target.closest('[data-act="next"]')) { this.select(this.next); return; }
+      if (e.target.closest('.cadd')) { const c = this.sel; addCircle(c, () => this.changed(c.id)); return; }
       if (!e.target.closest('.cdone')) return;
       const c = comike.byId.get(this.sel.id);
       changeCircle(c, { visited: !c.visited });
-      if (this.routing) { this.planRoute(!!comike.byId.get(c.id).visited); return; }   // 回ったら、次の所を選ぶ
-      this.showCard();
-      this.draw();
+      if (!this.routing || !comike.byId.get(c.id).visited) { this.changed(c.id); return; }
+      this.planRoute(true);   // 回ったら、次の所を選ぶ
+      sayUndo(`${c.place} を回りました`, c.id, () => changeCircle(c, { visited: false }));
     });
     const on = (act, fn) => this.el.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);
     on('close', () => goBack('#/comike'));
@@ -94,7 +114,7 @@ class MapScreen {
     on('fit', () => { this.fit(); this.draw(); });
     on('route', () => { V.route = !V.route; remember(); this.planRoute(true); });
     on('must', () => { setPlan('must', planOf('must') === '0' ? '' : '0'); this.planRoute(true); });
-    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); this.index(); this.select(null); this.planRoute(true); } });
+    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); keepHall(this.hall); this.index(); this.select(null); this.planRoute(true); } });
     this.el.querySelector('.cmap-halls').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b && b.dataset.hall !== this.hall) this.toHall(b.dataset.hall); });
     this.onKey = (e) => { if (e.key === 'Escape') goBack('#/comike'); };
     document.addEventListener('keydown', this.onKey);
@@ -105,7 +125,14 @@ class MapScreen {
     this.load();
   }
 
-  toHall(hall) { this.keep(); this.hall = hall; this.sel = null; this.load(); }
+  toHall(hall) { this.keep(); this.hall = hall; this.sel = null; keepHall(hall); this.load(); }
+  /** 印か「回った」を変えたサークルを選んで（この図にいれば）、図・数・回る順に出す */
+  changed(id) {
+    this.index();
+    const c = comike.byId.get(id);
+    if (c?.day === shownDay && c.hall === this.hall) this.sel = c;
+    if (this.routing) this.planRoute(); else this.select(this.sel);
+  }
   close() {
     this.keep();
     this.resize.disconnect();
@@ -131,6 +158,7 @@ class MapScreen {
     if (!map) { this.note.textContent = why || (net.canReadComike ? 'この回の配置図は PC にありません。PC の「イベント › 即売会」で、一覧を取ってください。' : 'この端末に配置図を保存していません。家の Wi-Fi で一度コミケモードを開くと、会場でも見られます。'); return; }
     this.note.textContent = '';
     this.map = map;
+    this.el.querySelector('.cmap-about').hidden = !map.area;   // コミケ以外は、机の座標が配られていない
     this.shapes = null;
     this.size();
     const at = kept.get(`${this.event} ${hall}`);
@@ -139,7 +167,8 @@ class MapScreen {
     else this.fit();
     this.place();
     this.draw();
-    this.planRoute(!this.sel);
+    this.planRoute(!this.sel || this.goOn);
+    this.goOn = false;
     // お気に入りでない机も押せるように、すべてのサークルを裏で読む
     if (!comike.all) loadAll().then((all) => { if (all && cur === this) { this.index(); this.heads(); this.draw(); } }).catch(() => { /* お気に入りと作者別の人だけ押せる */ });
   }
@@ -158,7 +187,8 @@ class MapScreen {
     const count = (id) => comike.board.circles.filter((c) => c.day === shownDay && c.hall === id && (c.mark || c.creator)).length;
     this.el.querySelector('.cmap-halls').innerHTML = (mapHalls().length < 2 ? [] : mapHalls()).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
     this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(shownDay)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
-    replaceHash(`#/comike/map?h=${this.hall}${V.day === ALL_DAYS ? `&d=${shownDay}` : ''}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
+    const sel = this.sel && (comike.byId.get(this.sel.id) ?? this.sel);
+    replaceHash(`#/comike/map?h=${this.hall}${V.day === ALL_DAYS ? `&d=${shownDay}` : ''}${sel ? `&c=${sel.id}&see=1${this.routing && sel.mark && !sel.visited ? '&go=1' : ''}` : ''}`);
   }
 
   // ---------- 回る順（2026-12-27。並べ方は comike-route.js） ----------
@@ -214,11 +244,14 @@ class MapScreen {
       ctx.fillStyle = '#FFFFFF'; ctx.font = FONT(13); ctx.fillText(String(i + 1), x, y + 0.5);
     }
   }
-  /** 下のカードの上に出す、回る順での番号と長さ */
+  /** 回る順で、次に行くサークル */
+  get next() { return this.routing ? comike.byId.get(this.route[0]?.id) ?? null : null; }
+  far(i) { const { meters } = this.route[i]; return meters === null ? '' : `約 ${Math.max(5, Math.round(meters / 5) * 5)} m`; }
+  /** 下のカードの上に出す、回る順での番号と長さ。回る順にない人なら、次に行く所へ戻るボタン */
   stepHtml(c) {
     const i = this.route.findIndex((r) => r.id === c.id);
-    if (i < 0) return '';
-    const { meters } = this.route[i], far = meters === null ? '' : `${i ? '前の所から' : ''}約 ${Math.max(5, Math.round(meters / 5) * 5)} m`;
+    if (i < 0) return this.next ? `<div class="cstep"><span class="note">${c.visited ? '回りました' : c.mark ? '' : 'お気に入りではありません'}</span><button class="chip" data-act="next">次の ${esc(this.next.place)} へ</button></div>` : '';
+    const m = this.far(i), far = m && i ? `前の所から${m}` : m;
     const length = this.route.reduce((n, r) => n + (r.meters ?? 0), 0);
     return `<div class="cstep"><b>${i ? `${i + 1} 番目` : '次はここ'}</b><span class="note">${far}</span>${i ? '<button class="chip" data-act="first">次はここへ</button>' : `<span class="note left">あと ${this.route.length} か所${length ? `・約 ${length.toLocaleString()} m` : ''}</span>`}</div>`;
   }
@@ -226,7 +259,7 @@ class MapScreen {
   doneCard() {
     const left = mapHalls().map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length]).filter(([id, n]) => n && id !== this.hall);
     const some = this.marked.some((c) => c.mark);
-    return `<div class="cstep end"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}</div>` : ''}</div>`;
+    return `<div class="cstep over"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}</div>` : ''}</div>`;
   }
 
   // ---------- 大きさと場所 ----------
@@ -458,10 +491,13 @@ class MapScreen {
     this.ask();
   }
   showCard() {
-    const c = this.sel && (comike.byId.get(this.sel.id) ?? this.sel);
+    const c = this.sel && (comike.byId.get(this.sel.id) ?? this.sel), { next } = this;
     const ended = !c && this.routing && this.sorted && !this.route.length;
-    this.card.hidden = !c && !ended;
-    if (!c) { this.card.innerHTML = ended ? this.doneCard() : ''; return; }
+    this.card.hidden = !c && !ended && !next;
+    if (!c) {
+      this.card.innerHTML = ended ? this.doneCard() : next ? `<button class="cstep cnext" data-act="next"><b>次は ${esc(next.place)}</b><span class="note ellipsis">${esc(next.name)}</span><span class="note left">${this.far(0)}</span></button>` : '';
+      return;
+    }
     const pic = pictureOf(c);
     this.card.innerHTML = `${this.stepHtml(c)}<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
       ${noteHtml(c)}</span>${pic ? `<span class="cpic">${picHtml(pic)}</span>` : ''}${icon.chevron(20)}</a>${doneHtml(c)}</div>`;
