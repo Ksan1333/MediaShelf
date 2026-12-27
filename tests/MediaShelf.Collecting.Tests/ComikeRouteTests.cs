@@ -54,7 +54,7 @@ public class ComikeRouteTests
         db.Store.SetComikePlan("C109", "budget:1", "30000");
         db.Store.SetComikePlan("C109", "items", "水");
         db.Store.SetComikePlan("C109", "items", " ");
-        Assert.Equal([new("budget:1", "30000")], db.Store.GetComikePlan("C109"));
+        Assert.Equal([new("budget:1", "30000"), new("items", "")], db.Store.GetComikePlan("C109")); // 持ち物は、全部消したことを覚える
         Assert.Empty(db.Store.GetComikePlan("C110"));
     }
 }

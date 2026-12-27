@@ -34,7 +34,7 @@ public static class ComikeCuts
                 return null;
             var own = new CachedBitmap(frame, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); // 読んだ道具から切り離す（裏で保存できるように）
             own.Freeze();
-            return own;
+            return Services.PhotoUpright.Apply(own, Services.PhotoUpright.Of(image)); // スマホで撮った写真は、向きが別に書いてある
         }
         catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or ArgumentException or InvalidOperationException or OverflowException
                                    or System.Runtime.InteropServices.COMException)

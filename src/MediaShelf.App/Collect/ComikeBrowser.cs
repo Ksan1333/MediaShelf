@@ -257,12 +257,48 @@ public sealed partial class ComikeBrowser : UserControl
             .Select(kind => new WebMenuItem($"この画像を{(kind == ComikePictureKind.Cut ? "サークルカット" : ComikeFiles.NameOf(kind))}にする", () => _ = PickAsync(source, kind, post)));
     }
 
-    async Task PickAsync(string source, ComikePictureKind kind, string? post)
+    internal async Task PickAsync(string source, ComikePictureKind kind, string? post)
     {
-        if (await ReadImageAsync(source) is { } image)
+        var image = LargeOf(source) is { } large && await LoadAsync(large) ? await ReadImageAsync(large) : null;
+        image ??= await ReadImageAsync(source);
+        if (image is not null)
             ImagePicked?.Invoke(image, kind, post);
         else
             status("この画像は読めませんでした。");
+    }
+
+    /// <summary>X の投稿の絵なら、押して大きく見るときと同じ大きさの URL（ほかの絵・もう大きい絵は null）。</summary>
+    internal static string? LargeOf(string source) =>
+        Uri.TryCreate(source, UriKind.Absolute, out var url) && url is { Scheme: "https", Host: "pbs.twimg.com" } && url.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal) && SmallName().IsMatch(url.Query)
+            ? $"https://pbs.twimg.com{url.AbsolutePath}{SmallName().Replace(url.Query, "${1}name=large").Replace("format=webp", "format=jpg", StringComparison.Ordinal)}" : null;
+
+    [GeneratedRegex(@"([?&])name=(?!large|orig|4096)[^&]*")]
+    private static partial Regex SmallName();
+
+    /// <summary>ページに絵を読ませて、終わるのを待つ（5 秒まで）。読めたら true。</summary>
+    async Task<bool> LoadAsync(string url)
+    {
+        if (view.CoreWebView2 is not { } core)
+            return false;
+        var script = """
+            (() => {
+              const kept = window.__mediaShelfPhotos ||= new Map(), url = %URL%;
+              if (!kept.has(url)) { const i = new Image(); i.src = url; kept.set(url, i); }
+              const i = kept.get(url);
+              return !i.complete ? 'loading' : i.naturalWidth > 0 ? 'ready' : 'failed';
+            })()
+            """.Replace("%URL%", JsonSerializer.Serialize(url), StringComparison.Ordinal);
+        try
+        {
+            for (var i = 0; i < 25; i++)
+            {
+                if (await core.ExecuteScriptAsync(script) is not "\"loading\"" and var state)
+                    return state == "\"ready\"";
+                await Task.Delay(200);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { } // ページを移った
+        return false;
     }
 
     // ───────────── X の投稿 ─────────────
@@ -335,7 +371,7 @@ public sealed partial class ComikeBrowser : UserControl
             const i = kept.get(big);
             photos.set(n, { n, src, big, state: !i.complete ? 'loading' : i.naturalWidth > 0 ? 'ready' : 'failed' });
           }
-          return found ? JSON.stringify({ user, text: text.slice(0, 2000), photos: [...photos.values()].sort((a, b) => a.n - b.n) }) : '';
+          return found ? JSON.stringify({ user, text: [...text].slice(0, 2000).join(''), photos: [...photos.values()].sort((a, b) => a.n - b.n) }) : '';
         })()
         """;
 

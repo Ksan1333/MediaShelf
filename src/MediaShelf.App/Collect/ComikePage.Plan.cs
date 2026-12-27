@@ -43,7 +43,7 @@ public partial class ComikePage
     void SetPlan(string key, string value)
     {
         value = value.Trim();
-        if (value.Length == 0)
+        if (value.Length == 0 && key != ComikePlan.Items) // 持ち物を全部消したことは覚える（消さないと、はじめの一覧に戻る）
             plan.Remove(key);
         else
             plan[key] = value;
@@ -113,10 +113,9 @@ public partial class ComikePage
 
     internal void SetBuys(ComikeEntry entry, string buys)
     {
-        entry.Buys = buys;
-        store.SetComikeBuys(comike.Id, entry.Circle.Id, buys);
+        entry.Buys = store.EditComikeBuys(comike.Id, entry.Circle.Id, entry.Buys, buys);
         if (ReferenceEquals(entry, selected))
-            BuysBox.Text = buys;
+            BuysBox.Text = entry.Buys;
         ShowTotals();
     }
 
@@ -185,9 +184,26 @@ public partial class ComikePage
     void OnItemsEdit(object sender, RoutedEventArgs e)
     {
         if (ItemsEdit.IsChecked == true)
-            ItemsBox.Text = ItemsText;
+            ItemsBox.Text = itemsSeen = ItemsText;
         else
-            SetPlan(ComikePlan.Items, ItemsBox.Text.ReplaceLineEndings("\n"));
+            SaveItems(closing: true);
+        ShowItems();
+    }
+
+    /// <summary>「直す」を開いたときの持ち物。</summary>
+    string itemsSeen = "";
+
+    void OnItemsLostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) => SaveItems();
+
+    /// <summary>書いている途中の持ち物を入れる（欄を離れた・画面を閉じた・別の回へ移ったときも）。</summary>
+    void SaveItems(bool closing = false)
+    {
+        if (!closing && ItemsEdit.IsChecked != true || !Differs(ItemsBox.Text, itemsSeen))
+            return;
+        SetPlan(ComikePlan.Items, ComikeTextMerge.Of(ItemsText, itemsSeen, ItemsBox.Text));
+        itemsSeen = ItemsText;
+        if (Differs(ItemsBox.Text, itemsSeen))
+            ItemsBox.Text = itemsSeen;
         ShowItems();
     }
 

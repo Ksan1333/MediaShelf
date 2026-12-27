@@ -47,9 +47,22 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
             : [.. Directory.EnumerateFiles(folder, $"{circleId}-*.jpg").Select(p => (Path: p, Number: NumberOf(p))).Where(m => m.Number > 0).OrderBy(m => m.Number).Select(m => m.Path)];
     }
 
-    /// <summary>次に入れる絵の場所。</summary>
-    public string NextPicturePath(ComikePictureKind kind, long circleId) =>
-        kind == ComikePictureKind.Cut ? CutPath(circleId) : Path.Combine(FolderOf(kind), $"{circleId}-{PicturesOf(kind, circleId).Select(NumberOf).DefaultIfEmpty(0).Max() + 1}.jpg");
+    /// <summary>次に入れる絵の場所。消した絵の番号も使わない（ごみ箱から戻す場所と、元の投稿の記録をふさがないため）。</summary>
+    public string NextPicturePath(ComikePictureKind kind, long circleId)
+    {
+        if (kind == ComikePictureKind.Cut)
+            return CutPath(circleId);
+        var start = KeyOf(Path.Combine(FolderOf(kind), $"{circleId}-"));
+        var used = PicturesOf(kind, circleId).Concat(ReadSources().Keys.Where(k => k.StartsWith(start, StringComparison.Ordinal)));
+        return Path.Combine(FolderOf(kind), $"{circleId}-{used.Select(NumberOf).DefaultIfEmpty(0).Max() + 1}.jpg");
+    }
+
+    /// <summary>消した絵の番号を、次の絵に使わせない（投稿から入れた絵は、その記録が残っているので要らない）。</summary>
+    public void KeepNumber(string path)
+    {
+        if (!ReadSources().ContainsKey(KeyOf(path)))
+            SetSource(path, "");
+    }
 
     static int NumberOf(string path) => int.TryParse(Path.GetFileNameWithoutExtension(path).Split('-')[^1], out var n) ? n : 0;
 
@@ -78,7 +91,7 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return []; }
     }
 
-    public string? SourceOf(string path) => ReadSources().GetValueOrDefault(KeyOf(path));
+    public string? SourceOf(string path) => ReadSources().GetValueOrDefault(KeyOf(path)) is { Length: > 0 } url ? url : null;
 
     /// <summary>その絵の元の投稿を書く（null なら消す）。</summary>
     public void SetSource(string path, string? url)

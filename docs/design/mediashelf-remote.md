@@ -164,7 +164,7 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 | `GET /api/comike/all?v=` | すべてのサークル（約 3 万）。小さくするため行は配列で、ホール・ジャンル・原作は番号。版が付いていれば覚えさせる |
 | `GET /api/comike/map/{hall}?v=` | ホールの配置図（机・ブロックの文字・建物・線） |
 | `GET /api/comike/circles/{id}` | サークル 1 つ |
-| `PUT /api/comike/circles/{id}` | 印（`mark`：must・want・maybe・none）とメモ（`memo`）。送られたものだけを変える。外す（none）ときは端末が見ていたメモ（`seenMemo`）も送り、PC のメモと違えば外さない |
+| `PUT /api/comike/circles/{id}` | 印（`mark`：must・want・maybe・none）とメモ（`memo`）。送られたものだけを変える。端末が見ていたメモと買うもの（`seenMemo`・`seenBuys`）も送り、その間に PC で書いた分とは行ごとに合わせる。外す（none）ときは、PC のメモと違えば外さない |
 | `GET /api/comike/circles/{id}/cut?v=` | PC で保存したサークルカット（長い辺 640 px） |
 | `GET /api/comike/circles/{id}/works/{key}` | 作品の絵（480 px）。PC がまだ持っていなければ、その 1 枚だけを取りに行く |
 

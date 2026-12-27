@@ -128,10 +128,19 @@ public partial class ComikePage : UserControl
         HallPopup.Closed += (_, _) => closedAt = Environment.TickCount64;
         tweetTimer.Tick += (_, _) => _ = LookAtTweetAsync();
         PreviewKeyDown += OnPageKeyDown;
+        PreviewMouseLeftButtonDown += OnPagePress;
         Map.CircleClicked += entry => Select(entry);
         Map.CircleOpened += entry => { Select(entry); Map.ZoomTo(entry); };
         Map.MouseRightButtonUp += (_, e) => { if (Map.EntryAt(e.GetPosition(Map)) is { } entry) { Select(entry); OpenMenu(entry, Map); e.Handled = true; } };
-        searchTimer.Tick += (_, _) => { searchTimer.Stop(); ShowCircles(); };
+        searchTimer.Tick += (_, _) =>
+        {
+            searchTimer.Stop();
+            ShowCircles();
+            if (SearchBox.Text.Length == 0 && selected is not null && shown.Contains(selected))
+                ScrollToCard(selected);
+            else
+                ScrollToFirst(); // 見つけたものが、前に送った所の上に隠れないように
+        };
         shell.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.BlurStrength) or nameof(ShellViewModel.RevealOnHover))
@@ -145,12 +154,48 @@ public partial class ComikePage : UserControl
             if (e.NewValue is true)
                 _ = ReloadAsync();
             else
+            {
                 SaveMemo();
+                SaveItems();
+            }
             WatchTweet();
             ShowInside();
         };
+        Loaded += (_, _) => WatchWindow();
         ShowEventParts();
         ShowDetail();
+    }
+
+    Window? window;
+
+    /// <summary>ほかの窓から戻ったときに、スマホで付けた印を取り込む（2026-12-27。前は、開いたままだと出なかった）。</summary>
+    void WatchWindow()
+    {
+        if (Window.GetWindow(this) is not { } now || ReferenceEquals(now, window))
+            return;
+        if (window is not null)
+            window.Activated -= OnWindowActivated;
+        window = now;
+        window.Activated += OnWindowActivated;
+    }
+
+    void OnWindowActivated(object? sender, EventArgs e) => _ = RefreshAsync();
+
+    /// <summary>お気に入りか準備が、外で（スマホから）変わっていたら読み直す。</summary>
+    internal async Task RefreshAsync()
+    {
+        if (!loaded || !IsVisible && window is not null || tweets is not null)
+            return;
+        var current = files;
+        (List<ComikeFavorite> Favorites, Dictionary<string, string> Plan) saved;
+        try { saved = await Run(() => (store.GetComikeFavorites(current.EventId), store.GetComikePlan(current.EventId))); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return; } // 次に戻ったときに、もう一度見る
+        if (!ReferenceEquals(current, files) || tweets is not null)
+            return;
+        var same = saved.Plan.Count == plan.Count && saved.Plan.All(p => plan.GetValueOrDefault(p.Key) == p.Value) && saved.Favorites.Count == favorites.Count
+            && saved.Favorites.All(f => entries.GetValueOrDefault(f.Circle.Id) is { } e && e.Priority == f.Priority && e.IsVisited == f.VisitedAt is not null && !Differs(e.Memo, f.Memo) && !Differs(e.Buys, f.Buys));
+        if (!same)
+            await ReloadAsync();
     }
 
     // ───────────── 催し ─────────────
@@ -181,7 +226,7 @@ public partial class ComikePage : UserControl
         halls = [new(0, "", "すべて"), .. comike.Halls.Select(h => new ComikeTab(0, h.Key, h.Name.Replace("ホール", "")))];
         DayTabs.ItemsSource = days;
         DayTabs.SelectedIndex = 1; // 0 は「すべての日」
-        backToAllDays = false;
+        backToAllDays = backToAllHalls = false;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
         genre = original = null;
@@ -268,7 +313,8 @@ public partial class ComikePage : UserControl
         var (id, title, folder) = (comike.Id, comike.Title, files.Folder);
         try
         {
-            Directory.Delete(folder, recursive: true);
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
             store.DeleteEvent(id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
@@ -467,6 +513,7 @@ public partial class ComikePage : UserControl
     public async Task ReloadAsync()
     {
         SaveMemo(); // 書いている途中のメモを、読み直した中身で消さない
+        SaveItems();
         var version = ++reloadVersion;
         var wanted = shell.TakeWantedEvent();
         if (wanted is { Event: var id } && !id.Equals(comike.Id, StringComparison.OrdinalIgnoreCase))
@@ -607,6 +654,9 @@ public partial class ComikePage : UserControl
     /// <summary>「すべての日」から配置図へ移った（図は 1 日ずつなので日を選び、戻ったら「すべての日」に返す）。</summary>
     bool backToAllDays;
 
+    /// <summary>「すべて」のホールから配置図へ移った（図は 1 ホールずつなのでホールを選び、戻ったら「すべて」に返す）。</summary>
+    bool backToAllHalls;
+
     string Hall => (HallTabs.SelectedItem as ComikeTab)?.Key ?? "";
 
     IEnumerable<ComikeEntry> Source => ShowEverything.IsChecked == true ? circles.Select(EntryOf) : ShowKnown.IsChecked == true ? known : favorites;
@@ -746,6 +796,8 @@ public partial class ComikePage : UserControl
     {
         if (IsInitialized)
             HallPopup.IsOpen = false;
+        if (!loading)
+            backToAllHalls = false; // 自分でホールを選んだ
         FilterChanged();
     }
 
@@ -754,11 +806,16 @@ public partial class ComikePage : UserControl
         if (loading || !IsInitialized)
             return;
         ShowCircles();
-        if (Cards.Visibility == Visibility.Visible && shown.Count > 0)
-            Cards.ScrollIntoView(Cards.Items[0]);
+        ScrollToFirst();
         // 別の日・ホールへ移ったら、右の詳しい欄も今の一覧のものにする（サイトでは、押していないのにページを開かないよう、そのまま）
         if (selected is not null && Mode != View.Site && !shown.Contains(selected))
             Select(Mode == View.Cuts ? shown.FirstOrDefault() : null);
+    }
+
+    void ScrollToFirst()
+    {
+        if (Cards.Visibility == Visibility.Visible && shown.Count > 0)
+            Cards.ScrollIntoView(Cards.Items[0]);
     }
 
     void OnModeClick(object sender, RoutedEventArgs e) => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
@@ -790,10 +847,13 @@ public partial class ComikePage : UserControl
             (mode == View.Map ? MapMode : CutsMode).IsChecked = true;
         if (mode != View.Site)
             EndTweets();
-        if (MapMode.IsChecked != true && backToAllDays)
+        if (MapMode.IsChecked != true && (backToAllDays || backToAllHalls))
         {
-            PickDay(0);
-            backToAllDays = false;
+            if (backToAllDays)
+                PickDay(0);
+            if (backToAllHalls)
+                PickHall("");
+            backToAllDays = backToAllHalls = false;
             ShowCircles();
         }
         ShowCards();
@@ -844,8 +904,10 @@ public partial class ComikePage : UserControl
         if (comike.Halls.Count > 1 && Hall != hall)
         {
             // 1 枚の図は 1 つのホールなので、タブも合わせる
-            HallTabs.SelectedItem = halls.First(h => h.Key == hall);
-            return; // タブが変わると、もう一度ここに来る
+            backToAllHalls = true;
+            PickHall(hall);
+            FilterChanged(); // もう一度ここに来る
+            return;
         }
         var map = MapOf(hall);
         var byPlace = new Dictionary<string, ComikeEntry>(StringComparer.Ordinal);
@@ -899,6 +961,15 @@ public partial class ComikePage : UserControl
         loading = before;
     }
 
+    /// <summary>ホールのタブだけを替える（一覧は描き直さない）。</summary>
+    void PickHall(string key)
+    {
+        var before = loading;
+        loading = true;
+        HallTabs.SelectedItem = halls.First(h => h.Key == key);
+        loading = before;
+    }
+
     ComikeMap? MapOf(string hall)
     {
         if (maps.TryGetValue(hall, out var map))
@@ -924,8 +995,14 @@ public partial class ComikePage : UserControl
     {
         if (entry is null)
             return;
+        if (ComikeCompanies.IsCompany(entry.Circle))
+        {
+            status("企業ブースは、場所のデータがないので地図に出せません。ブース番号は一覧に出しています。");
+            return;
+        }
         Select(entry);
         backToAllDays |= Day == 0;
+        backToAllHalls |= Hall.Length == 0;
         loading = true;
         DayTabs.SelectedItem = days.First(d => d.Day == entry.Circle.Day);
         HallTabs.SelectedItem = halls.First(h => h.Key == entry.Circle.Hall);
@@ -997,15 +1074,35 @@ public partial class ComikePage : UserControl
         return to[Math.Min(rows[row].Entries.ToList().IndexOf(selected!), to.Count - 1)];
     }
 
+    /// <summary>今押した行。1 回目で右の欄が開くと行が動くので、2 回目がどこに当たっても、このサークルを開く。</summary>
+    ComikeEntry? pressedCard;
+
     void OnCardClick(object sender, MouseButtonEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
             return;
-        Cards.Focus();
-        OpenDetail(entry);
-        if (e.ClickCount == 2)
-            ShowOnMap(entry);
+        PressCard(entry);
         e.Handled = true;
+    }
+
+    internal void PressCard(ComikeEntry entry)
+    {
+        Cards.Focus();
+        pressedCard = entry;
+        OpenDetail(entry);
+    }
+
+    /// <summary>行のダブルクリックの 2 回目（一覧・右の欄のどこに当たっても）。</summary>
+    void OnPagePress(object sender, MouseButtonEventArgs e) => e.Handled = PressPage(e.ClickCount);
+
+    internal bool PressPage(int clicks)
+    {
+        var entry = pressedCard;
+        pressedCard = null;
+        if (clicks != 2 || entry is null || Mode != View.Cuts)
+            return false;
+        ShowOnMap(entry);
+        return true;
     }
 
     void OnCardRightClick(object sender, MouseButtonEventArgs e)
@@ -1097,10 +1194,25 @@ public partial class ComikePage : UserControl
             CloseMenuText();
         else
             ReadMenuButton.IsEnabled = Has(entry, ComikePictureKind.Menu);
+        ShowTexts(entry);
+        if (MenuPicks.Tag == entry)
+            return;
         MenuPicks.Tag = entry;
-        (MemoBox.Text, BuysBox.Text) = (entry.Memo ?? "", entry.Buys ?? "");
+        PaidBox.Clear(); // 前のサークルで出した金額
         DetailScroll.ScrollToTop();
     }
+
+    /// <summary>メモと買うものを欄に出す（同じ文なら、書いている位置を動かさない）。</summary>
+    void ShowTexts(ComikeEntry entry)
+    {
+        if (Differs(MemoBox.Text, entry.Memo))
+            MemoBox.Text = entry.Memo ?? "";
+        if (Differs(BuysBox.Text, entry.Buys))
+            BuysBox.Text = entry.Buys ?? "";
+    }
+
+    /// <summary>文が違うか（改行の形と、前後の空白は見ない）。</summary>
+    static bool Differs(string? a, string? b) => (a ?? "").ReplaceLineEndings("\n").Trim() != (b ?? "").ReplaceLineEndings("\n").Trim();
 
     void ShowMark(ComikeEntry entry)
     {
@@ -1151,7 +1263,7 @@ public partial class ComikePage : UserControl
         if (ReferenceEquals(entry, selected))
         {
             ShowMark(entry);
-            (MemoBox.Text, BuysBox.Text) = (entry.Memo ?? "", entry.Buys ?? "");
+            ShowTexts(entry);
         }
         ShowCircles();
         Map.Refresh();
@@ -1159,22 +1271,20 @@ public partial class ComikePage : UserControl
 
     void OnMemoLostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveMemo();
 
-    /// <summary>右の欄に書いたメモと買うものを入れる。</summary>
+    /// <summary>右の欄に書いたメモと買うものを入れる。その間にスマホで書いた分とは、行ごとに合わせる。</summary>
     void SaveMemo()
     {
         if (selected is not { IsFavorite: true } entry)
             return;
-        if (MemoBox.Text.Trim() is var memo && memo != (entry.Memo ?? ""))
-        {
-            entry.Memo = memo;
-            store.SetComikeMemo(comike.Id, entry.Circle.Id, memo);
-        }
-        if (BuysBox.Text.Trim() is var buys && buys != (entry.Buys ?? ""))
-        {
-            entry.Buys = buys;
-            store.SetComikeBuys(comike.Id, entry.Circle.Id, buys);
+        var (memo, buys) = (Differs(MemoBox.Text, entry.Memo), Differs(BuysBox.Text, entry.Buys));
+        if (memo)
+            entry.Memo = store.EditComikeMemo(comike.Id, entry.Circle.Id, entry.Memo, MemoBox.Text);
+        if (buys)
+            entry.Buys = store.EditComikeBuys(comike.Id, entry.Circle.Id, entry.Buys, BuysBox.Text);
+        if (memo || buys)
+            ShowTexts(entry);
+        if (buys)
             ShowTotals();
-        }
     }
 
     void OnBuysChanged(object sender, TextChangedEventArgs e) => ShowBuys();
@@ -1541,9 +1651,13 @@ public partial class ComikePage : UserControl
     void SwitchTo(string eventId)
     {
         SaveMemo();
+        SaveItems();
         ShowLarge(null);
         if (tweets is not null)
             CloseOver();
+        // 前の回のサークルを、今の回に入れないように
+        (tweetRest, plan, pressedCard, BulkLines.ItemsSource, ItemsEdit.IsChecked) = ([], [], null, null, false);
+        tweetOwners.Clear();
         files = new ComikeFiles(root, eventId);
         comike = files.Info;
         thumbnails = createThumbnails(files);
@@ -1552,11 +1666,12 @@ public partial class ComikePage : UserControl
         pictured.Clear();
         maps.Clear();
         selected = null;
-        detailOpen = false;
+        detailOpen = bulkOpen = planOpen = false;
         pictureCounts = [];
         registerBarHidden = false;
         ShowEventParts();
         ShowDetail();
+        ShowBulkCount();
     }
 
     void OnFetch(object sender, RoutedEventArgs e) => _ = FetchAsync(refresh: false);

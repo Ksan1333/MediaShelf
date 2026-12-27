@@ -1,7 +1,7 @@
 // 即売会の配置図（2026-12-16。コミケ以外は、PC が場所の番号から描いた地図）。スマホでは広さが要るので、画面いっぱいに出す。PC の配置図（ComikeMapView）と同じデータ・同じ決まりで描く。
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
-import { net } from './api.js';
+import { after, net } from './api.js';
 import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
 import { routeOf } from './comike-route.js';
 import { ALL_DAYS, V, bindPics, dayText, doneHtml, hallShort, hallName, markHtml, noteHtml, picHtml, pictureOf, remember } from './comike.js';
@@ -27,9 +27,15 @@ function showDay(day) { shownDay = day; if (V.day !== ALL_DAYS) V.day = day; }
 const mapHalls = () => comike.board.halls.filter((x) => x.map !== false);
 
 /** params：h（ホール）・c（場所を見せるサークル） */
-export function openComikeMap(params) {
+export async function openComikeMap(params) {
   closeComikeMap();
-  const circle = comike.byId.get(Number(params.get('c'))) ?? comike.all?.rows.find((x) => x.id === Number(params.get('c'))) ?? null;
+  const id = Number(params.get('c')), hash = location.hash;
+  // お気に入りでないサークルの場所は、「すべてのサークル」を読まないと分からない（遅ければ、待たずに図だけ出す）
+  if (id && !comike.byId.has(id) && !comike.all) {
+    await Promise.race([loadAll().catch(() => null), after(4000)]);
+    if (location.hash !== hash) return;
+  }
+  const circle = comike.byId.get(id) ?? comike.all?.rows.find((x) => x.id === id) ?? null;
   const most = () => comike.board.days.map((d) => [d.day, comike.board.circles.filter((c) => c.mark && c.day === d.day).length]).sort((a, b) => b[1] - a[1])[0][0];
   showDay(circle?.day ?? (V.day === ALL_DAYS ? (comike.board.days.some((d) => d.day === Number(params.get('d'))) ? Number(params.get('d')) : most()) : V.day));
   const halls = mapHalls().map((x) => x.id);

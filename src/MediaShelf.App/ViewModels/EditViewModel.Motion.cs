@@ -209,6 +209,17 @@ public sealed partial class EditViewModel
         return $"　およそ {MoveExecutor.FormatBytes((long)(Source.Bytes.Length * part))}（元は {MoveExecutor.FormatBytes(Source.Bytes.Length)}）";
     }
 
+    /// <summary>頼んだ動画が終わった（作れなかった・止めたなら、同じ編集のまま、もう一度頼める）。</summary>
+    internal void EndedVideo(PictureEdit edit, bool made)
+    {
+        if (_videoOf != edit)
+            return; // もう別の編集で作っている
+        if (!made)
+            _videoOf = null;
+        VideoNote = made ? $"「{System.IO.Path.GetFileNameWithoutExtension(FullPath)}」の動画ができました。" : null;
+        OnPropertyChanged(nameof(CanMakeVideo));
+    }
+
     /// <summary>今の編集で動画を作り始めた。</summary>
     internal void StartedVideo()
     {

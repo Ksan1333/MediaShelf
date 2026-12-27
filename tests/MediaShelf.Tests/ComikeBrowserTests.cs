@@ -250,6 +250,19 @@ public sealed class ComikeBrowserTests : IDisposable
             await UntilAsync(async () => (await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet()))?.Photos is [{ Number: 3, Image: not null }]);
             Assert.DoesNotContain(requests, r => r.Contains("/media/Q", StringComparison.Ordinal) && r.Contains("large", StringComparison.Ordinal)); // 引用した投稿の絵
             Assert.Null(await browser.ReadTweetAsync("3000000002", new HashSet<int>())); // ページにない投稿
+
+            // 右クリックで入れるときも、大きいほうを受け取る。取れなければ、出ている絵
+            var picked = new List<int>();
+            browser.ImagePicked += (image, _, _) => picked.Add(image.PixelWidth);
+            await Script("document.body.insertAdjacentHTML('beforeend', '<img src=\"https://pbs.twimg.com/media/D?format=webp&name=small\">')");
+            await UntilAsync(() => Task.FromResult(requests.Exists(r => r.Contains("/media/D", StringComparison.Ordinal))));
+            await browser.PickAsync("https://pbs.twimg.com/media/D?format=webp&name=small", ComikePictureKind.Menu, null);
+            await browser.PickAsync("https://pbs.twimg.com/media/B?format=png&name=small", ComikePictureKind.Menu, null);
+            Assert.Equal([480, 120], picked);
+
+            // 長い文を切る所が、絵文字の途中でも読める
+            await Script("document.querySelector('[data-testid=\"tweetText\"]').textContent = 'あ'.repeat(1999) + '😀😀'");
+            Assert.EndsWith("あ😀", (await browser.ReadTweetAsync("3000000001", photos.Keys.ToHashSet()))!.Text);
         }
         finally
         {
@@ -262,6 +275,14 @@ public sealed class ComikeBrowserTests : IDisposable
 
         Task<string> Script(string script) => browser.View.CoreWebView2.ExecuteScriptAsync(script);
     });
+
+    [Theory]
+    [InlineData("https://pbs.twimg.com/media/A?format=webp&name=small", "https://pbs.twimg.com/media/A?format=jpg&name=large")]
+    [InlineData("https://pbs.twimg.com/media/A?name=360x360&format=png", "https://pbs.twimg.com/media/A?name=large&format=png")]
+    [InlineData("https://pbs.twimg.com/media/A?format=jpg&name=orig", null)]
+    [InlineData("https://pbs.twimg.com/profile_images/1/a.jpg?name=small", null)]
+    [InlineData("https://example.com/media/A?format=jpg&name=small", null)]
+    public void SmallPicturesOnX_HaveALargerOne(string source, string? large) => Assert.Equal(large, ComikeBrowser.LargeOf(source));
 
     private const string TweetPage = """
         <html><body><article>

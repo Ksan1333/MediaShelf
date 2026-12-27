@@ -109,12 +109,14 @@ public sealed partial class ShellViewModel
     {
         if (Editor is not { CanMakeVideo: true } editor)
             return;
+        var edit = editor.Edit;
         editor.StartedVideo();
-        await MakeMotionAsync(editor, video: true);
+        editor.EndedVideo(edit, await MakeMotionAsync(editor, video: true));
     }
 
     /// <summary>GIF・動画の書き出しは長くかかるので、裏の作業の列に入れる。待つ間に編集の画面を閉じてもよい。</summary>
-    private async Task MakeMotionAsync(EditViewModel editor, bool video)
+    /// <returns>作れたら true。</returns>
+    private async Task<bool> MakeMotionAsync(EditViewModel editor, bool video)
     {
         var (path, gif, edit) = (editor.FullPath, editor.Source.Bytes, editor.Edit);
         var work = LibraryWorkOf(editor);
@@ -139,6 +141,7 @@ public sealed partial class ShellViewModel
             await AfterEditSavedAsync(saved, " GIF ", $"（{MoveExecutor.FormatBytes(gif.Length)} → {MoveExecutor.FormatBytes(saved.Size)}）");
         else
             StatusText = saved?.Problem is { } why ? $"「{name}」を編集したものを作れませんでした: {why}" : $"「{name}」を編集したものを作るのを止めました";
+        return saved is { Path: not null };
     }
 
     private WorkSummary? LibraryWorkOf(EditViewModel editor) => editor.Row is { } row && !IsLoose(row.Work) ? row.Work : null;

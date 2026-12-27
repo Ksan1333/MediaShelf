@@ -202,7 +202,7 @@ internal static class ComikeApi
 
     /// <summary>
     /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変える。送られたものだけを変え、変えたあとのサークルを返す。
-    /// 外す（none）ときは、端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。PC のものが違えば外さないので、返ってきたサークルに印が残る。
+    /// 端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。その間に PC で書いた分とは行ごとに合わせ、外す（none）ときは、PC のものが違えば外さない（返ってきたサークルに印が残る）。
     /// </summary>
     private static JsonObject PlanJson(IReadOnlyDictionary<string, string> plan) => new(plan.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
 

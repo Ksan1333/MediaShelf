@@ -363,6 +363,9 @@ public sealed class GifEditTests : IDisposable
         editor.Last = 1;
         editor.EndStep();
         Assert.True(editor.CanMakeVideo); // 直したので、また作れる
+        editor.StartedVideo();
+        editor.EndedVideo(editor.Edit, made: false); // 作れなかった・止めたなら、同じ編集のまま、もう一度頼める
+        Assert.Equal((true, null), (editor.CanMakeVideo, editor.VideoNote));
         var saving = shell.SaveEditorCommand.ExecuteAsync(null);
         Assert.Null(shell.Editor);
         await saving;

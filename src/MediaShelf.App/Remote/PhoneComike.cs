@@ -292,10 +292,21 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
                 if (favorite is null && ComikeCreators.Attending(store.GetCreators(), [circle], store.GetWrongEventLinks(eventId)) is [var (creator, _), ..])
                     store.SetComikeCreator(eventId, circleId, creator.Id);
             }
+            // 端末が見ていた文も届いていれば、その間に PC で書いた分と行ごとに合わせる（前の版の Go は送らない）
             if (change.Memo is { } memo)
-                store.SetComikeMemo(eventId, circleId, memo.Trim());
+            {
+                if (favorite is null || change.SeenMemo is null)
+                    store.SetComikeMemo(eventId, circleId, memo.Trim());
+                else
+                    store.EditComikeMemo(eventId, circleId, change.SeenMemo, memo);
+            }
             if (change.Buys is { } buys)
-                store.SetComikeBuys(eventId, circleId, buys.Trim());
+            {
+                if (favorite is null || change.SeenBuys is null)
+                    store.SetComikeBuys(eventId, circleId, buys.Trim());
+                else
+                    store.EditComikeBuys(eventId, circleId, change.SeenBuys, buys);
+            }
             if (change.Visited is { } visited)
                 store.SetComikeVisited(eventId, circleId, visited, change.VisitedAt);
         }

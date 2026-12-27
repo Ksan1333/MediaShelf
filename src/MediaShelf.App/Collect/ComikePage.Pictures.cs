@@ -159,7 +159,7 @@ public partial class ComikePage
         ShowTotals();
         ShowCount();
         if (ReferenceEquals(entry, largeEntry) && LargePane.Visibility == Visibility.Visible)
-            ShowLarge(entry, kind: largeShots[largeAt].Kind);
+            _ = ShowLargeAsync(entry, largeShots[largeAt].Path, largeShots[largeAt].Kind, largeShots.Take(largeAt).Count(s => s.Kind == largeShots[largeAt].Kind));
     }
 
     /// <summary>絵を入れる（カットは 1 枚なので置き換える）。入れられたら true。</summary>
@@ -172,8 +172,22 @@ public partial class ComikePage
         var from = files;
         var saved = await WriteAsync(entry, into =>
         {
-            foreach (var (kind, image) in pictures)
-                into.SetSource(ComikeCuts.SavePicture(into, kind, entry.Circle.Id, image), source);
+            var added = new List<string>();
+            try
+            {
+                foreach (var (kind, image) in pictures)
+                {
+                    var path = ComikeCuts.SavePicture(into, kind, entry.Circle.Id, image);
+                    if (kind != ComikePictureKind.Cut)
+                        added.Add(path);
+                    into.SetSource(path, source);
+                }
+            }
+            catch
+            {
+                added.ForEach(System.IO.File.Delete); // もう一度入れたときに重ならないよう、今足した分は戻す
+                throw;
+            }
         });
         var marked = saved && ReferenceEquals(from, files) && TweetLink.IdOf(source) is not null && MarkWanted(entry);
         if (saved && !quiet)
@@ -212,7 +226,11 @@ public partial class ComikePage
         async Task Again()
         {
             if (ReferenceEquals(from, files))
-                await WriteAsync(entry, _ => { });
+                await WriteAsync(entry, into =>
+                {
+                    if (kind != ComikePictureKind.Cut)
+                        into.KeepNumber(path);
+                });
         }
         if (await shell.RecycleEventPictureAsync(path, what, Again) is { } error)
         {
@@ -450,7 +468,8 @@ public partial class ComikePage
     /// <summary>絵を画面いっぱいに見せる（null で閉じる）。場所を言わなければ、その種類の最初の絵。</summary>
     void ShowLarge(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null) => _ = ShowLargeAsync(entry, path, kind);
 
-    internal async Task ShowLargeAsync(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null)
+    /// <param name="at">その絵がもうないとき（消した・移した）に見せる、同じ種類の何枚目か。</param>
+    internal async Task ShowLargeAsync(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null, int at = 0)
     {
         var (version, from) = (++largeVersion, files);
         var shots = entry is null ? [] : await Run(() => ShotsOf(from, entry, 0, 0));
@@ -459,13 +478,19 @@ public partial class ComikePage
         if (entry is null || shots.Count == 0)
         {
             (largeEntry, largeShots, LargeImage.Source) = (null, [], null);
+            var focused = LargePane.IsKeyboardFocusWithin;
             LargePane.Visibility = Visibility.Collapsed;
             BrowserHost.Visibility = Visibility.Visible;
             ShowInside();
+            if (focused) // 一覧のキー（↑ ↓ など）を、すぐ使えるように
+                (Mode == View.Map ? (UIElement)Map : Cards).Focus();
             return;
         }
         (largeEntry, largeShots) = (entry, shots);
-        await ShowLargeAtAsync(Math.Max(0, path is not null ? shots.FindIndex(s => s.Path == path) : shots.FindIndex(s => s.Kind == kind)));
+        var index = path is null ? -1 : shots.FindIndex(s => s.Path == path);
+        if (index < 0 && shots.FindIndex(s => s.Kind == kind) is >= 0 and var start)
+            index = start + Math.Min(at, shots.Count(s => s.Kind == kind) - 1);
+        await ShowLargeAtAsync(Math.Max(0, index));
     }
 
     async Task ShowLargeAtAsync(int index)
@@ -492,6 +517,8 @@ public partial class ComikePage
         // 小さいカットは 3 倍まで大きくする
         (LargeImage.MaxWidth, LargeImage.MaxHeight) = image is BitmapSource b ? (b.PixelWidth * 3d, b.PixelHeight * 3d) : (double.PositiveInfinity, double.PositiveInfinity);
         LargeImage.Source = image;
+        if (image is null)
+            LargeText.Text += "　（この絵は開けませんでした）";
     }
 
     /// <summary>前（-1）・次（+1）の、絵を入れてあるサークルへ。同じ種類の絵から見せる。</summary>

@@ -48,16 +48,20 @@ public partial class ComikePage
 
     void OnBulkFind(object sender, RoutedEventArgs e) => BulkTask = FindBulkAsync();
 
-    async Task FindBulkAsync()
+    /// <param name="off">印を外してあった候補（入れたあとに並べ直しても、外したままにする）。</param>
+    async Task FindBulkAsync(IReadOnlySet<ComikeEntry>? off = null)
     {
+        var from = files;
         // 「すべてのサークル」をまだ取っていなければ、手元にある人（お気に入りと作者別の人）から探す
         var (text, all) = (BulkBox.Text, circles.Count > 0 ? circles : [.. favorites.Concat(known).Select(e => e.Circle).DistinctBy(c => c.Id)]);
         BulkFind.IsEnabled = false;
         var found = await Run(() => ComikeLookup.Find(text, all));
         BulkFind.IsEnabled = true;
+        if (!ReferenceEquals(from, files))
+            return; // 探している間に、別の回へ切り替えた
         BulkLines.ItemsSource = found.Select(f =>
         {
-            var picks = f.Circles.Select(c => EntryOf(c)).Select(e => new ComikeBulkPick(e, (comike.DayCount > 1 ? $"{e.Circle.Day}日目 " : "") + e.PlaceText, f.Sure && !e.IsFavorite)).ToList();
+            var picks = f.Circles.Select(c => EntryOf(c)).Select(e => new ComikeBulkPick(e, (comike.DayCount > 1 ? $"{e.Circle.Day}日目 " : "") + e.PlaceText, f.Sure && !e.IsFavorite && off?.Contains(e) != true)).ToList();
             foreach (var pick in picks)
                 pick.PropertyChanged += (_, _) => ShowBulkCount();
             return new ComikeBulkLine(f.Line, picks.Count == 0 ? "見つかりません" : picks.All(p => !p.IsNew) ? "もう入っています" : f.Sure ? "" : "合うものを選んでください", picks);
@@ -65,7 +69,7 @@ public partial class ComikePage
         ShowBulkCount();
     }
 
-    IEnumerable<ComikeEntry> Chosen => (BulkLines.ItemsSource as IEnumerable<ComikeBulkLine> ?? []).SelectMany(l => l.Picks).Where(p => p.IsNew && p.IsChecked).Select(p => p.Entry).Distinct();
+    IEnumerable<ComikeEntry> Chosen => (BulkLines.ItemsSource as IEnumerable<ComikeBulkLine> ?? []).SelectMany(l => l.Picks).Where(p => p.IsNew && p.IsChecked && !p.Entry.IsFavorite).Select(p => p.Entry).Distinct(); // 探したあとで付けた印は、変えない
 
     ComikePriority BulkMark => BulkMust.IsChecked == true ? ComikePriority.Must : BulkMaybe.IsChecked == true ? ComikePriority.Maybe : ComikePriority.Want;
 
@@ -86,6 +90,7 @@ public partial class ComikePage
         var (chosen, mark) = (Chosen.ToList(), BulkMark);
         if (chosen.Count == 0)
             return;
+        var (from, off) = (files, (BulkLines.ItemsSource as IEnumerable<ComikeBulkLine> ?? []).SelectMany(l => l.Picks).Where(p => p.IsNew && !p.IsChecked).Select(p => p.Entry).ToHashSet());
         SaveMemo();
         store.SaveComikeFavorites(comike.Id, [.. chosen.Select(c => (c.Circle, mark))]);
         foreach (var entry in chosen)
@@ -93,6 +98,7 @@ public partial class ComikePage
                 store.SetComikeCreator(comike.Id, entry.Circle.Id, creator.Id);
         await ReloadAsync();
         status($"{chosen.Count:N0} サークルを {Comike.MarkOf(mark)} {Comike.NameOf(mark)} で入れました。");
-        await FindBulkAsync(); // 入ったものは「もう入っています」に変わる。残りを続けて選べる
+        if (ReferenceEquals(from, files))
+            await FindBulkAsync(off); // 入ったものは「もう入っています」に変わる。残りを続けて選べる
     }
 }

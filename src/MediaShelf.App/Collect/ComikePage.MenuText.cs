@@ -10,6 +10,9 @@ namespace MediaShelf.App.Collect;
 /// <summary>お品書きの絵か投稿の文から読んだ品物 1 つ（名前と値段は、入れる前に直せる）。</summary>
 public sealed partial class ComikeMenuPick(string name, int price, ImageSource? picture = null) : ObservableObject
 {
+    /// <summary>読んだままの名前と値段（直したあとも変わらない）。</summary>
+    internal (string Name, int Price) Read { get; } = (name, price);
+
     public ImageSource? Picture => picture;
 
     /// <summary>買うものに入れる 1 行（選んでいない・名前がないなら null）。</summary>
@@ -55,6 +58,7 @@ public partial class ComikePage
         }
         catch (NotSupportedException) { problem = "Windows に日本語の読み取りが入っていません。Windows の設定の「言語と地域」で日本語を足すと使えます。"; }
         catch (ReadingException ex) { problem = ex.Message; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { problem = "お品書きを読めませんでした：" + ex.Message; } // Windows の読み取りは、いろいろな例外を出す。「読んでいます…」のままにしない
         if (version != menuTextVersion)
             return; // 読んでいる間に、ほかのサークルへ移った
         ReadMenuButton.IsEnabled = true;
@@ -70,7 +74,7 @@ public partial class ComikePage
 
     void ShowMenuPicks()
     {
-        var count = MenuPickList.Count(p => p.IsChecked);
+        var count = MenuPickList.Count(p => p.Line is not null);
         MenuPicksAdd.Visibility = MenuPickList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         MenuPicksAdd.IsEnabled = count > 0;
         MenuPicksAdd.Content = count > 0 ? $"{count} つを買うものに入れる" : "買うものに入れる";
@@ -81,10 +85,18 @@ public partial class ComikePage
         if (selected is not { IsFavorite: true } entry)
             return;
         SaveMemo(); // 書いている途中の文のあとに足す
-        var lines = MenuPickList.Select(p => p.Line).OfType<string>().ToList();
-        AddBuys(entry, lines);
+        var lines = NewBuys(entry, MenuPickList.Select(p => p.Line).OfType<string>());
+        if (lines.Count > 0)
+            AddBuys(entry, lines);
         CloseMenuText();
-        status($"「{entry.Name}」の買うものに {lines.Count} つ入れました。");
+        status(lines.Count > 0 ? $"「{entry.Name}」の買うものに {lines.Count} つ入れました。" : $"「{entry.Name}」の買うものに、もう入っています。");
+    }
+
+    /// <summary>まだ書いていないものだけ（同じ名前と値段のものは、2 度入れない）。</summary>
+    static List<string> NewBuys(ComikeEntry entry, IEnumerable<string> lines)
+    {
+        var have = ComikeBuys.Parse(entry.Buys).Select(b => (b.Name, b.Price)).ToHashSet();
+        return [.. lines.Where(l => ComikeBuys.Parse(l) is [var buy] && !have.Contains((buy.Name, buy.Price)))];
     }
 
     void AddBuys(ComikeEntry entry, IEnumerable<string> lines) =>

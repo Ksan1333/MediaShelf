@@ -31,9 +31,9 @@ public static partial class ComikeBuys
 
     static IEnumerable<string> Lines(string? text) => (text ?? "").Split('\n').Select(l => l.Trim()).Where(l => Untick(l).Length > 0);
 
-    static bool IsTicked(string line) => line[0] is '✓' or '✔' or '☑';
+    internal static bool IsTicked(string line) => line[0] is '✓' or '✔' or '☑';
 
-    static string Untick(string line) => line.TrimStart('✓', '✔', '☑', '\uFE0F', ' ', '\u3000');
+    internal static string Untick(string line) => line.TrimStart('✓', '✔', '☑', '\uFE0F', ' ', '\u3000');
 
     /// <summary>「買えた」の印を付ける・外す。index は <see cref="Parse"/> の並び（null なら全部）。</summary>
     public static string WithBought(string? text, int? index, bool bought) =>

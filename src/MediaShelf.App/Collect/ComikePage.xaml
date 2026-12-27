@@ -684,7 +684,7 @@
                         <TextBlock x:Name="ItemsHead" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
                     </DockPanel>
                     <ItemsControl x:Name="ItemChecks" Focusable="False" ItemTemplate="{StaticResource CheckRow}"/>
-                    <ui:TextBox x:Name="ItemsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" VerticalContentAlignment="Top" Visibility="Collapsed"/>
+                    <ui:TextBox x:Name="ItemsBox" LostKeyboardFocus="OnItemsLostFocus" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" VerticalContentAlignment="Top" Visibility="Collapsed"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

@@ -93,6 +93,10 @@ public sealed class PhoneComikeTests : IDisposable
         // 買うものと「回った」も同じ。PC で書き換えた買うものを、端末が知らずに消さない
         Assert.Equal((ComikeMark.Want, "新刊 1000", true), phone.Save(Event, circle.Id, new(null, null, null) { Buys = " 新刊 1000 ", Visited = true }) is { } c ? (c.Mark, c.Buys, c.Visited is not null) : default);
         Assert.Equal(("新刊 1000", true), (Saved()!.Buys, Saved()!.VisitedAt is not null));
+        // 端末で書いている間に PC で足した分は、行ごとに合わせる。見ていた文を送らない前の版なら、届いた文のまま
+        store.SetComikeBuys(Event, circle.Id, "新刊 1000\n既刊 500");
+        Assert.Equal("✓ 新刊 1000\n既刊 500", phone.Save(Event, circle.Id, new(null, null, null) { Buys = "✓ 新刊 1000", SeenBuys = "新刊 1000" })!.Buys);
+        Assert.Equal("新刊 1000", phone.Save(Event, circle.Id, new(null, null, null) { Buys = "新刊 1000" })!.Buys);
         Assert.Equal(ComikeMark.Want, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "" })!.Mark);
         Assert.Null(phone.Save(Event, circle.Id, new(null, null, null) { Visited = false })!.Visited);
         // つながらない間に押した分は、押したときの時刻で入る
@@ -101,7 +105,7 @@ public sealed class PhoneComikeTests : IDisposable
         phone.Save(Event, circle.Id, new(null, null, null) { Visited = false });
         Assert.Equal("40000", phone.SavePlan(Event, "budget:1", "40000")!["budget:1"]);
         Assert.Equal("40000", phone.Board(Event).Plan["budget:1"]);
-        Assert.Equal(ComikePlan.DefaultItems, phone.SavePlan(Event, "items", "")!["items"]); // まだ直していなければ、はじめの一覧
+        Assert.Equal("", phone.SavePlan(Event, "items", "")!["items"]); // 持ち物を全部消したら、空のまま（はじめの一覧に戻さない）
         Assert.Null(phone.SavePlan(Event, "budget:1", "たくさん"));
         Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "新刊 1000" })!.Mark);
         Assert.Null(Saved());

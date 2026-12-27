@@ -61,6 +61,9 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     bool fitted = true;
 
     Point? pressed;
+
+    /// <summary>1 回目に押したサークル（端の机は、選ぶと図が動いて、2 回目が別の机に当たる）。</summary>
+    ComikeEntry? clicked;
     Point pressedOrigin;
     bool dragging;
 
@@ -537,7 +540,9 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         pressed = e.GetPosition(this);
         pressedOrigin = origin;
         dragging = false;
-        if (e.ClickCount == 2 && EntryAt(pressed.Value) is { } entry)
+        if (e.ClickCount == 1)
+            clicked = null;
+        if (e.ClickCount == 2 && (clicked ?? EntryAt(pressed.Value)) is { } entry)
         {
             pressed = null;
             CircleOpened?.Invoke(entry);
@@ -568,13 +573,16 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         var at = e.GetPosition(this);
-        var clicked = pressed is not null && !dragging;
+        var isClick = pressed is not null && !dragging;
         pressed = null;
         dragging = false;
         Cursor = Cursors.Hand;
         ReleaseMouseCapture();
-        if (clicked && EntryAt(at) is { } entry)
+        if (isClick && EntryAt(at) is { } entry)
+        {
+            clicked = entry;
             CircleClicked?.Invoke(entry);
+        }
         e.Handled = true;
     }
 

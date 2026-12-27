@@ -50,8 +50,8 @@ public static partial class ComikeMenuText
         return [.. items.DistinctBy(i => (i.Name, i.Price)).OrderBy(i => i.Box.Y).ThenBy(i => i.Box.X)];
     }
 
-    /// <summary>買うものの 1 行の書き方（「新刊 500」）。</summary>
-    public static string Line(string name, int? price) => price is { } yen ? $"{name.Trim()} {yen.ToString(CultureInfo.InvariantCulture)}" : name.Trim();
+    /// <summary>買うものの 1 行の書き方（「新刊 500」。100 円より安いものは、値段と分かるように「しおり 50円」）。</summary>
+    public static string Line(string name, int? price) => price is { } yen ? $"{name.Trim()} {yen.ToString(CultureInfo.InvariantCulture)}{(yen < LeastBare ? "円" : "")}" : name.Trim();
 
     /// <summary>1 行を、大きくあいた所で分ける（「新刊　　500円　　既刊　　700円」のような並び）。</summary>
     static IEnumerable<TextWord> Pieces(IReadOnlyList<TextWord> line)

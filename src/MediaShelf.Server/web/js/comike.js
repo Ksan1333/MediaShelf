@@ -112,7 +112,7 @@ async function showList() {
   if (!onList()) return;
   if (!ok) { drawNothing(); return; }
   chooseDay();
-  if (JSON.stringify(comike.board) !== before) drawList(!!before);
+  if (JSON.stringify(comike.board) !== before) redraw(!!before);
   else showState();
   saveForVenue().then(saveGuide);
   sendChanges();
@@ -145,6 +145,13 @@ function stateText() {
   return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts].filter(Boolean).join('・');
 }
 
+/** 新しくした一覧を出す。探す言葉を書いている間は、欄を作り直さない（キーボードが閉じ、変換中の字が消えるため） */
+function redraw(keepScroll) {
+  const input = document.querySelector('.screen .search input');
+  if (!keepScroll || !input || input !== document.activeElement) { drawList(keepScroll); return; }
+  fill(input.closest('.wide'));
+  showState();
+}
 function drawList(keepScroll = false) {
   const root = setScreen(`
     ${head(`<button class="icon-btn" data-act="search" aria-label="${V.searching ? '探すのをやめる' : '探す'}">${V.searching ? icon.close() : icon.search()}</button>
@@ -287,7 +294,7 @@ async function reload() {
   }
   const ok = await loadBoard();
   if (!onList()) return;
-  if (ok) drawList(true); else drawNothing();
+  if (ok) redraw(true); else drawNothing();
   toast(comike.why ? `読み直せませんでした：${comike.why}` : '読み直しました。');
   saveForVenue();
   sendChanges();
@@ -438,7 +445,9 @@ async function showCircle(id) {
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) openComikeView([c], c, b.dataset.kind, Number(b.dataset.n ?? 0), (marked) => { if (marked && root.isConnected) { cur = comike.byId.get(id) ?? cur; marks(); state(); } }); });
   const texts = [...root.querySelectorAll('[data-text]')], sent = root.querySelector('[data-sent]'), visit = root.querySelector('[data-act="visit"]');
   let cur = c, timer = null;
-  const plain = (text) => (text ?? '').replaceAll('\r\n', '\n');   // PC で書いた文の改行
+  const plain = (text) => (text ?? '').replaceAll('\r\n', '\n').trim();   // PC で書いた文の改行
+  const seen = { buys: plain(c.buys), memo: plain(c.memo) };   // 欄に出した文（PC の答えで c の中身が変わっても、書いた分だけを見分ける）
+  const change = (what) => { cur = changeCircle(cur, what, { ...seen }); for (const t of texts) if (t.dataset.text in what) seen[t.dataset.text] = t.value.trim(); };
   const marks = () => {
     root.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === cur.mark)));
     visit.setAttribute('aria-pressed', String(!!cur.visited));
@@ -465,7 +474,7 @@ async function showCircle(id) {
   // 買うものが書いてあれば、書く欄はしまっておく（会場では、チェックだけを使う）
   buys.hidden = !!buysOf(buys.value).length;
   rewrite.addEventListener('click', () => { buys.hidden = !buys.hidden; rewrite.setAttribute('aria-pressed', String(!buys.hidden)); fit(); if (!buys.hidden) buys.focus(); });
-  const bought = (at, on) => { saveMemo(); buys.value = withBought(buys.value, at, on); cur = changeCircle(cur, { buys: buys.value }); fit(); marks(); state(); };
+  const bought = (at, on) => { saveMemo(); buys.value = withBought(buys.value, at, on); change({ buys: buys.value }); fit(); marks(); state(); };
   root.querySelector('.cbuys').addEventListener('click', (e) => { const b = e.target.closest('[data-check]'); if (b) bought(Number(b.dataset.check), b.getAttribute('aria-checked') !== 'true'); });
   root.querySelector('[data-act="all-bought"]').addEventListener('click', () => { bought(null, true); cur = changeCircle(cur, { visited: true }); marks(); state(); });
   root.querySelector('.cpay .chips').addEventListener('click', (e) => { const b = e.target.closest('[data-pay]'); if (!b) return; const n = Number(b.dataset.pay); paid.value = n ? String((yenOf(paid.value) ?? 0) + n) : ''; checks(); });
@@ -476,14 +485,14 @@ async function showCircle(id) {
     const b = e.target.closest('[data-mark]');
     if (!b || !(await setMark(cur, b.dataset.mark))) return;
     cur = comike.byId.get(id);
-    if (!cur.mark) { for (const t of texts) t.value = ''; fit(); }
+    if (!cur.mark) { for (const t of texts) t.value = seen[t.dataset.text] = ''; fit(); }
     marks(); state();
   });
   const saveMemo = () => {
     clearTimeout(timer);
-    const change = Object.fromEntries(texts.filter((t) => t.value.trim() !== plain(cur[t.dataset.text])).map((t) => [t.dataset.text, t.value]));
-    if (!Object.keys(change).length) return;
-    cur = changeCircle(cur, change);
+    const wrote = Object.fromEntries(texts.filter((t) => t.value.trim() !== seen[t.dataset.text]).map((t) => [t.dataset.text, t.value]));
+    if (!Object.keys(wrote).length) return;
+    change(wrote);
     marks(); state();
   };
   for (const t of texts) {
@@ -494,7 +503,13 @@ async function showCircle(id) {
   window.addEventListener('hashchange', saveMemo, { once: true });
   const onHide = () => { if (!root.isConnected) document.removeEventListener('visibilitychange', onHide); else saveMemo(); };
   document.addEventListener('visibilitychange', onHide);
-  const onSent = () => { if (!root.isConnected) { window.removeEventListener('msgo:comike', onSent); return; } if (sent.textContent) { cur = comike.byId.get(id) ?? cur; marks(); state(); } };
+  const onSent = () => { if (!root.isConnected) { window.removeEventListener('msgo:comike', onSent); return; }
+    if (!sent.textContent) return;
+    cur = comike.byId.get(id) ?? cur;
+    // PC で足された行も出す（書いている途中の欄は、そのまま）
+    for (const t of texts) { const k = t.dataset.text, now = plain(cur[k]); if (now !== seen[k] && t.value.trim() === seen[k]) { t.value = seen[k] = now; fit(); } }
+    marks(); state();
+  };
   window.addEventListener('msgo:comike', onSent);
   marks(); fit();
   applyPendingScroll();

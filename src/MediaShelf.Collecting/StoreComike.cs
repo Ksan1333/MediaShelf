@@ -101,16 +101,25 @@ public sealed partial class Store
         Exec(c, "DELETE FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId));
     }
 
-    public void SetComikeMemo(string eventId, long circleId, string? memo)
-    {
-        using var c = Open();
-        Exec(c, "UPDATE comike_circle SET memo=$m WHERE event=$e AND circle_id=$i", ("$m", Blank(memo)), ("$e", eventId), ("$i", circleId));
-    }
+    public void SetComikeMemo(string eventId, long circleId, string? memo) => EditComikeText("memo", eventId, circleId, null, memo);
 
-    public void SetComikeBuys(string eventId, long circleId, string? buys)
+    public void SetComikeBuys(string eventId, long circleId, string? buys) => EditComikeText("buys", eventId, circleId, null, buys);
+
+    /// <summary>メモを書く。<paramref name="seen"/>（書き始めたときに見ていた文）と今の文が違えば、行ごとに合わせる（<see cref="ComikeTextMerge"/>）。残した文を返す。</summary>
+    public string EditComikeMemo(string eventId, long circleId, string? seen, string? memo) => EditComikeText("memo", eventId, circleId, seen ?? "", memo);
+
+    /// <summary>買うものを書く。合わせ方は <see cref="EditComikeMemo"/> と同じ。</summary>
+    public string EditComikeBuys(string eventId, long circleId, string? seen, string? buys) => EditComikeText("buys", eventId, circleId, seen ?? "", buys);
+
+    /// <param name="seen">null なら、今の文を見ずに置き換える。</param>
+    string EditComikeText(string column, string eventId, long circleId, string? seen, string? text)
     {
         using var c = Open();
-        Exec(c, "UPDATE comike_circle SET buys=$b WHERE event=$e AND circle_id=$i", ("$b", Blank(buys)), ("$e", eventId), ("$i", circleId));
+        using var tx = c.BeginTransaction(); // 読んでから書くまでに、もう片方（本体とサーバー）が書かないように
+        var next = seen is null ? text ?? "" : ComikeTextMerge.Of(Scalar(c, $"SELECT {column} FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId)) as string, seen, text);
+        Exec(c, $"UPDATE comike_circle SET {column}=$t WHERE event=$e AND circle_id=$i", ("$t", Blank(next)), ("$e", eventId), ("$i", circleId));
+        tx.Commit();
+        return next;
     }
 
     /// <summary>その回の準備（軍資金・持ち物など。名前は <see cref="ComikePlan"/>）。</summary>
@@ -124,14 +133,14 @@ public sealed partial class Store
         return plan;
     }
 
-    /// <summary>準備を 1 つ書く（空なら消す）。</summary>
+    /// <summary>準備を 1 つ書く（空なら消す。持ち物だけは、全部消したことを覚えておく。行がないと、はじめの一覧に戻るため）。</summary>
     public void SetComikePlan(string eventId, string key, string? value)
     {
         using var c = Open();
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value) && key != ComikePlan.Items)
             Exec(c, "DELETE FROM comike_plan WHERE event=$e AND key=$k", ("$e", eventId), ("$k", key));
         else
-            Exec(c, "INSERT INTO comike_plan(event, key, value) VALUES($e, $k, $v) ON CONFLICT(event, key) DO UPDATE SET value=$v", ("$e", eventId), ("$k", key), ("$v", value.Trim()));
+            Exec(c, "INSERT INTO comike_plan(event, key, value) VALUES($e, $k, $v) ON CONFLICT(event, key) DO UPDATE SET value=$v", ("$e", eventId), ("$k", key), ("$v", (value ?? "").Trim()));
     }
 
     /// <summary>「回った」を付ける・外す。もう付いていれば、付けた日時は変えない。</summary>
