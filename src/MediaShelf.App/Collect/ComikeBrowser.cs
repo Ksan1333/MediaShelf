@@ -104,6 +104,9 @@ public sealed partial class ComikeBrowser : UserControl
     int? first;
     bool opening;
 
+    /// <summary><see cref="Open"/> で頼んだページへ、まだ移っていない（<see cref="Url"/> は、前のページのことがある）。</summary>
+    public bool IsOpening => opening;
+
     /// <summary>1 つ戻る。最後に開いた最初のページにいる（か、まだ開いている途中）なら、戻らずに false。</summary>
     public async Task<bool> GoBackAsync()
     {

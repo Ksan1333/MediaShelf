@@ -163,8 +163,9 @@ public partial class ComikePage
     }
 
     /// <summary>絵を入れる（カットは 1 枚なので置き換える）。入れられたら true。</summary>
+    /// <param name="paths">保存したファイルを、絵の順に足す。</param>
     /// <param name="source">元の投稿の URL（分かれば。あとで開ける）。投稿から入れたサークルは、◎ でなければ ○ にする（2026-12-27 ユーザー希望）。</param>
-    internal async Task<bool> AddPicturesAsync(ComikeEntry entry, IReadOnlyList<(ComikePictureKind Kind, BitmapSource Image)> pictures, string? source = null, bool quiet = false)
+    internal async Task<bool> AddPicturesAsync(ComikeEntry entry, IReadOnlyList<(ComikePictureKind Kind, BitmapSource Image)> pictures, string? source = null, bool quiet = false, List<string>? paths = null)
     {
         foreach (var (_, image) in pictures)
             if (image.CanFreeze)
@@ -180,6 +181,7 @@ public partial class ComikePage
                     var path = ComikeCuts.SavePicture(into, kind, entry.Circle.Id, image);
                     if (kind != ComikePictureKind.Cut)
                         added.Add(path);
+                    paths?.Add(path);
                     into.SetSource(path, source);
                 }
             }
@@ -205,7 +207,7 @@ public partial class ComikePage
     }
 
     void SayAdded(ComikeEntry entry, IEnumerable<ComikePictureKind> kinds, int buys, bool marked) =>
-        status($"「{entry.Name}」に、{string.Join("・", kinds.GroupBy(k => k).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚").Concat(buys > 0 ? [$"買うもの {buys} つ"] : []))}を入れ"
+        status($"「{entry.Name}」に、{string.Join("・", kinds.GroupBy(k => k).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚").Concat(buys > 0 ? [$"買うもの {buys} つ"] : []))}を保存し"
             + (marked ? $"、{Comike.MarkOf(ComikePriority.Want)} {Comike.NameOf(ComikePriority.Want)} にしました。" : "ました。"));
 
     internal void AddPicture(ComikeEntry entry, ComikePictureKind kind, BitmapSource image, string? source = null) => _ = AddPicturesAsync(entry, [(kind, image)], source);
@@ -281,9 +283,9 @@ public partial class ComikePage
         if (kind == ComikePictureKind.Cut)
             menu.Items.Add(Item("公式カタログを開いてカットを保存", () => OpenPage(SitesOf(entry)[0])));
         else if (Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
-            menu.Items.Add(Item("X で投稿を探す", () => FindPosts(entry, url)));
+            menu.Items.Add(Item("X で投稿を探す", () => FindPosts(entry, MenuSearch, url)));
         if (kind != ComikePictureKind.Cut && Comike.PixivWorksUrl(entry.Circle) is { Length: > 0 } works)
-            menu.Items.Add(Item("pixiv で作品を探す", () => FindPosts(entry, works)));
+            menu.Items.Add(Item("pixiv で作品を探す", () => FindPosts(entry, Sources.Pixiv, works)));
         menu.Items.Add(Item("画像を選ぶ…", () => PickPictures(entry, kind)));
         menu.Items.Add(Item("コピーした画像を入れる", () => PastePicture(entry, kind)));
     }
@@ -389,7 +391,7 @@ public partial class ComikePage
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = "名前の下の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すか、画像をここへ落とすと、お品書き・新刊・サンプルに入ります。";
+        MenuHint.Text = "名前の下の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
         if (!some || MenuShots.Tag != entry)
             MenuShots.ItemsSource = null;
         MenuShots.Tag = entry;
@@ -406,24 +408,23 @@ public partial class ComikePage
     static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width) =>
         [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id).Select(p => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0)))];
 
-    void FindPosts(ComikeEntry entry, string url)
+    void FindPosts(ComikeEntry entry, string kind, string url)
     {
-        EndTweets();
         if (Mode is View.Cuts or View.Map)
             Select(entry);
-        StartTweets(null, url); // 見つけた投稿・作品を押すと、右の欄で種類を選んで入れられる
+        OpenPage(new(kind, "", url)); // 見つけた投稿・作品を押すと、右の欄で保存できる
     }
 
     void OnFindMenu(object sender, RoutedEventArgs e)
     {
         if (selected is { } entry && Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
-            FindPosts(entry, url);
+            FindPosts(entry, MenuSearch, url);
     }
 
     void OnFindWork(object sender, RoutedEventArgs e)
     {
         if (selected is { } entry && Comike.PixivWorksUrl(entry.Circle) is { Length: > 0 } url)
-            FindPosts(entry, url);
+            FindPosts(entry, Sources.Pixiv, url);
     }
 
     void OnPickMenu(object sender, RoutedEventArgs e)
@@ -650,7 +651,7 @@ public partial class ComikePage
             }
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && Mode is (View.Site or View.Genres) && (!typing || TweetBox.IsKeyboardFocusWithin && TweetBox.Text.Length == 0))
+        else if (e.Key == Key.Escape && Mode is (View.Site or View.Genres) && !typing)
         {
             CloseOver();
             e.Handled = true;
@@ -681,7 +682,7 @@ public partial class ComikePage
     /// <summary>一覧か地図のキー（↑ ↓ など）を、すぐ使えるようにする。</summary>
     void FocusInside() => (Mode == View.Map ? (UIElement)Map : Cards).Focus();
 
-    /// <summary>Ctrl+V：X の投稿か pixiv の作品の URL なら「X・pixiv から入れる」、画像なら選んだサークルのお品書きに入れる。</summary>
+    /// <summary>Ctrl+V：X の投稿か pixiv の作品の URL なら開いて保存の欄に出し、画像なら選んだサークルのお品書きに入れる。</summary>
     public bool Paste()
     {
         if (ClipboardText() is { } text && PostLink.Find(text).Count > 0)
@@ -701,7 +702,7 @@ public partial class ComikePage
         catch (System.Runtime.InteropServices.COMException) { return null; } // ほかのアプリがクリップボードを使っている
     }
 
-    /// <summary>PDF を落とすとお気に入りの取り込み、画像を落とすとその枠の種類（枠の外ならお品書き）、投稿・作品のリンクを落とすと「X・pixiv から入れる」。</summary>
+    /// <summary>PDF を落とすとお気に入りの取り込み、画像を落とすとその枠の種類（枠の外ならお品書き）、投稿・作品のリンクを落とすと、開いて保存の欄に出す。</summary>
     void OnDragOver(object sender, DragEventArgs e)
     {
         e.Effects = Dropped(e) is { } files ? files.Any(IsPdf) && comike.IsComike || PlaceUnder(e).Entry is not null ? DragDropEffects.Copy : DragDropEffects.None

@@ -498,7 +498,18 @@ public partial class ComikePage : UserControl
         BulkPane.Visibility = bulk ? Visibility.Visible : Visibility.Collapsed;
         PlanPane.Visibility = preparing ? Visibility.Visible : Visibility.Collapsed;
         ShowPlan();
-        DetailColumn.Width = new GridLength(tweet ? ActualWidth < 900 ? 330 : 440 : !detail && !list && !preparing && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
+        ShowSaveHint();
+        // サイトでは、投稿を開いても閉じても、ページの幅を変えない
+        DetailColumn.Width = new GridLength(tweet || detail && mode == View.Site ? ActualWidth < 900 ? 330 : 420 : !detail && !list && !preparing && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
+    }
+
+    /// <summary>X か pixiv を開いていて、まだ投稿を開いていないときに、保存のしかたを書く。</summary>
+    void ShowSaveHint()
+    {
+        var host = Mode == View.Site && tweets is null && Uri.TryCreate(browser.Url, UriKind.Absolute, out var url) ? url.Host : "";
+        var pixiv = host.EndsWith("pixiv.net", StringComparison.OrdinalIgnoreCase);
+        SaveHint.Visibility = pixiv || host is "x.com" or "twitter.com" ? Visibility.Visible : Visibility.Collapsed;
+        SaveHintText.Text = pixiv ? "左の画面で作品を押して開くと、ここに絵と「保存」が出ます。" : "左の画面で投稿を押して開くと、ここに絵と「保存」が出ます。";
     }
 
     void OnDetailClose(object sender, RoutedEventArgs e)
@@ -789,7 +800,7 @@ public partial class ComikePage : UserControl
         KeyboardNavigation.SetTabNavigation(DayTabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
         SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
         SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
-        SiteCloseText.Text = TweetCloseText.Text = LeaveText;
+        SiteCloseText.Text = LeaveText;
         ShowInside();
         ModeButtons.Tag = mode is View.Site or View.Genres;
         FilterPanel.Visibility = ModeButtons.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
@@ -890,7 +901,7 @@ public partial class ComikePage : UserControl
     {
         if (Mode != View.Site)
             return;
-        if (Tweet is not null && !tweetBrowsing && !TweetDone)
+        if (tweets is { Count: > 1 } && !TweetDone)
             status($"最初のページです。やめるときは「{LeaveText}」を押してください。");
         else
             CloseOver();
@@ -1524,7 +1535,7 @@ public partial class ComikePage : UserControl
     }
 
     /// <summary>ページを「サイト」で開く。</summary>
-    void OpenPage(ComikeSite site)
+    internal void OpenPage(ComikeSite site)
     {
         if (new[] { Catalog, Labo, Sources.Pixiv, Sources.X, MenuSearch, Sources.Dlsite, CreatorAccounts.Fanza }.Contains(site.Kind) || site is { Kind: Home, Label.Length: > 0 })
             siteKind = site.Kind;
@@ -1569,6 +1580,8 @@ public partial class ComikePage : UserControl
         var url = browser.Url;
         var catalog = url is not null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.EndsWith("circle.ms", StringComparison.OrdinalIgnoreCase);
         SiteTabs.ItemsSource = selected is { } entry ? SitesOf(entry).Select(s => s with { IsCurrent = catalog ? s.Kind == Catalog : s.Kind == siteKind }).ToList() : null;
+        SiteTabs.Visibility = tweets is { Count: > 1 } ? Visibility.Collapsed : Visibility.Visible; // 何人分もまとめて保存しているときは、選んでいるサークルと関わりがない
+        ShowSaveHint();
         SiteForward.IsEnabled = browser.CanGoForward;
         SiteLoading.IsActive = browser.IsLoading;
         SaveCutButton.Visibility = catalog ? Visibility.Visible : Visibility.Collapsed;
@@ -1929,6 +1942,11 @@ public partial class ComikePage : UserControl
                 return;
             }
             Select(entry);
+        }
+        if (mode == "site-x" && selected is { } posting)
+        {
+            OpenPage(SitesOf(posting).First(s => s.Kind is Sources.X or Sources.Pixiv));
+            return;
         }
         GoTo(mode switch { "map" or "map-zoom" => View.Map, "site" => View.Site, "genres" or "originals" => View.Genres, _ => View.Cuts });
         if (mode == "originals")

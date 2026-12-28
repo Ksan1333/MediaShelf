@@ -431,7 +431,7 @@ public sealed class ComikePageTests : IDisposable
         await ShownAsync(sample);
         Assert.Equal(("", 1), (cut.Badge, cut.Count));
         Assert.Equal(("2 枚", 2, null), (sample.Badge, sample.Count, sample.Work));
-        Assert.Contains("サンプル 2 枚を入れました", Said(o).Status.Last());
+        Assert.Contains("サンプル 2 枚を保存しました", Said(o).Status.Last());
         Assert.Equal("https://x.com/fic/status/123456789", o.Files.SourceOf(o.Files.PicturesOf(ComikePictureKind.Sample, entry.Circle.Id)[1]));
         Assert.True(o.Files.HasSource("123456789"));
         Assert.NotNull(o.Find<Image>("CutImage").Source);
@@ -682,7 +682,7 @@ public sealed class ComikePageTests : IDisposable
         shots[1].IsCut = true;
         shots[2].IsCut = true; // カットは 1 枚だけ
         Assert.Equal([ComikePictureKind.Menu, null, ComikePictureKind.Cut], shots.Select(s => s.Kind));
-        Assert.Equal("2 枚を入れて次へ", o.Find<Button>("TweetSave").Content);
+        Assert.Equal("2 枚を保存して次へ", o.Find<Button>("TweetSave").Content);
         await o.Page.SaveTweetAsync();
         Assert.Equal((1, true), (o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count, o.Files.HasCut(target.Circle.Id)));
         Assert.Equal($"https://x.com/{target.Circle.X}/status/2000000001", o.Files.SourceOf(o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id)[0]), ignoreCase: true);
@@ -695,24 +695,33 @@ public sealed class ComikePageTests : IDisposable
         o.Page.ChooseTweetCircle(target);
         await o.Page.SaveTweetAsync();
         Assert.Equal(2, o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count);
-        // 最後の投稿を入れても、画面はそのまま。押したときだけ一覧へ戻る（2026-12-28）
+        // 最後の投稿を保存しても、画面はそのまま。押したときだけ一覧へ戻る（2026-12-28）
         Assert.Equal((Visibility.Visible, "2 件中 2 件目", target), (o.Find<Border>("TweetPane").Visibility, o.Find<TextBlock>("TweetCount").Text, o.Page.Selected));
-        Assert.Contains($"「{target.Name}」に入れました", o.Find<TextBlock>("TweetNote").Text);
-        Assert.Equal((false, "一覧へ戻る"), (o.Find<Button>("TweetSave").IsEnabled, o.Find<Button>("TweetSkip").Content)); // 続けて押しても、2 度入れない
+        Assert.Contains($"「{target.Name}」に保存しました", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Equal((false, "✓ 保存しました", "一覧へ戻る"), (o.Find<Button>("TweetSave").IsEnabled, o.Find<Button>("TweetSave").Content, o.Find<Button>("TweetSkip").Content)); // 続けて押しても、2 度保存しない
+
+        // 保存したあとに種類を選び直すと、その種類へ移る
+        var kept = (TweetShot)o.Find<ItemsControl>("TweetShots").Items[0];
+        Assert.Equal((ComikePictureKind.Menu, Visibility.Visible, Visibility.Collapsed), (kept.Kind!.Value, kept.SavedVisibility, kept.NoneVisibility));
+        kept.IsNew = true;
+        for (var i = 0; i < 100 && o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id).Count == 0; i++)
+            await Task.Delay(20);
+        Assert.Equal((1, 1), (o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count, o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id).Count));
+        Assert.False(o.Find<Button>("TweetSave").IsEnabled);
         Click(o, "TweetSkip");
         Assert.Equal((Visibility.Collapsed, Visibility.Visible), (o.Find<Border>("TweetPane").Visibility, o.Find<ListBox>("Cards").Visibility));
         Assert.DoesNotContain(Said(o).Status, s => s.StartsWith("残りの", StringComparison.Ordinal));
 
-        // 同じ投稿をもう一度貼ったら、知らせて「入れない」から始める
+        // 同じ投稿をもう一度貼ったら、知らせて「保存しない」から始める
         o.Page.StartTweets("https://x.com/a/status/2000000001");
         for (var i = 0; i < 100 && !o.Page.TweetWasSaved; i++)
             await Task.Delay(20);
         o.Page.TakeTweet(new(target.Circle.X, "お品書き", [Photo(1)]));
-        Assert.Contains("前に入れて", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Contains("前に保存して", o.Find<TextBlock>("TweetNote").Text);
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
     });
 
-    /// <summary>サークルの欄の「登録」：だれの投稿でも、そのサークルに入れる。前の残りは混ぜない（2026-12-28）。</summary>
+    /// <summary>サークルの欄の「登録」：だれの投稿でも、絵がそろったらそのサークルに自動で保存する。前の残りは混ぜない（2026-12-28）。</summary>
     [Fact]
     public void Register_PutsThePostIntoTheOpenCircle() => UiThread.Run(async () =>
     {
@@ -727,7 +736,17 @@ public sealed class ComikePageTests : IDisposable
             Click(o, "PostButton");
         }
 
-        o.Page.StartTweets("https://x.com/a/status/2000000051");
+        async Task ReadAsync(ComikeTweet post) // 絵がそろうまで、何度か見る
+        {
+            for (var i = 0; i < 100 && !o.Files.HasSource("2000000052"); i++)
+            {
+                o.Page.TakeTweet(i == 0 ? post : post with { Photos = [] }); // 2 回目からは、まだ持っていない絵だけが来る
+                await o.Page.AutoSave;
+                await Task.Delay(20);
+            }
+        }
+
+        o.Page.StartTweets("https://x.com/a/status/2000000050 https://x.com/a/status/2000000051");
         o.Page.ShowSample("cuts", null); // 途中でやめた残り
         o.Page.PressCard(other);
         Assert.False(o.Find<Button>("PostButton").IsEnabled);
@@ -740,12 +759,13 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(Visibility.Visible, o.Find<Border>("DetailPane").Visibility);
 
         Register("https://x.com/a/status/2000000052");
-        Assert.Equal(("1 件中 1 件目", ""), (o.Find<TextBlock>("TweetCount").Text, box.Text));
+        Assert.Equal(("", "", Visibility.Collapsed), (o.Find<TextBlock>("TweetCount").Text, box.Text, o.Find<Button>("TweetSkip").Visibility)); // 1 件だけなら、数も「飛ばす」も出さない
         Assert.True(o.Page.PressPage(2)); // ダブルクリックの 2 回目は使わない
         Assert.True((bool)o.Find<Border>("ModeButtons").Tag); // 「一覧」を選んだ色にしない
-        o.Page.TakeTweet(Post(other.Circle.X));
-        Assert.Equal(target.PlaceText + "　" + target.Name, o.Find<TextBlock>("TweetCircle").Text);
-        await o.Page.SaveTweetAsync();
+        await ReadAsync(Post(other.Circle.X));
+        Assert.Equal((target.PlaceText + "　" + target.Name, "✓ 保存しました"), (o.Find<TextBlock>("TweetCircle").Text, o.Find<Button>("TweetSave").Content));
+        o.Page.TakeTweet(Post(other.Circle.X) with { Photos = [] }); // 見続けていても、もう一度は保存しない
+        await o.Page.AutoSave;
         Assert.Equal((1, Visibility.Visible), (o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count, o.Find<Border>("TweetPane").Visibility));
 
         // 続けて別の投稿を貼ると、だれのものか分からなければ選んでもらう
@@ -757,7 +777,45 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal((Visibility.Visible, target, false), (o.Find<Border>("DetailPane").Visibility, o.Page.Selected, (bool)o.Find<Border>("ModeButtons").Tag)); // 元のサークルの欄に戻る
 
         o.Page.StartTweets(null); // 前の残りは、続きから
-        Assert.Equal("1 件中 1 件目", o.Find<TextBlock>("TweetCount").Text);
+        Assert.Equal("2 件中 1 件目", o.Find<TextBlock>("TweetCount").Text);
+    });
+
+    /// <summary>「登録」で何件か貼ったとき：文に値段があれば、絵を保存したあと、選ぶのを待ってから次へ。自分で種類を選び始めたら、押すまで保存しない。</summary>
+    [Fact]
+    public void Register_WaitsForPricesAndForMyChoice() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var target = o.Page.Shown.Last(e => o.Files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count == 0 && string.IsNullOrWhiteSpace(e.Buys));
+        ComikeTweet Post(string text) => new("nobody_1", text, [new(1, Picture(300, 400), false)]);
+        o.Page.PressCard(target);
+        o.Find<TextBox>("PostBox").Text = "https://x.com/a/status/2000000061 https://x.com/a/status/2000000062";
+        o.Page.RegisterPosts();
+        for (var i = 0; i < 100 && !o.Files.HasSource("2000000061"); i++)
+        {
+            // 2 枚目は「表示」を押すまで出ない。待っても出なければ、1 枚目だけを保存して知らせる
+            o.Page.TakeTweet(Post("お品書き\n架空の新刊 500円") with { Photos = i == 0 ? [new(1, Picture(300, 400), false), new(2, null, false)] : [new(2, null, false)] });
+            Assert.Equal(i >= 12, o.Files.HasSource("2000000061") || !o.Page.AutoSave.IsCompleted);
+            await o.Page.AutoSave;
+            await Task.Delay(20);
+        }
+        Assert.Contains("まだ見えない絵が 1 枚", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Equal(("2 件中 1 件目", "次の投稿へ"), (o.Find<TextBlock>("TweetCount").Text, o.Find<Button>("TweetSkip").Content));
+        o.Page.TweetPickList[0].IsChecked = true;
+        Assert.Equal("買うもの 1 つを保存して次へ", o.Find<Button>("TweetSave").Content);
+        await o.Page.SaveTweetAsync();
+        Assert.Equal(("架空の新刊 500", "2 件中 2 件目"), (target.Buys, o.Find<TextBlock>("TweetCount").Text));
+
+        o.Page.TakeTweet(Post("お品書き"));
+        ((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).IsSample = true;
+        for (var i = 0; i < 20; i++)
+        {
+            o.Page.TakeTweet(Post("お品書き") with { Photos = [] });
+            await o.Page.AutoSave;
+            await Task.Delay(10);
+        }
+        Assert.Equal((false, "1 枚を保存"), (o.Files.HasSource("2000000062"), o.Find<Button>("TweetSave").Content));
+        await o.Page.SaveTweetAsync();
+        Assert.True(o.Files.HasSource("2000000062"));
     });
 
     /// <summary>pixiv の作品：作者の番号でサークルを選び、はじめの 10 枚だけを入れる候補にし、残りは選んだものだけを入れる。X の投稿と混ぜて貼れる。</summary>
@@ -813,24 +871,22 @@ public sealed class ComikePageTests : IDisposable
 
         await PasteAsync(1);
         Assert.Equal([("架空の新刊", "500", false), ("架空のセット", "1500", false)], o.Page.TweetPickList.Select(p => (p.Name, p.Price, p.IsChecked)));
-        Assert.Equal((Visibility.Visible, "1 枚を入れる"), (o.Find<Border>("TweetPrices").Visibility, o.Find<Button>("TweetSave").Content));
+        Assert.Equal((Visibility.Visible, "1 枚を保存"), (o.Find<Border>("TweetPrices").Visibility, o.Find<Button>("TweetSave").Content));
         o.Page.TweetPickList[1].IsChecked = true;
         o.Page.TweetPickList[1].Price = "1400"; // 入れる前に直せる
         o.Page.TakeTweet(new(target.Circle.X, text, [])); // 読み直しても、選んだものは消えない
-        Assert.Equal("1 枚・買うもの 1 つを入れる", o.Find<Button>("TweetSave").Content);
+        Assert.Equal("1 枚・買うもの 1 つを保存", o.Find<Button>("TweetSave").Content);
         await o.Page.SaveTweetAsync();
         Assert.Equal(("架空のセット 1400", ComikePriority.Want), (target.Buys, target.Priority!.Value));
-        Assert.Contains("買うもの 1 つを入れ、○", Said(o).Status[^1]);
+        Assert.Contains("買うもの 1 つを保存し、○", Said(o).Status[^1]);
 
         // 前に絵を入れた投稿でも、値段だけ足せる
         await PasteAsync(0);
-        Assert.Equal("入れる", o.Find<Button>("TweetSave").Content);
+        Assert.Equal("保存", o.Find<Button>("TweetSave").Content);
         (o.Page.TweetPickList[0].IsChecked, o.Page.TweetPickList[1].IsChecked, o.Page.TweetPickList[1].Price) = (true, true, "1400");
         await o.Page.SaveTweetAsync();
         Assert.Equal("架空のセット 1400\n架空の新刊 500", o.Store.GetComikeFavorite(o.Files.EventId, target.Circle.Id)!.Buys);
-        Assert.All(o.Page.TweetPickList, p => Assert.False(p.IsChecked)); // 入れ終えたら印を外す（続けて押しても、2 度入れない）
-        Click(o, "TweetSkip");
-        Assert.Empty(o.Page.TweetPickList);
+        Assert.Empty(o.Page.TweetPickList); // 保存した値段は、一覧から外す
     });
 
     /// <summary>広い窓では一覧を 2 列にし、↑ ↓ で上下の段、← → で隣へ移る。</summary>

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -93,7 +94,7 @@ public sealed class ComikeBrowserTests : IDisposable
                     : path == "/circle/list" ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(ListPage(circles)))
                     : path == "/search" ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes("<a href='/fic_author/status/3000000001'>投稿</a>"))
                     : path.StartsWith("/media/", StringComparison.Ordinal) ? ("image/png", Png(1))
-                    : path.Contains("/status/", StringComparison.Ordinal) ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(TweetPage))
+                    : path.Contains("/status/", StringComparison.Ordinal) ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(TweetPage.Replace("/photo/3\" id=\"late\"", path.EndsWith('2') ? "\"" : "/photo/3\" id=\"late\"", StringComparison.Ordinal).Replace("3000000001", path.Split('/')[^1], StringComparison.Ordinal)))
                     : ("text/plain", Array.Empty<byte>());
                 a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", $"Content-Type: {type}");
             };
@@ -133,10 +134,13 @@ public sealed class ComikeBrowserTests : IDisposable
             Assert.Contains("枚のうち、4 枚を保存しました", status.Last());
             Assert.DoesNotContain(requests, r => !r.StartsWith("https://webcatalog.circle.ms/", StringComparison.Ordinal)); // ほかのサイトへは行っていない
 
-            // X で探して投稿を押すと、右の欄に絵が出て、投稿した人のサークルに入れられる。入れても、投稿のページのまま動かさない（2026-12-28）
+            // どこから開いた X のページでも、投稿を押すと右が保存の欄になる。保存しても、投稿のページのまま動かさない（2026-12-28）
             var target = page.Shown.First(e => e.Circle.Id == circles[4].Id);
-            page.StartTweets(null, "https://x.com/search");
+            Visibility Seen(string name) => ((FrameworkElement)page.FindName(name)).Visibility;
+            page.OpenPage(new(Sources.X, "X", "https://x.com/search"));
             await UntilAsync(async () => page.Browser.View.CoreWebView2.Source == "https://x.com/search" && await Script(page, "document.links.length") == "1");
+            await UntilAsync(() => Task.FromResult(Seen("SaveHint") == Visibility.Visible)); // 保存のしかたを書いておく
+            Assert.Equal((Visibility.Visible, Visibility.Collapsed), (Seen("DetailPane"), Seen("TweetPane")));
             await page.Browser.View.CoreWebView2.ExecuteScriptAsync("document.links[0].click()");
             await UntilAsync(() => Task.FromResult(((ItemsControl)page.FindName("TweetShots")).Items.Count == 2));
             page.ChooseTweetCircle(target);
@@ -145,10 +149,17 @@ public sealed class ComikeBrowserTests : IDisposable
             Assert.True(files.HasSource("3000000001"));
             await Task.Delay(700); // 前は、ここで前のページへ戻っていた
             Assert.Contains("/status/3000000001", page.Browser.View.CoreWebView2.Source);
-            Assert.Contains("続けて", ((TextBlock)page.FindName("TweetNote")).Text);
-            await page.BackInSiteAsync(); // 自分で戻れば、探していた一覧へ
-            await UntilAsync(() => Task.FromResult(page.Browser.View.CoreWebView2.Source == "https://x.com/search"));
-            Assert.Equal(System.Windows.Visibility.Visible, ((Border)page.FindName("TweetPane")).Visibility);
+            Assert.Equal((Visibility.Visible, "✓ 保存しました"), (Seen("TweetPane"), ((Button)page.FindName("TweetSave")).Content));
+            await page.BackInSiteAsync(); // 自分で戻れば探していた一覧へ。右も、サークルの欄に戻る
+            await UntilAsync(() => Task.FromResult(page.Browser.View.CoreWebView2.Source == "https://x.com/search" && Seen("DetailPane") == Visibility.Visible));
+            Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Seen("TweetPane"), Seen("SaveHint")));
+
+            // 「登録」：貼った投稿を開き、絵がそろったら、押さなくても保存する
+            page.Select(page.Shown.First(e => e.Circle.Id == circles[3].Id));
+            ((TextBox)page.FindName("PostBox")).Text = "https://x.com/fic_author/status/3000000002";
+            page.RegisterPosts();
+            await UntilAsync(() => Task.FromResult(((Button)page.FindName("TweetSave")).Content is "✓ 保存しました"));
+            Assert.Equal(2, files.PicturesOf(ComikePictureKind.Menu, circles[3].Id).Count + files.PicturesOf(ComikePictureKind.New, circles[3].Id).Count + files.PicturesOf(ComikePictureKind.Sample, circles[3].Id).Count);
         }
         finally
         {
