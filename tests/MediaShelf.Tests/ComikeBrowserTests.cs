@@ -133,7 +133,7 @@ public sealed class ComikeBrowserTests : IDisposable
             Assert.Contains("枚のうち、4 枚を保存しました", status.Last());
             Assert.DoesNotContain(requests, r => !r.StartsWith("https://webcatalog.circle.ms/", StringComparison.Ordinal)); // ほかのサイトへは行っていない
 
-            // X で探して投稿を押すと、右の欄に絵が出て、投稿した人のサークルに入れられる。入れたら、探していた一覧へ戻る
+            // X で探して投稿を押すと、右の欄に絵が出て、投稿した人のサークルに入れられる。入れても、投稿のページのまま動かさない（2026-12-28）
             var target = page.Shown.First(e => e.Circle.Id == circles[4].Id);
             page.StartTweets(null, "https://x.com/search");
             await UntilAsync(async () => page.Browser.View.CoreWebView2.Source == "https://x.com/search" && await Script(page, "document.links.length") == "1");
@@ -143,8 +143,12 @@ public sealed class ComikeBrowserTests : IDisposable
             await page.SaveTweetAsync();
             Assert.Equal(2, files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count);
             Assert.True(files.HasSource("3000000001"));
-            await UntilAsync(() => Task.FromResult(page.Browser.View.CoreWebView2.Source == "https://x.com/search"));
+            await Task.Delay(700); // 前は、ここで前のページへ戻っていた
+            Assert.Contains("/status/3000000001", page.Browser.View.CoreWebView2.Source);
             Assert.Contains("続けて", ((TextBlock)page.FindName("TweetNote")).Text);
+            await page.BackInSiteAsync(); // 自分で戻れば、探していた一覧へ
+            await UntilAsync(() => Task.FromResult(page.Browser.View.CoreWebView2.Source == "https://x.com/search"));
+            Assert.Equal(System.Windows.Visibility.Visible, ((Border)page.FindName("TweetPane")).Visibility);
         }
         finally
         {

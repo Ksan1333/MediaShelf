@@ -695,7 +695,13 @@ public sealed class ComikePageTests : IDisposable
         o.Page.ChooseTweetCircle(target);
         await o.Page.SaveTweetAsync();
         Assert.Equal(2, o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count);
-        Assert.Equal((Visibility.Collapsed, target), (o.Find<Border>("TweetPane").Visibility, o.Page.Selected)); // 終わったら一覧へ戻る
+        // 最後の投稿を入れても、画面はそのまま。押したときだけ一覧へ戻る（2026-12-28）
+        Assert.Equal((Visibility.Visible, "2 件中 2 件目", target), (o.Find<Border>("TweetPane").Visibility, o.Find<TextBlock>("TweetCount").Text, o.Page.Selected));
+        Assert.Contains($"「{target.Name}」に入れました", o.Find<TextBlock>("TweetNote").Text);
+        Assert.Equal((false, "一覧へ戻る"), (o.Find<Button>("TweetSave").IsEnabled, o.Find<Button>("TweetSkip").Content)); // 続けて押しても、2 度入れない
+        Click(o, "TweetSkip");
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible), (o.Find<Border>("TweetPane").Visibility, o.Find<ListBox>("Cards").Visibility));
+        Assert.DoesNotContain(Said(o).Status, s => s.StartsWith("残りの", StringComparison.Ordinal));
 
         // 同じ投稿をもう一度貼ったら、知らせて「入れない」から始める
         o.Page.StartTweets("https://x.com/a/status/2000000001");
@@ -704,6 +710,54 @@ public sealed class ComikePageTests : IDisposable
         o.Page.TakeTweet(new(target.Circle.X, "お品書き", [Photo(1)]));
         Assert.Contains("前に入れて", o.Find<TextBlock>("TweetNote").Text);
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
+    });
+
+    /// <summary>サークルの欄の「登録」：だれの投稿でも、そのサークルに入れる。前の残りは混ぜない（2026-12-28）。</summary>
+    [Fact]
+    public void Register_PutsThePostIntoTheOpenCircle() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var target = o.Page.Shown.Last(e => o.Files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count == 0);
+        var other = o.Page.Shown.First(e => e != target && e.Circle.X is not null);
+        ComikeTweet Post(string? user) => new(user!, "お品書き", [new(1, Picture(300, 400), false)]);
+        var box = o.Find<TextBox>("PostBox");
+        void Register(string text)
+        {
+            box.Text = text;
+            Click(o, "PostButton");
+        }
+
+        o.Page.StartTweets("https://x.com/a/status/2000000051");
+        o.Page.ShowSample("cuts", null); // 途中でやめた残り
+        o.Page.PressCard(other);
+        Assert.False(o.Find<Button>("PostButton").IsEnabled);
+        box.Text = "https://x.com/a/status/2000000052";
+        Assert.True(o.Find<Button>("PostButton").IsEnabled);
+        o.Page.PressCard(target);
+        Assert.Equal("", box.Text); // 前のサークルに貼った URL を、次のサークルに入れない
+        Register("どこにもない文字");
+        Assert.Contains("見つかりません", Said(o).Status[^1]);
+        Assert.Equal(Visibility.Visible, o.Find<Border>("DetailPane").Visibility);
+
+        Register("https://x.com/a/status/2000000052");
+        Assert.Equal(("1 件中 1 件目", ""), (o.Find<TextBlock>("TweetCount").Text, box.Text));
+        Assert.True(o.Page.PressPage(2)); // ダブルクリックの 2 回目は使わない
+        Assert.True((bool)o.Find<Border>("ModeButtons").Tag); // 「一覧」を選んだ色にしない
+        o.Page.TakeTweet(Post(other.Circle.X));
+        Assert.Equal(target.PlaceText + "　" + target.Name, o.Find<TextBlock>("TweetCircle").Text);
+        await o.Page.SaveTweetAsync();
+        Assert.Equal((1, Visibility.Visible), (o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count, o.Find<Border>("TweetPane").Visibility));
+
+        // 続けて別の投稿を貼ると、だれのものか分からなければ選んでもらう
+        o.Page.StartTweets("https://x.com/a/status/2000000053");
+        Assert.Equal("2 件中 2 件目", o.Find<TextBlock>("TweetCount").Text);
+        o.Page.TakeTweet(Post("nobody_1"));
+        Assert.Contains("見つかりません", o.Find<TextBlock>("TweetWhy").Text);
+        Click(o, "TweetSkip");
+        Assert.Equal((Visibility.Visible, target, false), (o.Find<Border>("DetailPane").Visibility, o.Page.Selected, (bool)o.Find<Border>("ModeButtons").Tag)); // 元のサークルの欄に戻る
+
+        o.Page.StartTweets(null); // 前の残りは、続きから
+        Assert.Equal("1 件中 1 件目", o.Find<TextBlock>("TweetCount").Text);
     });
 
     /// <summary>pixiv の作品：作者の番号でサークルを選び、はじめの 10 枚だけを入れる候補にし、残りは選んだものだけを入れる。X の投稿と混ぜて貼れる。</summary>
@@ -774,6 +828,8 @@ public sealed class ComikePageTests : IDisposable
         (o.Page.TweetPickList[0].IsChecked, o.Page.TweetPickList[1].IsChecked, o.Page.TweetPickList[1].Price) = (true, true, "1400");
         await o.Page.SaveTweetAsync();
         Assert.Equal("架空のセット 1400\n架空の新刊 500", o.Store.GetComikeFavorite(o.Files.EventId, target.Circle.Id)!.Buys);
+        Assert.All(o.Page.TweetPickList, p => Assert.False(p.IsChecked)); // 入れ終えたら印を外す（続けて押しても、2 度入れない）
+        Click(o, "TweetSkip");
         Assert.Empty(o.Page.TweetPickList);
     });
 

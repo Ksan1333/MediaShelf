@@ -389,7 +389,7 @@ public partial class ComikePage
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = "「X・pixiv から入れる」に投稿か作品の URL を貼るか、画像をここへ落とすと、お品書き・新刊・サンプルに入ります。";
+        MenuHint.Text = "名前の下の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すか、画像をここへ落とすと、お品書き・新刊・サンプルに入ります。";
         if (!some || MenuShots.Tag != entry)
             MenuShots.ItemsSource = null;
         MenuShots.Tag = entry;
@@ -650,7 +650,7 @@ public partial class ComikePage
             }
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && !typing && Mode is (View.Site or View.Genres))
+        else if (e.Key == Key.Escape && Mode is (View.Site or View.Genres) && (!typing || TweetBox.IsKeyboardFocusWithin && TweetBox.Text.Length == 0))
         {
             CloseOver();
             e.Handled = true;

@@ -789,9 +789,10 @@ public partial class ComikePage : UserControl
         KeyboardNavigation.SetTabNavigation(DayTabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
         SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
         SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
-        SiteCloseText.Text = TweetCloseText.Text = MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
+        SiteCloseText.Text = TweetCloseText.Text = LeaveText;
         ShowInside();
-        FilterPanel.Visibility = ModeButtons.Visibility = TweetButton.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
+        ModeButtons.Tag = mode is View.Site or View.Genres;
+        FilterPanel.Visibility = ModeButtons.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
         TabsRow.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 開いたページを広く見せる
         ShownText.Visibility = mode is View.Cuts or View.Map && !nothing ? Visibility.Visible : Visibility.Collapsed;
         DayTabs.Visibility = DaysBelow.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
@@ -879,6 +880,8 @@ public partial class ComikePage : UserControl
 
     void CloseOver() => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
 
+    string LeaveText => MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
+
     /// <summary>重ねて出しているもの（サイト・ジャンルの表・大きい絵）があれば、アプリの「戻る」とマウスの戻るボタンで、まずそれを閉じる。</summary>
     void ShowInside() => shell.SetInside(this, !IsVisible ? null : LargePane.Visibility == Visibility.Visible ? () => ShowLarge(null) : over is not null ? CloseOver : null);
 
@@ -887,8 +890,8 @@ public partial class ComikePage : UserControl
     {
         if (Mode != View.Site)
             return;
-        if (Tweet is not null && !tweetBrowsing)
-            status($"最初のページです。やめるときは「{SiteCloseText.Text}」を押してください。");
+        if (Tweet is not null && !tweetBrowsing && !TweetDone)
+            status($"最初のページです。やめるときは「{LeaveText}」を押してください。");
         else
             CloseOver();
     }
@@ -1085,6 +1088,7 @@ public partial class ComikePage : UserControl
         if (ReferenceEquals(entry, selected))
             return;
         SaveMemo();
+        PostBox.Clear(); // 貼った URL を、次に開いたサークルに入れない
         if (selected is not null)
             selected.IsSelected = false;
         selected = entry;
@@ -1645,6 +1649,7 @@ public partial class ComikePage : UserControl
         }
         menu.Items.Add(Item("お気に入りの PDF を取り込む…", Import));
         menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
+        AddPostsItem(menu);
         menu.Items.Add(Item(files.FetchedAt is { } at ? $"コミケラボのデータを取り直す（前回 {at:M/d H:mm}）" : "コミケラボからデータを取る", () => _ = FetchAsync(refresh: true)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("コミケラボを開く", () => OpenPage(new(Labo, "", $"{Comike.SiteRoot}/{comike.Id.ToLowerInvariant()}/"))));
@@ -1656,6 +1661,7 @@ public partial class ComikePage : UserControl
     void FillEventMenu(ContextMenu menu)
     {
         menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
+        AddPostsItem(menu);
         if (comike.ListUrl is not null)
             menu.Items.Add(Item(files.FetchedAt is { } at ? $"一覧を取り直す（前回 {at:M/d H:mm}）" : "一覧を今すぐ取る", () => _ = comike.Series is null ? RereadAsync() : LookForEventsAsync()));
         if (comike.Site is { } site)
@@ -1797,6 +1803,7 @@ public partial class ComikePage : UserControl
         // 前の回のサークルを、今の回に入れないように
         (tweetRest, plan, pressedCard, BulkLines.ItemsSource, ItemsEdit.IsChecked) = ([], [], null, null, false);
         tweetOwners.Clear();
+        tweetInto.Clear();
         files = new ComikeFiles(root, eventId);
         comike = files.Info;
         thumbnails = createThumbnails(files);
@@ -1969,8 +1976,8 @@ public partial class ComikePage : UserControl
             SearchBox.Text = mode == "none" ? circles.First(c => !EntryOf(c).IsFavorite).Name : favorites.First(f => f.Circle.Day == Day && f.Circle.Hall != Hall).Circle.Author;
             ShowCircles();
         }
-        if (mode is "tweets" or "pixiv")
-            ShowTweetSample(mode == "pixiv");
+        if (mode is "tweets" or "tweets-saved" or "pixiv")
+            ShowTweetSample(mode == "pixiv", mode == "tweets-saved");
     }
 
     internal ComikeBrowser Browser => browser;

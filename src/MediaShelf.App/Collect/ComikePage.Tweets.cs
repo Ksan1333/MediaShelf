@@ -85,8 +85,11 @@ public partial class ComikePage
     /// <summary>絵を入れるサークルと、始めたときに選んでいたサークル（投稿した人から分からないときに使う）。</summary>
     ComikeEntry? tweetEntry, tweetFallback;
 
-    /// <summary>途中でやめたときの、残りの投稿（もう一度「X・pixiv から入れる」を押すと、続きから開く）。</summary>
+    /// <summary>途中でやめたときの、残りの投稿（「…」の「X・pixiv の URL から入れる…」で、続きから開く）。</summary>
     IReadOnlyList<PostLink> tweetRest = [];
+
+    /// <summary>サークルの欄の「登録」から入れる投稿の、入れる先（だれの投稿でも、そのサークルに入れる）。</summary>
+    readonly Dictionary<string, ComikeEntry> tweetInto = [];
 
     /// <summary>自分で選んだ、投稿した人（サイトと名前）のサークル（同じ人の次の投稿にも使う）。</summary>
     readonly Dictionary<string, ComikeEntry> tweetOwners = new(StringComparer.OrdinalIgnoreCase);
@@ -95,27 +98,83 @@ public partial class ComikePage
 
     PostLink? Tweet => tweets is { } list && tweetAt < list.Count ? list[tweetAt] : null;
 
-    /// <summary>前に「X・pixiv から入れる」を押したときのクリップボード（コピーし直していなければ、同じ投稿をまた開かない）。</summary>
+    /// <summary>前に「X・pixiv の URL から入れる…」を押したときのクリップボード（コピーし直していなければ、同じ投稿をまた開かない）。</summary>
     string? tweetCopied;
 
-    void OnTweets(object sender, RoutedEventArgs e)
+    /// <summary>「…」の、何人分もまとめて入れる入口（サークルは、投稿した人から決める）。サークルがまだなければ出さない。</summary>
+    void AddPostsItem(ContextMenu menu)
     {
-        var text = ClipboardText();
-        StartTweets(text == tweetCopied ? null : text);
-        tweetCopied = text;
+        if (favorites.Count == 0 && circles.Count == 0)
+            return;
+        menu.Items.Add(Item("X・pixiv の URL から入れる…" + (tweetRest.Count > 0 ? $"（残り {tweetRest.Count:N0} 件）" : ""), () =>
+        {
+            var text = ClipboardText();
+            StartTweets(text == tweetCopied ? null : text);
+            tweetCopied = text;
+        }));
+    }
+
+    void OnRegisterPosts(object sender, RoutedEventArgs e) => RegisterPosts();
+
+    /// <summary>サークルの欄の「登録」：貼った投稿・作品を開き、このサークルに入れる。</summary>
+    internal void RegisterPosts()
+    {
+        if (selected is not { } entry || !HasPost(PostBox.Text))
+            return;
+        var text = PostBox.Text;
+        PostBox.Clear();
+        swapped = true; // ダブルクリックの 2 回目を、入れ替わった右の欄に効かせない
+        StartTweets(text, into: entry);
+    }
+
+    void OnPostBoxChanged(object sender, TextChangedEventArgs e) => PostButton.IsEnabled = PostBox.Text.Trim().Length > 0;
+
+    void OnPostBoxKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        e.Handled = true;
+        RegisterPosts();
+    }
+
+    /// <summary>何行あっても、投稿と作品の URL だけを 1 行に並べる（1 行の欄なので、そのままだと最初の行しか入らない）。</summary>
+    void OnPostPaste(object sender, DataObjectPastingEventArgs e)
+    {
+        if (e.DataObject.GetData(DataFormats.UnicodeText) is not string text || PostLink.Find(text) is not { Count: > 0 } found)
+            return;
+        e.CancelCommand();
+        PostBox.Text = string.Join(' ', PostLink.Find(PostBox.Text).Concat(found).DistinctBy(p => p.Key).Select(p => p.Url));
+        PostBox.CaretIndex = PostBox.Text.Length;
+    }
+
+    /// <summary>投稿か作品の URL があるか。何か書いてあるのになければ、形を知らせる。</summary>
+    bool HasPost(string text)
+    {
+        if (text.Trim().Length == 0)
+            return false;
+        if (PostLink.Find(text).Count > 0)
+            return true;
+        status("X の投稿か pixiv の作品の URL が見つかりません（https://x.com/…/status/… か https://www.pixiv.net/artworks/… の形です）。");
+        return false;
     }
 
     /// <summary>貼った文字の中の投稿と作品を、1 件ずつ開く。なければ X か pixiv を開き、利用者が押したものを読む。</summary>
     /// <param name="page">投稿がないときに開くページ（言わなければ、今開いている X か pixiv、選んだサークルの X か pixiv）。</param>
-    internal void StartTweets(string? text, string? page = null)
+    /// <param name="into">入れるサークル（言わなければ、投稿した人から決める）。</param>
+    internal void StartTweets(string? text, string? page = null, ComikeEntry? into = null)
     {
         var found = PostLink.Find(text);
+        foreach (var post in found)
+            if (into is null)
+                tweetInto.Remove(post.Key);
+            else
+                tweetInto[post.Key] = into;
         if (tweets is not null)
         {
             var added = found.Where(t => tweets.All(o => o.Key != t.Key)).ToList();
             var next = tweets.Count;
             // 今の投稿を読んでいる途中・まだ次がある間は、後ろに足すだけ（前は、読んでいる投稿が飛ばされた）
-            var idle = Tweet is null || tweetShots.Count == 0 && tweetLooks >= GiveUp;
+            var idle = Tweet is null || TweetDone || tweetShots.Count == 0 && tweetLooks >= GiveUp;
             tweets.AddRange(added);
             if (added.Count > 0 && idle && tweetAt >= next - 1)
                 OpenTweet(next);
@@ -128,7 +187,7 @@ public partial class ComikePage
         }
         SaveMemo();
         ShowLarge(null);
-        if (tweetRest.Count > 0 && page is null)
+        if (tweetRest.Count > 0 && page is null && into is null)
         {
             if (found.Count > 0)
                 status($"前の残りの {tweetRest.Count:N0} 件も、後ろに入れました。");
@@ -158,15 +217,15 @@ public partial class ComikePage
     {
         if (tweets is null)
             return;
-        if (tweets.Skip(tweetBrowsing ? tweetAt + 1 : tweetAt).ToList() is { Count: > 0 } rest)
+        if (tweets.Skip(tweetBrowsing || TweetDone ? tweetAt + 1 : tweetAt).ToList() is { Count: > 0 } rest)
         {
-            tweetRest = rest;
-            status($"残りの {rest.Count:N0} 件は、もう一度「X・pixiv から入れる」を押すと続きから開きます。");
+            tweetRest = [.. rest, .. tweetRest.Where(t => rest.All(r => r.Key != t.Key))];
+            status($"残りの {tweetRest.Count:N0} 件は、右上の「…」の「X・pixiv の URL から入れる…」で続きから開きます。");
         }
         tweets = null;
         tweetTimer.Stop();
         tweetShots.Clear();
-        (tweetEntry, tweetFallback, tweetAwaiting, tweetLeaving) = (null, null, null, null);
+        (tweetEntry, tweetFallback, tweetAwaiting, tweetLeaving, tweetSaid) = (null, null, null, null, "");
         ReadPrices(null);
         TweetBar.Visibility = Visibility.Collapsed;
         SiteBar.Visibility = Visibility.Visible;
@@ -185,6 +244,9 @@ public partial class ComikePage
         WatchTweet();
     }
 
+    /// <summary>最後の投稿を入れ終えて、そのまま出している（保存しただけでは画面を動かさない。2026-12-28 ユーザー希望「保存したときに一画面戻るのやめてほしい」）。</summary>
+    bool TweetDone => tweetSaid.Length > 0;
+
     /// <summary>今の投稿は、前に入れたものか（テスト用）。</summary>
     internal bool TweetWasSaved => tweetSeen;
 
@@ -193,7 +255,9 @@ public partial class ComikePage
         tweetShots.Clear();
         tweetTimer.Interval = Often;
         (tweetLooks, tweetCalm, tweetChosen, tweetSeen, tweetFound, tweetUnreadable, tweetEntry, tweetUser, tweetWhy) = (0, 0, false, false, false, false, null, null, "");
-        (tweetMost, tweetTotal, tweetComing) = (FirstPages, 0, 0);
+        (tweetMost, tweetTotal, tweetComing, tweetSaid) = (FirstPages, 0, 0, "");
+        if (Tweet is { } tweet && tweetInto.TryGetValue(tweet.Key, out var into))
+            (tweetEntry, tweetChosen, tweetWhy) = (into, true, "「登録」を押したサークルです");
         TweetFinder.Visibility = Visibility.Collapsed;
         ReadPrices(null);
         ShowTweet();
@@ -369,7 +433,7 @@ public partial class ComikePage
             return;
         var last = tweetAt >= tweets.Count - 1;
         TweetCount.Text = tweets.Count > 0 ? $"{tweets.Count:N0} 件中 {Math.Min(tweetAt + 1, tweets.Count):N0} 件目" : "";
-        TweetReload.IsEnabled = TweetSkip.IsEnabled = Tweet is not null;
+        TweetReload.IsEnabled = Tweet is not null;
         TweetCircle.Text = tweetEntry is { } entry ? $"{entry.PlaceText}　{entry.Name}" : Tweet is null ? "投稿を選んでください" : "サークルを選んでください";
         TweetWhy.Text = tweetWhy;
         TweetWhy.Visibility = tweetWhy.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -379,7 +443,8 @@ public partial class ComikePage
         TweetMore.Visibility = tweetTotal > tweetMost ? Visibility.Visible : Visibility.Collapsed;
         TweetMore.Content = $"残り {tweetTotal - tweetMost:N0} 枚も出す";
         TweetLoading.Visibility = waiting && tweetLooks < GiveUp || tweetComing > 0 ? Visibility.Visible : Visibility.Collapsed;
-        TweetNote.Text = Tweet is null ? tweetSaid + "上の欄に投稿か作品の URL を貼るか、左の画面で X の投稿か pixiv の作品を開いてください。"
+        TweetNote.Text = Tweet is null ? "上の欄に投稿か作品の URL を貼るか、左の画面で X の投稿か pixiv の作品を開いてください。"
+            : TweetDone ? $"{tweetSaid}続けて入れるときは、上の欄に URL を貼るか、左の画面で次の投稿を開いてください。"
             : tweetComing > 0 ? $"絵を読んでいます…（{Math.Min(tweetTotal, tweetMost) - tweetComing:N0} / {Math.Min(tweetTotal, tweetMost):N0} 枚）"
             : tweetShots.Count > 0 ? tweetSeen ? "この投稿の絵は、前に入れてあります。入れ直す絵だけ、種類を選んでください。"
                 : tweetUnreadable ? "絵ごとに種類を選んでください。受け取れない絵は、左の画面で右クリックして入れてください。" : "絵ごとに種類を選んでください。"
@@ -392,7 +457,8 @@ public partial class ComikePage
         var what = string.Join("・", new[] { count > 0 ? $"{count} 枚" : "", buys > 0 ? $"買うもの {buys} つ" : "" }.Where(t => t.Length > 0));
         TweetSave.Content = what.Length == 0 ? "入れる" : last ? $"{what}を入れる" : $"{what}を入れて次へ";
         TweetSave.IsEnabled = what.Length > 0 && tweetEntry is not null && !tweetSaving;
-        TweetSkip.Content = last ? "入れずに終える" : "飛ばす";
+        TweetSkip.Content = Tweet is null || TweetDone ? LeaveText : last ? "入れずに終える" : "飛ばす";
+        TweetSkip.ToolTip = Tweet is null || TweetDone ? "サイトを閉じる（Esc）" : "この投稿からは入れない";
     }
 
     async void OnTweetSave(object sender, RoutedEventArgs e) => await SaveTweetAsync();
@@ -440,34 +506,40 @@ public partial class ComikePage
             status($"「{entry.Name}」の買うものに、もう入っています。");
         else
             SayAdded(entry, chosen.Select(c => c.Kind), lines.Count, entry.Priority != before);
+        tweetRest = [.. tweetRest.Where(t => t.Key != tweet.Key)];
         if (Tweet?.Key == tweet.Key)
             NextTweet(entry);
     }
 
-    void OnTweetSkip(object sender, RoutedEventArgs e) => NextTweet(null);
+    void OnTweetSkip(object sender, RoutedEventArgs e)
+    {
+        if (Tweet is null || TweetDone)
+            CloseOver();
+        else
+            NextTweet(null);
+    }
 
-    /// <summary>次の投稿へ。最後なら一覧へ戻る（左の画面で投稿を探しているときは、そのまま続ける）。</summary>
+    /// <summary>次の投稿へ。最後の投稿を入れたら、その投稿を出したままにする（戻るのは、「一覧へ戻る」を押したとき）。</summary>
     void NextTweet(ComikeEntry? saved)
     {
         if (tweets is null)
             return;
         if (tweetAt + 1 < tweets.Count)
             OpenTweet(tweetAt + 1);
-        else if (tweetBrowsing && saved is not null)
+        else if (saved is not null)
         {
-            tweetTimer.Stop();
-            tweetSaid = $"「{saved.Name}」に入れました。続けて入れるときは、";
-            tweetAt = tweets.Count;
-            ResetTweet();
-            tweetLeaving = PostLink.KeyOf(browser.Url);
-            browser.GoBack(); // 探していた一覧へ
+            (tweetSaid, tweetSeen) = ($"「{saved.Name}」に入れました。", true);
+            foreach (var shot in tweetShots) // もう一度押しても、同じ絵を 2 度入れない
+                shot.Kind = null;
+            foreach (var pick in TweetPickList)
+                pick.IsChecked = false;
+            Select(saved); // 閉じたら、入れたサークルの欄が出る
+            ShowTweet();
         }
         else
         {
             tweetAt = tweets.Count; // 最後まで見た（残りはない）
             CloseOver();
-            if (saved is not null)
-                Select(saved);
         }
     }
 
@@ -490,11 +562,8 @@ public partial class ComikePage
         if (e.Key != Key.Enter || TweetBox.Text.Trim().Length == 0)
             return;
         e.Handled = true;
-        if (PostLink.Find(TweetBox.Text).Count == 0)
-        {
-            status("X の投稿か pixiv の作品の URL が見つかりません（https://x.com/…/status/… か https://www.pixiv.net/artworks/… の形です）。");
+        if (!HasPost(TweetBox.Text))
             return;
-        }
         var text = TweetBox.Text;
         TweetBox.Clear();
         StartTweets(text);
@@ -536,7 +605,8 @@ public partial class ComikePage
     }
 
     /// <summary>見本：X を開かずに、右の欄だけを出す。</summary>
-    void ShowTweetSample(bool pixiv = false)
+    /// <param name="saved">1 件を入れ終えたところ。</param>
+    void ShowTweetSample(bool pixiv, bool saved)
     {
         var pictures = favorites.Select(e => ShotsOf(files, e, 0, 400).Where(s => s.Kind != ComikePictureKind.Cut).ToList()).FirstOrDefault(s => s.Count > 2) ?? [];
         (tweets, tweetFallback) = ([.. PostLink.Find("https://x.com/fic_sample/status/1000000001 https://x.com/i/status/1000000002 https://x.com/i/status/1000000003")], pictures.FirstOrDefault()?.Entry);
@@ -548,6 +618,10 @@ public partial class ComikePage
         ShowEmpty();
         if (pixiv)
             (tweets, tweetAt) = ([.. PostLink.Find("https://www.pixiv.net/artworks/1000000001")], 0);
+        if (saved)
+            tweets = [.. tweets.Take(1)];
         TakeTweet(new(pixiv ? tweetFallback?.Circle.Pixiv ?? "1" : tweetFallback?.Circle.X ?? "fic_sample", "お品書きと新刊のサンプルです\n新刊セット 1,500円\n既刊 500円", [.. pictures.Take(3).Select((s, i) => new ComikeTweetPhoto(i + 1, s.Image as BitmapSource, false))], pixiv ? "架空の作者" : null, pixiv ? 24 : 0));
+        if (saved)
+            NextTweet(tweetEntry);
     }
 }

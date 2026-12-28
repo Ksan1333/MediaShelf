@@ -85,17 +85,28 @@
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                            </Trigger>
+                            <!-- サイトやジャンルの表を重ねている間は、どちらも出ていないので、選んだ色にしない（押すと戻る） -->
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <!-- 重ねて出したものから「一覧へ戻る」。隣の灰色のボタンに埋もれないように、強調色にする -->
+        <Style x:Key="LeaveButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <!-- ジャンルの表の 1 枚。下の棒は、いちばん多いものと比べた数 -->
         <DataTemplate x:Key="GenreTile" DataType="{x:Type local:ComikeGenreTile}">
@@ -403,7 +414,7 @@
             <ColumnDefinition x:Name="DetailColumn" Width="340"/>
         </Grid.ColumnDefinitions>
 
-        <!-- ───── 上の段：回・日・X・pixiv から入れる・切り替え（画面の上の段へ移す） ───── -->
+        <!-- ───── 上の段：回・日・切り替え（画面の上の段へ移す） ───── -->
         <DockPanel x:Name="TopBar" Grid.ColumnSpan="4" Margin="0,0,0,10" SizeChanged="OnTopBarSizeChanged">
             <Decorator x:Name="DaysBelow" DockPanel.Dock="Bottom"/>
             <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" VerticalAlignment="Top" Margin="6,0,0,0" Click="OnMore" ToolTip="PDF を取り込む・データを取り直すなど" AutomationProperties.Name="その他">
@@ -415,13 +426,6 @@
                     <RadioButton x:Name="MapMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE707;" Content="地図" Click="OnModeClick" ToolTip="ホールの地図で場所を見る"/>
                 </StackPanel>
             </Border>
-            <Button x:Name="TweetButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Height="32" Padding="13,0" Margin="8,0,0,0" VerticalAlignment="Top" Click="OnTweets"
-                    ToolTip="X の投稿か pixiv の作品の URL を貼ると、お品書き・新刊・サンプルに入れられます（何件でも。この画面で Ctrl+V でも）">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="X・pixiv から入れる" FontSize="13" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
             <WrapPanel>
                 <!-- 今の回。押すと、ほかの催しへ -->
                 <Button x:Name="EventButton" Style="{StaticResource FilterButton}" Margin="0,0,12,0" Padding="13,0" Height="32" VerticalAlignment="Center" Click="OnEvents"
@@ -557,7 +561,7 @@
             <DockPanel x:Name="SitePane" Visibility="Collapsed">
                 <!-- X・pixiv から入れるとき：貼った URL と、何件目か -->
                 <DockPanel x:Name="TweetBar" DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="Collapsed">
-                    <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="OnTweetsClose" ToolTip="サイトを閉じる（Esc）">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource LeaveButton}" Margin="0,0,8,0" Click="OnTweetsClose" ToolTip="サイトを閉じる（Esc）">
                         <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock x:Name="TweetCloseText" Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                     </Button>
                     <TextBlock x:Name="TweetCount" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,2,0"/>
@@ -567,7 +571,7 @@
                 </DockPanel>
                 <DockPanel x:Name="SiteBar" DockPanel.Dock="Top" Margin="0,0,0,8" SizeChanged="OnSiteBarSizeChanged">
                     <Decorator x:Name="SitesBelow" DockPanel.Dock="Bottom"/>
-                    <Button x:Name="SiteClose" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Margin="0,0,8,0" VerticalAlignment="Top" Click="OnCloseOver" ToolTip="サイトを閉じる（Esc）">
+                    <Button x:Name="SiteClose" DockPanel.Dock="Left" Style="{StaticResource LeaveButton}" Margin="0,0,8,0" VerticalAlignment="Top" Click="OnCloseOver" ToolTip="サイトを閉じる（Esc）">
                         <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock x:Name="SiteCloseText" Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                     </Button>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
@@ -622,7 +626,7 @@
         <!-- ジャンルと原作の表（2026-12-23）。右の欄まで広く使う -->
         <DockPanel x:Name="GenrePane" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Visibility="Collapsed" SizeChanged="OnGenrePaneSizeChanged">
             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                <Button Style="{StaticResource GhostButton}" Margin="0,0,10,0" Click="OnCloseOver" ToolTip="一覧へ戻る（Esc）">
+                <Button Style="{StaticResource LeaveButton}" Margin="0,0,10,0" Click="OnCloseOver" ToolTip="一覧へ戻る（Esc）">
                     <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="一覧へ戻る" VerticalAlignment="Center"/></StackPanel>
                 </Button>
                 <RadioButton x:Name="ByGenre" Style="{StaticResource Chip}" GroupName="ComikeGenreKind" Content="ジャンル" IsChecked="True" Checked="OnGenreKind" ToolTip="申し込みのジャンル"/>
@@ -876,6 +880,14 @@
                         <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
                         <TextBlock x:Name="KindText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+                        <!-- X の投稿か pixiv の作品の URL から、このサークルに入れる（2026-12-28。前は上の段のボタン） -->
+                        <DockPanel Margin="0,14,0,0">
+                            <Button x:Name="PostButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" FontSize="13" Margin="8,0,0,0" Content="登録" IsEnabled="False" Click="OnRegisterPosts"
+                                    ToolTip="投稿・作品の絵と値段を、このサークルに入れる" ToolTipService.ShowOnDisabled="True"/>
+                            <ui:TextBox x:Name="PostBox" PlaceholderText="X・pixiv の URL を貼る" VerticalContentAlignment="Center" TextChanged="OnPostBoxChanged" KeyDown="OnPostBoxKey" DataObject.Pasting="OnPostPaste"
+                                        ToolTip="X の投稿か pixiv の作品の URL（何件でも）" AutomationProperties.Name="X・pixiv の URL"/>
+                        </DockPanel>
 
                         <StackPanel x:Name="BuyPane" Margin="0,14,0,2">
                             <DockPanel Margin="0,0,0,8">
