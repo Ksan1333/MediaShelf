@@ -32,9 +32,6 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
 /// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
 public sealed record ComikeDayRow(string Text);
 
-/// <summary>広い窓の一覧の 1 段（サークルを横に並べる）。</summary>
-public sealed record ComikeCardRow(IReadOnlyList<ComikeEntry> Entries, int Columns);
-
 /// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv など）。</summary>
 public sealed record ComikeSite(string Kind, string Label, string Url, bool IsCurrent = false);
 
@@ -158,6 +155,9 @@ public partial class ComikePage : UserControl
             else if (e.PropertyName == nameof(ShellViewModel.WantedEvent) && shell.WantedEvent is not null && IsVisible)
                 _ = ReloadAsync();
         };
+        ownTimer.Tick += (_, _) => RefreshOwn();
+        shell.WorksChanged += WaitForOwn;
+        shell.AuthorsRebuilt += (_, _) => WaitForOwn();
         // 開くたびに読み直す（作者別で登録を変えたあとなど）
         IsVisibleChanged += (_, e) =>
         {
@@ -256,8 +256,6 @@ public partial class ComikePage : UserControl
         MapNote.Visibility = OfficialMap.Visibility = comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
         browser.OffersCut = comike.IsComike;
         SaveCutButton.Visibility = SaveNextButton.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
-        NoWorks.Text = comike.IsComike ? "コミケラボの一覧に作品がありません。上のボタンから各サイトを開けます。" : "";
-        FitRows();
     }
 
     /// <summary>回の名前を押した: ほかの催しへ切り替える・催しを足す。</summary>
@@ -383,70 +381,85 @@ public partial class ComikePage : UserControl
         }
     }
 
-    // ───────────── 行の大きさ ─────────────
+    // ───────────── 大きさ ─────────────
 
-    public static readonly DependencyProperty PictureHeightProperty = DependencyProperty.Register(nameof(PictureHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(132d));
+    public static readonly DependencyProperty HasRowMarksProperty = DependencyProperty.Register(nameof(HasRowMarks), typeof(bool), typeof(ComikePage), new PropertyMetadata(true));
 
-    public static readonly DependencyProperty PictureWidthProperty = DependencyProperty.Register(nameof(PictureWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(93d));
+    /// <summary>一覧の行に ◎○△ を出す（左の列が細いと、場所の字が欠けるので出さない）。</summary>
+    public bool HasRowMarks { get => (bool)GetValue(HasRowMarksProperty); private set => SetValue(HasRowMarksProperty, value); }
 
-    public static readonly DependencyProperty NameWidthProperty = DependencyProperty.Register(nameof(NameWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(200d));
+    public static readonly DependencyProperty WorkColumnsProperty = DependencyProperty.Register(nameof(WorkColumns), typeof(int), typeof(ComikePage), new PropertyMetadata(3));
 
-    /// <summary>一覧の絵の枠の大きさ（幅に合わせる。広い窓では大きくする）。</summary>
-    public double PictureHeight { get => (double)GetValue(PictureHeightProperty); private set => SetValue(PictureHeightProperty, value); }
+    /// <summary>詳しい欄の、作品の列の数。</summary>
+    public int WorkColumns { get => (int)GetValue(WorkColumnsProperty); private set => SetValue(WorkColumnsProperty, value); }
 
-    public static readonly DependencyProperty PicturesWidthProperty = DependencyProperty.Register(nameof(PicturesWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(0d));
+    public static readonly DependencyProperty WorkHeightProperty = DependencyProperty.Register(nameof(WorkHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(96d));
 
-    /// <summary>行の、絵の枠を並べる所の幅。</summary>
-    public double PicturesWidth { get => (double)GetValue(PicturesWidthProperty); private set => SetValue(PicturesWidthProperty, value); }
-
-    public double PictureWidth { get => (double)GetValue(PictureWidthProperty); private set => SetValue(PictureWidthProperty, value); }
-
-    /// <summary>一覧の、場所と名前の幅。</summary>
-    public double NameWidth { get => (double)GetValue(NameWidthProperty); private set => SetValue(NameWidthProperty, value); }
-
-    public static readonly DependencyProperty BuyWidthProperty = DependencyProperty.Register(nameof(BuyWidth), typeof(double), typeof(ComikePage), new PropertyMetadata(190d));
-
-    /// <summary>一覧の行の、買うものの欄にいつも取っておく幅。</summary>
-    public double BuyWidth { get => (double)GetValue(BuyWidthProperty); private set => SetValue(BuyWidthProperty, value); }
-
-    public static readonly DependencyProperty IsStackedProperty = DependencyProperty.Register(nameof(IsStacked), typeof(bool), typeof(ComikePage), new PropertyMetadata(false));
-
-    /// <summary>一覧の絵を、名前の下に並べる（狭い窓で、詳しい欄も開いているとき）。</summary>
-    public bool IsStacked { get => (bool)GetValue(IsStackedProperty); private set => SetValue(IsStackedProperty, value); }
+    /// <summary>詳しい欄の、作品の絵の高さ。</summary>
+    public double WorkHeight { get => (double)GetValue(WorkHeightProperty); private set => SetValue(WorkHeightProperty, value); }
 
     public static readonly DependencyProperty RevealOnHoverProperty = DependencyProperty.Register(nameof(RevealOnHover), typeof(bool), typeof(ComikePage), new PropertyMetadata(false));
 
     public bool RevealOnHover { get => (bool)GetValue(RevealOnHoverProperty); private set => SetValue(RevealOnHoverProperty, value); }
 
-    void OnCenterSizeChanged(object sender, SizeChangedEventArgs e) => FitRows();
+    /// <summary>詳しい欄が広い（絵と作品を左に大きく、買うもの・リンク・メモを右に並べる）。</summary>
+    bool isWide;
 
-    /// <summary>一覧を横に並べる 1 つ分の幅の目安。これの 2 倍あれば 2 列にする（2026-12-27 ユーザー指摘「全画面だと右半分が無駄」）。</summary>
-    const double CardWidth = 780;
+    internal bool IsWide => isWide;
 
-    /// <summary>一覧の列の数。</summary>
-    int columns = 1;
-
-    void FitRows()
+    void OnDetailSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var full = Center.ActualWidth - SystemParameters.VerticalScrollBarWidth;
-        var count = Math.Max(1, (int)(full / CardWidth));
-        var width = full / count - 48; // 行の余白と枠
-        if (width <= 0)
+        if (e.WidthChanged)
+            LayDetail(e.NewSize.Width);
+    }
+
+    /// <summary>詳しい欄の並べ方を、幅に合わせる。</summary>
+    void LayDetail(double width)
+    {
+        const double wideFrom = 680, side = 300, gap = 22;
+        var (wide, was) = (width >= wideFrom, isWide);
+        isWide = wide;
+        SideColumn.Width = new GridLength(wide ? side : 0);
+        Put(ActPane, 1, wide ? 1 : 0, wide ? 1 : 2);
+        Put(PicturesPane, wide ? 1 : 2, 0, wide ? 1 : 2);
+        MoveTo(NotePane, wide ? ActPane : DetailGrid, wide);
+        PicturesPane.Margin = new Thickness(0, 16, wide ? gap : 0, 0);
+        var pictures = width - 44 - (wide ? side + gap : 0);
+        WorkColumns = wide ? Math.Max(3, (int)(pictures / 150)) : 3;
+        WorkHeight = wide ? Math.Round((pictures / WorkColumns - 6) * 1.3) : 96;
+        CutFrame.Width = wide ? 150 : ActualWidth < 900 ? 112 : 132;
+        CutFrame.Height = Math.Round(CutFrame.Width * CutRatio);
+        if (selected is not { } entry)
             return;
-        NameWidth = width < 480 ? 150 : width < 900 ? 170 : 210;
-        IsStacked = width < 640;
-        BuyWidth = width < 900 ? 140 : width < 1400 ? 190 : 240;
-        var each = (IsStacked ? width : width - NameWidth - BuyWidth - 18) / (comike.IsComike ? 4 : 3) - 10;
-        PictureHeight = Math.Round(Math.Clamp(each * CutRatio, 84, count > 1 ? 190 : width < 900 ? 132 : 146));
-        PictureWidth = Math.Round(PictureHeight / CutRatio);
-        PicturesWidth = (comike.IsComike ? 4 : 3) * (PictureWidth + 10); // カットのない企業ブースも、「買うもの」の場所をそろえる
-        Views.SmoothScroll.SetStep(Cards, PictureHeight + (IsStacked ? 140 : 58)); // 1 目盛りで、およそ 1 段
-        if (count == columns)
+        LayHead(entry);
+        if (wide != was)
+            ShowShots(entry); // 絵の列の数と細かさ
+
+        static void Put(UIElement part, int row, int column, int columns)
+        {
+            Grid.SetRow(part, row);
+            Grid.SetColumn(part, column);
+            Grid.SetColumnSpan(part, columns);
+        }
+    }
+
+    /// <summary>部品を、ほかの並びの中へ移す（もう入っていれば何もしない）。</summary>
+    static void MoveTo(FrameworkElement part, Panel to, bool last)
+    {
+        if (part.Parent is not Panel from || ReferenceEquals(from, to))
             return;
-        columns = count;
-        ShowCards();
-        if (Mode == View.Cuts && selected is not null)
-            ScrollToCard(selected);
+        from.Children.Remove(part);
+        to.Children.Insert(last ? to.Children.Count : 0, part);
+    }
+
+    /// <summary>いちばん上：広いときは、カットの右に名前と場所。狭いときは、名前を下の段に。</summary>
+    void LayHead(ComikeEntry entry)
+    {
+        var beside = entry.HasCuts ? isWide ? 18 : 14 : 0;
+        MoveTo(NamePane, isWide ? HeadText : HeadPane, last: false);
+        PlacePane.Margin = new Thickness(beside, isWide ? 14 : 0, 0, 0);
+        NamePane.Margin = isWide ? new Thickness(beside, 0, 28, 0) : new Thickness(0, 14, 0, 0);
+        NameText.FontSize = isWide ? 22 : 18;
     }
 
     /// <summary>日のタブが横に入らない幅では、下の段に出す。</summary>
@@ -466,21 +479,19 @@ public partial class ComikePage : UserControl
         below.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
     }
 
-    /// <summary>狭い窓では右の欄を細くする。</summary>
+    /// <summary>左の一覧と右の欄の幅を、窓に合わせる。</summary>
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
         base.OnRenderSizeChanged(info);
         if (!info.WidthChanged)
             return;
         ShowPane();
-        CutFrame.Width = ActualWidth < 900 ? 112 : 132;
-        CutFrame.Height = Math.Round(CutFrame.Width * CutRatio);
     }
 
-    /// <summary>押した行の詳しい欄を出している（一覧では、行を押すまで絵を広く見せる。地図では、ホールの一覧に戻る）。</summary>
+    /// <summary>地図で、ホールの一覧の代わりに詳しい欄を出している（一覧では、いつも出している）。</summary>
     bool detailOpen;
 
-    /// <summary>右の欄に出すもの：選んだサークル・地図のホールの一覧・ツイートの絵の分け先。何も出さないときは、真ん中を広く使う。</summary>
+    /// <summary>右の欄に出すもの：選んだサークル・地図のホールの一覧・ツイートの絵の分け先。一覧では右を広く、地図とサイトでは真ん中を広く使う。</summary>
     void ShowPane()
     {
         var mode = Mode;
@@ -489,16 +500,25 @@ public partial class ComikePage : UserControl
         var shelf = !tweet && mode is View.Cuts or View.Map;
         var bulk = shelf && bulkOpen;
         var preparing = shelf && !bulk && planOpen && ready;
-        var detail = !tweet && !bulk && !preparing && selected is not null && (mode == View.Site || detailOpen && ready && mode != View.Genres);
+        var detail = !tweet && !bulk && !preparing && selected is not null && (mode == View.Site || ready && (mode == View.Cuts || detailOpen && mode == View.Map));
         var list = !detail && !bulk && !preparing && mode == View.Map && MapPane.Visibility == Visibility.Visible;
         TweetPane.Visibility = tweet ? Visibility.Visible : Visibility.Collapsed;
         DetailPane.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
         MapListPane.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
-        DetailClose.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible;
+        DetailClose.Visibility = mode == View.Map ? Visibility.Visible : Visibility.Collapsed;
         BulkPane.Visibility = bulk ? Visibility.Visible : Visibility.Collapsed;
         PlanPane.Visibility = preparing ? Visibility.Visible : Visibility.Collapsed;
         ShowPlan();
         ShowSaveHint();
+        if (mode == View.Cuts && (detail || preparing || bulk))
+        {
+            var width = Math.Round(Math.Clamp(ActualWidth * 0.3, 270, 400));
+            CenterColumn.Width = new GridLength(width);
+            HasRowMarks = width >= 330;
+            DetailColumn.Width = new GridLength(1, GridUnitType.Star);
+            return;
+        }
+        CenterColumn.Width = new GridLength(1, GridUnitType.Star);
         // サイトでは、投稿を開いても閉じても、ページの幅を変えない
         DetailColumn.Width = new GridLength(tweet || detail && mode == View.Site ? ActualWidth < 900 ? 330 : 420 : !detail && !list && !preparing && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
     }
@@ -643,7 +663,7 @@ public partial class ComikePage : UserControl
         favorites = [];
         foreach (var favorite in saved)
         {
-            var entry = EntryOf(favorite.Circle);
+            var entry = EntryOf(byId.GetValueOrDefault(favorite.Circle.Id) ?? favorite.Circle); // お気に入りに入れたときより、今の一覧の中身が新しい
             (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (favorite.Priority, favorite.Memo, favorite.Buys, favorite.VisitedAt is not null, favorite.VisitedAt);
             entry.Creator = favorite.CreatorId is { } id ? byCreator.GetValueOrDefault(id) : null;
             favorites.Add(entry);
@@ -655,6 +675,8 @@ public partial class ComikePage : UserControl
             entry.Creator ??= creator;
         }
         known = [.. entries.Values.Where(e => e.IsKnown).OrderBy(e => e.Circle, ComikeCircleOrder.Instance)];
+        foreach (var entry in entries.Values)
+            entry.RefreshFace();
         if (!loaded)
         {
             loaded = true;
@@ -680,7 +702,7 @@ public partial class ComikePage : UserControl
     ComikeEntry EntryOf(ComikeCircle circle)
     {
         if (!entries.TryGetValue(circle.Id, out var entry))
-            entries[circle.Id] = entry = new ComikeEntry(circle, LoadSlot);
+            entries[circle.Id] = entry = new ComikeEntry(circle, LoadSlot, FaceOf);
         return entry;
     }
 
@@ -763,16 +785,13 @@ public partial class ComikePage : UserControl
 
     void ShowCards()
     {
-        IEnumerable<object> Rows(IEnumerable<ComikeEntry> list) => columns == 1 ? list : list.Chunk(columns).Select(c => new ComikeCardRow(c, columns));
         IReadOnlyList<object>? rows = Mode != View.Cuts ? null
-            : Day != 0 || comike.DayCount == 1 ? columns == 1 ? shown : Rows(shown).ToList()
-            : shown.GroupBy(e => e.Circle.Day).SelectMany(day => Rows(day).Prepend(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
+            : Day != 0 || comike.DayCount == 1 ? shown
+            : shown.GroupBy(e => e.Circle.Day).SelectMany(day => day.Prepend<object>(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
         // 並びが同じなら入れ替えない（印を 1 つ付けるたびに、行を作り直して、見ていた所とキーの行き先を失わないように）
-        if (rows is null || Cards.ItemsSource is not IReadOnlyList<object> now || now.Count != rows.Count || !now.Zip(rows).All(p => SameRow(p.First, p.Second)))
+        if (rows is null || Cards.ItemsSource is not IReadOnlyList<object> now || now.Count != rows.Count || !now.SequenceEqual(rows))
             Cards.ItemsSource = rows;
     }
-
-    static bool SameRow(object a, object b) => a is ComikeCardRow x && b is ComikeCardRow y ? x.Columns == y.Columns && x.Entries.SequenceEqual(y.Entries) : Equals(a, b);
 
     /// <summary>右上の数：サークルとお品書き、書いてあれば買うものの合計と回った数（どれも、今出しているサークルの分）。</summary>
     void ShowTotals()
@@ -1005,9 +1024,6 @@ public partial class ComikePage : UserControl
             MapList.ItemsSource = null;
             return;
         }
-        foreach (var entry in shown)
-            entry.ShowFace(Has(entry, ComikePictureKind.Menu) ? ComikePictureKind.Menu : Has(entry, ComikePictureKind.New) ? ComikePictureKind.New : Has(entry, ComikePictureKind.Cut) ? ComikePictureKind.Cut
-                : entry.Circle.Works.Any(w => Comike.IsShop(w.Site)) ? ComikePictureKind.New : ComikePictureKind.Sample);
         if (MapOrder() is var order && !(MapList.ItemsSource is IEnumerable<ComikeEntry> now && now.SequenceEqual(order)))
             MapList.ItemsSource = order;
         MapListText.Text = ListNote();
@@ -1114,6 +1130,8 @@ public partial class ComikePage : UserControl
         if (entry is not null)
             entry.IsSelected = true;
         ShowDetail();
+        if (Mode == View.Cuts && (DetailPane.Visibility == Visibility.Visible) != (entry is not null))
+            ShowPane();
         switch (Mode)
         {
             case View.Map:
@@ -1133,25 +1151,20 @@ public partial class ComikePage : UserControl
     void ScrollToCard(ComikeEntry entry)
     {
         if (shown.Contains(entry))
-            Cards.ScrollIntoView(columns == 1 ? entry : Cards.Items.OfType<ComikeCardRow>().FirstOrDefault(r => r.Entries.Contains(entry)));
+            Cards.ScrollIntoView(entry);
     }
 
-    /// <summary>キーで移る先。何列かのときは、↑ ↓ で上下の段、← → で隣へ。</summary>
+    /// <summary>キーで移る先。</summary>
     internal ComikeEntry? CardBeside(Key key)
     {
         var at = selected is null ? -1 : shown.IndexOf(selected);
-        if (key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.PageUp or Key.PageDown or Key.Home or Key.End) || shown.Count == 0 || columns == 1 && key is Key.Left or Key.Right)
+        if (key is not (Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End) || shown.Count == 0)
             return null;
         if (at < 0 || key is Key.Home)
             return shown[0];
         if (key is Key.End)
             return shown[^1];
-        if (columns == 1 || key is Key.Left or Key.Right)
-            return shown[Math.Clamp(at + key switch { Key.Up or Key.Left => -1, Key.Down or Key.Right => 1, Key.PageUp => -4, _ => 4 }, 0, shown.Count - 1)];
-        var rows = Cards.Items.OfType<ComikeCardRow>().ToList();
-        var row = rows.FindIndex(r => r.Entries.Contains(selected!));
-        var to = rows[Math.Clamp(row + key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -4, _ => 4 }, 0, rows.Count - 1)].Entries;
-        return to[Math.Min(rows[row].Entries.ToList().IndexOf(selected!), to.Count - 1)];
+        return shown[Math.Clamp(at + key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -6, _ => 6 }, 0, shown.Count - 1)];
     }
 
     /// <summary>今押した行。1 回目で右の欄が開くと行が動くので、2 回目がどこに当たっても、このサークルを開く。</summary>
@@ -1272,10 +1285,10 @@ public partial class ComikePage : UserControl
         ArtistText.Text = entry.Creator is { } creator ? $"作者別で「{creator.Name}」を開く" : "作者別に登録";
         var blur = WorkBlur;
         Works.ItemsSource = circle.Works.Select(w => new ComikeWorkTile(w, blur, LoadTile)).ToList();
+        ShowOwn(entry);
         WorksHeader.Visibility = Works.Visibility = circle.Works.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         HallButton.IsEnabled = !ComikeCompanies.IsCompany(circle); // 場所のデータがない
         ArtistButton.Visibility = entry.IsKnown || CanRegister(entry) ? Visibility.Visible : Visibility.Collapsed;
-        NoWorks.Visibility = circle.Works.Count > 0 || ComikeCompanies.IsCompany(circle) || !comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
         MenuPane.Visibility = circle.Menus.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Menus.ItemsSource = circle.Menus.Select((url, i) => (Url: url, Name: PostLink.Find(url) is [{ IsPixiv: true }] ? "pixiv の作品" : "X の投稿", Number: i + 1))
             .Select(m => new ComikeSite("x", circle.Menus.Count > 1 ? $"{m.Name} {m.Number}" : $"{m.Name}を開く", m.Url)).ToList();
@@ -1439,21 +1452,7 @@ public partial class ComikePage : UserControl
             OnBuyCheck(sender, e);
     }
 
-    /// <summary>一覧の行の「買うもの」：右の欄を開いて、すぐ書けるようにする。</summary>
-    void OnBuysClick(object sender, MouseButtonEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
-            return;
-        e.Handled = true;
-        OpenDetail(entry);
-        Dispatcher.BeginInvoke(() =>
-        {
-            BuysBox.Focus();
-            BuysBox.CaretIndex = BuysBox.Text.Length;
-        }, DispatcherPriority.Input);
-    }
-
-    /// <summary>「回った」（一覧の行・地図の右の一覧・右の欄）。もう一度押すと外す。</summary>
+    /// <summary>「回った」（地図の右の一覧・右の欄）。もう一度押すと外す。</summary>
     void OnVisited(object sender, RoutedEventArgs e)
     {
         e.Handled = true;

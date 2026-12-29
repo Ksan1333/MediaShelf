@@ -59,7 +59,8 @@ public sealed class ComikePageTests : IDisposable
         }
     }
 
-    private async Task<Opened> OpenAsync(bool data = true, bool favorites = true)
+    /// <param name="scan">ライブラリのフォルダーに作品を置く。置いたら、走査してから開く。</param>
+    private async Task<Opened> OpenAsync(bool data = true, bool favorites = true, Action<string>? scan = null)
     {
         var folder = _temp.Combine("collect");
         Directory.CreateDirectory(folder);
@@ -68,7 +69,18 @@ public sealed class ComikePageTests : IDisposable
             DemoComike.Write(store, folder, favorites);
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()), new FakeRecycleBin { Holding = _temp.Combine("recycle-bin") }), new NullOpener(), new Dialogs());
+        var volumes = new FakeVolumeCatalog();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin { Holding = _temp.Combine("recycle-bin") });
+        if (scan is not null)
+        {
+            var root = _temp.Combine("E", "Library");
+            Directory.CreateDirectory(root);
+            volumes.Set("vol-e", _temp.Combine("E"));
+            scan(root);
+            library.AddRoot(root);
+            library.ScanRoot(library.GetRoots().Single());
+        }
+        var shell = new ShellViewModel(library, new NullOpener(), new Dialogs());
         var status = new List<string>();
         var artists = new List<string>();
         var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<Microsoft.Web.WebView2.Core.CoreWebView2Environment?>(null),
@@ -160,20 +172,17 @@ public sealed class ComikePageTests : IDisposable
         await o.Page.ReloadAsync();
         var (first, second) = (o.Page.Shown[0], o.Page.Shown[1]);
         Assert.DoesNotContain("買うもの", o.Find<TextBlock>("ShownText").Text);
-        Assert.Equal((0, "＋ 買うものを書く"), (first.BuyLines.Count, first.BuyPrompt));
+        Assert.Equal((true, first.Memo), (first.Memo is { Length: > 0 }, first.NoteText)); // 買うものがなければメモ、それもなければジャンル
+        Assert.Contains(o.Page.Shown, e => e.Memo is null && e.NoteText == e.Circle.Genre);
 
         o.Page.Select(first);
         o.Find<TextBox>("BuysBox").Text = "新刊セット 1500\n既刊 500×2\n無料配布";
         Assert.Equal("合計 2,500 円（値段なし 1）", o.Find<TextBlock>("BuysTotal").Text);
         o.Page.Select(second); // ほかを選ぶとしまう
         Assert.Equal("新刊セット 1500\n既刊 500×2\n無料配布", Saved(first).Buys);
-        Assert.Equal([new("新刊セット", "1,500 円", 0), new("既刊 ×2", "1,000 円", 1), new("無料配布", "", 2)], first.BuyLines);
+        Assert.Equal("新刊セット ほか 2 つ　2,500 円", first.NoteText);
         Assert.Equal("", o.Find<TextBox>("BuysBox").Text);
         Assert.EndsWith("買うもの 2,500 円", o.Find<TextBlock>("ShownText").Text);
-
-        // 入りきらない分は 1 行にまとめる
-        first.Buys = "新刊 1000\n既刊 A 700\n既刊 B 700\n色紙 3000";
-        Assert.Equal([new("新刊", "1,000 円", 0), new("既刊 A", "700 円", 1), new("ほか 2 つ", "計 5,400 円")], first.BuyLines);
 
         // 右の欄の「回った」は、選んでいるサークルのもの。もう一度押すと外れる
         o.Page.Select(first);
@@ -206,7 +215,7 @@ public sealed class ComikePageTests : IDisposable
         o.Find<TextBox>("PaidBox").Text = "５，０００円";
         Assert.Equal("おつり 2,500 円", o.Find<TextBlock>("ChangeText").Text);
         o.Page.SetBuys(first, ComikeBuys.WithBought(first.Buys, 0, true));
-        Assert.Equal(("おつり 4,000 円", true, false), (o.Find<TextBlock>("ChangeText").Text, first.BuyLines[0].Bought, first.BuyLines[1].Bought)); // まだの分だけを払う
+        Assert.Equal(("おつり 4,000 円", "✓ 新刊セット 1500\n既刊 500×2"), (o.Find<TextBlock>("ChangeText").Text, first.Buys)); // まだの分だけを払う
         o.Find<TextBox>("PaidBox").Text = "600";
         Assert.Equal("あと 400 円", o.Find<TextBlock>("ChangeText").Text);
         o.Page.Select(second);
@@ -562,12 +571,71 @@ public sealed class ComikePageTests : IDisposable
         Assert.Null(search.Content);
         Assert.NotNull(otherBox.Content);
         Assert.NotNull(otherSearch.Content);
-        o.Layout(1600);
-        var wide = o.Page.PictureHeight;
-        Assert.False(o.Page.IsStacked);
-        o.Layout(500);
-        Assert.True(o.Page.PictureHeight < wide); // 狭い窓では絵を小さくし、名前の下に並べる
-        Assert.True(o.Page.IsStacked);
+    });
+
+    /// <summary>一覧は 2 カラム：左に細い一覧、右に選んだサークルの詳しい欄（2026-12-29 ユーザー希望）。</summary>
+    [Fact]
+    public void List_IsNarrow_AndTheDetailTakesTheRest() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var (cards, detail, note, name) = (o.Find<ListBox>("Cards"), o.Find<Border>("DetailPane"), o.Find<StackPanel>("NotePane"), o.Find<StackPanel>("NamePane"));
+        o.Layout(1600, 900);
+        Assert.Equal(o.Page.Shown, cards.Items.Cast<object>().OfType<ComikeEntry>()); // 広くても 1 列
+        Assert.Same(o.Page.Shown[0], o.Page.Selected); // はじめから先頭を出す
+        Assert.InRange(cards.ActualWidth, 270, 420);
+        Assert.True(detail.ActualWidth > cards.ActualWidth * 2);
+        Assert.Equal((true, Visibility.Collapsed), (o.Page.IsWide, o.Find<Button>("DetailClose").Visibility)); // いつも出しているので、閉じるボタンはない
+        Assert.Same(o.Find<StackPanel>("ActPane"), note.Parent); // 買うもの・リンク・メモは右にまとめる
+        var columns = o.Page.WorkColumns;
+
+        o.Page.Select(o.Page.Shown[1]);
+        Assert.Equal(o.Page.Shown[1].Name, o.Find<TextBlock>("NameText").Text);
+
+        o.Layout(760, 640); // 狭い窓では、右の欄を縦に 1 列
+        Assert.False(o.Page.IsWide);
+        Assert.Equal((3, true, false), (o.Page.WorkColumns, columns >= 3, o.Page.HasRowMarks));
+        Assert.Same(o.Find<Grid>("DetailGrid"), note.Parent);
+        Assert.Same(o.Find<Grid>("HeadPane"), name.Parent);
+        o.Layout(1600, 900);
+        Assert.Same(o.Find<StackPanel>("HeadText"), name.Parent);
+
+        o.Page.ShowSample("map", null); // 地図では、真ん中を広く
+        o.Layout(1600, 900);
+        Assert.True(o.Find<Border>("MapPane").ActualWidth > o.Find<Border>("MapListPane").ActualWidth * 2);
+    });
+
+    /// <summary>作者別に登録した人の、手元のライブラリの作品も出す。コミケラボに作品のない人は、一覧の絵の代わりにもする（2026-12-29）。</summary>
+    [Fact]
+    public void OwnWorks_AreShownForRegisteredCreators() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync(scan: root =>
+        {
+            var folder = Path.Combine(root, "60_picture", "作者^架空の作者別の人");
+            Directory.CreateDirectory(folder);
+            foreach (var n in new[] { 1, 2 })
+                File.WriteAllBytes(Path.Combine(folder, $"架空の絵 {n}.png"), Png(Picture(300, 400)));
+        });
+        var target = o.Page.Shown.First(e => e.Creator is null && e.Circle.X is not null);
+        var id = o.Store.SaveCreator(null, new CreatorDraft("架空の作者別の人", null, false, [], [CreatorAccounts.Parse("https://x.com/" + target.Circle.X)!], false));
+        o.Store.SetComikeCreator("C109", target.Circle.Id, id);
+        await o.Page.ReloadAsync();
+        target = o.Page.Shown.First(e => e.Circle.Id == target.Circle.Id);
+        Assert.Equal(id, target.Creator?.Id);
+
+        o.Page.Select(target);
+        var tiles = o.Find<ItemsControl>("OwnWorks");
+        await Task.Delay(50);
+        Assert.True(tiles.Items.IsEmpty);
+        o.Shell.Reload(); // 起動してすぐは、作品を読み終える前に開くことがある
+        o.Page.RefreshOwn();
+        for (var i = 0; i < 250 && tiles.Items.Count == 0; i++)
+            await Task.Delay(20); // 作者の索引は裏で作る
+        Assert.Equal((2, "手元の作品　2", Visibility.Visible), (tiles.Items.Count, o.Find<TextBlock>("OwnTitle").Text, o.Find<FrameworkElement>("OwnHeader").Visibility));
+        Click(o, "OwnAll");
+        Assert.Equal(["架空の作者別の人"], Said(o).Artists);
+
+        o.Page.Select(o.Page.Shown.First(e => e.Creator is null)); // 登録していない人には出さない
+        Assert.Equal((0, Visibility.Collapsed), (tiles.Items.Count, o.Find<FrameworkElement>("OwnHeader").Visibility));
     });
 
     /// <summary>作品の絵は、一度に 4 枚まで、後から出たものを先に取る。待ちが多すぎる古いものは取りやめる。</summary>
@@ -601,9 +669,7 @@ public sealed class ComikePageTests : IDisposable
     {
         var o = await OpenAsync();
         Assert.Equal(["一覧", "地図"], new[] { "CutsMode", "MapMode" }.Select(n => o.Find<RadioButton>(n).Content));
-        Assert.Equal((Visibility.Collapsed, 0d), (o.Find<Border>("DetailPane").Visibility, o.Find<ColumnDefinition>("DetailColumn").Width.Value)); // はじめは一覧を広く
-        o.Page.ShowSample("detail", null);
-        Assert.Equal(Visibility.Visible, o.Find<Border>("DetailPane").Visibility);
+        Assert.Equal((Visibility.Visible, true), (o.Find<Border>("DetailPane").Visibility, o.Find<ColumnDefinition>("DetailColumn").Width.IsStar)); // 一覧の右には、いつも詳しい欄
 
         o.Page.ShowSample("map", null);
         o.Page.ShowSample("genres", null);
@@ -613,7 +679,6 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal((Visibility.Collapsed, Visibility.Visible), (o.Find<FrameworkElement>("GenrePane").Visibility, o.Find<Border>("MapPane").Visibility));
         // 地図の右は、出しているホールのサークルを場所の順に
         o.Page.ShowSample("cuts", null);
-        o.Find<Button>("DetailClose").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         o.Page.ShowSample("map", null);
         Assert.Equal((Visibility.Visible, Visibility.Collapsed), (o.Find<Border>("MapListPane").Visibility, o.Find<Border>("DetailPane").Visibility));
         Assert.Equal(o.Page.Shown, o.Find<ListBox>("MapList").Items.Cast<ComikeEntry>());
@@ -720,6 +785,33 @@ public sealed class ComikePageTests : IDisposable
         o.Page.TakeTweet(new(target.Circle.X, "お品書き", [Photo(1)]));
         Assert.Contains("前に保存して", o.Find<TextBlock>("TweetNote").Text);
         Assert.Null(((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).Kind);
+    });
+
+    /// <summary>開いていたサークルの X と違う人の投稿は、そのサークルに入れない（2026-12-29 ユーザー指摘「サークル名と違う画像が紐づいてる」）。</summary>
+    [Fact]
+    public void Tweets_OfAStranger_DoNotGoToTheOpenCircle() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        bool Without(ComikeEntry e) => o.Files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count == 0;
+        var known = o.Page.Shown.Last(e => e.Circle.X is not null && Without(e));
+        ComikeTweet Post(string user) => new(user, "お品書き", [new(1, Picture(300, 400), false)]);
+        o.Page.PressCard(known);
+        o.Page.StartTweets("https://x.com/a/status/2000000061"); // 1 件だけ
+        o.Page.TakeTweet(Post("somebody_else"));
+        Assert.Contains($"「{known.Name}」の X とは違う人です", o.Find<TextBlock>("TweetWhy").Text);
+        Assert.False(o.Find<Button>("TweetSave").IsEnabled);
+        Assert.Same(known, o.Find<ListBox>("TweetFound").Items[0]); // 告知用の別のアカウントなら、すぐ選べる
+        o.Page.ChooseTweetCircle(known);
+        await o.Page.SaveTweetAsync();
+        Assert.False(Without(known));
+
+        o.Page.ShowSample("cuts", null);
+        var unknown = o.Page.Shown.First(e => e != known && e.Circle.Pixiv is null && e.Creator is null && Without(e));
+        o.Page.PressCard(unknown); // pixiv の分からないサークルなら、開いていたサークルに
+        o.Page.StartTweets("https://www.pixiv.net/artworks/2000000062");
+        o.Page.TakeTweet(Post("900000001"));
+        Assert.Equal(unknown.PlaceText + "　" + unknown.Name, o.Find<TextBlock>("TweetCircle").Text);
+        Assert.True(o.Find<Button>("TweetSave").IsEnabled);
     });
 
     /// <summary>サークルの欄の「登録」：だれの投稿でも、絵がそろったらそのサークルに自動で保存する。前の残りは混ぜない（2026-12-28）。</summary>
@@ -956,30 +1048,18 @@ public sealed class ComikePageTests : IDisposable
         Assert.Empty(o.Page.TweetPickList); // 保存した値段は、一覧から外す
     });
 
-    /// <summary>広い窓では一覧を 2 列にし、↑ ↓ で上下の段、← → で隣へ移る。</summary>
+    /// <summary>↑ ↓ で隣のサークルへ、PageUp・PageDown で何行か、Home・End で端へ移る。</summary>
     [Fact]
-    public void WideWindow_ShowsTwoColumns() => UiThread.Run(async () =>
+    public void Keys_MoveInTheList() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var cards = o.Find<ListBox>("Cards");
-        Assert.IsType<ComikeEntry>(cards.Items[0]);
-        o.Layout(2300, 1100);
-        var rows = cards.Items.Cast<ComikeCardRow>().ToList();
-        Assert.Equal(o.Page.Shown, rows.SelectMany(r => r.Entries));
-        Assert.All(rows.SkipLast(1), r => Assert.Equal(2, r.Entries.Count));
         void Press(Key key) => o.Page.Select(o.Page.CardBeside(key));
         o.Page.Select(o.Page.Shown[0]);
-        Press(Key.Right);
-        Assert.Same(o.Page.Shown[1], o.Page.Selected);
-        Press(Key.Down);
-        Assert.Same(o.Page.Shown[3], o.Page.Selected);
-        Press(Key.Up);
-        Press(Key.Left);
-        Assert.Same(o.Page.Shown[0], o.Page.Selected);
-        o.Layout(1200, 800);
-        Assert.IsType<ComikeEntry>(cards.Items[0]);
-        Press(Key.Down);
-        Assert.Same(o.Page.Shown[1], o.Page.Selected);
+        foreach (var (key, at) in new[] { (Key.Down, 1), (Key.PageDown, 7), (Key.Up, 6), (Key.PageUp, 0), (Key.End, o.Page.Shown.Count - 1), (Key.Home, 0) })
+        {
+            Press(key);
+            Assert.Same(o.Page.Shown[at], o.Page.Selected);
+        }
         Assert.Null(o.Page.CardBeside(Key.Right));
     });
 
@@ -1221,7 +1301,7 @@ public sealed class ComikePageTests : IDisposable
             Assert.True(o.Page.PressPage(2));
             Assert.Equal((false, false), (o.Page.PressPage(1), o.Page.PressPage(2))); // 次に押したときは効く
         }
-        ToggleButton InRow(ComikeEntry entry, string text) => Inside(o.Find<ListBox>("Cards")).OfType<ToggleButton>().First(b => b.DataContext == entry && b.Content as string == text);
+        ToggleButton InRow(ComikeEntry entry, string text) => Inside(o.Find<ListBox>("MapList")).OfType<ToggleButton>().First(b => b.DataContext == entry && b.Content as string == text);
         void ClickOn(ToggleButton button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
         // 絵を開いた・閉じた
@@ -1230,10 +1310,12 @@ public sealed class ComikePageTests : IDisposable
         await o.Page.ShowLargeAsync(null);
         Once();
 
-        // ◎ を押すと、そこに「回ったら押す」が出る
+        // 地図の右の一覧：◎ を押すと、そこに「回ったら押す」が出る
+        o.Page.ShowSample("map", null);
         o.Scope("ShowEverything");
         var plain = o.Page.Shown.First(e => !e.IsFavorite);
-        o.Find<ListBox>("Cards").ScrollIntoView(plain);
+        o.Page.Select(plain);
+        o.Find<ListBox>("MapList").ScrollIntoView(plain);
         o.Layout();
         ClickOn(InRow(plain, "◎"));
         Once();
@@ -1243,11 +1325,15 @@ public sealed class ComikePageTests : IDisposable
         Press(o, "OnlyNotVisited");
         o.Layout();
         var first = o.Page.Shown[0];
+        o.Page.Select(first);
+        o.Layout();
         ClickOn(InRow(first, first.VisitedText));
         Assert.DoesNotContain(first, o.Page.Shown);
         Once();
         Press(o, "OnlyNotVisited");
         var second = o.Page.Shown.First(e => !e.IsVisited);
+        o.Page.Select(second);
+        o.Layout();
         ClickOn(InRow(second, second.VisitedText)); // 行が動かないときは、続けて押して戻せる
         Assert.False(o.Page.PressPage(2));
 
@@ -1439,9 +1525,15 @@ public sealed class ComikePageTests : IDisposable
             o.Page.RaiseEvent(e);
             return e.Handled;
         }
-        foreach (var (sample, pane) in new[] { ("plan", "PlanPane"), ("bulk", "BulkPane"), ("detail", "DetailPane") })
+        foreach (var (sample, pane) in new[] { ("plan", "PlanPane"), ("bulk", "BulkPane"), ("map", "DetailPane") })
         {
             o.Page.ShowSample(sample, null);
+            if (sample == "map") // 一覧の右の欄は、いつも出しておくので閉じない
+            {
+                Assert.False(Escape());
+                o.Layout();
+                Inside(o.Find<ListBox>("MapList")).OfType<Button>().First(b => b.Content is "詳しく").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
             Assert.Equal(Visibility.Visible, o.Find<Border>(pane).Visibility);
             Assert.True(Escape());
             Assert.Equal(Visibility.Collapsed, o.Find<Border>(pane).Visibility);
@@ -1576,7 +1668,7 @@ public sealed class ComikePageTests : IDisposable
         button.IsChecked = true;
         button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.Equal(ComikePriority.Must, o.Store.GetComikeFavorite("C109", entry.Circle.Id)?.Priority);
-        Assert.Equal((false, Visibility.Collapsed, Visibility.Visible), (button.IsChecked, entry.AddVisibility, entry.FavoriteVisibility));
+        Assert.Equal((false, Visibility.Collapsed, Visibility.Visible), (button.IsChecked, entry.AddVisibility, entry.MarkVisibility));
         Assert.Same(rows, cards.ItemsSource);
     });
 

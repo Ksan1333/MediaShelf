@@ -60,15 +60,15 @@ public sealed partial class ShellViewModel
     internal partial CreatorDesk? Creators { get; set; }
 
     /// <summary>今開いている作者のページを作った作品の一覧・メディアの設定と、その人の作品。</summary>
-    private (NavItem? Nav, IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, IReadOnlyList<AuthorWork> Found) _authorPageWorks = (null, null, null, []);
+    private (NavItem? Nav, IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, RegisteredAuthors? Registered, IReadOnlyList<AuthorWork> Found) _authorPageWorks = (null, null, null, null, []);
 
     /// <summary>同じ人とみなすフォルダーの名前のキー（その名前と、フォルダーに使えない字を直した名前）。</summary>
     internal static IReadOnlyList<string> AuthorKeysOf(string name) =>
         [.. new[] { AuthorFolders.Key(name), AuthorFolders.Key(CreatorFolders.Name(name)) }.Distinct(StringComparer.Ordinal)];
 
     /// <summary>その人の作品か: 「作者^名前」のフォルダーの中か、どの作者のフォルダーにも入っていない「@tmp\名前」の中。</summary>
-    private static bool IsWorkOf(WorkSummary work, IReadOnlyList<string> keys) =>
-        AuthorFolders.Find(work.SourcePath) is { } folder ? keys.Contains(folder.Key)
+    private bool IsWorkOf(WorkSummary work, IReadOnlyList<string> keys) =>
+        AuthorFolderOf(work, _registered) is { } folder ? keys.Contains(folder.Key)
         : TmpAuthorFolder(work.SourcePath) is { } tmp && keys.Contains(AuthorFolders.Key(tmp.Name));
 
     private IReadOnlyList<AuthorWork> WorksOfAuthor(string key) => WorksOfAuthor([key]);
@@ -81,7 +81,7 @@ public sealed partial class ShellViewModel
         if (!HasCurrentAuthorIndex)
         {
             var labels = new Dictionary<(string RootId, string Path), string>();
-            return [.. FilterWorks(_allWorks, w => IsWorkOf(w, keys)).Select(w => AuthorWorkOf(w, _media, _roots, labels)!.Value.Work)];
+            return [.. FilterWorks(_allWorks, w => IsWorkOf(w, keys)).Select(w => AuthorWorkOf(w, _media, _roots, _registered, labels)!.Value.Work)];
         }
         var found = keys.SelectMany(k => new[] { k, TmpAuthorPrefix + k }).Select(k => _authorIndex!.GetValueOrDefault(k)).OfType<List<AuthorWork>>().ToList();
         return found.Count == 1 ? found[0] : [.. found.SelectMany(w => w).Order(Comparer<AuthorWork>.Create((a, b) => MediaShelf.Data.CatalogStore.WorkOrder.Compare(a.Work, b.Work)))];
@@ -90,15 +90,15 @@ public sealed partial class ShellViewModel
     /// <summary>今開いている作者のページの、絞る前の作品。</summary>
     private IReadOnlyList<AuthorWork> AuthorPageWorks()
     {
-        if (!ReferenceEquals(_authorPageWorks.Nav, SelectedNav) || !ReferenceEquals(_authorPageWorks.Works, _allWorks) || !ReferenceEquals(_authorPageWorks.Media, _media))
-            _authorPageWorks = (SelectedNav, _allWorks, _media, WorksOfAuthor(AuthorKeysOf(AuthorViewName)));
+        if (!ReferenceEquals(_authorPageWorks.Nav, SelectedNav) || !ReferenceEquals(_authorPageWorks.Works, _allWorks) || !ReferenceEquals(_authorPageWorks.Media, _media) || !ReferenceEquals(_authorPageWorks.Registered, _registered))
+            _authorPageWorks = (SelectedNav, _allWorks, _media, _registered, WorksOfAuthor(AuthorKeysOf(AuthorViewName)));
         return _authorPageWorks.Found;
     }
 
     /// <summary>ほかの画面へ移った: 前の作品の一覧を持ったままにしない。</summary>
     private void LeaveAuthorPage()
     {
-        _authorPageWorks = (null, null, null, []);
+        _authorPageWorks = (null, null, null, null, []);
         AuthorPage = null;
     }
 

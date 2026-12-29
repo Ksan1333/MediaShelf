@@ -89,7 +89,7 @@ public sealed partial class ShellViewModel
     {
         // 作品もメディアの設定も前と同じなら、前の索引とカードのまま
         // （2026-11-12 ユーザー指摘「作者別ページを開くと重い」: 開くたびに全作品から作り直していた）
-        if (ReferenceEquals(_authorItemsWorks, _allWorks) && ReferenceEquals(_authorItemsMedia, _media))
+        if (ReferenceEquals(_authorItemsWorks, _allWorks) && ReferenceEquals(_authorItemsMedia, _media) && ReferenceEquals(_authorItemsRegistered, _registered))
             return false;
         if (HasCurrentAuthorIndex)
         {
@@ -108,12 +108,12 @@ public sealed partial class ShellViewModel
         // そのあいだは前のカードのまま（初めて開いたときは空）。前は画面のスレッドで作っていて、作者別を開くと止まっていた（記録 2026-11-20 18:59 の 0.95 秒）
         if (IsBuildingCurrentAuthors)
             return false; // 裏で作っているところ
-        _authorsBuild = BuildAuthorsLaterAsync(_allWorks, _media, _roots);
+        _authorsBuild = BuildAuthorsLaterAsync(_allWorks, _media, _roots, _registered);
         return false;
     }
 
     /// <summary>裏で作っている作者の索引（もとにした作品の一覧・メディアの設定と、作る処理）。作っていなければ既定値。</summary>
-    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, Task<AuthorsSnapshot>? Snapshot) _authorsBuilding;
+    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, RegisteredAuthors? Registered, Task<AuthorsSnapshot>? Snapshot) _authorsBuilding;
 
     private Task _authorsBuild = Task.CompletedTask;
 
@@ -122,16 +122,16 @@ public sealed partial class ShellViewModel
 
     /// <summary>今の作品の一覧とメディアの設定の索引を、裏で作っている。</summary>
     private bool IsBuildingCurrentAuthors =>
-        _authorsBuilding.Snapshot is not null && ReferenceEquals(_authorsBuilding.Works, _allWorks) && ReferenceEquals(_authorsBuilding.Media, _media);
+        _authorsBuilding.Snapshot is not null && ReferenceEquals(_authorsBuilding.Works, _allWorks) && ReferenceEquals(_authorsBuilding.Media, _media) && ReferenceEquals(_authorsBuilding.Registered, _registered);
 
     /// <summary>裏で作っている作者のカードができるまで待つ（作者別の画面・テスト用。作っていなければすぐ終わる）。</summary>
     public Task WhenAuthorsBuilt() => _authorsBuild;
 
-    private async Task BuildAuthorsLaterAsync(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots)
+    private async Task BuildAuthorsLaterAsync(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots, RegisteredAuthors registered)
     {
         UiActivity.Mark("BuildAuthors"); // 2026-11-20 フリーズ対策の見張り（裏で作り始めた。#2）
-        var build = Task.Run(() => AuthorsSnapshotOf(works, media, roots));
-        _authorsBuilding = (works, media, build);
+        var build = Task.Run(() => AuthorsSnapshotOf(works, media, roots, registered));
+        _authorsBuilding = (works, media, registered, build);
         AuthorsSnapshot snapshot;
         bool latest;
         using (IsAuthorsPage ? BeginLoading("作者の一覧を作っています…") : null) // 作者のページでは、もう作品が並んでいる
@@ -147,9 +147,9 @@ public sealed partial class ShellViewModel
                     _authorsBuilding = default;
             }
         }
-        if (!ReferenceEquals(works, _allWorks) || !ReferenceEquals(media, _media))
+        if (!ReferenceEquals(works, _allWorks) || !ReferenceEquals(media, _media) || !ReferenceEquals(registered, _registered))
         {
-            // 作っているあいだに作品・メディアの設定が変わった: 作者別を見ていれば作り直す（あとから作り始めた分があれば、そちらが差し替える）
+            // 作っているあいだに作品・メディアの設定・登録した作者が変わった: 作者別を見ていれば作り直す（あとから作り始めた分があれば、そちらが差し替える）
             if (latest && (IsAuthorsPage || IsAuthorView) && BuildAuthors())
                 RaiseAuthorsRebuilt();
             return;
@@ -163,7 +163,7 @@ public sealed partial class ShellViewModel
     /// <summary>今の作者の索引から、作者のカードを作る（カードの絵の行は画面のスレッドで作る）。</summary>
     private void ApplyAuthorItems()
     {
-        (_authorItemsWorks, _authorItemsMedia) = (_authorIndexSource, _authorIndexMedia);
+        (_authorItemsWorks, _authorItemsMedia, _authorItemsRegistered) = (_authorIndexSource, _authorIndexMedia, _authorIndexRegistered);
         AuthorItems = [.. _authorItemSpecs.Select(AuthorItemOf)];
     }
 
@@ -264,14 +264,14 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作者のページの項目。Label は「作者^名前」（ほかの項目の名前と重ならない。画面のタブが覚える）、TabLabel が名前。</summary>
-    private static NavItem AuthorNav(string name)
+    private NavItem AuthorNav(string name)
     {
         var keys = AuthorKeysOf(name);
         return new("", AuthorFolders.Prefix + name, "\uE77B", w => IsWorkOf(w, keys), Host: AuthorsLabel, TabLabel: name);
     }
 
     /// <summary>画面のタブが覚えた項目の名前（「作者^名前」）から作者のページの項目を作る。作者の名前でなければ null。</summary>
-    private static NavItem? AuthorNavFromLabel(string label) => AuthorFolders.NameOf(label) is { } name ? AuthorNav(name) : null;
+    private NavItem? AuthorNavFromLabel(string label) => AuthorFolders.NameOf(label) is { } name ? AuthorNav(name) : null;
 
     /// <summary>作者のページの作者の名前（作者のページでなければ空）。</summary>
     public string AuthorViewName => IsAuthorView ? SelectedNav!.TabLabel ?? "" : "";

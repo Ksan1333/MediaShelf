@@ -86,7 +86,14 @@ internal sealed partial class CreatorDesk
     /// <summary>作者別か、作者のページを出している。</summary>
     private bool IsShown => shell.IsArtistsPage || shell.ShowAuthorParts;
 
-    private void OnAuthorsRebuilt(object? sender, EventArgs e) => Reread();
+    private void OnAuthorsRebuilt(object? sender, EventArgs e)
+    {
+        if (waiting != version) // 索引を待っている読み直しがあれば、それがこのあと新しい索引で並べる
+            Reread();
+    }
+
+    /// <summary>索引ができるのを待っている読み直し（version）。なければ -1。</summary>
+    private int waiting = -1;
 
     /// <summary>作者別と作者のページの間を行き来している間は、読み直さない。ほかの画面へ移ったら、次に戻ったときに（その間に保存したものもあるので）。</summary>
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -163,8 +170,15 @@ internal sealed partial class CreatorDesk
         isStale = false;
         var isOnScreen = SynchronizationContext.Current is DispatcherSynchronizationContext; // テスト（画面のスレッドでない）では、その場で読む
         var records = isOnScreen ? await Task.Run(() => CreatorBook.Read(Store, shell.OpenedWorks())) : CreatorBook.Read(Store, shell.OpenedWorks());
+        if (now == version)
+            shell.UseRegisteredAuthors(records.Creators); // 名前・サークル名が変わっていれば、作品をつなぎ直す
         while (isOnScreen && shell.IsBuildingAuthors && now == version)
+        {
+            waiting = now;
             await shell.WhenAuthorsBuilt();
+        }
+        if (waiting == now)
+            waiting = -1;
         if (now != version)
             return;
         if (isOnScreen && !IsShown)

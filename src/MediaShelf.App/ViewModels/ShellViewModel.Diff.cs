@@ -48,6 +48,7 @@ public sealed partial class ShellViewModel
         if (AdjustTabCounts(before, next, changes))
             RaiseTabCounts();
         FollowContentHits(changes);
+        WorksChanged?.Invoke();
     }
 
     // 最後に差分で替えた一覧（前・今）と、変わった作品。分けた窓が同じ一覧から受け取るときは、この組をそのまま使う（AdoptedChanges）

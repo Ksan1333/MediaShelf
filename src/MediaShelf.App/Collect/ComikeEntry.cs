@@ -3,16 +3,9 @@ using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.Collecting;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.Collect;
-
-/// <summary>一覧の行に出す、買うもの 1 つ。</summary>
-/// <param name="Index">何番目の品物か（まとめた行は null）。</param>
-public sealed record ComikeBuyLine(string Name, string Price, int? Index = null, bool Bought = false)
-{
-    public string Tick => Index is null ? "" : Bought ? "\uE73A" : "\uE739";
-    public double Shade => Bought ? 0.5 : 1;
-}
 
 /// <summary>即売会のサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
 public sealed partial class ComikeEntry : ObservableObject
@@ -22,12 +15,14 @@ public sealed partial class ComikeEntry : ObservableObject
     static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
 
     readonly Action<ComikeSlot>? loadImage;
+    readonly Func<ComikeEntry, ComikePictureKind>? pickFace;
 
     /// <param name="loadImage">枠の絵を読みに行く。画面に出たときに 1 回だけ呼ぶ。</param>
-    public ComikeEntry(ComikeCircle circle, Action<ComikeSlot>? loadImage = null)
+    /// <param name="pickFace">一覧の行に出す絵の種類。</param>
+    public ComikeEntry(ComikeCircle circle, Action<ComikeSlot>? loadImage = null, Func<ComikeEntry, ComikePictureKind>? pickFace = null)
     {
         Circle = circle;
-        this.loadImage = loadImage;
+        (this.loadImage, this.pickFace) = (loadImage, pickFace);
     }
 
     public ComikeCircle Circle { get; private set; }
@@ -43,11 +38,12 @@ public sealed partial class ComikeEntry : ObservableObject
     public partial CreatorSummary? Creator { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NoteText))]
     public partial string? Memo { get; set; }
 
     /// <summary>買うもの（1 行に 1 つ。読み方は <see cref="ComikeBuys"/>）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BuyLines), nameof(BuyPrompt))]
+    [NotifyPropertyChangedFor(nameof(NoteText))]
     public partial string? Buys { get; set; }
 
     /// <summary>もう回った（一覧では淡く、地図では薄く出す）。</summary>
@@ -72,19 +68,17 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>「次はここへ」（もう次の所なら要らない）。</summary>
     public Visibility FirstVisibility => RouteNumber > 1 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>一覧の行に出す買うもの（入りきらない分は、最後の 1 行にまとめる）。</summary>
-    public IReadOnlyList<ComikeBuyLine> BuyLines
+    /// <summary>一覧の行の 4 行目：買うものと合計、書いていなければメモ、それもなければジャンル。</summary>
+    public string NoteText
     {
         get
         {
-            const int most = 3;
-            var all = ComikeBuys.Parse(Buys);
-            var lines = all.Take(all.Count > most ? most - 1 : most).Select((b, i) => new ComikeBuyLine(b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", i, b.Bought));
-            return all.Count > most ? [.. lines, new($"ほか {all.Count - most + 1} つ", $"計 {ComikeBuys.Yen(ComikeBuys.Total(Buys))}")] : [.. lines];
+            if (ComikeBuys.Parse(Buys) is not [var first, ..] all)
+                return string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
+            return $"{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(ComikeBuys.Total(Buys) is > 0 and var total ? $"　{ComikeBuys.Yen(total)}" : "")}";
         }
     }
 
-    public string BuyPrompt => string.IsNullOrWhiteSpace(Buys) ? "＋ 買うものを書く" : "買うもの";
     public string VisitedText => IsVisited ? "✓ 回った" : "回ったら押す";
 
     /// <summary>買うもの・回った印は、お気に入りに付ける。</summary>
@@ -136,7 +130,7 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>サークルカットがある（コミケのカタログに載るサークルだけ。企業ブースとほかの催しにはない）。</summary>
     public bool HasCuts => Circle.Hall != ComikeEvent.Whole.Key && !ComikeCompanies.IsCompany(Circle);
 
-    /// <summary>一覧に並べる枠。画面に出て初めて作る。</summary>
+    /// <summary>絵の枠。画面に出て初めて作る。</summary>
     public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. Enum.GetValues<ComikePictureKind>().Where(k => HasCuts || k != ComikePictureKind.Cut)
         .Select(kind => new ComikeSlot(this, kind, loadImage))];
 
@@ -145,14 +139,17 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>もう作った枠（作りには行かない）。</summary>
     internal IReadOnlyList<ComikeSlot> MadeSlots => slots ?? [];
 
-    /// <summary>地図の右の一覧に出す、小さい絵の枠。</summary>
-    public ComikeSlot? Face { get; private set; }
+    ComikeSlot? face;
 
-    internal void ShowFace(ComikePictureKind kind)
+    /// <summary>一覧と、地図の右の一覧の行に出す絵の枠（画面に出て初めて作る）。</summary>
+    public ComikeSlot? Face => face ??= SlotOf(pickFace?.Invoke(this) ?? ComikePictureKind.Menu);
+
+    /// <summary>絵を入れた・消した・一覧を読み直した：行に出す絵を選び直す。</summary>
+    internal void RefreshFace()
     {
-        if (Face?.Kind == kind)
+        if (face is null || pickFace?.Invoke(this) is not { } kind || kind == face.Kind)
             return;
-        Face = SlotOf(kind);
+        face = SlotOf(kind);
         OnPropertyChanged(nameof(Face));
     }
 
@@ -189,7 +186,7 @@ public sealed partial class ComikeEntry : ObservableObject
     }
 }
 
-/// <summary>サークルの絵の枠 1 つ。入れた絵がなければ、通販の表紙（新刊）か作品の絵（サンプル）で代わりをする。</summary>
+/// <summary>サークルの絵の枠 1 つ。入れた絵がなければ、通販の表紙（新刊）か作品の絵（サンプル。それもなければ、作者の手元の作品）で代わりをする。</summary>
 public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind, Action<ComikeSlot>? load) : ObservableObject
 {
     public ComikeEntry Entry { get; } = entry;
@@ -225,12 +222,16 @@ public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind
     /// <summary>代わりに出している作品（入れた絵があれば null）。</summary>
     public ComikeWork? Work { get; private set; }
 
-    /// <summary>右下の札：「3 枚」か、代わりの絵なら「通販」「作品」。</summary>
-    public string Badge => Work is { } work ? Comike.IsShop(work.Site) ? "通販" : "作品" : Count > 1 ? $"{Count} 枚" : "";
+    /// <summary>代わりに出している、作者の手元の作品。</summary>
+    public WorkSummary? Own { get; private set; }
+
+    /// <summary>右下の札：「3 枚」か、代わりの絵なら「通販」「作品」「手元」。</summary>
+    public string Badge => Own is not null ? "手元" : Work is { } work ? Comike.IsShop(work.Site) ? "通販" : "作品" : Count > 1 ? $"{Count} 枚" : "";
     public Visibility BadgeVisibility => image is not null && Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility EmptyVisibility => image is null ? Visibility.Visible : Visibility.Collapsed;
 
     public string Hint => image is null ? $"{Label}を入れる"
+        : Own is { } own ? $"{Label}はまだ入れていません。代わりに、手元の「{own.Title}」の絵を出しています（押すと開く・右クリックで{Label}を入れる）"
         : Work is { } work ? $"{Label}はまだ入れていません。代わりに {Comike.SiteName(work.Site)} の絵を出しています（押すとそのページ・右クリックで{Label}を入れる）"
         : $"{Label}を大きく見る（右クリックで、足す・消すなど）";
 
@@ -239,9 +240,9 @@ public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind
 
     public bool IsBlurred => BlurRadius > 0;
 
-    internal void Set(ImageSource? value, int count, ComikeWork? work, double blur)
+    internal void Set(ImageSource? value, int count, ComikeWork? work, double blur, WorkSummary? own = null)
     {
-        (image, Count, Work, BlurRadius) = (value, count, work, blur);
+        (image, Count, Work, Own, BlurRadius) = (value, count, work, own, blur);
         asked = true;
         OnPropertyChanged(string.Empty);
     }
@@ -259,7 +260,7 @@ public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind
     internal void Forget()
     {
         Version++;
-        (asked, image, Count, Work, BlurRadius) = (false, null, 0, null, 0);
+        (asked, image, Count, Work, Own, BlurRadius) = (false, null, 0, null, null, 0);
         OnPropertyChanged(string.Empty);
     }
 }
@@ -271,6 +272,33 @@ public sealed partial class ComikeWorkTile(ComikeWork work, double blur, Action<
     public string Site { get; } = Comike.SiteName(work.Site);
     public string Hint => $"{Site}{(Work.Adult ? "（R-18）" : "")}\n{Work.Url}";
     public double BlurRadius { get; } = work.Adult ? blur : 0;
+    public bool IsBlurred => BlurRadius > 0;
+
+    bool asked;
+    ImageSource? image;
+
+    public ImageSource? Image
+    {
+        get
+        {
+            if (!asked)
+            {
+                asked = true;
+                loadImage?.Invoke(this);
+            }
+            return image;
+        }
+        set => SetProperty(ref image, value);
+    }
+}
+
+/// <summary>詳しい欄の、作者の手元の作品 1 つ（押すと開く）。</summary>
+internal sealed partial class ComikeOwnTile(WorkSummary work, double blur, Action<ComikeOwnTile>? loadImage = null) : ObservableObject
+{
+    public WorkSummary Work { get; } = work;
+    public string Title => Work.Title;
+    public string Hint => Work.Title;
+    public double BlurRadius { get; } = blur;
     public bool IsBlurred => BlurRadius > 0;
 
     bool asked;

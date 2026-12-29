@@ -1,4 +1,7 @@
+using MediaShelf.App.Collect;
+using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Services;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -81,7 +84,40 @@ public sealed partial class ShellViewModel
 
     /// <summary>今の作品の一覧とメディアの設定の索引がある。</summary>
     private bool HasCurrentAuthorIndex =>
-        _authorIndex is not null && ReferenceEquals(_authorIndexSource, _allWorks) && ReferenceEquals(_authorIndexMedia, _media);
+        _authorIndex is not null && ReferenceEquals(_authorIndexSource, _allWorks) && ReferenceEquals(_authorIndexMedia, _media) && ReferenceEquals(_authorIndexRegistered, _registered);
+
+    /// <summary>登録した作者（作者のフォルダーに入っていない作品をつなぐ）と、索引・作者のカードを作ったときのもの。</summary>
+    private RegisteredAuthors _registered = RegisteredAuthors.None, _authorIndexRegistered = RegisteredAuthors.None, _authorItemsRegistered = RegisteredAuthors.None;
+
+    /// <summary>登録した作者の名前・別名義・サークル名が変わっていれば、作者の索引を作り直す（画面のスレッドで呼ぶ）。</summary>
+    internal void UseRegisteredAuthors(IReadOnlyList<CreatorSummary> creators)
+    {
+        var next = RegisteredAuthors.Of(creators);
+        if (next.IsSameAs(_registered))
+            return;
+        var wasBuilt = _authorIndex is not null || IsBuildingAuthors;
+        _registered = next;
+        if (wasBuilt && BuildAuthors())
+            RaiseAuthorsRebuilt();
+    }
+
+    /// <summary>作者の記録が使えるようになったら、裏で読んでおく（作者別を開いたときに、索引を 2 回作らないように）。</summary>
+    async partial void OnCreatorsChanged(CreatorDesk? value)
+    {
+        if (value?.Store is not { } store)
+            return;
+        var before = _registered;
+        try
+        {
+            var creators = SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext ? await Task.Run(store.GetCreators) : store.GetCreators();
+            if (ReferenceEquals(before, _registered)) // 読んでいるあいだに作者別が新しいものを入れていれば、それを使う
+                UseRegisteredAuthors(creators);
+        }
+        catch (System.Data.Common.DbException ex)
+        {
+            CrashLog.Write($"登録した作者を読めなかった: {ex.Message}"); // 作者別を開いたときに読み直す
+        }
+    }
 
     private Dictionary<string, List<AuthorWork>> AuthorIndex()
     {
@@ -91,7 +127,7 @@ public sealed partial class ShellViewModel
         // 今の作品の索引を裏で作っていれば、できるのを待つ（同じものを画面のスレッドでもう一度作らない。裏の処理は画面のスレッドを使わない）
         var snapshot = IsBuildingCurrentAuthors
             ? _authorsBuilding.Snapshot!.GetAwaiter().GetResult()
-            : AuthorsSnapshotOf(_allWorks, _media, _roots);
+            : AuthorsSnapshotOf(_allWorks, _media, _roots, _registered);
         UseAuthorIndex(snapshot);
         return snapshot.Index;
     }
@@ -123,9 +159,9 @@ public sealed partial class ShellViewModel
 
     /// <summary>作者の作品なら、作者のキー・名前と作品（メディアの名前つき）。</summary>
     private static (string Key, string Name, AuthorWork Work)? AuthorWorkOf(WorkSummary work, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots,
-        Dictionary<(string RootId, string Path), string> labels)
+        RegisteredAuthors registered, Dictionary<(string RootId, string Path), string> labels)
     {
-        if (AuthorFolders.Find(work.SourcePath) is { } folder)
+        if (AuthorFolderOf(work, registered) is { } folder)
             return (folder.Key, folder.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, folder, media, roots, labels), folder.Path));
         if (TmpAuthorFolder(work.SourcePath) is not { } tmp)
             return null;
@@ -134,8 +170,12 @@ public sealed partial class ShellViewModel
         return (TmpAuthorKey(tmp.Name), tmp.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, place, media, roots, labels), tmp.Path));
     }
 
+    /// <summary>作者のフォルダー（作者^名前など）。なければ、登録した作者の作品と分かるときの、その作品のフォルダー。</summary>
+    private static AuthorFolder? AuthorFolderOf(WorkSummary work, RegisteredAuthors registered) =>
+        AuthorFolders.Find(work.SourcePath) ?? (TmpAuthorFolder(work.SourcePath) is null ? registered.Find(work) : null);
+
     /// <summary>作品の一覧 1 つから作った作者の索引・作者のカードの中身・未登録の作者のカードの中身。</summary>
-    private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media,
+    private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media, RegisteredAuthors Registered,
         Dictionary<string, List<AuthorWork>> Index, IReadOnlyList<AuthorItemSpec> Items, IReadOnlyList<AuthorItemSpec> TmpAuthors);
 
     /// <summary>
@@ -143,14 +183,14 @@ public sealed partial class ShellViewModel
     /// 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）。
     /// 2026-12-16: 同じ名前なら 1 人とみなし、@tmp に残っている作品も作者のフォルダーの作品と一緒にする（登録した直後や、あとから届いたものが分かれて見えないように）。
     /// </summary>
-    private static AuthorsSnapshot AuthorsSnapshotOf(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots)
+    private static AuthorsSnapshot AuthorsSnapshotOf(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots, RegisteredAuthors registered)
     {
         var labels = new Dictionary<(string RootId, string Path), string>();
         var index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
         var names = new Dictionary<string, string>(StringComparer.Ordinal); // 作者の名前（最初に見つけた表記）
         foreach (var work in works)
         {
-            if (AuthorWorkOf(work, media, roots, labels) is not var (key, name, found))
+            if (AuthorWorkOf(work, media, roots, registered, labels) is not var (key, name, found))
                 continue;
             if (!index.TryGetValue(key, out var list))
             {
@@ -174,13 +214,13 @@ public sealed partial class ShellViewModel
             .Select(a => AuthorItemSpec.Of(a.Key, names[a.Key], a.Value))
             .OrderBy(a => a.Name, ExplorerOrder.Instance)]; // 2026-11-20: 作者の名前はエクスプローラーと同じ名前の順
         List<AuthorItemSpec> tmpAuthors = [.. index.Where(a => IsTmpAuthorKey(a.Key)).Select(a => AuthorItemSpec.Of(a.Key, names[a.Key], a.Value))];
-        return new AuthorsSnapshot(works, media, index, items, tmpAuthors);
+        return new AuthorsSnapshot(works, media, registered, index, items, tmpAuthors);
     }
 
     /// <summary>作った索引を使う。</summary>
     private void UseAuthorIndex(AuthorsSnapshot snapshot)
     {
-        (_authorIndex, _authorIndexSource, _authorIndexMedia) = (snapshot.Index, snapshot.Works, snapshot.Media);
+        (_authorIndex, _authorIndexSource, _authorIndexMedia, _authorIndexRegistered) = (snapshot.Index, snapshot.Works, snapshot.Media, snapshot.Registered);
         _authorItemSpecs = snapshot.Items;
         (_tmpAuthors, _tmpAuthorsSource) = (snapshot.TmpAuthors, snapshot.Works);
     }

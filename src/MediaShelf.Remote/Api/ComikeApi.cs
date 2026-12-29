@@ -141,6 +141,7 @@ internal static class ComikeApi
         if (!string.IsNullOrEmpty(c.Buys)) o["buys"] = c.Buys;
         if (c.Visited is { } visited) o["visited"] = visited.ToUnixTimeMilliseconds();
         if (c.Creator is not null) o["creator"] = c.Creator;
+        if (c.CreatorKey is not null) o["creatorKey"] = c.CreatorKey;
         return o;
     }
 

@@ -37,6 +37,7 @@ internal static class ComikeTests
         Check.True(circles.Any(c => c!["mark"] is not null), "お気に入り");
         Check.True(circles.Any(c => c!["mark"] is null && c["creator"] is not null), "お気に入りでない、作者別の人");
         Check.True(circles.All(c => c!["mark"] is not null || c["creator"] is not null), "どちらでもないサークルは入れない");
+        Check.True(circles.All(c => c!["creator"] is null == c["creatorKey"] is null), "作者別の人には、手元の作品を聞くキー");
         var plain = circles.First(c => c!["memo"] is null && c["cut"] is null)!;
         Check.False(plain.AsObject().ContainsKey("memo"), "ないものは書かない");
 

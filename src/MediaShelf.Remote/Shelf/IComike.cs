@@ -58,6 +58,8 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public DateTimeOffset? Visited { get; init; }
     /// <summary>作者別に登録してある作者の名前（いなければ null）。</summary>
     public string? Creator { get; init; }
+    /// <summary>その作者の、作者別の中のキー（手元の作品を聞くのに使う。いなければ null）。</summary>
+    public string? CreatorKey { get; init; }
 }
 
 /// <summary>すべてのサークルの一覧の 1 行（約 3 万行。作品とリンクは、開いたときに 1 つずつ聞く）。</summary>

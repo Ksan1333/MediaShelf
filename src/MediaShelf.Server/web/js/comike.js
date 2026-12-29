@@ -6,7 +6,8 @@ import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { checkHtml, showPlan } from './comike-plan.js';
 import { bindRegister, registerHtml } from './comike-register.js';
 import { openComikeView } from './comike-view.js';
-import { toast } from './files.js';
+import { desk, dropBroken, kindIcon, thumb } from './desk.js';
+import { canOpenWork, openWork, toast } from './files.js';
 import { saveGuide } from './guide.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
@@ -445,7 +446,7 @@ async function circleMenu(id, done) {
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
   if (c.mark) actions.unshift({ icon: icon.check(20), label: c.visited ? '「回った」を外す' : '回った', run: () => { changeCircle(c, { visited: !c.visited }); done(); } });
   if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
-  if (hasMap(c.hall)) actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
+  if (hasMap(c.hall)) actions.push({ icon: icon.map(20), label: '地図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
   actionSheet({ title: `${c.place}　${c.name}`, sub: [c.author, c.genre].filter(Boolean).join('　') }, actions);
 }
@@ -546,7 +547,8 @@ async function showCircle(id) {
   const root = page(`
     <div class="chero"><div data-part="cut" style="display:contents"></div>
       <div class="info"><div class="meta">${esc(dayText(c.day))}</div><div class="cplace">${esc(c.place)}</div>
-        ${hasMap(c.hall) ? `<a class="link" href="#/comike/map?c=${c.id}">${icon.map(20)}${esc(hallName(c.hall))}</a>` : `<div class="meta">${esc(hallName(c.hall))}</div>`}</div></div>
+        <div class="meta">${esc(hallName(c.hall))}</div>
+        ${hasMap(c.hall) ? `<a class="btn primary cmapgo" href="#/comike/map?c=${c.id}">${icon.map(20)}地図で見る</a>` : ''}</div></div>
     <h2 class="cname">${esc(c.name)}</h2>
     <div class="sub">${esc([c.author, c.genre].filter(Boolean).join('　'))}${c.adult ? '　R-18' : ''}</div>
     ${c.originals?.length ? `<div class="sub">原作：${esc(c.originals.join('、'))}</div>` : ''}
@@ -566,6 +568,7 @@ async function showCircle(id) {
     ${registerHtml(kinds)}
     <div data-part="shots"></div>
     ${c.works?.length ? `<h2 class="section-title">作品</h2><div class="cworks">${c.works.map(work).join('')}</div>` : c.links ? '' : '<p class="note">つながるときに開くと、作品とリンクも出ます。</p>'}
+    <section data-own hidden></section>
     <div data-part="menus"></div>`);
   /** 登録すると変わる所。同じなら描き直さない（絵がちらつくため） */
   const parts = {
@@ -658,4 +661,22 @@ async function showCircle(id) {
   window.addEventListener('msgo:comike-undo', onUndo);
   marks(); fit();
   applyPendingScroll();
+  showOwn(root.querySelector('[data-own]'), c);
+}
+
+/** 作者別に登録している作者の、手元の作品（新しい 6 つ）。後から読み、読めない・ないときは何も出さない */
+async function showOwn(box, c) {
+  if (!c.creatorKey || !net.online) return;
+  let r;
+  try { r = await desk('works', { place: 'author', author: c.creatorKey, sort: 'new', offset: 0 }, { alive: () => box.isConnected }); } catch { return; }
+  if (!box.isConnected || !r.items.length) return;
+  const page = `#/authors?${new URLSearchParams({ a: c.creatorKey, n: c.creator })}`, items = r.items.slice(0, 6);
+  box.innerHTML = `<div class="chead"><h2 class="section-title">手元の作品　${r.total.toLocaleString()}</h2><a class="chip" href="${esc(page)}">全部見る</a></div>
+    <div class="cworks">${items.map((w, i) => `<button class="cwork" data-own-work="${i}"><span class="cw"><span class="note">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async"></span><span class="a">${esc(w.title)}</span></button>`).join('')}</div>`;
+  dropBroken(box);
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-own-work]'), w = b && items[Number(b.dataset.ownWork)];
+    if (w) { if (w.kind !== 'game' && canOpenWork(w)) openWork(w, items); else location.hash = page; }
+  });
+  box.hidden = false;
 }

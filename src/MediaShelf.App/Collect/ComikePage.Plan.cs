@@ -97,17 +97,6 @@ public partial class ComikePage
         }
     }
 
-    /// <summary>一覧の行の品物の「✓」。</summary>
-    void OnRowBuyCheck(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: ComikeBuyLine { Index: { } index } line, Tag: ComikeEntry entry })
-            return;
-        e.Handled = true;
-        if (ReferenceEquals(entry, selected))
-            SaveMemo();
-        SetBuys(entry, ComikeBuys.WithBought(entry.Buys, index, !line.Bought));
-    }
-
     /// <summary>全部買えたら、そのサークルは回ったことにする。</summary>
     void OnAllBought(object sender, RoutedEventArgs e)
     {

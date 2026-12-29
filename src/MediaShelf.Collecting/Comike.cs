@@ -228,7 +228,7 @@ public static partial class Comike
         var adult = Item(work, 2) is { } a && a.TryGetInt64Safe(out var n) && n != 0;
         if (kind == "p")
         {
-            // pixiv は「img/2026/01/02/03/04/05/123_p0」の形。絵の番号から作品のページ、そのままの道からサムネイルを作る
+            // pixiv は「img/2026/01/02/03/04/05/123_p0」の形（番号のあとに「-英数字 32 字」が付くものと、うごイラの「_p0」のないものもある）。絵の番号から作品のページ、そのままの道からサムネイルを作る
             return PixivImage().Match(image) is { Success: true } m
                 ? new(Sources.Pixiv, Pixiv.ArtworkUrl(m.Groups[1].Value), $"https://i.pximg.net/c/360x360_70/img-master/{image}_master1200.jpg", adult) : null;
         }
@@ -391,7 +391,7 @@ public static partial class Comike
     [GeneratedRegex(@"#\d+([◎○△])([東西南北]\D\d{2})(ab|a|b)")]
     private static partial Regex PdfItem();
 
-    [GeneratedRegex(@"^img/(?:\d+/){6}(\d+)_p\d+$")]
+    [GeneratedRegex(@"^img/(?:\d+/){6}(\d+)(?:-[0-9a-f]{32})?(?:_p\d+)?$")]
     private static partial Regex PixivImage();
 
     [GeneratedRegex(@"RG\d+", RegexOptions.IgnoreCase)]

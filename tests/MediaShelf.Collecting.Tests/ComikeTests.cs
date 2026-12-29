@@ -37,6 +37,18 @@ public class ComikeTests
         Assert.Throws<FormatException>(() => Comike.ParseCircles("[]", "east123", 1));
     }
 
+    /// <summary>コミケラボの pixiv の絵の書き方は 3 つある。どれも同じ作品として読む。</summary>
+    [Theory]
+    [InlineData("777001_p0", "777001_p0_master1200.jpg")]
+    [InlineData("777001-0123456789abcdef0123456789abcdef_p0", "777001-0123456789abcdef0123456789abcdef_p0_master1200.jpg")]
+    [InlineData("777001", "777001_master1200.jpg")]
+    public void pixivの作品は_絵の書き方が違っても読む(string name, string thumbnail)
+    {
+        var work = Assert.Single(Assert.Single(Comike.ParseCircles(Circles.Replace("777001_p0", name), "east123", 2).Take(1)).Works, w => w.Site == Sources.Pixiv);
+        Assert.Equal("https://www.pixiv.net/artworks/777001", work.Url);
+        Assert.EndsWith("/img/2026/01/02/03/04/05/" + thumbnail, work.Thumbnail);
+    }
+
     [Fact]
     public void お気に入りのPDFから_回とサークルの番号を順に読む()
     {

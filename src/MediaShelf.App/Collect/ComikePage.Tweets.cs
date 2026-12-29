@@ -521,15 +521,22 @@ public partial class ComikePage
         }
         // 何件も貼ったときは、だれの投稿か分からないものを、選んでいたサークルに入れない
         var alone = tweetBrowsing || tweets is not { Count: > 1 };
-        tweetEntry = tweetFallback is { } chosen && (same.Count == 0 ? alone : same.Contains(chosen)) ? chosen : same.FirstOrDefault();
+        // 開いていたサークルの X・pixiv が分かっていて、投稿した人と違うときも入れない（2026-12-29 ユーザー指摘「たまにサークル名と違う画像が紐づいてる」）
+        var stranger = same.Count == 0 && alone && tweetFallback is { } open && HasAccount(open, tweet) ? open : null;
+        tweetEntry = tweetFallback is { } chosen && (same.Count == 0 ? alone && stranger is null : same.Contains(chosen)) ? chosen : same.FirstOrDefault();
         if (tweetEntry is null)
             ShowFinder(true);
         tweetWhy = same.Count > 1 ? $"投稿した {who} のサークルです（ほかに {same.Count - 1} つあります。違えば「変える」）"
             : same.Count == 1 ? $"投稿した {who} のサークルです"
-            : tweetEntry is not null ? $"{who} のサークルは見つからないので、開いていたサークルにしています" : $"{who} のサークルは見つかりません。下から選んでください";
+            : tweetEntry is not null ? $"{who} のサークルは見つからないので、開いていたサークルにしています（違えば「変える」）"
+            : stranger is not null ? $"{who} は、開いていた「{stranger.Name}」の {(tweet.IsPixiv ? "pixiv" : "X")} とは違う人です。入れるサークルを下から選んでください" : $"{who} のサークルは見つかりません。下から選んでください";
         if (tweetEntry is null && name is { Length: > 0 })
             _ = GuessCircleAsync(tweet, name, who);
     }
+
+    /// <summary>投稿のサイト（X か pixiv）のアカウントが分かっているサークル。</summary>
+    static bool HasAccount(ComikeEntry entry, PostLink post) =>
+        (post.IsPixiv ? entry.Circle.Pixiv : entry.Circle.X) is { Length: > 0 } || entry.Creator?.Accounts.Any(a => a.Source == post.Site) == true;
 
     /// <summary>pixiv の番号が一覧に載っていない人は、名前（「架空の作者＠告知」の「＠」より前）が 1 つのサークルにぴったり合えば、それにする。別の pixiv が載っているサークルは違う人。</summary>
     async Task GuessCircleAsync(PostLink tweet, string name, string who)
@@ -688,11 +695,11 @@ public partial class ComikePage
 
     void OnTweetSearch(object sender, TextChangedEventArgs e) => ShowFound();
 
-    /// <summary>お気に入りを先に、30 サークルまで。</summary>
+    /// <summary>開いていたサークル・お気に入りを先に、30 サークルまで。</summary>
     void ShowFound()
     {
         var words = ComikeEntry.WordsOf(TweetSearch.Text);
-        TweetFound.ItemsSource = favorites.Concat(known).Concat(words.Count == 0 ? [] : circles.Select(EntryOf)).Where(e => e.Matches(words)).Distinct().Take(30).ToList();
+        TweetFound.ItemsSource = (tweetFallback is { } open ? [open] : Array.Empty<ComikeEntry>()).Concat(favorites).Concat(known).Concat(words.Count == 0 ? [] : circles.Select(EntryOf)).Where(e => e.Matches(words)).Distinct().Take(30).ToList();
     }
 
     void OnTweetFound(object sender, SelectionChangedEventArgs e)

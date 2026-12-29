@@ -5,6 +5,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Model;
 using Microsoft.Win32;
@@ -18,11 +20,10 @@ public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, strin
     public bool IsBlurred => BlurRadius > 0;
 }
 
-/// <summary>詳しい欄の、種類ごとの絵。</summary>
-public sealed record ComikeShotGroup(string Title, IReadOnlyList<ComikeShot> Shots)
+/// <summary>詳しい欄の、種類ごとの絵（1 枚なら大きく、何枚もあれば most 列に）。</summary>
+public sealed record ComikeShotGroup(string Title, IReadOnlyList<ComikeShot> Shots, int Most)
 {
-    /// <summary>1 枚なら大きく、何枚もあれば 2 列に。</summary>
-    public int Columns => Math.Min(Shots.Count, 2);
+    public int Columns => Math.Min(Shots.Count, Most);
 }
 
 /// <summary>サークルの絵（カット・お品書き・新刊・サンプル）を出す・入れる・大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。</summary>
@@ -48,7 +49,7 @@ public partial class ComikePage
     {
         RevealOnHover = shell.RevealOnHover;
         foreach (var slot in entries.Values.SelectMany(e => e.MadeSlots).Where(s => s.HasImage))
-            slot.SetBlur(BlurOf(slot.Entry.Circle, slot.Kind, slot.Work));
+            slot.SetBlur(slot.Own is { } own ? shell.OwnBlurOf(own) : BlurOf(slot.Entry.Circle, slot.Kind, slot.Work));
         ShowDetail();
     }
 
@@ -79,7 +80,16 @@ public partial class ComikePage
             }
         }
         if (StandIn(circle, kind) is not { } work)
+        {
+            // コミケラボに作品がない人は、手元の作品で代わりをする
+            if (kind == ComikePictureKind.Sample && slot.Entry.Creator is { } creator && (await OwnOf(creator)).Newest is [var own, ..]
+                && await shell.OwnPictureAsync(own) is { } mine && slot.Version == version && ReferenceEquals(from, files))
+            {
+                slot.Set(mine, 0, null, shell.OwnBlurOf(own), own);
+                Keep(slot);
+            }
             return;
+        }
         var (picture, dropped) = await thumbnails.GetAsync(work);
         if (slot.Version != version || !ReferenceEquals(from, files))
             return;
@@ -111,6 +121,77 @@ public partial class ComikePage
     }
 
     async void LoadTile(ComikeWorkTile tile) => tile.Image = (await thumbnails.GetAsync(tile.Work)).Image;
+
+    async void LoadOwn(ComikeOwnTile tile) => tile.Image = await shell.OwnPictureAsync(tile.Work);
+
+    // ───────────── 作者の手元の作品 ─────────────
+
+    /// <summary>詳しい欄に出す、手元の作品の数。</summary>
+    const int MostOwn = 12;
+
+    /// <summary>ライブラリの作品が替わったら、少し待って出し直す（走査の間は続けて替わる）。</summary>
+    readonly DispatcherTimer ownTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+
+    void WaitForOwn()
+    {
+        ownTimer.Stop();
+        if (IsVisible)
+            ownTimer.Start();
+    }
+
+    /// <summary>手元の作品を出し直す（起動してすぐは、まだ作品を読んでいないことがある）。</summary>
+    internal void RefreshOwn()
+    {
+        ownTimer.Stop();
+        foreach (var slot in entries.Values.Where(e => e.Creator is not null && e.Circle.Works.Count == 0).SelectMany(e => e.MadeSlots).Where(s => s is { Kind: ComikePictureKind.Sample, HasImage: false }))
+            slot.Forget();
+        if (selected is { Creator: not null } entry)
+            ShowOwn(entry);
+    }
+
+    Task<AuthorHoldings> OwnOf(CreatorSummary creator) => shell.OwnWorksOfAsync(creator.Name, MostOwn);
+
+    /// <summary>作者別に登録している人の、手元の作品を出す。</summary>
+    async void ShowOwn(ComikeEntry entry)
+    {
+        if (OwnWorks.Tag != entry)
+            ShowOwnTiles(entry, AuthorHoldings.None);
+        if (entry.Creator is not { } creator)
+            return;
+        var found = await OwnOf(creator);
+        if (ReferenceEquals(entry, selected) && ReferenceEquals(entry.Creator, creator))
+            ShowOwnTiles(entry, found);
+    }
+
+    void ShowOwnTiles(ComikeEntry entry, AuthorHoldings found)
+    {
+        OwnWorks.Tag = entry;
+        var tiles = found.Newest.Select(w => new ComikeOwnTile(w, shell.OwnBlurOf(w), LoadOwn)).ToList();
+        if (OwnWorks.ItemsSource is not List<ComikeOwnTile> now || !now.Select(t => (t.Work, t.BlurRadius)).SequenceEqual(tiles.Select(t => (t.Work, t.BlurRadius))))
+            OwnWorks.ItemsSource = tiles; // 同じなら、絵を読み直さない
+        OwnTitle.Text = $"手元の作品　{found.Count:N0}";
+        OwnHeader.Visibility = OwnWorks.Visibility = found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var none = entry.Circle.Works.Count == 0 && found.Count == 0 && !ComikeCompanies.IsCompany(entry.Circle) && comike.IsComike;
+        NoWorks.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void OnOwnWorkClick(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ComikeOwnTile tile)
+            shell.OpenOwnWork(tile.Work);
+        e.Handled = true;
+    }
+
+    void OnOwnAll(object sender, RoutedEventArgs e)
+    {
+        if (selected?.Creator is { } creator)
+            openArtist(creator.Name);
+    }
+
+    /// <summary>一覧の行に出す絵：お品書き・新刊・カットの順に入れたもの、なければ通販の表紙か、作品の絵。</summary>
+    ComikePictureKind FaceOf(ComikeEntry entry) =>
+        Has(entry, ComikePictureKind.Menu) ? ComikePictureKind.Menu : Has(entry, ComikePictureKind.New) ? ComikePictureKind.New : Has(entry, ComikePictureKind.Cut) ? ComikePictureKind.Cut
+        : entry.Circle.Works.Any(w => Comike.IsShop(w.Site)) ? ComikePictureKind.New : ComikePictureKind.Sample;
 
     // ───────────── 入れる・移す・消す ─────────────
 
@@ -150,6 +231,7 @@ public partial class ComikePage
                 pictureCounts.Remove((kind, entry.Circle.Id));
         foreach (var slot in entry.MadeSlots)
             slot.Forget();
+        entry.RefreshFace();
         if (ReferenceEquals(entry, selected))
         {
             ShowCut(entry);
@@ -310,6 +392,8 @@ public partial class ComikePage
             Select(slot.Entry);
         if (slot.Work is { } work)
             OpenPage(new(work.Site, Comike.SiteName(work.Site), work.Url));
+        else if (slot.Own is { } own)
+            shell.OpenOwnWork(own);
         else if (slot.Count > 0)
             ShowLarge(slot.Entry, kind: slot.Kind);
         else
@@ -357,7 +441,7 @@ public partial class ComikePage
         CutImage.Source = image;
         NoCut.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
         CutFrame.Visibility = entry.HasCuts ? Visibility.Visible : Visibility.Collapsed;
-        PlacePane.Margin = new Thickness(entry.HasCuts ? 14 : 0, 0, 0, 0);
+        LayHead(entry);
     }
 
     void OnCutClick(object sender, MouseButtonEventArgs e)
@@ -398,8 +482,9 @@ public partial class ComikePage
         if (!some)
             return;
         var blur = BlurOf(entry.Circle, ComikePictureKind.New, null);
-        var groups = await Run(() => ShotsOf(from, entry, blur, 340).GroupBy(s => s.Kind).Where(g => g.Key != ComikePictureKind.Cut)
-            .Select(g => new ComikeShotGroup(ComikeFiles.NameOf(g.Key) + (g.Count() > 1 ? $"　{g.Count()} 枚" : ""), [.. g])).ToList());
+        var (width, most) = isWide ? (560, 3) : (340, 2);
+        var groups = await Run(() => ShotsOf(from, entry, blur, width).GroupBy(s => s.Kind).Where(g => g.Key != ComikePictureKind.Cut)
+            .Select(g => new ComikeShotGroup(ComikeFiles.NameOf(g.Key) + (g.Count() > 1 ? $"　{g.Count()} 枚" : ""), [.. g], most)).ToList());
         if (version == shotsVersion)
             MenuShots.ItemsSource = groups;
     }
@@ -671,8 +756,8 @@ public partial class ComikePage
             OnPlan(this, new RoutedEventArgs());
         else if (BulkPane.Visibility == Visibility.Visible)
             OnBulkClose(this, new RoutedEventArgs());
-        else if (DetailPane.Visibility != Visibility.Visible)
-            return false;
+        else if (DetailPane.Visibility != Visibility.Visible || Mode == View.Cuts && !typing)
+            return false; // 一覧の右の欄は、いつも出しておく
         else if (!typing)
             OnDetailClose(this, new RoutedEventArgs());
         FocusInside();

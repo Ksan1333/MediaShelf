@@ -139,7 +139,7 @@ public sealed class DevComike : IComike
         if (_links.TryGetValue(c.Id, out var mine))
             c = c with { Menus = [.. c.Menus, .. mine.Posts], Links = [.. c.Links.Where(l => !mine.Links.ContainsKey(l.Site)), .. mine.Links.Select(l => new ComikeBoardLink(l.Key, l.Key == "x" ? "X" : "pixiv", l.Value))] };
         c = c with { Shots = With(c.Shots, c.Id, ComikeShotKind.Menu), News = With(c.News, c.Id, ComikeShotKind.New), Samples = With(c.Samples, c.Id, ComikeShotKind.Sample) };
-        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.TryGetValue(c.Id, out var cut) ? Path.GetFileNameWithoutExtension(cut) : null };
+        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), CreatorKey = _creators.GetValueOrDefault(c.Id), Cut = _cuts.TryGetValue(c.Id, out var cut) ? Path.GetFileNameWithoutExtension(cut) : null };
     }
 
     private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];

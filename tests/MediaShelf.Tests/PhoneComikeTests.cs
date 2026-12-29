@@ -167,6 +167,23 @@ public sealed class PhoneComikeTests : IDisposable
         }
     });
 
+    /// <summary>お気に入りに入れたあとで一覧に作品が足されたら、足されたほうを出す。作者別の人には、手元の作品を聞くキーを付ける（2026-12-29）。</summary>
+    [Fact]
+    public void Circles_AreShownAsTheListIsNow() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        var (creator, circle) = ComikeCreators.Attending(store.GetCreators(), Files.LoadCircles()).First(a => a.Circle.Works.Count > 0);
+        store.SaveComikeFavorites(Event, [(circle with { Works = [] }, ComikePriority.Want)]);
+        using var phone = new PhoneComike(Data);
+
+        foreach (var shown in new[] { phone.Circle(Event, circle.Id)!, phone.Board(Event).Circles.Single(c => c.Id == circle.Id) })
+        {
+            Assert.Equal(circle.Works.Select(w => w.Url), shown.Works.Select(w => w.Url));
+            Assert.Equal((creator.Name, MediaShelf.Core.Catalog.AuthorFolders.Key(creator.Name)), (shown.Creator, shown.CreatorKey));
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>PC で「この人ではない」としたサークルに印を付けても、その作者に結び付け直さない。</summary>
     [Fact]
     public void Save_DoesNotLinkAPersonMarkedAsWrong() => UiThread.Run(() =>

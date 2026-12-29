@@ -382,15 +382,15 @@ public sealed partial class ShellViewModel
     // ---- 作者別（2026-12-17） ----
 
     /// <summary>スマホに見せる作品だけで作った作者の索引。作品・メディアの設定・「R18 を出さない」が変わるまで使い回す。</summary>
-    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, bool HideR18, Task<AuthorsSnapshot>? Snapshot) _phoneAuthors;
+    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, RegisteredAuthors? Registered, bool HideR18, Task<AuthorsSnapshot>? Snapshot) _phoneAuthors;
 
     private Task<AuthorsSnapshot> AuthorsForPhoneAsync(bool hideR18)
     {
-        var (works, media, roots, matchers) = (_allWorks, _media, _roots, PhoneMatchers());
-        if (_phoneAuthors is { Snapshot: { IsFaulted: false } ready } && ReferenceEquals(_phoneAuthors.Works, works) && ReferenceEquals(_phoneAuthors.Media, media) && _phoneAuthors.HideR18 == hideR18)
+        var (works, media, roots, registered, matchers) = (_allWorks, _media, _roots, _registered, PhoneMatchers());
+        if (_phoneAuthors is { Snapshot: { IsFaulted: false } ready } && ReferenceEquals(_phoneAuthors.Works, works) && ReferenceEquals(_phoneAuthors.Media, media) && ReferenceEquals(_phoneAuthors.Registered, registered) && _phoneAuthors.HideR18 == hideR18)
             return ready;
-        var build = Task.Run(() => AuthorsSnapshotOf([.. works.Where(w => IsForPhone(w, matchers, hideR18))], media, roots));
-        _phoneAuthors = (works, media, hideR18, build);
+        var build = Task.Run(() => AuthorsSnapshotOf([.. works.Where(w => IsForPhone(w, matchers, hideR18))], media, roots, registered));
+        _phoneAuthors = (works, media, registered, hideR18, build);
         return build;
     }
 

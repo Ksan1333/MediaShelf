@@ -193,6 +193,7 @@ public sealed partial class ShellViewModel
         _allWorks = data.Works;
         _worksRead = true;
         RaisePageTabs(); // v0.66.0: タブの件数
+        WorksChanged?.Invoke();
         _policies = data.Policies;
         RefreshFolderListRows();
         ResetDiskTreeIfFoldersChanged(); // 2026-11-22: 左のツリーの「登録したフォルダー」はメディアの対象フォルダーと新着の整理

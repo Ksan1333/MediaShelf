@@ -5,6 +5,7 @@ using MediaShelf.App.Collect;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Services;
 using MediaShelf.Collecting;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Remote.Shelf;
 using Microsoft.Data.Sqlite;
@@ -107,7 +108,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         var known = new Dictionary<long, string>();
         foreach (var (creator, circle) in ComikeCreators.Attending(creators, all.Circles.Count > 0 ? all.Circles : favorites.Select(f => f.Circle), OpenStore()?.GetWrongEventLinks(eventId)))
             known.TryAdd(circle.Id, creator.Name);
-        var circles = favorites.Select(f => (f.Circle, Favorite: (ComikeFavorite?)f)).ToList();
+        var circles = favorites.Select(f => (Circle: all.ById.GetValueOrDefault(f.Circle.Id) ?? f.Circle, Favorite: (ComikeFavorite?)f)).ToList();
         var marked = favorites.Select(f => f.Circle.Id).ToHashSet();
         circles.AddRange(known.Keys.Where(id => !marked.Contains(id)).Select(id => all.ById.GetValueOrDefault(id)).OfType<ComikeCircle>().Select(c => (c, (ComikeFavorite?)null)));
         var view = _view.Load();
@@ -121,11 +122,11 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
         [.. Load(eventId).Circles.Order(ComikeCircleOrder.Instance).Select(c => new ComikeBoardRow(c.Id, c.Day, c.Hall, c.Place, c.Name, c.Author, c.Genre, c.Adult, c.X, c.Originals))];
 
-    /// <summary>お気に入りなら登録したときの中身、そうでなければすべてのサークルの一覧から。</summary>
+    /// <summary>今の一覧の中身。一覧にもうなければ、お気に入りに入れたときの中身。</summary>
     (ComikeCircle Circle, ComikeFavorite? Favorite)? Find(string eventId, long circleId)
     {
         var favorite = OpenStore()?.GetComikeFavorite(eventId, circleId);
-        return (favorite?.Circle ?? Load(eventId).ById.GetValueOrDefault(circleId)) is { } circle ? (circle, favorite) : null;
+        return (Load(eventId).ById.GetValueOrDefault(circleId) ?? favorite?.Circle) is { } circle ? (circle, favorite) : null;
     }
 
     public ComikeBoardCircle? Circle(string eventId, long circleId) => Guarded(() => ReadCircle(eventId, circleId));
@@ -157,6 +158,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Buys = favorite?.Buys,
             Visited = favorite?.VisitedAt,
             Creator = creator,
+            CreatorKey = creator is null ? null : AuthorFolders.Key(CreatorFolders.Name(creator)),
         };
 
     /// <summary>中身の絵（新刊・サンプル）を渡さないサークル（「R18 を出さない」のときの、R-18 のサークル）。</summary>

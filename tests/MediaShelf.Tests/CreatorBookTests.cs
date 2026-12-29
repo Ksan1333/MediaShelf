@@ -192,6 +192,30 @@ public sealed class CreatorBookTests : IDisposable
     }
 
     /// <summary>
+    /// 「サークル名 (作者名)」「作者名 (サークル名)」のフォルダーの作品は、名前とサークル名の両方が合う登録した作者の作品にする
+    /// （2026-12-29 ユーザー指摘「作者の作品が出てないのがある」）。片方だけ・同じ名前の人が 2 人いるときは、つながない。
+    /// </summary>
+    [Fact]
+    public void CircleFolders_BelongToTheRegisteredAuthor_WhenBothNamesMatch()
+    {
+        _library.Put(@"30_manga\架空の工房 (架空作家A)", 2);
+        _library.Put(@"30_manga\架空作家A (架空の工房)", 1);
+        _library.Put(@"30_manga\ほかの工房 (架空作家A)", 4); // 名前だけ同じ
+        _library.Put(@"30_manga\架空の合同 (架空作家B)", 1); // 同じ名前・同じサークルの人が 2 人
+        void Add(string name, string circle) => _library.Store.SaveCreator(null, new CreatorDraft(name, null, false, [], [], Circles: [circle]));
+        Add("架空作家A", "架空の工房");
+        Add("架空作家B", "架空の合同");
+        Add("架空作家Ｂ（架空の合同）", "架空の合同");
+        var shell = _library.Open();
+        Assert.Equal(0, _library.Book(shell).FindByName("架空作家A")!.LocalCount);
+
+        shell.UseRegisteredAuthors(_library.Store.GetCreators());
+        Assert.Equal((3, 0), (_library.Book(shell).FindByName("架空作家A")!.LocalCount, _library.Book(shell).FindByName("架空作家B")!.LocalCount));
+        shell.OpenAuthorByName("架空作家A");
+        Assert.Equal(3, shell.Items.Count);
+    }
+
+    /// <summary>
     /// 登録していない人のアカウントは、保存した作品の入っているフォルダーから分かる。同じフォルダーに入っている別のアカウントは同じ人として数える。
     /// 手元に作品が 1 つも残っていない人は、知らせない。
     /// </summary>
