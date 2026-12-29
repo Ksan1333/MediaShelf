@@ -179,6 +179,17 @@ internal static class CoreTests
         Check.Eq(await places.PlaceOfAsync(IPAddress.Parse("100.101.1.4")), "home");
         Check.Eq(await places.PlaceOfAsync(IPAddress.Parse("100.101.9.9")), "away", "知らない端末");
         Check.Eq(calls, 1, "30 秒は覚えた答えを使う");
+        // 家にいても、つなぎ始めは中継を通る：外出先という答えは長く覚えない
+        var time = new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc);
+        var (asked, direct) = (0, false);
+        var waking = new TailscalePlaces(() => { asked++; return Task.FromResult<string?>("""{"Peer":{"a":{"TailscaleIPs":["100.101.1.1"],"CurAddr":"@"}}}""".Replace("@", direct ? "192.168.1.20:41641" : "")); }, () => time);
+        Check.Eq(await waking.PlaceOfAsync(IPAddress.Parse("100.101.1.1")), "away");
+        direct = true;
+        Check.Eq((await waking.PlaceOfAsync(IPAddress.Parse("100.101.1.1")), asked), ("away", 1), "続けて聞かれても、2 秒は調べ直さない");
+        time = time.AddSeconds(2.5);
+        Check.Eq((await waking.PlaceOfAsync(IPAddress.Parse("100.101.1.1")), asked), ("home", 2), "直接の経路が決まったら家");
+        time = time.AddSeconds(20);
+        Check.Eq((await waking.PlaceOfAsync(IPAddress.Parse("100.101.1.1")), asked), ("home", 2), "家という答えは 30 秒使う");
         var none = new TailscalePlaces(() => Task.FromResult<string?>(null));
         Check.Eq(await none.PlaceOfAsync(IPAddress.Parse("100.101.1.1")), "away", "CLI がなければ外出先とみなす");
     }

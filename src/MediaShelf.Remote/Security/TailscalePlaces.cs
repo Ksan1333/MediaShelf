@@ -8,35 +8,37 @@ namespace MediaShelf.Remote.Security;
 /// 端末が家にいるか外出先かを決める（設計書 9.1）。iPhone はいつも ts.net（tailscale serve）で開くので、アドレスだけでは分からない。
 /// tailscale serve が付ける送り元のアドレス（X-Forwarded-For。端末の Tailscale のアドレス）で端末を特定し、
 /// tailscale status --json でその端末への経路が家の LAN の直接の経路（192.168.x など）なら「家」、それ以外（中継・外の回線）は「外出先」。
-/// 聞いた答えは 30 秒覚える。
+/// 聞いた答えは 30 秒覚える。ただし「外出先」は 2 秒だけ：家にいても、つなぎ始めは中継を通り、直接の経路が決まるまで外出先に見えることがある（2026-12-29）。
 /// </summary>
-public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null)
+public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null, Func<DateTime>? now = null)
 {
-    private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30), AwayTtl = TimeSpan.FromSeconds(2);
     private readonly Func<Task<string?>> _statusJson = statusJson ?? RunStatusAsync;
+    private readonly Func<DateTime> _now = now ?? (() => DateTime.UtcNow);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (DateTime At, Dictionary<string, string?> Routes)? _cache;
 
     /// <summary>"home"・"away"。</summary>
     public async Task<string> PlaceOfAsync(IPAddress tailscaleIp)
     {
-        var routes = await RoutesAsync();
-        if (routes is null || !routes.TryGetValue(Normalize(tailscaleIp), out var cur) || cur is null) return "away";
-        return IsLanEndpoint(cur) ? "home" : "away";
+        var ip = Normalize(tailscaleIp);
+        return IsHome(await RoutesAsync(Ttl), ip) || IsHome(await RoutesAsync(AwayTtl), ip) ? "home" : "away";
     }
+
+    private static bool IsHome(Dictionary<string, string?>? routes, string ip) => routes is not null && routes.TryGetValue(ip, out var cur) && cur is not null && IsLanEndpoint(cur);
 
     private static string Normalize(IPAddress ip) => (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
 
-    private async Task<Dictionary<string, string?>?> RoutesAsync()
+    private async Task<Dictionary<string, string?>?> RoutesAsync(TimeSpan ttl)
     {
-        if (_cache is { } c && DateTime.UtcNow - c.At < Ttl) return c.Routes;
+        if (_cache is { } c && _now() - c.At < ttl) return c.Routes;
         await _gate.WaitAsync();
         try
         {
-            if (_cache is { } c2 && DateTime.UtcNow - c2.At < Ttl) return c2.Routes;
+            if (_cache is { } c2 && _now() - c2.At < ttl) return c2.Routes;
             var json = await _statusJson();
             var routes = json is null ? null : ParseRoutes(json);
-            if (routes is not null) _cache = (DateTime.UtcNow, routes);
+            if (routes is not null) _cache = (_now(), routes);
             return routes;
         }
         finally { _gate.Release(); }

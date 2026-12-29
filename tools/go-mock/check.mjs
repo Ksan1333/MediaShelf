@@ -645,7 +645,7 @@ try {
       { id: 3, day: 1, hall: 'e1', place: '東ア03a', name: '架空の通販の人', author: '架空', genre: '創作', mark: 'must', shots: ['1-a'], works: [{ key: 'ab', site: 'melonbooks', name: '架空の通販', url: 'https://example.com/w', saved: true, shop: true }] }] };
     window.fetch = (u, o) => { const p = String(u); return p === '/api/comike' || p.startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : p.startsWith('/api/comike/') ? Promise.resolve(new Response('', { status: 500 })) : realFetch(u, o); }; })()`);
   await go('#/comike'); await until(`document.querySelector('.crow')`);
-  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`document.querySelector('.cstate').textContent.includes('12 件はまだです')`));
+  await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`/(絵を|あと) 12 (枚|件)/.test(document.querySelector('.saverow')?.textContent ?? '')`));
   const slots = (n) => js(`[...document.querySelectorAll('.crow')[${n}].querySelectorAll('.cslot')].map((s) => s.dataset.kind ? s.dataset.kind + (s.querySelector('b')?.textContent ?? '') : '-').join(' ')`);
   await check('即売会：カット・お品書き・新刊・サンプルを並べ、新刊がなければ通販の絵を出す', (await slots(1)) === '- menu new sample2枚' && (await slots(2)) === '- menu new通販 -');
   const seen = () => js(`[...document.querySelectorAll('.cview .title, .cview .cv-kinds [aria-pressed="true"]')].map((x) => x.textContent).join('|')`);
@@ -836,8 +836,12 @@ try {
   await sleepPc(true); await go(`#/read/${kept1}`);
   await check('使っている途中で PC が眠っても、保存した本はすぐ開く', await until(opens, 2500));
   const start = async (hash) => { await send('Page.navigate', { url: 'about:blank' }); await sleep(200); await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/${hash}` }); };
-  await start('');
+  const keep = (key, value) => js(`localStorage.setItem('msgo.${key}', '${JSON.stringify(value)}')`), cards = `document.querySelectorAll('.mcard').length === 6`;
+  const list = await js(`localStorage.getItem('msgo.media')`);
+  await keep('start', null); await js(`localStorage.removeItem('msgo.media')`); await start('');
   await check('PC の返事を待たずに画面を出す', await until(`!!document.querySelector('.nav') && document.querySelector('.screen').textContent.includes('PC につないでいます')`, 2500));
+  await js(`localStorage.setItem('msgo.media', ${JSON.stringify(list)})`); await keep('start', 'gallery'); await start('');
+  await check('前に出した一覧があれば、PC の返事を待たずに絵ごと出す', await until(`${cards} && [...document.querySelectorAll('.mcards.kept .mpic img')].filter((i) => i.naturalWidth > 0).length === 5`, 2500));
   await check('つながらなければ、保存済みに移る', await until(`location.hash === '#/saved' && document.querySelector('.screen .banner') && document.querySelectorAll('.book, .dwork').length > 0`, 9000));
   await start('#/saved');
   await check('保存済みは、PC の返事を待たずに出す', await until(`document.querySelectorAll('.book, .dwork').length > 0 && !document.querySelector('.banner')`, 2500));
@@ -847,8 +851,20 @@ try {
   await js(`history.back()`); await until(`location.hash === '#/saved' && document.querySelector('.banner')`);
   await sleepPc(false);
   await check('PC が起きたら、つながったことにする', await until(`!document.querySelector('.banner') && import('/js/api.js').then((m) => m.net.canReadPc)`));
-  await sleepPc(true); await start('#/gallery'); await until(`document.querySelector('.screen .empty')`); await sleepPc(false);
-  await check('待っている間に PC が答えたら、そのままギャラリーを出す', await until(`document.querySelectorAll('.mcard').length === 6`));
+  await sleepPc(true); await start('#/gallery'); await until(`document.querySelector('.screen .empty, .mcards.kept')`); await sleepPc(false);
+  await check('待っている間に PC が答えたら、そのままギャラリーを出す', await until(`${cards} && !document.querySelector('.mcards.kept')`));
+  await sleepPc(true); await keep('start', 'saved'); await start('');
+  await check('前に外出先で開いていたら、保存済みから始まる', await until(`location.hash === '#/saved' && document.querySelectorAll('.book, .dwork').length > 0`, 2500));
+  await sleepPc(false);
+  await check('PC が答えたら、ギャラリーに移る', await until(`location.hash === '#/gallery' && ${cards}`));
+  // 家でも、つなぎ始めは外出先に見えることがある（Tailscale の中継）
+  const placeOnly = (place) => fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: JSON.stringify({ place }) });
+  await placeOnly('away'); await start('');
+  await until(`location.hash === '#/saved' && !!document.querySelector('.banner')`); await placeOnly('home');
+  await check('はじめだけ外出先に見えても、聞き直してギャラリーに戻る', await until(`location.hash === '#/gallery' && ${cards} && !document.querySelector('.banner')`));
+  await js(`location.hash = '#/settings'`);
+  await check('設定に、起動にかかった時間を出す', await until(`/画面が出るまで \\d+\\.\\d\\d 秒.*PC の返事まで \\d+\\.\\d\\d 秒/.test(document.querySelector('.screen').textContent)`));
+  await go('#/gallery');
 
   // ---------- 本当につながらないとき（2026-12-27。iPhone の保存場所は、使い終わると閉じ、閉じている間は「ない」と答える） ----------
   {
@@ -868,7 +884,7 @@ try {
       circles: [1, 2, 3].map((id) => ({ id, day: 1, hall: 'e1', place: '東ア0' + id + 'a', name: '架空サークル' + id, author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] })) };
     localStorage.setItem('msgo.comike.event', '"c9"'); localStorage.setItem('msgo.comike.view', JSON.stringify({ day: 1, show: 'fav', hall: '', pics: true }));
     window.fetch = (u, o) => (String(u).startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : real(u, o)); location.hash = '#/comike'; })()`);
-  await check('即売会：絵を全部、端末に保存する', await until(`document.querySelector('.cstate')?.textContent.includes('端末に保存済み')`, 15000));
+  await check('即売会：絵を全部、端末に保存する', await until(`document.querySelector('.saverow')?.textContent.includes('スマホに保存済み')`, 15000));
   server.kill(); await sleep(300);
   const slotsIn = (n) => `(() => { const all = [...document.querySelectorAll('.cslot img')]; return all.length === ${n} && all.every((i) => i.complete && i.naturalWidth > 0); })()`;
   await start('#/comike');

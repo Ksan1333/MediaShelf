@@ -81,13 +81,15 @@ export const isFileBook = (id) => String(id ?? '').startsWith('file.');
 async function call(method, path, body) {
   let res;
   const raw = body instanceof Blob;   // 絵は、そのまま送る
+  const early = path === 'me' ? window.msgoMe : null;   // 起動してすぐ聞いておいたもの（js/early.js）
+  if (early) window.msgoMe = null;
   try {
-    res = await fetch(`/api/${path}`, {
+    res = await (early ?? fetch(`/api/${path}`, {
       method,
       headers: body && !raw ? { 'Content-Type': 'application/json' } : {},
       body: raw ? body : body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
-    });
+    }));
   } catch (e) {
     pcDown();
     throw e;

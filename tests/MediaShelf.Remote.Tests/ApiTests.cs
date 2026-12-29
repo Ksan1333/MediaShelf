@@ -171,7 +171,12 @@ internal static class ApiTests
         Check.Eq((await e.Get("anon", "/gallery")).Status, HttpStatusCode.OK, "拡張子のない道は index.html");
         var script = await e.Get("anon", "/js/main.js");
         Check.Eq(script.Header("Content-Type"), "text/javascript; charset=utf-8");
-        // 端末は開くたびに確かめるので、変わっていなければ中身を送らない
+        // 端末は画面のファイルを 1 つずつ確かめず、sw.js が変わったときにまとめて入れ直す：版の印が入り、部品がどれも一覧にあること
+        var worker = (await e.Get("anon", "/sw.js")).Text;
+        Check.True(System.Text.RegularExpressions.Regex.IsMatch(worker, "'msgo-shell-[0-9a-f]{16}'"), "版の印");
+        foreach (var name in typeof(RemoteServer).Assembly.GetManifestResourceNames().Select(n => n.Replace('\\', '/')).Where(n => n.StartsWith("web/js/", StringComparison.Ordinal)))
+            Check.True(worker.Contains($"'{name[4..]}'"), $"sw.js の SHELL_FILES に {name[4..]}");
+        // 変わっていなければ中身を送らない
         var same = await e.Get("anon", "/js/main.js", ("If-None-Match", script.Header("ETag")!));
         Check.Eq(same.Status, HttpStatusCode.NotModified);
         Check.Eq((await e.Get("anon", "/js/main.js", ("If-None-Match", "W/\"kakuu\""))).Status, HttpStatusCode.OK);

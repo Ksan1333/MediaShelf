@@ -54,7 +54,8 @@ PC の MediaShelf の棚を、iPhone のブラウザー（ホーム画面に追�
 | `js/lazy.js` | 長い一覧（何千個のファイル・3 万のサークル）を、見えている所だけ作る |
 | `js/scrollbar.js` | 画面の右の端のつまめるスクロールバー |
 | `js/sha256.js` | SHA-256（送る前に同じファイルが PC にないか確かめる。MediaRelay の `web/sha256.js` のまま。`crypto.subtle` は http の家の LAN では使えないため） |
-| `sw.js` | Service Worker（画面のファイルと、保存した作品を返す） |
+| `sw.js` | Service Worker（画面のファイルと、保存した作品を返す）。`msgo-shell-dev` は、PC が全部のファイルから作った版の印に置き換えて渡すので、番号を手で上げなくてよい。JS を足したら `SHELL_FILES` にも足す） |
+| `js/early.js` | 部品より先に `me` を聞く（起動を速くする） |
 
 ## 画面
 

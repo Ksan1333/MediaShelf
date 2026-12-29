@@ -1,7 +1,7 @@
 // MediaShelf Go：画面の切り替えと、ギャラリー（メディア別のいちばん上と漫画の棚）・シリーズ・作品・送る・設定・ペアリングの画面。
 // 下のメニューは「ギャラリー／保存済み／最後に見たメディア（真ん中・大きく）／集める／作る」、ギャラリーの上は「メディア別／作者別／コミケモード」、
 // 残り（公開フォルダー・新着の整理・送る・設定など）はサイドバー（drawer.js）。2026-12-17 ユーザー決定（ADR 0020）。
-import { after, api, coverUrl, isOff, marks, net, progress, reconnect, settings, store } from './api.js';
+import { after, api, coverUrl, isOff, marks, net, progress, recheck, reconnect, settings, store } from './api.js';
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
@@ -58,46 +58,76 @@ function watchUpdate() {
 // ---------- 起動 ----------
 // PC の返事がこれより早ければ、待ってから画面を出す（すぐ切り替わって、ちらつかないように）。遅ければ先に画面を出し、保存したものから使えるようにする
 // （2026-12-26 ユーザー指摘「立ち上がりが遅いことがある。オフラインコンテンツの表示にも時間がかかる」：PC が眠っていると 1 分近く「読み込んでいます…」のままだった）
+// 前に開いたときの画面（start）と一覧（media）を覚えてあれば、まったく待たずに出し、違っていたら返事が来てから直す（2026-12-29 ユーザー指摘「Go の起動が長い問題がまだ残っています」）
 const GRACE = 300;
+const took = { door: Math.round(performance.getEntriesByType('navigation')[0]?.responseStart ?? 0), parts: Math.round(performance.now()) };   // 起動にかかった時間（ミリ秒。設定に出す）
+let touched = false;
+let first = null;   // 何も選ばれずに始めた画面。違っていたら、返事が来てから移る
 async function boot() {
   if (offlineSupported) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* 保存が使えないだけ */ });
+    // 新しい版があるかは、画面を出したあとに sw.js だけで確かめる
+    navigator.serviceWorker.register('sw.js').then((r) => setTimeout(() => r.update().catch(() => { /* 次に開いたとき */ }), 3000)).catch(() => { /* 保存が使えないだけ */ });
     watchUpdate();
   }
+  window.addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
   net.asking = true;
-  const asked = reconnect().finally(() => { net.asking = false; });
-  let met;   // true：つながった・false：つながらない・null：まだ分からない
-  try {
-    met = store.get('off', null) ? await Promise.race([asked, after(GRACE, null)]) : await asked;   // 一度もつないでいない端末は、ペアリングが要るかを確かめてから
-  } catch { showPair(); return; }
-  if (!met) net.online = false;
+  const asked = reconnect().finally(() => { net.asking = false; took.pc = Math.round(performance.now()); });
+  const known = !!store.get('off', null), free = !location.hash;
   // 会場では、ほかのアプリと行き来するうちに iOS がこの画面を閉じることがある。開催日に少し前までコミケモードを見ていたら、そこから始める
-  if (!location.hash && comikeToday() && Date.now() - store.get('comike.seen', 0) < 6 * 36e5) history.replaceState(null, '', '#/comike');
-  else if (!location.hash && !net.canReadPc && met !== null) history.replaceState(null, '', '#/saved');   // 外出先・PC が閉じているときは、読めるものから
-  const chosen = !!location.hash;
+  const fair = free && comikeToday() && Date.now() - store.get('comike.seen', 0) < 6 * 36e5;
+  const last = known && free ? store.get('start', null) : null;
+  let met = null;   // true：つながった・false：つながらない・null：まだ分からない
+  if (!(known && fair) && !(last === 'saved' || (last === 'gallery' && mediaList))) {
+    try {
+      met = known ? await Promise.race([asked, after(GRACE, null)]) : await asked;   // 一度もつないでいない端末は、ペアリングが要るかを確かめてから
+    } catch { showPair(); return; }
+  }
+  if (!met) net.online = false;
+  if (fair) history.replaceState(null, '', '#/comike');
+  else if (free && (met === null ? last === 'saved' : !net.canReadPc)) history.replaceState(null, '', '#/saved');   // 外出先・PC が閉じているときは、読めるものから
   start();
-  if (met !== null) { begin(); return; }
-  const first = location.hash;
-  asked.then(() => settle(!chosen && location.hash === first), () => { /* ペアリングの画面に移る */ });
+  if (free && !fair) first = location.hash;   // 描くと、いちばん上の画面の名前が付く
+  took.screen = Math.round(performance.now());
+  if (met !== null) { moveStart(); begin(); return; }
+  asked.then(settle, () => { /* ペアリングの画面に移る */ });
+}
+/** 次に開いたときの画面を覚え、始めた画面が PC の返事と違っていたら移る（ギャラリー ⇔ 保存済み）。もう何か選んでいれば、そのまま */
+function moveStart() {
+  store.set('start', net.canReadPc ? 'gallery' : 'saved');
+  if (first === null || location.hash !== first) return false;
+  const r = currentRoute();
+  if (!net.canReadPc && r !== 'saved') { first = '#/saved'; swapTo('#/saved'); return true; }
+  if (net.canReadPc && r === 'saved' && !touched) { first = null; swapTo('#/gallery'); return true; }
+  return false;
+}
+// 家にいても、Tailscale はつなぎ始めだけ中継を通ることがあり、PC からは外出先に見える。少しあとに聞き直す
+async function confirmPlace() {
+  for (const ms of [2500, 5000]) {
+    if (!net.online || net.place === 'home') return;
+    await after(ms);
+    if (net.online && net.place !== 'home' && document.visibilityState === 'visible') await recheck();
+  }
 }
 /** つながるかが決まってから始めること：保存の続き・できたものの受け取り・PC との突き合わせ */
 function begin() {
+  confirmPlace().finally(() => { first = null; });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
   startDelivery();
   finishWipes().catch(() => { /* 次に開いたとき */ });
   dropLocked().catch(() => { /* つながったときに、また確かめる */ });
   sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
 }
-/** 先に画面を出したあと、PC の返事が届いた（か、あきらめた）。untouched：起動したときの画面のまま、何も選んでいない */
-function settle(untouched) {
+/** 先に画面を出したあと、PC の返事が届いた（か、あきらめた） */
+function settle() {
   if (!screen) return;   // ペアリングの画面に移った
+  const moved = moveStart();
   begin();
   refreshRecent();
-  if (untouched && !net.canReadPc) { swapTo('#/saved'); return; }
+  if (moved) return;
   const r = currentRoute();
   if (r === 'read' || r === 'resume') return;   // 読んでいる本はそのまま
   if (r === 'saved') { lateBanner(); return; }
-  const blocked = !!screen.querySelector('.empty, .banner') || r === 'transfer' || r === 'settings';
+  const blocked = !!screen.querySelector('.empty, .banner, .mcards.kept') || r === 'transfer' || r === 'settings';
   if (!blocked && (!net.online || screen.contains(document.activeElement) && document.activeElement.matches('input, textarea'))) return;
   scrollMemo.set(lastHash, screen.scrollTop);
   route();
@@ -140,7 +170,7 @@ function start() {
     if (net.online && net.place === 'home') resumeWifi();
     else if (net.online && !net.canReadPc) pauseAll();   // 家で頼んだ保存を、モバイル通信で続けない（家に戻ると続ける）
     const r = currentRoute();
-    if (r !== 'read' && r !== 'resume' && screen.querySelector('.banner, [data-act="go"], [data-act="connect"]') || (!net.canReadPc && ['gallery', 'authors', 'collections', 'files', 'desk'].includes(r))) route();
+    if (moveStart()) { /* 移った先で描く */ } else if (r !== 'read' && r !== 'resume' && screen.querySelector('.banner, [data-act="go"], [data-act="connect"]') || (!net.canReadPc && ['gallery', 'authors', 'collections', 'files', 'desk'].includes(r))) route();
     refreshRecent();
     startDelivery();
   });
@@ -643,11 +673,12 @@ const galleryLink = (folder) => `#/gallery?${new URLSearchParams({ m: view.media
 // ---------- メディア別 ----------
 // 2026-12-17 ユーザー希望「公開フォルダを登録せずとも、メディア別のフォルダを表示するようにしてほしい」：PC のサイドバーのメディアを並べ、押すと中へ。
 // 漫画は今までの棚（シリーズ・続きから）、ほかは PC の本体に聞いた一覧（desk.js）。並びは PC の本体を起こさずに出せる。
-let mediaList = null;
+let mediaList = store.get('media', null);   // 前に出したもの。起動したとき、PC の返事を待たずに出す
 async function showMedia(params) {
   const t = newTurn(), id = params.get('m');
-  const top = `<div class="top"><h1>ギャラリー</h1>${net.canUseDesk && store.get('desk', false) ? `<a class="icon-btn" href="#/gallery?q=" aria-label="全部のメディアから探す">${icon.search()}</a>` : ''}</div>${placeTabs('media')}`;
+  const top = `<div class="top"><h1>ギャラリー</h1>${(net.canUseDesk || net.asking) && store.get('desk', false) ? `<a class="icon-btn" href="#/gallery?q=" aria-label="全部のメディアから探す">${icon.search()}</a>` : ''}</div>${placeTabs('media')}`;
   if (!net.canReadPc && !net.deskHere) {
+    if (net.asking && !id && mediaList) { drawMedia(top, true); return; }
     const root = setScreen(`${top}${awayBanner()}<div class="empty">${icon.gallery(40)}<h2>${whyClosed()}</h2><p>PC の作品の一覧は、${net.online ? '読むのにデータを使います。' : 'つながると出ます。'}保存したものは、いつでも開けます。</p>
       <p style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn primary" href="#/saved">保存済みを見る</a>${net.online ? '<button class="btn" data-act="go">モバイル通信で開く</button>' : ''}</p></div>`);
     bindBanner(root);
@@ -655,7 +686,7 @@ async function showMedia(params) {
     return;
   }
   if (!id || !mediaList) {
-    if (!id && mediaList) drawMedia(top); else setScreen(`${top}<p class="note">読み込んでいます…</p>`);
+    if (!id && mediaList) { if (!freshen()) drawMedia(top); } else setScreen(`${top}<p class="note">読み込んでいます…</p>`);
     const before = JSON.stringify(mediaList);
     try { mediaList = await api.media(); } catch (e) {
       if (!isHere(t) || (!id && mediaList)) return;
@@ -663,8 +694,10 @@ async function showMedia(params) {
       root.querySelector('[data-act="again"]').addEventListener('click', () => showMedia(params));
       return;
     }
+    const changed = JSON.stringify(mediaList) !== before;
+    if (changed) { store.set('media', mediaList); await dropMediaPictures(); }   // 外したメディアの絵を残さない
     if (!isHere(t)) return;
-    if (!id) { if (JSON.stringify(mediaList) !== before) drawMedia(top); return; }
+    if (!id) { if (changed) drawMedia(top); return; }
   }
   const media = mediaList.find((m) => m.id === id) ?? (params.get('f') ? mediaList.find((m) => m.kind === 'manga') : null);
   if (!media) { swapTo('#/gallery'); return; }
@@ -675,8 +708,25 @@ async function showMedia(params) {
   showGallery();
 }
 const isHere = (t) => newTurn.now() === t;
-function drawMedia(top) {
-  const root = setScreen(`${top}${awayBanner()}<div class="mcards">${mediaList.map((m) => `<a class="mcard" href="#/gallery?${new URLSearchParams({ m: m.id })}"><span class="mpic">${kindIcon(m.kind)}<img src="/api/shelf/media/${encodeURIComponent(m.id)}/thumb" alt="" loading="lazy" decoding="async"></span><span class="t">${esc(m.name)}</span></a>`).join('')}</div>`);
+const mediaPicture = (id) => `/api/shelf/media/${encodeURIComponent(id)}/thumb`;
+const dropMediaPictures = () => (typeof caches === 'undefined' ? null : caches.delete('msgo-media').catch(() => { /* 次に変わったとき */ }));
+/** 覚えておいた一覧を出してあれば、並びはそのままにして、絵だけ今のものに替える（描き直すと、ちらつき、押そうとした指が外れる） */
+function freshen() {
+  const cards = screen.querySelector('.mcards.kept');
+  if (!cards || awayBanner()) return false;
+  cards.classList.remove('kept');
+  cards.querySelectorAll('.mcard').forEach((a) => {
+    const img = new Image();
+    img.alt = '';
+    img.addEventListener('load', () => { a.querySelector('.mpic img')?.remove(); a.querySelector('.mpic').append(img); });
+    img.addEventListener('error', () => a.querySelector('.mpic img')?.remove());
+    img.src = mediaPicture(a.dataset.id);
+  });
+  return true;
+}
+/** kept：PC の返事を待っている間に出す（絵は、前に出したものだけ） */
+function drawMedia(top, kept = false) {
+  const root = setScreen(`${top}${awayBanner()}<div class="mcards ${kept ? 'kept' : ''}">${mediaList.map((m) => `<a class="mcard" data-id="${esc(m.id)}" href="#/gallery?${new URLSearchParams({ m: m.id })}"><span class="mpic">${kindIcon(m.kind)}<img src="${mediaPicture(m.id)}${kept ? '?kept' : ''}" alt="" loading="lazy" decoding="async"></span><span class="t">${esc(m.name)}</span></a>`).join('')}</div>`);
   bindBanner(root);
   root.querySelector('.mcards').addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
   applyPendingScroll();
@@ -961,6 +1011,7 @@ function showTransfer() {
 }
 
 // ---------- 設定 ----------
+const sec = (ms) => (ms == null ? '—' : `${(ms / 1000).toFixed(2)} 秒`);
 async function showSettings() {
   const choice = (attr, k, label, on) => `<button class="item" style="width:100%" ${attr}="${k}"><span class="grow">${label}</span>${on ? '<span class="on">選択中</span>' : ''}</button>`;
   const toggle = (attr, label, on) => `<button class="item" style="width:100%" ${attr} role="switch" aria-checked="${on}"><span class="grow">${label}</span><span class="val">${on ? 'オン' : 'オフ'}</span></button>`;
@@ -993,7 +1044,7 @@ async function showSettings() {
       ${choice('data-dir', 'ltr', '左とじ', settings.direction === 'ltr')}
       ${toggle('data-spread', '横向きのとき見開きにする', settings.spread)}
     </div>
-    <p class="note" style="margin:16px 4px 0">MediaShelf Go（PC の MediaShelf を、スマホで使う画面）</p>`, true);
+    <p class="note" style="margin:16px 4px 0">MediaShelf Go（PC の MediaShelf を、スマホで使う画面）<br>今回の起動：画面が出るまで ${sec(took.screen)}（入口 ${sec(took.door)}・部品 ${sec(took.parts)}）、PC の返事まで ${sec(took.pc)}</p>`, true);
   applyPendingScroll();
   bindDeliver(root);
   root.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => { store.set('theme', b.dataset.themePick); window.dispatchEvent(new Event('msgo:theme')); showSettings(); }));
@@ -1028,6 +1079,8 @@ function guessDeviceName() {
 }
 function showPair(message = '') {
   paired = false;
+  mediaList = null;   // つながりを消したら、PC の一覧も端末に残さない
+  store.set('media', null); store.set('start', null); dropMediaPictures();
   newTurn();
   dropSheet();
   closeReader();

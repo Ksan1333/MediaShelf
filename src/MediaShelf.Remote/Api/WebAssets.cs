@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 
 namespace MediaShelf.Remote.Api;
@@ -27,6 +28,28 @@ internal static class WebAssets
     });
 
     public static bool Has(string path) => Names.Value.ContainsKey(path);
+
+    /// <summary>
+    /// sw.js に、画面のファイル全部から作った版の印を入れる。端末は起動のときに画面のファイルを 1 つずつ確かめず、sw.js が変わったときだけまとめて入れ直す（2026-12-29）。
+    /// </summary>
+    private static readonly Lazy<byte[]> Worker = new(() =>
+    {
+        using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var (name, res) in Names.Value.OrderBy(n => n.Key, StringComparer.Ordinal))
+        {
+            all.AppendData(Encoding.UTF8.GetBytes(name));
+            all.AppendData(Read(res));
+        }
+        return Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Read(Names.Value["sw.js"])).Replace("msgo-shell-dev", $"msgo-shell-{Convert.ToHexStringLower(all.GetHashAndReset())[..16]}", StringComparison.Ordinal));
+    });
+
+    private static byte[] Read(string res)
+    {
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res)!;
+        var bytes = new byte[s.Length];
+        s.ReadExactly(bytes);
+        return bytes;
+    }
 
     private static readonly ConcurrentDictionary<string, string> Marks = new(StringComparer.Ordinal);
 
@@ -58,8 +81,8 @@ internal static class WebAssets
                 return;
             }
         }
-        await using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res)!;
-        // 端末は開くたびに全部のファイルを確かめるので、変わっていなければ中身（約 600 KB）を送らない（2026-12-26）
+        await using var s = path == "sw.js" ? new MemoryStream(Worker.Value, writable: false) : Assembly.GetExecutingAssembly().GetManifestResourceStream(res)!;
+        // 変わっていなければ中身（全部で約 700 KB）を送らない（2026-12-26）
         var etag = Marks.GetOrAdd(res, _ => $"W/\"{Convert.ToHexStringLower(SHA256.HashData(s))[..24]}\"");
         s.Position = 0;
         ctx.Response.Headers.ETag = etag;

@@ -1,15 +1,16 @@
 // MediaShelf Go の Service Worker（設計書 8.2）。
-// - 画面のファイルは覚えておき、つながらなくても開けるようにする（覚えたものをすぐ返し、裏で新しくする）
+// - 画面のファイルは覚えておき、つながらなくても開けるようにする（新しい版は、この sw.js が変わったときにまとめて入れ直す）
 // - 保存した作品のページ・表紙は、PC に聞かずに保存したものを返す（家でもデータを使わない）
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v44';
+const SHELL = 'msgo-shell-dev';   // PC が、画面のファイル全部から作った版の印に置き換えて渡す（WebAssets.cs）。どれかが変わると、まとめて入れ直す
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）
+const MEDIA = 'msgo-media';   // メディア別の絵。起動したとき、PC の返事を待たずに出す（js/main.js の showMedia）
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/kept.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
-  'js/theme.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
+  'js/theme.js', 'js/early.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
   'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-route.js', 'js/comike-plan.js', 'js/comike-register.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
@@ -85,6 +86,15 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => (await find(COMIKE, path + url.search)) ?? fetch(req))());
     return;
   }
+  if (/^\/api\/shelf\/media\/[^/]+\/thumb$/.test(path)) {   // ?kept：前に出した絵だけ（PC に聞かない）
+    e.respondWith((async () => {
+      if (url.search === '?kept') return (await (await caches.open(MEDIA)).match(path)) ?? new Response(null, { status: 404 });
+      const res = await fetch(req);
+      if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(MEDIA).then((c) => c.put(path, copy)).catch(() => { /* 次に出したとき */ })); }
+      return res;
+    })());
+    return;
+  }
   if (path.startsWith('/api/guide/pictures/')) {
     e.respondWith((async () => (await find(GUIDE, path)) ?? fetch(req))());
     return;
@@ -123,17 +133,16 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
-  // 画面のファイル：覚えたものを先に返し、裏で新しくする（次に開いたときに新しい版になる）
+  // 画面のファイル：覚えたものを返し、PC には聞かない。前は起動のたびに約 40 件を確かめに行き、「PC につながるか」の問い合わせが後ろに回っていた（2026-12-29）
   e.respondWith((async () => {
     const key = req.mode === 'navigate' ? './' : req;
     const hit = await find(SHELL, key, { ignoreSearch: req.mode === 'navigate' });
-    if (hit && !self.navigator.onLine) return hit;
-    const fresh = fetch(req).then((res) => {
-      const mark = res.headers.get('ETag');
-      if (res.ok && !(hit && mark && mark === hit.headers.get('ETag'))) { const copy = res.clone(); e.waitUntil(caches.open(SHELL).then((c) => c.put(key, copy))); }   // 変わっていなければ、書き直さない
+    if (hit) return hit;
+    try {
+      const res = await fetch(req);
+      if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(SHELL).then((c) => c.put(key, copy))); }
       return res;
-    }).catch(() => null);
-    if (hit) { e.waitUntil(fresh); return hit; }
-    return (await fresh) ?? new Response('つながっていません', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    } catch { /* 下へ */ }
+    return new Response('つながっていません', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   })());
 });
