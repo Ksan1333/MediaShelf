@@ -500,7 +500,8 @@ public sealed class ComikePageTests : IDisposable
 
         Assert.Equal([(must.Id, ComikePriority.Must), (want.Id, ComikePriority.Want)], o.Store.GetComikeFavorites("C109").Select(f => (f.Circle.Id, f.Priority)));
         Assert.Equal([2, 0, 2, 0], o.Counts("DayTabs"));
-        Assert.Equal(2, ((ComikeTab)o.Find<ListBox>("DayTabs").SelectedItem).Day); // 取り込んだ日から見せる
+        var today = o.Files.Info.Days.ToList().IndexOf(DateOnly.FromDateTime(DateTime.Today)) + 1;
+        Assert.Equal(today > 0 ? today : 2, ((ComikeTab)o.Find<ListBox>("DayTabs").SelectedItem).Day); // 取り込んだ日から見せる（開催中は、その日）
         Assert.Contains("2 件読みました", Said(o).Status.Last());
         Assert.Contains("1 件は今の一覧にありません", Said(o).Status.Last());
         Assert.Equal(Visibility.Visible, o.Find<Border>("RegisterBar").Visibility);
@@ -778,6 +779,43 @@ public sealed class ComikePageTests : IDisposable
 
         o.Page.StartTweets(null); // 前の残りは、続きから
         Assert.Equal("2 件中 1 件目", o.Find<TextBlock>("TweetCount").Text);
+    });
+
+    /// <summary>アカウントの URL を貼って「登録」：そのサークルの X・pixiv になり、ボタンが出る。読み直しても残り、外せる（2026-12-29）。</summary>
+    [Fact]
+    public void Register_PutsTheAccountsIntoTheOpenCircle() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var target = o.Page.Shown.First(e => e.IsFavorite && e.Creator is null);
+        var before = target.Circle;
+        List<string> Sites() => [.. o.Find<ItemsControl>("SiteButtons").Items.Cast<ComikeSite>().Select(s => s.Url)];
+        ComikeCircle Saved() => o.Store.GetComikeFavorite("C109", target.Circle.Id)!.Circle;
+        o.Page.PressCard(target);
+        o.Find<TextBox>("PostBox").Text = "https://x.com/fic_new_artist";
+        Click(o, "PostButton");
+        await o.Page.AccountsSaved;
+        Assert.Equal(("", Visibility.Visible, Visibility.Collapsed), (o.Find<TextBox>("PostBox").Text, o.Find<Border>("DetailPane").Visibility, o.Find<Border>("TweetPane").Visibility)); // 絵の保存は始めない
+        Assert.Contains("X（@fic_new_artist）を登録しました", Said(o).Status[^1]);
+        Assert.Contains("https://x.com/fic_new_artist", Sites());
+        Assert.Equal(("fic_new_artist", before.Pixiv), (Saved().X, Saved().Pixiv));
+
+        o.Find<TextBox>("PostBox").Text = "https://www.pixiv.net/users/987654321";
+        o.Page.RegisterPosts();
+        await o.Page.AccountsSaved;
+        await o.Page.ReloadAsync();
+        Assert.Equal(("fic_new_artist", "987654321", target), (target.Circle.X, target.Circle.Pixiv, o.Page.Selected));
+        Assert.Contains("https://www.pixiv.net/users/987654321", Sites());
+        Assert.Equal((Visibility.Visible, Visibility.Visible), (o.Find<Button>("FindMenuButton").Visibility, o.Find<Button>("FindWorkButton").Visibility));
+
+        await o.Page.SetAccountsAsync(target, null);
+        Assert.Equal((before.X, before.Pixiv), (target.Circle.X, target.Circle.Pixiv));
+        Assert.Equal((before.X, before.Pixiv), (Saved().X, Saved().Pixiv));
+
+        // 投稿と一緒に貼れば、両方
+        o.Find<TextBox>("PostBox").Text = "https://x.com/a/status/2000000071 https://x.com/fic_new_artist";
+        o.Page.RegisterPosts();
+        await o.Page.AccountsSaved;
+        Assert.Equal(("fic_new_artist", Visibility.Visible), (target.Circle.X, o.Find<Border>("TweetPane").Visibility));
     });
 
     /// <summary>「登録」で何件か貼ったとき：文に値段があれば、絵を保存したあと、選ぶのを待ってから次へ。自分で種類を選び始めたら、押すまで保存しない。</summary>

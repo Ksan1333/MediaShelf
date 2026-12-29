@@ -85,6 +85,43 @@ public class ComikeFilesTests
         Assert.Equal(32, site.Urls.Count);
     }
 
+    [Theory]
+    [InlineData("https://x.com/Fic_Artist", "Fic_Artist", null)]
+    [InlineData("これです→https://twitter.com/fic_artist/media?s=20、よろしく", "fic_artist", null)]
+    [InlineData("www.pixiv.net/en/users/12345/artworks", null, "12345")]
+    [InlineData("https://touch.pixiv.net/member.php?id=12345", null, "12345")]
+    [InlineData("https://x.com/fic_artist?s=21&t=a\nhttps://www.pixiv.net/users/12345", "fic_artist", "12345")]
+    public void アカウントのページから_X_と_pixiv_を読む(string text, string? x, string? pixiv) => Assert.Equal(new ComikeAccounts(x, pixiv), ComikeAccounts.Find(text));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("どこにもない文字")]
+    [InlineData("https://x.com/fic_artist/status/2000000001")] // 投稿と作品は、だれのものかを決めたことにしない
+    [InlineData("https://www.pixiv.net/artworks/12345678")]
+    [InlineData("https://x.com/search?q=a https://x.com/home https://netflix.com/fic_artist https://example.com/users/1")]
+    public void アカウントのページでなければ読まない(string? text) => Assert.Null(ComikeAccounts.Find(text));
+
+    [Fact]
+    public async Task 自分で入れた_X_と_pixiv_は取り直しても残り_外せば一覧のものに戻る()
+    {
+        using var db = new TestDb();
+        var files = new ComikeFiles(Path.Combine(db.Folder, "comike"), "C109", new Site(Answer));
+        await files.FetchAsync(false, null, CancellationToken.None);
+        var (circle, at) = (files.LoadCircles()[0], files.ChangedAt);
+        ComikeCircle Now() => files.LoadCircles().Single(c => c.Id == circle.Id && c.Day == circle.Day && c.Hall == circle.Hall);
+
+        files.SetAccounts(circle.Id, new(X: "fic_artist"));
+        files.SetAccounts(circle.Id, new(Pixiv: "12345")); // もう片方は残る
+        Assert.Equal(("fic_artist", "12345"), (Now().X, Now().Pixiv));
+        Assert.True(files.ChangedAt >= at);
+        await files.FetchAsync(true, null, CancellationToken.None);
+        Assert.Equal("https://x.com/fic_artist", Now().XUrl);
+
+        files.SetAccounts(circle.Id, null);
+        Assert.Equal((circle.X, circle.Pixiv), (Now().X, Now().Pixiv));
+        Assert.Empty(files.ReadAccounts());
+    }
+
     [Fact]
     public async Task 取り直しに失敗しても前のファイルを残す()
     {

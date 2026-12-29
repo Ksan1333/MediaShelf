@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -138,15 +139,59 @@ public partial class ComikePage
 
     void OnRegisterPosts(object sender, RoutedEventArgs e) => RegisterPosts();
 
-    /// <summary>サークルの欄の「登録」：貼った投稿・作品を開き、絵がそろったら、このサークルに保存する。</summary>
+    /// <summary>
+    /// サークルの欄の「登録」：貼った投稿・作品は、開いて、絵がそろったらこのサークルに保存する。
+    /// アカウントのページは、このサークルの X・pixiv として覚える（2026-12-29。前は「見つかりません」と断っていた）。
+    /// </summary>
     internal void RegisterPosts()
     {
-        if (selected is not { } entry || !HasPost(PostBox.Text))
-            return;
         var text = PostBox.Text;
+        if (selected is not { } entry || text.Trim().Length == 0)
+            return;
+        var (posts, accounts) = (PostLink.Find(text).Count > 0, ComikeAccounts.Find(text));
+        if (!posts && accounts is null)
+        {
+            status("X か pixiv の URL が見つかりません。投稿（https://x.com/…/status/…）・作品（https://www.pixiv.net/artworks/…）か、アカウント（https://x.com/…、https://www.pixiv.net/users/…）のページを貼ってください。");
+            return;
+        }
         PostBox.Clear();
+        if (accounts is not null)
+            AccountsSaved = SetAccountsAsync(entry, accounts);
+        if (!posts)
+            return;
         swapped = true; // ダブルクリックの 2 回目を、入れ替わった右の欄に効かせない
         StartTweets(text, into: entry);
+    }
+
+    /// <summary>X・pixiv を入れたあとの読み直し（テストで待つ）。</summary>
+    internal Task AccountsSaved { get; private set; } = Task.CompletedTask;
+
+    /// <summary>サークルの X・pixiv を入れる（null なら、自分で入れたものを外して一覧のものに戻す）。</summary>
+    internal async Task SetAccountsAsync(ComikeEntry entry, ComikeAccounts? accounts)
+    {
+        var (current, circle) = (files, entry.Circle);
+        try
+        {
+            var next = await Run(() =>
+            {
+                current.SetAccounts(circle.Id, accounts);
+                var changed = accounts?.On(circle) ?? current.LoadCircles().FirstOrDefault(c => c.Id == circle.Id) ?? circle with { X = null, Pixiv = null };
+                store.UpdateComikeCircles(current.EventId, [changed]); // お気に入りなら、覚えてある中身も
+                return changed;
+            });
+            if (!ReferenceEquals(current, files))
+                return; // その間に、別の回へ切り替えた
+            entry.Update(next);
+            await ReloadAsync(); // 同じアカウントの作者とも結び付ける
+            if (Mode == View.Site)
+                UpdateSiteBar();
+            status(accounts is null ? $"「{entry.Name}」に入れた X・pixiv を外しました。"
+                : $"「{entry.Name}」に {string.Join("と ", new[] { accounts.X is { } x ? $"X（@{x}）" : "", accounts.Pixiv is { } pixiv ? $"pixiv（{pixiv}）" : "" }.Where(t => t.Length > 0))}を登録しました。");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            status("X・pixiv を登録できませんでした：" + ex.Message);
+        }
     }
 
     void OnPostBoxChanged(object sender, TextChangedEventArgs e) => PostButton.IsEnabled = PostBox.Text.Trim().Length > 0;
@@ -159,25 +204,15 @@ public partial class ComikePage
         RegisterPosts();
     }
 
-    /// <summary>何行あっても、投稿と作品の URL だけを 1 行に並べる（1 行の欄なので、そのままだと最初の行しか入らない）。</summary>
+    /// <summary>何行あっても、投稿・作品とアカウントの URL だけを 1 行に並べる（1 行の欄なので、そのままだと最初の行しか入らない）。</summary>
     void OnPostPaste(object sender, DataObjectPastingEventArgs e)
     {
-        if (e.DataObject.GetData(DataFormats.UnicodeText) is not string text || PostLink.Find(text) is not { Count: > 0 } found)
+        if (e.DataObject.GetData(DataFormats.UnicodeText) is not string text || PostLink.Find(text).Count == 0 && ComikeAccounts.Find(text) is null)
             return;
         e.CancelCommand();
-        PostBox.Text = string.Join(' ', PostLink.Find(PostBox.Text).Concat(found).DistinctBy(p => p.Key).Select(p => p.Url));
+        text = PostBox.Text + "\n" + text;
+        PostBox.Text = string.Join(' ', PostLink.Find(text).Select(p => p.Url).Concat(ComikeAccounts.Find(text)?.Urls ?? []));
         PostBox.CaretIndex = PostBox.Text.Length;
-    }
-
-    /// <summary>投稿か作品の URL があるか。何か書いてあるのになければ、形を知らせる。</summary>
-    bool HasPost(string text)
-    {
-        if (text.Trim().Length == 0)
-            return false;
-        if (PostLink.Find(text).Count > 0)
-            return true;
-        status("X の投稿か pixiv の作品の URL が見つかりません（https://x.com/…/status/… か https://www.pixiv.net/artworks/… の形です）。");
-        return false;
     }
 
     /// <summary>貼った文字の中の投稿と作品を、1 件ずつ開く。1 つもなければ、途中でやめた残りの続きを開く。</summary>

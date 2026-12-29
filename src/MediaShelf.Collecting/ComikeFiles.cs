@@ -119,6 +119,29 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
         return next;
     }
 
+    // ───────────── 自分で入れた X・pixiv（accounts.json。サークルの番号 → 名前と番号） ─────────────
+
+    string AccountsPath => Path.Combine(Folder, "accounts.json");
+
+    /// <summary>サークルごとの、自分で入れた X・pixiv（読めなければ空）。</summary>
+    public Dictionary<long, ComikeAccounts> ReadAccounts()
+    {
+        try { return File.Exists(AccountsPath) ? JsonSerializer.Deserialize<Dictionary<long, ComikeAccounts>>(File.ReadAllText(AccountsPath), Json) ?? [] : []; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>サークルの X・pixiv を入れる（前に入れたもう片方は残す。null なら、どちらも外して一覧のものに戻す）。</summary>
+    public void SetAccounts(long circleId, ComikeAccounts? accounts)
+    {
+        var all = ReadAccounts();
+        if (accounts is null)
+            all.Remove(circleId);
+        else
+            all[circleId] = all.GetValueOrDefault(circleId) is { } old ? new(accounts.X ?? old.X, accounts.Pixiv ?? old.Pixiv) : accounts;
+        Directory.CreateDirectory(Folder);
+        Replace(AccountsPath, JsonSerializer.Serialize(all, Json)); // 空になっても残す（ChangedAt で、外したことが分かるように）
+    }
+
     /// <summary>作品のサムネイルの置き場所。</summary>
     public string ThumbFolder => Path.Combine(Folder, "thumbs");
 
@@ -186,8 +209,8 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     /// <summary>一覧を取った日時（まだなら null）。</summary>
     public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles.Min(f => File.GetLastWriteTime(FileOf(f.File))) : File.GetLastWriteTime(FileOf(ListFile));
 
-    /// <summary>一覧の中身が変わった日時（コミケは、企業ブースのページを読み直したときも）。</summary>
-    public DateTime? ChangedAt => FetchedAt is { } at ? CompaniesPath is { } path && File.Exists(path) && File.GetLastWriteTime(path) is var read && read > at ? read : at : null;
+    /// <summary>一覧の中身が変わった日時（X・pixiv を自分で入れたときと、コミケは企業ブースのページを読み直したときも）。</summary>
+    public DateTime? ChangedAt => FetchedAt is { } at ? new[] { CompaniesPath, AccountsPath }.Where(File.Exists).Select(p => File.GetLastWriteTime(p!)).Append(at).Max() : null;
 
     /// <summary>お役立ち情報（comike の隣の event-guide）の、この回の企業ブースのページ。</summary>
     string? CompaniesPath => Comike.IsComike(EventId) ? Guide.PagePath(ComikeCompanies.Slug(EventId)) : null;
@@ -241,8 +264,14 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     /// <summary>ホールの配置図（まだ取っていなければ null）。コミケ以外は、場所の番号から描く。</summary>
     public ComikeMap? LoadMap(string hall) => !Comike.IsComike(EventId) ? hall == ComikeEvent.Whole.Key ? EventMap.Of(LoadCircles()) : null : File.Exists(FileOf(Comike.MapFile(hall))) ? ComikeMap.Parse(File.ReadAllText(FileOf(Comike.MapFile(hall)))) : null;
 
-    /// <summary>その回のすべてのサークル（コミケは約 3 万。まだ取っていないホール・日は飛ばす）。</summary>
+    /// <summary>その回のすべてのサークル（コミケは約 3 万。まだ取っていないホール・日は飛ばす）。自分で入れた X・pixiv を重ねてある。</summary>
     public IReadOnlyList<ComikeCircle> LoadCircles()
+    {
+        var (list, mine) = (ReadCircles(), ReadAccounts());
+        return mine.Count == 0 ? list : [.. list.Select(c => mine.GetValueOrDefault(c.Id)?.On(c) ?? c)];
+    }
+
+    IReadOnlyList<ComikeCircle> ReadCircles()
     {
         if (!Comike.IsComike(EventId))
             return HasData ? [.. (JsonSerializer.Deserialize<List<ComikeCircle>>(File.ReadAllText(FileOf(ListFile)), Json) ?? []).Order(ComikeCircleOrder.Instance)] : [];

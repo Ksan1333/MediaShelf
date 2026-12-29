@@ -880,12 +880,12 @@
                         <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
                         <TextBlock x:Name="KindText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
-                        <!-- X の投稿か pixiv の作品の URL から、このサークルに入れる（2026-12-28。前は上の段のボタン） -->
+                        <!-- X の投稿か pixiv の作品の URL から、このサークルに入れる（2026-12-28。前は上の段のボタン）。アカウントの URL なら、このサークルの X・pixiv にする -->
                         <DockPanel Margin="0,14,0,0">
                             <Button x:Name="PostButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" FontSize="13" Margin="8,0,0,0" Content="登録" IsEnabled="False" Click="OnRegisterPosts"
-                                    ToolTip="投稿・作品を開いて、絵をこのサークルに保存する" ToolTipService.ShowOnDisabled="True"/>
+                                    ToolTip="投稿・作品なら絵をこのサークルに保存し、アカウントのページならこのサークルの X・pixiv にする" ToolTipService.ShowOnDisabled="True"/>
                             <ui:TextBox x:Name="PostBox" PlaceholderText="X・pixiv の URL を貼る" VerticalContentAlignment="Center" TextChanged="OnPostBoxChanged" KeyDown="OnPostBoxKey" DataObject.Pasting="OnPostPaste"
-                                        ToolTip="X の投稿か pixiv の作品の URL（何件でも）" AutomationProperties.Name="X・pixiv の URL"/>
+                                        ToolTip="X の投稿・pixiv の作品（何件でも）か、X・pixiv のアカウントのページの URL" AutomationProperties.Name="X・pixiv の URL"/>
                         </DockPanel>
 
                         <StackPanel x:Name="BuyPane" Margin="0,14,0,2">

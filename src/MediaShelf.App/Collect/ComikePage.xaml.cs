@@ -1221,6 +1221,8 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("地図で場所を見る", () => ShowOnMap(entry)));
         foreach (var site in SitesOf(entry))
             menu.Items.Add(Item($"{site.Label} を開く", () => OpenPage(site)));
+        if (files.ReadAccounts().ContainsKey(entry.Circle.Id))
+            menu.Items.Add(Item("自分で入れた X・pixiv を外す", () => AccountsSaved = SetAccountsAsync(entry, null)));
         menu.Items.Add(new Separator());
         AddPictureItems(menu, entry);
         if (entry.IsKnown || CanRegister(entry))
