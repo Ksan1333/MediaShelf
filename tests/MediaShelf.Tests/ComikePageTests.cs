@@ -818,6 +818,35 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(("fic_new_artist", Visibility.Visible), (target.Circle.X, o.Find<Border>("TweetPane").Visibility));
     });
 
+    /// <summary>スマホで登録した投稿：開き直すと知らせ、「…」から 1 件ずつ開いて、登録したサークルに保存する。開いたら、待ちから外れる（2026-12-29）。</summary>
+    [Fact]
+    public void PostsFromThePhone_AreSavedIntoTheirCircles() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var targets = o.Page.Shown.Where(e => o.Files.PicturesOf(ComikePictureKind.Menu, e.Circle.Id).Count == 0).Take(2).ToList();
+        o.Files.AddPosts(targets[0].Circle.Id, PostLink.Find("https://x.com/a/status/2000000081"));
+        o.Files.AddPosts(targets[1].Circle.Id, PostLink.Find("https://x.com/b/status/2000000082"));
+        await o.Page.ReloadAsync();
+        Assert.Contains("スマホで登録した投稿が 2 件", Said(o).Status[^1]);
+        Assert.Contains("https://x.com/a/status/2000000081", targets[0].Circle.Menus);
+
+        o.Page.SavePhonePosts();
+        foreach (var (target, key) in targets.Zip(["2000000081", "2000000082"]))
+        {
+            for (var i = 0; i < 100 && !o.Files.HasSource(key); i++)
+            {
+                o.Page.TakeTweet(new("nobody_1", "お品書き", i == 0 ? [new(1, Picture(300, 400), false)] : []));
+                await o.Page.AutoSave;
+                await Task.Delay(20);
+            }
+            Assert.Single(o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id));
+        }
+        for (var i = 0; i < 100 && o.Files.ReadPosts().Values.Any(p => p.ContainsValue(true)); i++)
+            await Task.Delay(20);
+        Assert.DoesNotContain(o.Files.ReadPosts().Values, p => p.ContainsValue(true));
+        Assert.Equal(2, o.Files.ReadPosts().Count); // リンクは残る
+    });
+
     /// <summary>「登録」で何件か貼ったとき：文に値段があれば、絵を保存したあと、選ぶのを待ってから次へ。自分で種類を選び始めたら、押すまで保存しない。</summary>
     [Fact]
     public void Register_WaitsForPricesAndForMyChoice() => UiThread.Run(async () =>

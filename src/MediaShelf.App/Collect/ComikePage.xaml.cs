@@ -551,6 +551,7 @@ public partial class ComikePage : UserControl
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
         Dictionary<string, string> prepared = [];
+        var waiting = 0;
         (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending, Dictionary<(ComikePictureKind, long), int> Counts) data;
         try
         {
@@ -558,6 +559,7 @@ public partial class ComikePage : UserControl
             {
                 var at = current.ChangedAt;
                 prepared = store.GetComikePlan(current.EventId);
+                waiting = current.ReadPosts().Values.Sum(posts => posts.Values.Count(w => w));
                 var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), at is not null && (have.Count == 0 || at != haveAt) ? current.LoadCircles() : have);
                 return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)), current.CountPictures());
             });
@@ -586,9 +588,15 @@ public partial class ComikePage : UserControl
         pictureCounts = data.Counts;
         Apply(data.Favorites, data.Creators, data.Circles, data.Attending);
         Loading.IsActive = false;
+        if (waiting > 0 && waiting != phonePosts)
+            status($"スマホで登録した投稿が {waiting:N0} 件あります。右上の「…」の「スマホで登録した {waiting:N0} 件の絵を保存」で、絵を入れられます。");
+        phonePosts = waiting;
         if (wanted is { Circle: { } circle } && circles.FirstOrDefault(c => c.Id == circle) is { } found)
             ShowPlace(EntryOf(found));
     }
+
+    /// <summary>前に読んだときの、スマホで登録した投稿の数（同じ知らせを何度も出さない）。</summary>
+    int phonePosts;
 
     /// <summary>この画面から、印・買うもの・メモ・準備を書き込んだ回数。</summary>
     int writes;
@@ -1221,7 +1229,7 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("地図で場所を見る", () => ShowOnMap(entry)));
         foreach (var site in SitesOf(entry))
             menu.Items.Add(Item($"{site.Label} を開く", () => OpenPage(site)));
-        if (files.ReadAccounts().ContainsKey(entry.Circle.Id))
+        if (files.ReadAccounts().ContainsKey(entry.Circle.Id) || files.ReadPosts().ContainsKey(entry.Circle.Id))
             menu.Items.Add(Item("自分で入れた X・pixiv を外す", () => AccountsSaved = SetAccountsAsync(entry, null)));
         menu.Items.Add(new Separator());
         AddPictureItems(menu, entry);
@@ -1269,7 +1277,8 @@ public partial class ComikePage : UserControl
         ArtistButton.Visibility = entry.IsKnown || CanRegister(entry) ? Visibility.Visible : Visibility.Collapsed;
         NoWorks.Visibility = circle.Works.Count > 0 || ComikeCompanies.IsCompany(circle) || !comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
         MenuPane.Visibility = circle.Menus.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Menus.ItemsSource = circle.Menus.Select((url, i) => new ComikeSite("x", circle.Menus.Count > 1 ? $"X の投稿 {i + 1}" : "X の投稿を開く", url)).ToList();
+        Menus.ItemsSource = circle.Menus.Select((url, i) => (Url: url, Name: PostLink.Find(url) is [{ IsPixiv: true }] ? "pixiv の作品" : "X の投稿", Number: i + 1))
+            .Select(m => new ComikeSite("x", circle.Menus.Count > 1 ? $"{m.Name} {m.Number}" : $"{m.Name}を開く", m.Url)).ToList();
         ShowShots(entry);
         if (MenuPicks.Tag != entry) // 絵を足しただけのときは、読んだものを残す
             CloseMenuText();
@@ -1831,6 +1840,7 @@ public partial class ComikePage : UserControl
         selected = null;
         detailOpen = bulkOpen = planOpen = false;
         pictureCounts = [];
+        phonePosts = 0;
         registerBarHidden = false;
         ShowEventParts();
         ShowDetail();

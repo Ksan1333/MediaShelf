@@ -126,6 +126,8 @@ public partial class ComikePage
     {
         if (favorites.Count == 0 && circles.Count == 0)
             return;
+        if (PhonePosts() is { Count: > 0 } waiting)
+            menu.Items.Add(Item($"スマホで登録した {waiting.Count:N0} 件の絵を保存…", SavePhonePosts));
         menu.Items.Add(Item("コピーした X・pixiv の URL をまとめて保存…", () =>
         {
             if (ClipboardText() is { } text && PostLink.Find(text).Count > 0)
@@ -135,6 +137,18 @@ public partial class ComikePage
         }));
         if (tweetRest.Count > 0)
             menu.Items.Add(Item($"途中の {tweetRest.Count:N0} 件を続ける", () => StartTweets(null)));
+    }
+
+    /// <summary>スマホで登録して、まだ PC で開いていない投稿・作品と、そのサークル（2026-12-29 ユーザー希望「スマホでも登録できるようにしたい」）。</summary>
+    List<(PostLink Post, ComikeEntry Into)> PhonePosts() =>
+        [.. files.ReadPosts().SelectMany(c => c.Value.Where(p => p.Value).SelectMany(p => PostLink.Find(p.Key)).Select(p => (Post: p, Id: c.Key))).DistinctBy(p => p.Post.Key)
+            .Select(p => (p.Post, Circle: byId.GetValueOrDefault(p.Id) ?? entries.GetValueOrDefault(p.Id)?.Circle)).Where(p => p.Circle is not null).Select(p => (p.Post, EntryOf(p.Circle!)))];
+
+    /// <summary>スマホで登録した投稿を、1 件ずつ開いて、登録したサークルに保存する（サークルの欄の「登録」と同じ動き）。</summary>
+    internal void SavePhonePosts()
+    {
+        var waiting = PhonePosts();
+        StartTweets([.. waiting.Select(p => p.Post)], post => waiting.Find(p => p.Post.Key == post.Key).Into);
     }
 
     void OnRegisterPosts(object sender, RoutedEventArgs e) => RegisterPosts();
@@ -175,6 +189,8 @@ public partial class ComikePage
             var next = await Run(() =>
             {
                 current.SetAccounts(circle.Id, accounts);
+                if (accounts is null)
+                    current.RemovePosts(circle.Id);
                 var changed = accounts?.On(circle) ?? current.LoadCircles().FirstOrDefault(c => c.Id == circle.Id) ?? circle with { X = null, Pixiv = null };
                 store.UpdateComikeCircles(current.EventId, [changed]); // お気に入りなら、覚えてある中身も
                 return changed;
@@ -217,14 +233,15 @@ public partial class ComikePage
 
     /// <summary>貼った文字の中の投稿と作品を、1 件ずつ開く。1 つもなければ、途中でやめた残りの続きを開く。</summary>
     /// <param name="into">保存するサークル（言わなければ、投稿した人から決める）。</param>
-    internal void StartTweets(string? text, ComikeEntry? into = null)
+    internal void StartTweets(string? text, ComikeEntry? into = null) => StartTweets(PostLink.Find(text), _ => into);
+
+    void StartTweets(IReadOnlyList<PostLink> found, Func<PostLink, ComikeEntry?> into)
     {
-        var found = PostLink.Find(text);
         foreach (var post in found)
-            if (into is null)
-                tweetInto.Remove(post.Key);
+            if (into(post) is { } entry)
+                tweetInto[post.Key] = entry;
             else
-                tweetInto[post.Key] = into;
+                tweetInto.Remove(post.Key);
         if (tweets is not null && !tweetBrowsing)
         {
             if (found.Count == 0)
@@ -400,6 +417,20 @@ public partial class ComikePage
         })]);
     }
 
+    /// <summary>スマホで登録した投稿なら、PC で開けたので、待ちから外す。</summary>
+    static async void PhonePostOpened(ComikeFiles from, string key)
+    {
+        try
+        {
+            await Run(() =>
+            {
+                from.PostOpened(key);
+                return true;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 書けなければ、待ちのまま（もう一度開ける）
+    }
+
     void ShowPicks(IReadOnlyList<ComikeMenuPick> picks)
     {
         TweetPicks.ItemsSource = TweetPickList = picks;
@@ -412,6 +443,8 @@ public partial class ComikePage
         tweetLooks++;
         if (found is not null)
         {
+            if (!tweetFound && Tweet is { } opened)
+                PhonePostOpened(files, opened.Key);
             tweetFound = true;
             if (found.Text.Length > 0 || tweetText is null) // 描き直している間の空の文で、選んだものを消さない
                 ReadPrices(found.Text);

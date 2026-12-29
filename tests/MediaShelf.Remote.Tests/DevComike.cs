@@ -31,13 +31,16 @@ public sealed class DevComike : IComike
     private readonly Dictionary<string, string> _plan = new() { ["budget:1"] = "40000", ["items"] = "✓ リストバンド\n現金\n飲み物" };
     private readonly Dictionary<long, string> _creators = [];
     private readonly Dictionary<long, string> _cuts = [];
+    private readonly Dictionary<long, (Dictionary<string, string> Links, List<string> Posts)> _links = [];
+    private readonly List<(string Key, long Id, ComikeShotKind? Kind, string File)> _added = [];
+    private readonly string _dir;
     private readonly string[] _pictures;
     private readonly Lock _lock = new();
 
     /// <summary>取りに行ったことにした絵の数。</summary>
     public int Fetched;
 
-    private DevComike(string[] pictures) => _pictures = pictures;
+    private DevComike(string dir, string[] pictures) => (_dir, _pictures) = (dir, pictures);
 
     /// <param name="draw">絵を ffmpeg で描く（false・ffmpeg がなければ、小さな灰色の JPEG）。</param>
     public static DevComike Create(string dir, bool draw = true)
@@ -53,7 +56,7 @@ public sealed class DevComike : IComike
             if (!File.Exists(file)) File.WriteAllBytes(file, Samples.TinyJpeg);
             return file;
         }
-        var comike = new DevComike([.. colors.Select((c, i) => Draw($"work{i}.jpg", "480x480", c, $"drawbox=x={60 + i * 30}:y=80:w=150:h=150:color=white@0.7:t=fill,drawbox=x=0:y=330:w=480:h=150:color=0x2B3040@0.6:t=fill"))]);
+        var comike = new DevComike(dir, [.. colors.Select((c, i) => Draw($"work{i}.jpg", "480x480", c, $"drawbox=x={60 + i * 30}:y=80:w=150:h=150:color=white@0.7:t=fill,drawbox=x=0:y=330:w=480:h=150:color=0x2B3040@0.6:t=fill"))]);
         comike.Fill([.. colors.Select((c, i) => Draw($"cut{i}.jpg", "520x738", c, $"drawbox=x=0:y=0:w=520:h=738:color=black:t=8,drawbox=x={80 + i * 20}:y=120:w=240:h=300:color=white@0.8:t=fill,drawbox=x=0:y=560:w=520:h=178:color=0x1D2230@0.8:t=fill"))]);
         return comike;
     }
@@ -133,7 +136,10 @@ public sealed class DevComike : IComike
     private ComikeBoardCircle WithMark(ComikeBoardCircle c)
     {
         var (mark, memo) = _marks.GetValueOrDefault(c.Id);
-        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
+        if (_links.TryGetValue(c.Id, out var mine))
+            c = c with { Menus = [.. c.Menus, .. mine.Posts], Links = [.. c.Links.Where(l => !mine.Links.ContainsKey(l.Site)), .. mine.Links.Select(l => new ComikeBoardLink(l.Key, l.Key == "x" ? "X" : "pixiv", l.Value))] };
+        c = c with { Shots = With(c.Shots, c.Id, ComikeShotKind.Menu), News = With(c.News, c.Id, ComikeShotKind.New), Samples = With(c.Samples, c.Id, ComikeShotKind.Sample) };
+        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.TryGetValue(c.Id, out var cut) ? Path.GetFileNameWithoutExtension(cut) : null };
     }
 
     private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];
@@ -142,9 +148,16 @@ public sealed class DevComike : IComike
 
     public IReadOnlyList<ComikeBoardEvent> Events() => [new(Event, Event, "2026/12/29〜31"), new(Other, "架空オンリー 3", "2027/2/14")];
 
-    public string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number) =>
-        Of(eventId).FirstOrDefault(c => c.Id == circleId) is { } c && (kind switch { ComikeShotKind.New => c.News, ComikeShotKind.Sample => c.Samples, _ => c.Shots }).Any(s => s.StartsWith($"{number}-", StringComparison.Ordinal))
-            ? _pictures[(circleId + (int)kind * 2 + number) % _pictures.Length] : null;
+    public string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number) => AddedFile(eventId, circleId, kind, number) ??
+        (Of(eventId).FirstOrDefault(c => c.Id == circleId) is { } c && (kind switch { ComikeShotKind.New => c.News, ComikeShotKind.Sample => c.Samples, _ => c.Shots }).Any(s => s.StartsWith($"{number}-", StringComparison.Ordinal))
+            ? _pictures[(circleId + (int)kind * 2 + number) % _pictures.Length] : null);
+
+    private string? AddedFile(string eventId, long id, ComikeShotKind kind, int number)
+    {
+        if (Of(eventId).FirstOrDefault(c => c.Id == id) is not { } c) return null;
+        var at = number - 1 - (kind switch { ComikeShotKind.New => c.News, ComikeShotKind.Sample => c.Samples, _ => c.Shots }).Count;
+        lock (_lock) return at < 0 ? null : _added.Where(a => a.Id == id && a.Kind == kind).Select(a => a.File).ElementAtOrDefault(at);
+    }
 
     public ComikeBoard Board(string eventId)
     {
@@ -183,6 +196,8 @@ public sealed class DevComike : IComike
         lock (_lock)
         {
             if (Of(eventId).All(c => c.Id != circleId)) return null;
+            foreach (var url in (change.Links ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                Register(circleId, url);
             var had = _marks.TryGetValue(circleId, out var now);
             if (change.Mark is ComikeMark.None)
             {
@@ -210,6 +225,36 @@ public sealed class DevComike : IComike
         }
         return Circle(eventId, circleId);
     }
+
+    /// <summary>本物は PC（PhoneComike）が見分ける。ここでは、投稿・作品らしい URL と、そのほかに分けるだけ。</summary>
+    private void Register(long id, string url)
+    {
+        var mine = _links.TryGetValue(id, out var had) ? had : _links[id] = ([], []);
+        if (url.Contains("/status/", StringComparison.Ordinal) || url.Contains("/artworks/", StringComparison.Ordinal)) { if (!mine.Posts.Contains(url)) mine.Posts.Add(url); }
+        else mine.Links[url.Contains("pixiv", StringComparison.Ordinal) ? "pixiv" : "x"] = url;
+    }
+
+    public ComikeBoardCircle? AddPicture(string eventId, long circleId, ComikeShotKind? kind, string key, byte[] image)
+    {
+        lock (_lock)
+        {
+            if (Of(eventId).All(c => c.Id != circleId)) return null;
+            if (!image.AsSpan().StartsWith((byte[])[0xFF, 0xD8])) throw new InvalidDataException();
+            if (_added.All(a => a.Key != key))
+            {
+                var file = Path.Combine(_dir, $"added-{_added.Count}.jpg");
+                File.WriteAllBytes(file, image);
+                _added.Add((key, circleId, kind, file));
+                if (kind is null) _cuts[circleId] = file;
+            }
+            _marks.TryAdd(circleId, (ComikeMark.Want, null));
+        }
+        return Circle(eventId, circleId);
+    }
+
+    /// <summary>端末から入れた絵の番号と版（はじめからある絵のあとに続ける）。</summary>
+    private IReadOnlyList<string> With(IReadOnlyList<string> shots, long id, ComikeShotKind kind) =>
+        [.. shots, .. _added.Where(a => a.Id == id && a.Kind == kind).Select((a, i) => $"{shots.Count + i + 1}-added{Path.GetFileNameWithoutExtension(a.File)[6..]}")];
 
     public IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value)
     {

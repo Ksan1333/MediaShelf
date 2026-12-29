@@ -118,6 +118,55 @@ public sealed class PhoneComikeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>スマホで入れた X・pixiv の URL と絵が、PC の「登録」と同じ所に入る（2026-12-29 ユーザー希望「スマホでも登録できるようにしたい」）。</summary>
+    [Fact]
+    public void LinksAndPicturesFromThePhone_GoWhereThePcPutsThem() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var version = phone.Board(Event).DataVersion;
+        var favorite = store.GetComikeFavorites(Event)[0].Circle;
+        var marked = store.GetComikeFavorites(Event).Select(f => f.Circle.Id).ToHashSet();
+        var other = Files.LoadCircles().First(c => !marked.Contains(c.Id));
+
+        var now = phone.Save(Event, favorite.Id, new(null, null, null) { Links = "https://x.com/fic_phone?s=21 https://www.pixiv.net/users/424242 https://x.com/a/status/2000000091" })!;
+        Assert.Equal("fic_phone", now.X);
+        Assert.Contains(now.Links, l => l is { Site: "x", Url: "https://x.com/fic_phone" });
+        Assert.Contains(now.Links, l => l is { Site: "pixiv", Url: "https://www.pixiv.net/users/424242" });
+        Assert.Equal("https://x.com/a/status/2000000091", now.Menus[^1]);
+        Assert.Equal(("fic_phone", "424242"), (store.GetComikeFavorite(Event, favorite.Id)!.Circle.X, store.GetComikeFavorite(Event, favorite.Id)!.Circle.Pixiv));
+        Assert.True(Files.ReadPosts()[favorite.Id]["https://x.com/a/status/2000000091"]);
+
+        // アカウントだけなら、お気に入りにはしない。一覧の版は変えない（変えると、スマホが会場で一覧と配置図を開けなくなる）
+        Assert.Equal((ComikeMark.None, "fic_other"), phone.Save(Event, other.Id, new(null, null, null) { Links = "https://x.com/fic_other" }) is { } o ? (o.Mark, o.X) : default);
+        Assert.Equal("fic_other", Files.LoadCircles().First(c => c.Id == other.Id).X);
+        Assert.Equal(version, phone.Board(Event).DataVersion);
+        Assert.Equal("fic_other", phone.Save(Event, other.Id, new(null, null, null) { Links = "https://example.com/" })!.X);
+
+        // 絵：お気に入りでなければ ○ になる。返事が届かずに送り直された分は、2 枚にしない
+        var picture = File.ReadAllBytes(DrawJpeg());
+        var before = Files.PicturesOf(ComikePictureKind.Menu, other.Id).Count;
+        var added = phone.AddPicture(Event, other.Id, ComikeShotKind.Menu, "one", picture)!;
+        Assert.Equal((ComikeMark.Want, before + 1), (added.Mark, added.Shots.Count));
+        Assert.Equal(before + 1, phone.AddPicture(Event, other.Id, ComikeShotKind.Menu, "one", picture)!.Shots.Count);
+        Assert.Equal(before + 2, phone.AddPicture(Event, other.Id, ComikeShotKind.Menu, "two", picture)!.Shots.Count);
+        Assert.NotNull(phone.AddPicture(Event, other.Id, null, "cut", picture)!.Cut);
+        Assert.True(Files.HasCut(other.Id));
+        Assert.Throws<InvalidDataException>(() => phone.AddPicture(Event, other.Id, ComikeShotKind.New, "bad", [1, 2, 3]));
+        Assert.Null(phone.AddPicture(Event, 1, ComikeShotKind.New, "none", picture));
+        return Task.CompletedTask;
+
+        string DrawJpeg()
+        {
+            var path = _temp.Combine("phone.jpg");
+            var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(300, 400, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, new byte[300 * 400 * 4], 300 * 4)));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+            return path;
+        }
+    });
+
     /// <summary>PC で「この人ではない」としたサークルに印を付けても、その作者に結び付け直さない。</summary>
     [Fact]
     public void Save_DoesNotLinkAPersonMarkedAsWrong() => UiThread.Run(() =>

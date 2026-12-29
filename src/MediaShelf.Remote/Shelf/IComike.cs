@@ -93,6 +93,8 @@ public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMe
     public bool? Visited { get; init; }
     /// <summary>端末で「回った」を押した日時（つながらない間に押した分が、あとから届くため）。</summary>
     public DateTimeOffset? VisitedAt { get; init; }
+    /// <summary>このサークルに登録する X・pixiv の URL（空白区切り。アカウントは X・pixiv として、投稿と作品は告知のページとして覚える）。</summary>
+    public string? Links { get; init; }
 }
 
 /// <summary>
@@ -128,6 +130,13 @@ public interface IComike
 
     /// <summary>印・メモを変え、変えたあとのサークルを返す。知らないサークルなら null。</summary>
     ComikeBoardCircle? Save(string eventId, long circleId, ComikeChange change);
+
+    /// <summary>
+    /// 端末で選んだ絵を入れ（<paramref name="kind"/> が null ならサークルカット）、入れたあとのサークルを返す。お気に入りでなければ ○ にする。
+    /// 知らないサークルなら null、画像として読めなければ <see cref="InvalidDataException"/>。
+    /// </summary>
+    /// <param name="key">端末が絵ごとに付けた名前。返事が届かずに送り直した分を、2 枚にしない。</param>
+    ComikeBoardCircle? AddPicture(string eventId, long circleId, ComikeShotKind? kind, string key, byte[] image);
 
     /// <summary>準備を 1 つ書き（空なら消す）、書いたあとの全部を返す。使えない名前や中身なら null。</summary>
     IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value);

@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 namespace MediaShelf.Remote.Api;
 
 /// <summary>
-/// 即売会（2026-12-16 にコミケモードとして作り、2026-12-23 にほかの催しも）：/api/comike/...。会場では電波が弱いので、端末は一覧・配置図・カットを保存しておき、印とメモだけをあとから送る。
+/// 即売会（2026-12-16 にコミケモードとして作り、2026-12-23 にほかの催しも）：/api/comike/...。会場では電波が弱いので、端末は一覧・配置図・カットを保存しておき、変えたことと入れた絵だけをあとから送る。
 /// - お気に入りと作者別の人（数百）は 1 回で全部渡す。すべてのサークル（約 3 万）は、作品とリンクを除いた小さな一覧で渡す
 /// - 配置図・すべてのサークル・カットには版（v）を付け、変わるまで読み直させない
 /// </summary>
@@ -18,6 +18,9 @@ internal static class ComikeApi
 {
     /// <summary>絵を縮める大きさ（一覧と詳しい画面で同じものを使う。端末にも残すので小さくする）。</summary>
     private const int CutPx = 640, WorkPx = 480, ShotPx = 1600;
+
+    /// <summary>端末から受け取る絵の大きさ（端末は 1 MB ほどに縮めて送る）。</summary>
+    private const long MaxPicture = 20 << 20;
 
     public static void Map(WebApplication app, RemoteState st)
     {
@@ -40,6 +43,7 @@ internal static class ComikeApi
             Encoding.UTF8.GetBytes((c.Map(e, (string)ctx.Request.RouteValues["hall"]!) ?? throw ApiError.NotFound("配置図がありません")).ToJsonString()))));
         Route("GET", "/api/comike/circles/{id:long}", (ctx, c, e) => Task.FromResult(Endpoints.Json(CircleJson(c.Circle(e, Id(ctx)) ?? throw NotFound()))));
         Route("PUT", "/api/comike/circles/{id:long}", Save);
+        Route("POST", "/api/comike/circles/{id:long}/pictures", AddPicture);
         Route("PUT", "/api/comike/plan", async (ctx, c, e) =>
         {
             var req = await Req.JsonAsync(ctx);
@@ -201,7 +205,7 @@ internal static class ComikeApi
     // ---- 印とメモ ----
 
     /// <summary>
-    /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変える。送られたものだけを変え、変えたあとのサークルを返す。
+    /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変え、X・pixiv の URL（links）を登録する。送られたものだけを変え、変えたあとのサークルを返す。
     /// 端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。その間に PC で書いた分とは行ごとに合わせ、外す（none）ときは、PC のものが違えば外さない（返ってきたサークルに印が残る）。
     /// </summary>
     private static JsonObject PlanJson(IReadOnlyDictionary<string, string> plan) => new(plan.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
@@ -212,11 +216,28 @@ internal static class ComikeApi
     private static async Task<IResult> Save(HttpContext ctx, IComike comike, string eventId)
     {
         var req = await Req.JsonAsync(ctx);
-        var (mark, memo, buys, visited) = (Req.Str(req, "mark"), Req.Str(req, "memo"), Req.Str(req, "buys"), Req.Bool(req, "visited"));
-        if (mark is null && memo is null && buys is null && visited is null) throw ApiError.BadRequest("mark・memo・buys・visited のどれかを付けてください");
-        if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 }) throw ApiError.BadRequest("メモか買うものが長すぎます（1 万文字まで）");
-        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited, VisitedAt = TimeOf(Req.Long(req, "visitedAt")) }) ?? throw NotFound();
+        var (mark, memo, buys, visited, links) = (Req.Str(req, "mark"), Req.Str(req, "memo"), Req.Str(req, "buys"), Req.Bool(req, "visited"), Req.Str(req, "links"));
+        if (mark is null && memo is null && buys is null && visited is null && links is null) throw ApiError.BadRequest("mark・memo・buys・visited・links のどれかを付けてください");
+        if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 } || links is { Length: > 10_000 }) throw ApiError.BadRequest("メモ・買うもの・URL のどれかが長すぎます（1 万文字まで）");
+        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited, VisitedAt = TimeOf(Req.Long(req, "visitedAt")), Links = links }) ?? throw NotFound();
         return Endpoints.Json(CircleJson(saved));
+    }
+
+    /// <summary>端末で選んだ絵 1 枚（本文は画像そのもの）。?kind=cut・menu・new・sample と、端末が絵ごとに付けた ?key=。入れたあとのサークルを返す。</summary>
+    private static async Task<IResult> AddPicture(HttpContext ctx, IComike comike, string eventId)
+    {
+        ComikeShotKind? kind = Req.QueryStr(ctx, "kind") switch
+        {
+            "cut" => null, "menu" => ComikeShotKind.Menu, "new" => ComikeShotKind.New, "sample" => ComikeShotKind.Sample,
+            _ => throw ApiError.BadRequest("kind は cut・menu・new・sample のどれかにしてください"),
+        };
+        var key = Req.QueryStr(ctx, "key");
+        if (key.Length is 0 or > 100) throw ApiError.BadRequest("key を付けてください");
+        if (ctx.Request.ContentLength is not (> 0 and <= MaxPicture)) throw ApiError.BadRequest("画像は 1 枚 20 MB までにしてください");
+        using var image = new MemoryStream((int)ctx.Request.ContentLength.Value);
+        await ctx.Request.Body.CopyToAsync(image, ctx.RequestAborted);
+        try { return Endpoints.Json(CircleJson(comike.AddPicture(eventId, Id(ctx), kind, key, image.ToArray()) ?? throw NotFound())); }
+        catch (InvalidDataException) { throw ApiError.BadRequest("この画像は読めませんでした"); }
     }
 
     // ---- 絵 ----

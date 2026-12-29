@@ -492,6 +492,18 @@ a { color: inherit; text-decoration: none; }
 .cmark.want { background: var(--want); }
 .cmark.known { background: #127A4A; font-size: 13px; }
 .cstate { margin: 0 4px 12px; }
+.cstate:empty { display: none; }
+.csave { margin: 0 0 12px; padding: 4px 14px; border-radius: var(--r-list); background: var(--white); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.csave svg { flex: none; color: var(--ink2); }
+.csave .saverow { padding: 4px 0; }
+.csave .val { font-variant-numeric: tabular-nums; }
+.csave .btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 14px; }
+.csave .note { margin: 0 0 8px; }
+.creg { display: flex; gap: 8px; margin-bottom: 8px; }
+.creg .btn { flex: none; }
+.cadds { margin-bottom: 8px; }
+.cadds .btn { gap: 4px; position: relative; cursor: pointer; }
+.cadds .btn:focus-within { outline: 2px solid var(--violet); outline-offset: 2px; }
 .cdays { display: grid; grid-template-columns: .8fr; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; margin-bottom: 8px; }
 .cdays[hidden], .cmap-top .seg[hidden] { display: none; }
 .cevent { width: 100%; margin-bottom: 8px; justify-content: space-between; }

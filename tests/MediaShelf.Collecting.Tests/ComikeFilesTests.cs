@@ -120,6 +120,18 @@ public class ComikeFilesTests
         files.SetAccounts(circle.Id, null);
         Assert.Equal((circle.X, circle.Pixiv), (Now().X, Now().Pixiv));
         Assert.Empty(files.ReadAccounts());
+
+        // スマホで登録した投稿は、告知のページに足し、PC で開くまで待つ。同じ投稿は 1 つ
+        var list = files.ListChangedAt;
+        files.AddPosts(circle.Id, PostLink.Find("https://x.com/a/status/2000000001 https://www.pixiv.net/artworks/55"));
+        files.AddPosts(circle.Id, PostLink.Find("https://twitter.com/b/status/2000000001?s=20"));
+        Assert.Equal([.. circle.Menus, "https://x.com/a/status/2000000001", "https://www.pixiv.net/artworks/55"], Now().Menus);
+        Assert.Equal(Now().Menus, files.WithMine(circle).Menus);
+        files.PostOpened("2000000001");
+        Assert.Equal([("https://x.com/a/status/2000000001", false), ("https://www.pixiv.net/artworks/55", true)], files.ReadPosts()[circle.Id].Select(p => (p.Key, p.Value)));
+        Assert.Equal(list, files.ListChangedAt); // 自分で入れたもので、スマホに一覧を取り直させない
+        files.RemovePosts(circle.Id);
+        Assert.Equal(circle.Menus, Now().Menus);
     }
 
     [Fact]

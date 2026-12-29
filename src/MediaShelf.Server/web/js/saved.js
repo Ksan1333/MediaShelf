@@ -1,6 +1,8 @@
 // 保存済み（2026-12-17。下のメニューの「保存済み」）：この端末にオフライン保存した漫画・動画・音声・画像と、保存している途中のもの。PC につながらなくても使える。
 // #/saved 一覧・#/saved/<作品 ID> フォルダーの作品（音声作品など）の中の一覧。入れる・消すのは offline.js、開くのは files.js のビューア。
 import { api, net, progress } from './api.js';
+import { openSavedEvent } from './comike.js';
+import { savedList } from './comike-data.js';
 import { kindIcon, KINDS, say } from './desk.js';
 import { fmtBytes, openSaved, savedEntries } from './files.js';
 import { icon } from './icons.js';
@@ -117,7 +119,7 @@ export function refreshSaved() {
 
 export async function showSaved(id, keepScroll = false) {
   if (id) { showInside(id); return; }
-  const items = active(), all = saved.list();
+  const items = active(), all = saved.list(), events = V.searching ? [] : savedList();
   drawn = signature();
   const kinds = ORDER.filter((k) => all.some((m) => groupOf(m) === k));
   if (!kinds.includes(V.kind)) V.kind = '';
@@ -130,10 +132,12 @@ export async function showSaved(id, keepScroll = false) {
         <div class="saverow qstate"><span class="grow val">${esc(stateText(q))}</span>${isPaused(q) ? `<button class="btn" data-again="${esc(q.id)}">再開</button>` : ''}</div></div>`).join('')}</div>
       <div style="display:flex;gap:12px;align-items:center;margin-top:10px">${busy ? '<button class="btn" data-act="pause">止める</button>' : ''}${paused > 1 ? '<button class="btn" data-act="resume">全部再開</button>' : ''}
         <span class="note" style="flex:1">${paused && net.place !== 'home' ? 'モバイル通信でもデータを使って進めます。' : 'この画面を開いている間に進みます。'}</span></div></div>` : ''}
+    ${events.length ? `<div class="list" style="margin-bottom:12px">${events.map((e) => `<button class="item" style="width:100%;text-align:left" data-event="${esc(e.id)}">${icon.map(22)}<span class="grow ellipsis">即売会　${esc(e.title)}</span><span class="val">${new Date(e.at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })} に保存</span></button>`).join('')}</div>` : ''}
     ${kinds.length > 1 ? `<div class="chips tight" data-kinds>${['', ...kinds].map((k) => `<button class="chip" data-v="${k}" aria-pressed="${k === V.kind}">${k ? nameOf(k) : 'すべて'}</button>`).join('')}</div>` : ''}
     <div data-body style="margin-top:12px"></div><div data-use></div>
     ${offlineSupported ? '' : '<p class="note" style="margin:10px 4px 0">このアドレスでは保存が使えません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。</p>'}`, keepScroll);
   bindBanner(root);
+  root.querySelectorAll('[data-event]').forEach((b) => b.addEventListener('click', () => openSavedEvent(b.dataset.event)));
   // 1 つ終わると行が詰まる・「止める」と「今すぐ始める」が入れ替わる：描き直した直後に届いた指は、前の行のつもりで押したもの
   const from = Date.now(), calm = (work) => (e) => { if (e.detail === 0 || Date.now() - from > 500) work(); };
   const body = root.querySelector('[data-body]');
@@ -143,7 +147,7 @@ export async function showSaved(id, keepScroll = false) {
     const groups = ORDER.map((k) => [k, hit.filter((m) => groupOf(m) === k)]).filter(([, list]) => list.length);
     body.innerHTML = groups.length ? groups.map(([k, list]) => `${groups.length > 1 ? `<h2 class="section-title">${nameOf(k)}</h2>` : ''}${k === 'manga' ? `<div class="shelf">${list.map((m) => bookHtml(savedAsItem(m))).join('')}</div>` : `<div class="dgrid">${list.map(tile).join('')}</div>`}`).join('')
       : all.length ? '<div class="empty"><h2>見つかりません</h2><p>この端末に保存したものの中から探しています。別の言葉で探してください。</p></div>'
-        : `<div class="empty">${icon.download(40)}<h2>保存したものはまだありません</h2><p>漫画・動画・音声・画像を長押しして「オフライン保存」を押すと、電波のない所でも開けます。</p></div>`;
+        : `<div class="empty">${icon.download(40)}<h2>${events.length ? '作品は、まだ保存していません' : '保存したものはまだありません'}</h2><p>漫画・動画・音声・画像を長押しして「オフライン保存」を押すと、電波のない所でも開けます。</p></div>`;
   };
   draw();
   bindShelf(body);

@@ -144,6 +144,38 @@ async Task<string?> Made(string size) => (await e.Get(dev, $"/api/comike/circles
         Check.Eq((await e.Send("anon", "PUT", Put(id), new JsonObject { ["mark"] = "want" })).Status, HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>スマホでの登録（2026-12-29 ユーザー希望「スマホでも登録できるようにしたい」）：URL と絵。</summary>
+    [Test]
+    public static async Task LinksAndPicturesAreRegisteredFromThePhone()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var id = comike.Rows("C109").First(r => comike.Circle("C109", r.Id) is { Mark: Shelf.ComikeMark.None, Shots.Count: 0 }).Id;
+        var linked = (await e.Send(dev, "PUT", Put(id), new JsonObject { ["links"] = "https://x.com/fic_new https://x.com/fic_new/status/2000000001" })).Json();
+        Check.True(linked["links"]!.AsArray().Any(l => (string)l!["url"]! == "https://x.com/fic_new"));
+        Check.True(linked["menus"]!.AsArray().Any(m => (string)m! == "https://x.com/fic_new/status/2000000001"));
+        Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["links"] = new string('x', 10_001) })).Status, HttpStatusCode.BadRequest);
+
+        async Task<Env.Res> Post(string who, string query, byte[] body, long circle = 0)
+        {
+            using var content = new ByteArrayContent(body);
+            content.Headers.ContentType = new("image/jpeg");
+            return await e.Call(who, "POST", $"{Put(circle == 0 ? id : circle)}/pictures?{query}", content);
+        }
+        var added = await Post(dev, "kind=menu&key=a", Samples.TinyJpeg);
+        Check.Eq(added.Status, HttpStatusCode.OK, added.Text);
+        Check.Eq(((string)added.Json()["mark"]!, added.Json()["shots"]!.AsArray().Count), ("want", 1));
+        Check.Eq((await Post(dev, "kind=menu&key=a", Samples.TinyJpeg)).Json()["shots"]!.AsArray().Count, 1, "送り直した分は、2 枚にしない");
+        Check.Eq((await e.Get(dev, $"{Put(id)}/menus/1")).Status, HttpStatusCode.OK);
+        Check.True((await Post(dev, "kind=cut&key=b", Samples.TinyJpeg)).Json()["cut"] is not null);
+        Check.Eq((await Post(dev, "kind=menu&key=c", [1, 2, 3])).Status, HttpStatusCode.BadRequest, "画像でない");
+        Check.Eq((await Post(dev, "kind=poster&key=d", Samples.TinyJpeg)).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await Post(dev, "kind=menu", Samples.TinyJpeg)).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await Post(dev, "kind=menu&key=e", [])).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await Post(dev, "kind=menu&key=f", Samples.TinyJpeg, 1)).Status, HttpStatusCode.NotFound);
+        Check.Eq((await Post("anon", "kind=menu&key=g", Samples.TinyJpeg)).Status, HttpStatusCode.Unauthorized);
+    }
+
     [Test]
     public static async Task MapCutsAndWorkPictures()
     {

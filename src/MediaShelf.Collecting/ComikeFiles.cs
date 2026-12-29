@@ -142,6 +142,53 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
         Replace(AccountsPath, JsonSerializer.Serialize(all, Json)); // 空になっても残す（ChangedAt で、外したことが分かるように）
     }
 
+    // ───────────── スマホで登録した投稿（posts.json。サークルの番号 → 投稿の URL → PC で開くのを待っているか） ─────────────
+
+    string PostsPath => Path.Combine(Folder, "posts.json");
+
+    /// <summary>
+    /// サークルごとの、スマホで登録した投稿・作品（2026-12-29 ユーザー希望「スマホでも登録できるようにしたい」）。true は、まだ PC で開いていないもの。
+    /// X は自動の読み取りを断っているので、絵は、利用者が PC で開いたときに入れる。
+    /// </summary>
+    public Dictionary<long, Dictionary<string, bool>> ReadPosts()
+    {
+        try { return File.Exists(PostsPath) ? JsonSerializer.Deserialize<Dictionary<long, Dictionary<string, bool>>>(File.ReadAllText(PostsPath), Json) ?? [] : []; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>投稿を足す（もうあるものと、絵を入れてあるものは、待ちにしない）。</summary>
+    public void AddPosts(long circleId, IEnumerable<PostLink> posts)
+    {
+        var all = ReadPosts();
+        var mine = all.GetValueOrDefault(circleId) ?? [];
+        var known = mine.Keys.Select(PostLink.KeyOf).ToHashSet();
+        foreach (var post in posts.Where(p => known.Add(p.Key)))
+            mine[post.Url] = !HasSource(post.Key);
+        all[circleId] = mine;
+        Directory.CreateDirectory(Folder);
+        Replace(PostsPath, JsonSerializer.Serialize(all, Json));
+    }
+
+    /// <summary>サークルに登録した投稿を、リンクごと外す。</summary>
+    public void RemovePosts(long circleId)
+    {
+        var all = ReadPosts();
+        if (all.Remove(circleId))
+            Replace(PostsPath, JsonSerializer.Serialize(all, Json));
+    }
+
+    /// <summary>PC で開いた投稿を、待ちから外す（リンクは残す）。</summary>
+    public void PostOpened(string key)
+    {
+        var all = ReadPosts();
+        var opened = all.Values.SelectMany(mine => mine.Where(p => p.Value && PostLink.KeyOf(p.Key) == key).Select(p => (mine, p.Key)).ToList()).ToList();
+        if (opened.Count == 0)
+            return;
+        foreach (var (mine, url) in opened)
+            mine[url] = false;
+        Replace(PostsPath, JsonSerializer.Serialize(all, Json));
+    }
+
     /// <summary>作品のサムネイルの置き場所。</summary>
     public string ThumbFolder => Path.Combine(Folder, "thumbs");
 
@@ -209,8 +256,16 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     /// <summary>一覧を取った日時（まだなら null）。</summary>
     public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles.Min(f => File.GetLastWriteTime(FileOf(f.File))) : File.GetLastWriteTime(FileOf(ListFile));
 
-    /// <summary>一覧の中身が変わった日時（X・pixiv を自分で入れたときと、コミケは企業ブースのページを読み直したときも）。</summary>
-    public DateTime? ChangedAt => FetchedAt is { } at ? new[] { CompaniesPath, AccountsPath }.Where(File.Exists).Select(p => File.GetLastWriteTime(p!)).Append(at).Max() : null;
+    /// <summary>一覧の中身が変わった日時（自分で入れた X・pixiv・投稿も。コミケは企業ブースのページを読み直したときも）。</summary>
+    public DateTime? ChangedAt => Latest(CompaniesPath, AccountsPath, PostsPath);
+
+    /// <summary>
+    /// 取ってきた一覧が変わった日時（自分で入れたものは数えない）。スマホは、これが変わると全部のサークルと配置図を保存し直すので、
+    /// 1 つ登録しただけで変えると、会場で開けなくなる。
+    /// </summary>
+    public DateTime? ListChangedAt => Latest(CompaniesPath);
+
+    DateTime? Latest(params string?[] others) => FetchedAt is { } at ? others.Where(File.Exists).Select(p => File.GetLastWriteTime(p!)).Append(at).Max() : null;
 
     /// <summary>お役立ち情報（comike の隣の event-guide）の、この回の企業ブースのページ。</summary>
     string? CompaniesPath => Comike.IsComike(EventId) ? Guide.PagePath(ComikeCompanies.Slug(EventId)) : null;
@@ -264,11 +319,20 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
     /// <summary>ホールの配置図（まだ取っていなければ null）。コミケ以外は、場所の番号から描く。</summary>
     public ComikeMap? LoadMap(string hall) => !Comike.IsComike(EventId) ? hall == ComikeEvent.Whole.Key ? EventMap.Of(LoadCircles()) : null : File.Exists(FileOf(Comike.MapFile(hall))) ? ComikeMap.Parse(File.ReadAllText(FileOf(Comike.MapFile(hall)))) : null;
 
-    /// <summary>その回のすべてのサークル（コミケは約 3 万。まだ取っていないホール・日は飛ばす）。自分で入れた X・pixiv を重ねてある。</summary>
+    /// <summary>その回のすべてのサークル（コミケは約 3 万。まだ取っていないホール・日は飛ばす）。自分で入れた X・pixiv・投稿を重ねてある。</summary>
     public IReadOnlyList<ComikeCircle> LoadCircles()
     {
-        var (list, mine) = (ReadCircles(), ReadAccounts());
-        return mine.Count == 0 ? list : [.. list.Select(c => mine.GetValueOrDefault(c.Id)?.On(c) ?? c)];
+        var (list, accounts, posts) = (ReadCircles(), ReadAccounts(), ReadPosts());
+        return accounts.Count + posts.Count == 0 ? list : [.. list.Select(c => WithMine(c, accounts.GetValueOrDefault(c.Id), posts.GetValueOrDefault(c.Id)))];
+    }
+
+    /// <summary>自分で入れた X・pixiv・投稿を、サークルに重ねる。</summary>
+    public ComikeCircle WithMine(ComikeCircle circle) => WithMine(circle, ReadAccounts().GetValueOrDefault(circle.Id), ReadPosts().GetValueOrDefault(circle.Id));
+
+    static ComikeCircle WithMine(ComikeCircle circle, ComikeAccounts? accounts, Dictionary<string, bool>? posts)
+    {
+        circle = accounts?.On(circle) ?? circle;
+        return posts is null ? circle : circle with { Menus = [.. circle.Menus.Concat(posts.Keys).DistinctBy(u => PostLink.KeyOf(u) ?? u)] };
     }
 
     IReadOnlyList<ComikeCircle> ReadCircles()

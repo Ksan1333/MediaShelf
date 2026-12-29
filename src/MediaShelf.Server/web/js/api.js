@@ -80,11 +80,12 @@ export const isFileBook = (id) => String(id ?? '').startsWith('file.');
 
 async function call(method, path, body) {
   let res;
+  const raw = body instanceof Blob;   // 絵は、そのまま送る
   try {
     res = await fetch(`/api/${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body && !raw ? { 'Content-Type': 'application/json' } : {},
+      body: raw ? body : body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
     });
   } catch (e) {
