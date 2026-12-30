@@ -27,6 +27,9 @@ public sealed class ComikePageTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
 
+    /// <summary>画面に渡す今日の日付。C109 が始まる前の日に決めておく（本当の日付だと、開催の途中と終わったあとで、はじめに出る日が変わる）。</summary>
+    private DateOnly _today = new(2026, 12, 20);
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -84,7 +87,7 @@ public sealed class ComikePageTests : IDisposable
         var status = new List<string>();
         var artists = new List<string>();
         var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<Microsoft.Web.WebView2.Core.CoreWebView2Environment?>(null),
-            _ => { }, artists.Add, DemoComike.Thumbnails);
+            _ => { }, artists.Add, DemoComike.Thumbnails, () => _today);
         var opened = new Opened { Page = page, Shell = shell, Store = store, Files = new ComikeFiles(Path.Combine(folder, "comike"), ComikePage.DefaultEvent) };
         await page.ReloadAsync();
         opened.Layout();
@@ -130,6 +133,32 @@ public sealed class ComikePageTests : IDisposable
         Assert.Empty(o.Page.Shown);
         Assert.Equal(Visibility.Visible, o.Find<StackPanel>("EmptyPane").Visibility);
         Assert.Equal("見つかりません", o.Find<TextBlock>("EmptyTitle").Text);
+    });
+
+    /// <summary>開催の途中は今日から見せ、終わった日のタブは淡くする。開いたまま日付が変わったら、窓に戻ったときに今日へ移る（2026-12-30 ユーザー希望）。</summary>
+    [Fact]
+    public void Days_StartFromToday_AndFollowTheDate() => UiThread.Run(async () =>
+    {
+        _today = new(2026, 12, 30);
+        var o = await OpenAsync();
+        var tabs = o.Find<ListBox>("DayTabs");
+        bool[] Past() => [.. tabs.Items.Cast<ComikeTab>().Select(t => t.IsPast)];
+        Assert.Equal(2, tabs.SelectedIndex); // 0 は「すべての日」
+        Assert.All(o.Page.Shown, e => Assert.Equal(2, e.Circle.Day));
+        Assert.Equal([false, true, false, false], Past());
+
+        _today = new(2026, 12, 31);
+        await o.Page.RefreshAsync();
+        Assert.Equal(3, tabs.SelectedIndex);
+        Assert.All(o.Page.Shown, e => Assert.Equal(3, e.Circle.Day));
+        Assert.Equal([false, true, true, false], Past());
+
+        // 終わったら、どの日も淡くしない。自分で選んだ「すべての日」は、日付が変わってもそのまま
+        tabs.SelectedIndex = 0;
+        _today = new(2027, 1, 1);
+        await o.Page.RefreshAsync();
+        Assert.Equal(0, tabs.SelectedIndex);
+        Assert.Equal([false, false, false, false], Past());
     });
 
     [Fact]
@@ -543,9 +572,12 @@ public sealed class ComikePageTests : IDisposable
         Assert.InRange(o.Page.Shown.Sum(e => e.MadeSlots.Count(s => s.HasImage)), 200, ComikePage.MostPictures);
     });
 
-    [Fact]
-    public void Import_ReadsThePdf_WithMarksAndDays() => UiThread.Run(async () =>
+    [Theory]
+    [InlineData("2026-12-20", 2)] // 始まる前は、取り込んだ日から見せる
+    [InlineData("2026-12-31", 3)] // 開催中は、その日
+    public void Import_ReadsThePdf_WithMarksAndDays(string today, int day) => UiThread.Run(async () =>
     {
+        _today = DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture);
         var o = await OpenAsync(favorites: false);
         Assert.Equal(Visibility.Collapsed, o.Find<StackPanel>("EmptyPane").FindName("EmptyImport") is Button b ? b.Visibility : Visibility.Hidden); // 一覧はあるので、ふつうの空の案内
         var circles = o.Files.LoadCircles();
@@ -558,8 +590,7 @@ public sealed class ComikePageTests : IDisposable
 
         Assert.Equal([(must.Id, ComikePriority.Must), (want.Id, ComikePriority.Want)], o.Store.GetComikeFavorites("C109").Select(f => (f.Circle.Id, f.Priority)));
         Assert.Equal([2, 0, 2, 0], o.Counts("DayTabs"));
-        var today = o.Files.Info.Days.ToList().IndexOf(DateOnly.FromDateTime(DateTime.Today)) + 1;
-        Assert.Equal(today > 0 ? today : 2, ((ComikeTab)o.Find<ListBox>("DayTabs").SelectedItem).Day); // 取り込んだ日から見せる（開催中は、その日）
+        Assert.Equal(day, ((ComikeTab)o.Find<ListBox>("DayTabs").SelectedItem).Day);
         Assert.Contains("2 件読みました", Said(o).Status.Last());
         Assert.Contains("1 件は今の一覧にありません", Said(o).Status.Last());
         Assert.Equal(Visibility.Visible, o.Find<Border>("RegisterBar").Visibility);

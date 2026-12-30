@@ -10,11 +10,12 @@ public class EventTests
     sealed class Site(Func<string, (HttpStatusCode Status, string Body)> answer) : HttpMessageHandler
     {
         public List<string> Asked { get; } = [];
+        public Encoding Encoding { get; init; } = Encoding.UTF8;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Asked.Add(request.RequestUri!.ToString());
             var (status, body) = answer(request.RequestUri.ToString());
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "text/html"), RequestMessage = request });
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding, "text/html"), RequestMessage = request });
         }
     }
 
@@ -233,6 +234,29 @@ public class EventTests
         Assert.Equal([("C109", "2026/12/29〜12/31", "東京ビッグサイト"), ("C110", "2027/8/14〜8/15", "東京ビッグサイト全館")], found.Select(e => (e.Id, e.DateSpan, e.Venue!)));
     }
 
+    /// <summary>コミケラボがなくなっても（2026-12-30 に、ドメインがなくなっていた）、公式サイト（ISO-2022-JP）の次の回は覚える。見に行くのは 1 日に 1 回だけ。</summary>
+    [Fact]
+    public async Task コミケラボにつながらなくても_次の回を覚える()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "comike");
+        var now = new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.FromHours(9));
+        var site = new Site(url => url == "https://www.comiket.co.jp/" ? (HttpStatusCode.OK, "<p>コミックマーケット１０９</p>は、<b>東京ビッグサイト</b>にて2026年12月31日開催です<p>コミックマーケット１１０</p>は、<b>東京ビッグサイト全館</b>にて2027年8月14日～15日の２日間開催です")
+            : url.StartsWith(Comike.SiteRoot, StringComparison.Ordinal) ? throw new HttpRequestException("架空のエラー") : (HttpStatusCode.NotFound, "")) { Encoding = Encoding.GetEncoding("iso-2022-jp") };
+        int Asked() => site.Asked.Count(u => u.Contains("comiket.co.jp") || u.StartsWith(Comike.SiteRoot, StringComparison.Ordinal));
+
+        Assert.DoesNotContain("コミケ", (await new EventFinder(root, site, () => now).CheckAsync(false, CancellationToken.None)).Failed);
+        Assert.Equal(("2027/8/14〜8/15", "東京ビッグサイト全館", 2), new ComikeFiles(root, "C110").Info is var info ? (info.DateSpan, info.Venue, Asked()) : default);
+        Assert.Equal((3, false), (new ComikeFiles(root, "C109").Info.DayCount, new ComikeFiles(root, "C109").HasInfo)); // 開催中の回は、サイトの書き方が変わっても日付を変えない
+        now = now.AddHours(5);
+        await new EventFinder(root, site, () => now).CheckAsync(false, CancellationToken.None);
+        Assert.Equal(2, Asked());
+        now = now.AddHours(20);
+        await new EventFinder(root, site, () => now).CheckAsync(false, CancellationToken.None);
+        Assert.Equal(4, Asked());
+    }
+
     [Fact]
     public async Task コミケの次の回を覚え_コミケラボが次の回に替わったら取る()
     {
@@ -240,7 +264,8 @@ public class EventTests
         var root = Path.Combine(db.Folder, "comike");
         var now = new DateTimeOffset(DateTime.Today.AddHours(9));
         DateOnly Day(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days);
-        var (first, second) = (Day(40), Day(41));
+        var first = Day(40) is { Month: 12, Day: 31 } last ? last.AddDays(1) : Day(40); // 年をまたぐ回はない
+        var second = first.AddDays(1);
         const string map = """{"vb":[0,0,100,100],"S":10,"c":[[0,0,10,20,"ア",1,1,0,0,""]]}""";
         static string Rows(int from) => $$"""{"genres":[],"origins":[],"rows":[{{string.Join(',', Enumerable.Range(from, 10).Select(i => $"[{i},\"架空{i}\",\"\",\"東ア{i % 90 + 1:00}a\",0,0,0,[],0,0]"))}}]}""";
         var (top, start, halls) = ("<a href=\"/c109/\">", 100, new[] { "east123", "east7", "west12", "south12" });

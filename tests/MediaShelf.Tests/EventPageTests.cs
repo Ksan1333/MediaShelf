@@ -29,7 +29,7 @@ public sealed class EventPageTests : IDisposable
     private (ComikePage Page, List<string> Said) Open(ShellViewModel shell)
     {
         var said = new List<string>();
-        var page = new ComikePage(shell, _library.Store, Root, said.Add, () => Task.FromResult<Microsoft.Web.WebView2.Core.CoreWebView2Environment?>(null), _ => { }, _ => { }, DemoComike.Thumbnails);
+        var page = new ComikePage(shell, _library.Store, Root, said.Add, () => Task.FromResult<Microsoft.Web.WebView2.Core.CoreWebView2Environment?>(null), _ => { }, _ => { }, DemoComike.Thumbnails, () => new(2026, 12, 20)); // C109 が始まる前の日に決めておく
         return (page, said);
     }
 

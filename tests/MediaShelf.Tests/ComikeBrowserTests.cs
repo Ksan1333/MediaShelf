@@ -75,7 +75,7 @@ public sealed class ComikeBrowserTests : IDisposable
         var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector())), new NullOpener(), new Dialogs());
         var status = new List<string>();
         var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
-        var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<CoreWebView2Environment?>(environment), _ => { }, _ => { }, DemoComike.Thumbnails);
+        var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<CoreWebView2Environment?>(environment), _ => { }, _ => { }, DemoComike.Thumbnails, () => new(2026, 12, 20)); // C109 が始まる前の日に決めておく
         var root = new Grid { Width = 1200, Height = 800 };
         root.Children.Add(page);
         var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1200, Height = 800, WindowStyle = Invisible }) { RootVisual = root };

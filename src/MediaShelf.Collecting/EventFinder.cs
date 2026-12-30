@@ -93,6 +93,7 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
         foreach (var info in found.Where(e => e.Days[^1].AddDays(OldDays) >= today))
         {
             var files = new ComikeFiles(root, info.Id);
+            if (files.Info.Days is [var start, ..] && today >= start.AddDays(-1)) continue; // 直前と当日は書き換えない（読み違えると、会場で日のタブが消える）
             files.SaveInfo(files.Info with { Days = info.Days, Venue = info.Venue, Site = info.Site, Series = Comiket });
         }
         int? newest = null;
@@ -104,7 +105,13 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
             if (has && (today >= info.Days[0].AddDays(-1) || !force && _now().LocalDateTime - files.FetchedAt < Again)) continue;
             if (!looked)
             {
-                newest = ComiketNumber().Matches(await ReadAsync(http, Comike.SiteRoot + "/", false, ct) ?? "").Select(m => (int?)int.Parse(m.Groups[1].Value + m.Groups[2].Value, CultureInfo.InvariantCulture)).Max();
+                string? top;
+                try { top = await ReadAsync(http, Comike.SiteRoot + "/", false, ct); }
+                catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException && !ct.IsCancellationRequested)
+                {
+                    break; // コミケラボだけがつながらない（なくなった）。公式サイトは読めているので、次の日にまた見る
+                }
+                newest = ComiketNumber().Matches(top ?? "").Select(m => (int?)int.Parse(m.Groups[1].Value + m.Groups[2].Value, CultureInfo.InvariantCulture)).Max();
                 looked = true;
             }
             // まだ前の回のままなら、データは取りに行かない

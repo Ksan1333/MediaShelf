@@ -61,6 +61,7 @@ public partial class ComikePage : UserControl
     readonly Action<string> openInCollect;
     readonly Action<string> openArtist;
     readonly Func<ComikeFiles, ComikeThumbnails> createThumbnails;
+    readonly Func<DateOnly> clock; // 今日の日付
     readonly ComikeBrowser browser;
     readonly DispatcherTimer searchTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(200) };
 
@@ -93,8 +94,9 @@ public partial class ComikePage : UserControl
     /// <param name="openInCollect">URL を「集める › サイト」で開く。</param>
     /// <param name="openArtist">作者別でその名前の作者を出す。</param>
     /// <param name="thumbnails">作品のサムネイルの取り方（見本の画面・テストでは、外へ取りに行かないものに替える）。</param>
+    /// <param name="today">今日の日付（テストでは、決めた日に替える）。</param>
     public ComikePage(ShellViewModel shell, Store store, string root, Action<string> status, Func<Task<CoreWebView2Environment?>> environment,
-        Action<string> openInCollect, Action<string> openArtist, Func<ComikeFiles, ComikeThumbnails>? thumbnails = null)
+        Action<string> openInCollect, Action<string> openArtist, Func<ComikeFiles, ComikeThumbnails>? thumbnails = null, Func<DateOnly>? today = null)
     {
         this.shell = shell;
         this.store = store;
@@ -103,6 +105,7 @@ public partial class ComikePage : UserControl
         this.openInCollect = openInCollect;
         this.openArtist = openArtist;
         createThumbnails = thumbnails ?? ComikeThumbnails.For;
+        clock = today ?? (() => DateOnly.FromDateTime(DateTime.Today));
         comike = FirstEvent();
         files = new ComikeFiles(root, comike.Id);
         this.thumbnails = createThumbnails(files);
@@ -208,7 +211,7 @@ public partial class ComikePage : UserControl
             return;
         var same = saved.Plan.Count == plan.Count && saved.Plan.All(p => plan.GetValueOrDefault(p.Key) == p.Value) && saved.Favorites.Count == favorites.Count
             && saved.Favorites.All(f => entries.GetValueOrDefault(f.Circle.Id) is { } e && e.Priority == f.Priority && e.IsVisited == f.VisitedAt is not null && !Differs(e.Memo, f.Memo) && !Differs(e.Buys, f.Buys));
-        if (!same || dayFor != DateOnly.FromDateTime(DateTime.Today))
+        if (!same || dayFor != clock())
             await ReloadAsync();
     }
 
@@ -217,7 +220,7 @@ public partial class ComikePage : UserControl
     /// <summary>選べる催し（この PC にある回と、お気に入りのある回。これから開かれるものが先）。</summary>
     internal IReadOnlyList<ComikeEvent> EventsNow()
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = clock();
         var events = ComikeFiles.EventsIn(root, today).ToList();
         foreach (var id in store.GetComikeEvents().Append(DefaultEvent))
             if (!events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
@@ -239,7 +242,7 @@ public partial class ComikePage : UserControl
         days = [new(0, "", "すべての日"), .. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayText(d)))];
         halls = [new(0, "", "すべて"), .. comike.Halls.Select(h => new ComikeTab(0, h.Key, h.Name.Replace("ホール", "")))];
         DayTabs.ItemsSource = days;
-        DayTabs.SelectedIndex = Math.Clamp(comike.DayFor(DateOnly.FromDateTime(DateTime.Today)) ?? 1, 1, comike.DayCount); // 0 は「すべての日」
+        DayTabs.SelectedIndex = Math.Clamp(comike.DayFor(clock()) ?? 1, 1, comike.DayCount); // 0 は「すべての日」
         backToAllDays = backToAllHalls = false;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
@@ -266,7 +269,7 @@ public partial class ComikePage : UserControl
     void OnEvents(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = EventButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = clock();
         var (last, over) = (false, false);
         var mail = store.CountComikeMail(); // 終わった回にも、買い忘れがないか分かるように
         foreach (var item in EventsNow())
@@ -468,7 +471,14 @@ public partial class ComikePage : UserControl
     }
 
     /// <summary>日のタブが横に入らない幅では、下の段に出す。</summary>
-    void OnTopBarSizeChanged(object sender, SizeChangedEventArgs e) => Fold(DaysBeside, DaysBelow, e.NewSize.Width < 1000);
+    void OnTopBarSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < 1000;
+        Fold(DaysBeside, DaysBelow, narrow);
+        // 横に数を置くと、絞り込みの札が 4 段にも 5 段にもなって一覧が隠れるので、狭ければ数を下の行へ
+        DockPanel.SetDock(ShownText, narrow ? Dock.Bottom : Dock.Right);
+        ShownText.Margin = narrow ? new Thickness(2, 6, 0, 0) : new Thickness(12, 0, 2, 0);
+    }
 
     /// <summary>ページの切り替え（公式カタログ・pixiv・X など）も同じ。</summary>
     void OnSiteBarSizeChanged(object sender, SizeChangedEventArgs e) => Fold(SitesBeside, SitesBelow, e.NewSize.Width < 860);
@@ -722,7 +732,7 @@ public partial class ComikePage : UserControl
     /// <summary>初めて開いたとき：開催中なら今日（休みの日なら次の開催日）、始まる前と終わったあとは、お気に入りのある最初の日。</summary>
     void SelectFirstDay()
     {
-        dayFor = DateOnly.FromDateTime(DateTime.Today);
+        dayFor = clock();
         ShowPastDays();
         if (OnlyMail.IsChecked == true && comike.DayCount > 1)
         {
@@ -738,7 +748,7 @@ public partial class ComikePage : UserControl
     /// <summary>前の日から開いたままなら、今日のタブへ移る（自分で選んだ「すべての日」と、寄り道の途中は、そのまま）。</summary>
     void FollowToday()
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = clock();
         if (dayFor == today)
             return;
         dayFor = today;
