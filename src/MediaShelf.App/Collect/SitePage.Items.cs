@@ -105,10 +105,10 @@ internal sealed partial class SitePage
 
     // ───────────── 出し分け ─────────────
 
-    /// <summary>ほかのページへ移り始めた。作品のページなら、すぐサイトのページに替える。</summary>
+    /// <summary>ほかのページへ移り始めた。作品のページか、ほかのサイトのページなら、すぐサイトのページに替える。</summary>
     void OnLeaving(string url)
     {
-        if (Sources.TryParseUrl(url, out var s, out _) && s == source)
+        if (gate.IsAway(url) || Sources.TryParseUrl(url, out var s, out _) && s == source)
             SetOnList(false);
     }
 

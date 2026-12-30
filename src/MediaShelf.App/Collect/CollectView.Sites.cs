@@ -338,6 +338,8 @@ public sealed partial class CollectView : ISiteBrowser
                 Add(menu, "作品を並べず、サイトのページをそのまま見る", () => site.IsPlain = !site.IsPlain, site.IsPlain);
             Add(menu, site.CanHide ? "もう見た作品を隠す" : "もう見た作品を薄くする", () => SetHides(!site.Hides), site.Hides);
             menu.Items.Add(new Separator());
+            if (site.Stopped is { } stopped)
+                Add(menu, $"止めたページを開く（{new Uri(stopped).Host}）", () => site.Open(stopped));
             Add(menu, "最初のページを開く", site.GoHome);
             Add(menu, site.IsList ? "サイトに戻る" : "確認したもの・保存したものの一覧", site.IsList ? site.ShowSite : site.ShowList);
         }
@@ -449,7 +451,7 @@ public sealed partial class CollectView : ISiteBrowser
 
     /// <summary>
     /// URL の欄に入れたものを開く。X の投稿の URL（いくつでも）は、前からの動きのとおり保存を予約する。対応サイトの URL はそのサイト、
-    /// YouTube の URL は YouTube に追加、ほかの URL は開けない（2026-12-17 に「URL から保存」をなくした）。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
+    /// YouTube の URL は YouTube に追加、ほかの URL は今のサイトの画面で開く。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
     /// </summary>
     internal bool OpenTyped(string text)
     {
@@ -477,8 +479,12 @@ public sealed partial class CollectView : ISiteBrowser
             }
             else if (!OpenCreateSite(url))
             {
-                SetStatus("対応していないサイトです。上に並んでいるサイトと YouTube の URL を開けます。");
-                return false;
+                if (Site is not { } here)
+                {
+                    SetStatus("この画面では開けない URL です。上に並んでいるサイトを出してから入れてください。");
+                    return false;
+                }
+                here.Open(url);
             }
             return true;
         }
@@ -494,6 +500,15 @@ public sealed partial class CollectView : ISiteBrowser
         }
         SetStatus(Site is null && Screen is not CreateSitePage ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
         return false;
+    }
+
+    /// <summary>サイトのページで押した、ほかの対応サイトのリンクを、そのサイトの画面で開く（from は押したサイト）。</summary>
+    void OpenLinked(string url, string from)
+    {
+        if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is not { } name || name == from)
+            return;
+        Select(name);
+        Site?.OpenLinked(url, from, () => Select(from));
     }
 
     /// <summary>URL なら、そのまま開ける形にして返す（https:// を省いた「example.com/…」も）。言葉なら null。</summary>

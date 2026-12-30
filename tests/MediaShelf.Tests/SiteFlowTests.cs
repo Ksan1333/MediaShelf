@@ -353,7 +353,7 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
-    /// <summary>URL の欄: 対応サイトの URL はそのサイト、ほかの URL は開かずに知らせ、言葉は今のサイトの中の検索。X の投稿の URL は保存を予約する。</summary>
+    /// <summary>URL の欄: 対応サイトの URL はそのサイト、ほかの URL は今のサイトの画面で開き、言葉は今のサイトの中の検索。X の投稿の URL は保存を予約する。</summary>
     [Fact]
     public void TheAddressBox_OpensUrls_AndSearchesTheSite() => UiThread.Run(async () =>
     {
@@ -379,9 +379,11 @@ public sealed class SiteFlowTests : IDisposable
             Assert.Equal(["X"], collect.ShownPages);
             Assert.Equal(["1000000000000000001", "1000000000000000002"], collect.Downloads.Jobs.Select(j => j.Id).Order());
 
-            Assert.False(collect.View.OpenTyped("https://example.com/watch/1")); // 2026-12-17: 「URL から保存」はなくした
-            Assert.Contains("対応していないサイト", collect.Shell.StatusText);
+            Assert.True(collect.View.OpenTyped("https://example.com/watch/1")); // 2026-12-30: 対応していないサイトも、今の画面で開ける
+            await CollectWindow.WaitAsync(() => collect.Opened(Sources.X).Contains("https://example.com/watch/1"), "ほかのサイトのページ");
             Assert.Equal(["X"], collect.ShownPages);
+            collect.View.SelectTab("YouTube");
+            Assert.False(collect.View.OpenTyped("https://example.com/watch/2")); // ページを出す画面でなければ、開けない
         }
         finally
         {

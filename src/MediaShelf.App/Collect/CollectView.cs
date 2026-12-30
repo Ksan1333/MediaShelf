@@ -269,6 +269,7 @@ public sealed partial class CollectView : UserControl
                 // 2026-11-13: 前は窓の右端までくっついていた。上の帯と同じ 16 の余白を左右にとる
                 var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path), Blur = SiteBlur };
                 page.RegisterCreatorRequested += RegisterCreator;
+                page.ElsewhereRequested += url => OpenLinked(url, name);
                 // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える
                 page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) SetIcon(source, image); };
                 return page;

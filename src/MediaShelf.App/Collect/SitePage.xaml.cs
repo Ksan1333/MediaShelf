@@ -32,6 +32,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     readonly WebView2 view = new();
     readonly BrowserFrame frame;
 
+    /// <summary>ほかのサイトへ移ってよいか（自分で押したリンクだけ）。</summary>
+    readonly LinkGate gate;
+
     /// <summary>
     /// 取込リストの画面。初めて出したときに作る（2026-12-15: 日付の欄と表の部品が重く、サイトを最初に開くと、見えていないこの画面だけで約 0.4 秒止まっていた）。
     /// </summary>
@@ -62,6 +65,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         this.home = home;
         this.status = status;
         frame = new BrowserFrame(view);
+        gate = new LinkGate(IsSameSite, Navigate);
         ContentHost.Children.Add(frame);
         InitItems();
         WebViewSleep.Attach(frame, view); // 2026-11-17: 見ていないあいだはページを眠らせる
@@ -87,6 +91,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             // ユーザーのページ（作者・モデル）。そのリンクの横に「全部保存」を出す
             userPattern = BulkCollect.UserPattern(source),
         });
+        await gate.AttachAsync(core); // ページのスクリプトより先に、押したリンクを見る
         await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__mediaDeskConfig = {config};\n{OverlayScript}");
         // 他の画面に切り替えたら動画を止める（プレーヤーの枠の中も）
         await core.AddScriptToExecuteOnDocumentCreatedAsync(MediaPause.Script);
@@ -95,30 +100,42 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         // アプリ内ブラウザの処理が落ちたときは記録する（落ちた原因を調べるため）
         core.ProcessFailed += (_, a) => CrashLog.Write($"WebView2 の処理が終了（{source}）：{a.ProcessFailedKind} 理由 {a.Reason} 終了コード {a.ExitCode} {a.ProcessDescription} {core.Source}");
         // 広告対策：
-        // ・新しい窓（ポップアップ・ポップアンダー）は、同じサイトのページだけをこの画面で開き、それ以外は捨てる
-        // ・ページ全体が別サイト（広告）へ移動しようとしたら止める
+        // ・自分で押したリンクは、別サイトでもこの画面で開く（LinkGate）
+        // ・押していない新しい窓（ポップアップ・ポップアンダー）は、同じサイトのページだけをこの画面で開き、それ以外は捨てる
+        // ・押していないのに、ページ全体が別サイト（広告）へ移動しようとしたら止める
         // ・hitomi.la では別サイトの埋め込み枠（広告の iframe）を読み込まない
         core.NewWindowRequested += (_, a) =>
         {
-            if (IsSameSite(a.Uri)) { a.Handled = true; Navigate(a.Uri); return; }
-            BlockedAd();
             a.Handled = true;
+            if (!gate.Opens(a.Uri, core.Source)) BlockedAd(a.Uri);
+            else if (!HandOver(a.Uri)) Navigate(a.Uri);
         };
         ExternalLaunch.OnlyWhenClicked(core); // 広告が外のブラウザーを開くのを止める
         core.NavigationStarting += (_, a) =>
         {
             // サイト内のリンクからのリダイレクト（公式ダウンロードの配信サーバーなど）は通す
-            if (a.IsRedirected || IsSameSite(a.Uri) || IsLocalScheme(a.Uri)) return;
+            var history = a.NavigationKind != CoreWebView2NavigationKind.NewDocument;
+            if (gate.Passes(a.Uri, core.Source, a.IsRedirected, history, a.IsUserInitiated))
+            {
+                a.Cancel = !history && HandOver(a.Uri);
+                return;
+            }
             a.Cancel = true;
-            BlockedAd();
+            BlockedAd(a.Uri);
         };
         if (source == Sources.Hitomi)
             core.FrameNavigationStarting += (_, a) =>
             {
-                if (!IsSameSite(a.Uri) && !IsLocalScheme(a.Uri)) a.Cancel = true;
+                if (!IsAway && !IsSameSite(a.Uri) && !LinkGate.IsLocal(a.Uri)) a.Cancel = true;
             };
         core.DownloadStarting += (_, a) =>
         {
+            if (IsAway && IsProgram(a.ResultFilePath))
+            {
+                a.Cancel = true;
+                status($"別サイトのプログラムは保存しません：{Path.GetFileName(a.ResultFilePath)}");
+                return;
+            }
             Sources.TryParseUrl(core.Source, out var s, out var id);
             // Pawchive の投稿ページ・ASMR Online の作品ページのリンクは1ファイルだけなので、作品全体の保存済みにはしない
             var own = s == source && source is not (Sources.Pawchive or Sources.AsmrOne) ? id : null;
@@ -150,16 +167,28 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             }
             catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
         };
-        core.SourceChanged += (_, _) => { UpdateItems(); Changed?.Invoke(); };
+        core.SourceChanged += (_, _) =>
+        {
+            if (IsSameSite(core.Source)) lastOwn = core.Source;
+            UpdateItems();
+            Changed?.Invoke();
+        };
         core.HistoryChanged += (_, _) => Changed?.Invoke();
         // 別のページが届いたら、前のページの中身は忘れる（新しいページの overlay.js が送り直す。何も送らないページのために、8 秒たったら押せるようにする）
-        core.ContentLoading += (_, _) => { Page = null; loadedAt = DateTimeOffset.Now; HoldFinish(TimeSpan.FromSeconds(8)); };
+        core.ContentLoading += (_, _) =>
+        {
+            Page = null;
+            loadedAt = DateTimeOffset.Now;
+            HoldFinish(TimeSpan.FromSeconds(8));
+            if (IsAway) ShowPage(new PageBarState(SitePageKind.None)); // ほかのサイトでは overlay.js が動かない
+        };
         // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
         core.NavigationStarting += (_, a) => { if (!a.Cancel) { OnLeaving(a.Uri); SetLoading(true); } };
         core.NavigationCompleted += async (_, e) =>
         {
+            if (handing) (handing, handed) = (false, core.Source);
             SetLoading(false);
-            if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
+            if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             // ログインの画面・エラーのページなど、overlay.js が動かないページでも、次のサイトへは進めるように
             var id = e.NavigationId;
             lastNavigation = id;
@@ -183,7 +212,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
         {
-            if (started && view.CoreWebView2 != null) view.CoreWebView2.Navigate(u.ToString());
+            if (started && view.CoreWebView2 != null)
+            {
+                gate.Allow(u.AbsoluteUri); // アプリから開くページ（URL の欄に入れたものなど）は、ほかのサイトでも通す
+                view.CoreWebView2.Navigate(u.AbsoluteUri);
+            }
             // 起動する前は覚えておき、起動したら開く（前は view.Source に入れていて、集めるのブラウザの設定（ログインなど）を使わない
             // 別のブラウザを作ってしまうことがあった。今はタブを開いてから起動するので、作者の画面から開くと必ずこちらになる）
             else pendingUrl = u.ToString();
@@ -194,13 +227,23 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public string Address => view.CoreWebView2?.Source ?? "";
 
-    public bool CanGoBack => view.CoreWebView2?.CanGoBack == true;
+    public bool CanGoBack => HandsBack || view.CoreWebView2?.CanGoBack == true;
 
     public bool CanGoForward => view.CoreWebView2?.CanGoForward == true;
 
     public bool IsLoading { get; private set; }
 
-    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : null;
+    /// <summary>自分で押したリンクから、ほかのサイトのページを開いているか。</summary>
+    bool IsAway => gate.IsAway(view.CoreWebView2?.Source);
+
+    /// <summary>止めた移動の行き先（帯の「…」から開ける）。</summary>
+    public string? Stopped => gate.Stopped;
+
+    /// <summary>このサイトで最後に開いていたページ。</summary>
+    string? lastOwn;
+
+    /// <summary>帯の「〇〇に戻る」。ほかの画面から開いたときはその画面、ほかのサイトにいるときはこのサイト。</summary>
+    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : IsAway ? Sources.DisplayName(source) : null;
 
     /// <summary>ページの中身。作品を自分で並べているときは、並べた作品の数にする（「続きを読む」で足した分も入る）。</summary>
     public PageBarState? Page { get => Counted(page); private set => page = value; }
@@ -648,6 +691,41 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>このサイトのページを開く（取込リストを出していたらサイトの表示に戻す）。</summary>
     public void Open(string url) { returnPoint.Clear(); ShowSite(); Navigate(url); }
 
+    /// <summary>ほかの対応サイトのリンクを押した（保存のボタンが出るように、そのサイトの画面で開いてもらう）。</summary>
+    public event Action<string>? ElsewhereRequested;
+
+    /// <summary>ほかの対応サイトのページなら、そのサイトの画面に渡す。渡したら true。ログインの続きは、元のサイトへ戻ってくるので渡さない。</summary>
+    bool HandOver(string url)
+    {
+        if (ElsewhereRequested is null || IsSameSite(url) || !Sources.Downloadable.Any(s => s != source && IsUrlOf(s, url)) || SignIn().IsMatch(new Uri(url).AbsolutePath))
+            return false;
+        var away = IsAway;
+        Dispatcher.BeginInvoke(() =>
+        {
+            // 短くした URL のページを通ってきたときは、リンクを押したページに戻しておく
+            if (away && view.CoreWebView2 is { CanGoBack: true } core) core.GoBack();
+            ElsewhereRequested?.Invoke(url);
+        });
+        return true;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("oauth|login|signin|authorize|account", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex SignIn();
+
+    /// <summary>ほかのサイトの画面から渡されたページ（開いている間は true と、開き終えた URL）。</summary>
+    bool handing;
+    string? handed;
+
+    /// <summary>「戻る」で、渡したサイトの画面へ戻るか（渡されたページから先へ進んでいる間は、このサイトの中を戻る）。</summary>
+    bool HandsBack => returnPoint.Armed && (handing || handed is not null && handed == view.CoreWebView2?.Source);
+
+    /// <summary>ほかのサイトの画面のリンクから開く。「〇〇に戻る」と「戻る」で、元のサイトへ戻る。</summary>
+    public void OpenLinked(string url, string label, Action onReturn)
+    {
+        OpenFrom(url, label, onReturn);
+        handing = true;
+    }
+
     /// <summary>
     /// ほかの画面（作者の画面など）からページを開く。帯の「〇〇に戻る」を押すと、<paramref name="onReturn"/> で元の画面に戻る。
     /// </summary>
@@ -655,6 +733,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public void OpenFrom(string url, string label, Action onReturn)
     {
         ShowSite();
+        (handing, handed) = (false, null);
         returnPoint.Arm(label, onReturn);
         Navigate(url);
     }
@@ -730,11 +809,19 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── 帯と上の段から ─────────────
 
-    public void GoBack() { if (CanGoBack) view.CoreWebView2.GoBack(); }
+    public void GoBack()
+    {
+        if (HandsBack) returnPoint.ReturnNow();
+        else if (CanGoBack) view.CoreWebView2.GoBack();
+    }
 
     public void GoForward() { if (CanGoForward) view.CoreWebView2.GoForward(); }
 
-    public void ReturnNow() => returnPoint.ReturnNow();
+    public void ReturnNow()
+    {
+        if (returnPoint.Armed) returnPoint.ReturnNow();
+        else if (IsAway) Navigate(lastOwn ?? Home);
+    }
 
     public void Reload() { if (IsList) review?.Reload(); else view.CoreWebView2?.Reload(); }
 
@@ -831,12 +918,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     }
 
     int blockedAds;
-    void BlockedAd() => status($"別サイトへの移動・ポップアップをブロックしました（このセッションで{++blockedAds}件）。");
+    void BlockedAd(string url) =>
+        status($"押していない別サイト（{(Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "不明")}）への移動を止めました（{++blockedAds:N0} 件目）。開くときは、上の「…」から。");
 
-    /// <summary>ページ自身が作る URL（about:blank、ダウンロード用の blob: / data:）。</summary>
-    static bool IsLocalScheme(string url) =>
-        url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)
-        || url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+    /// <summary>動かせるファイルか（別サイトから勝手に落ちてくることがあるので、保存しない）。</summary>
+    static bool IsProgram(string path) => Path.GetExtension(path).ToLowerInvariant() is ".exe" or ".msi" or ".msix" or ".scr" or ".bat" or ".cmd" or ".com" or ".ps1" or ".vbs" or ".js" or ".jse"
+        or ".wsf" or ".hta" or ".lnk" or ".jar" or ".apk" or ".dmg" or ".pkg" or ".iso" or ".reg";
 
     /// <summary>同じサイト（サブドメインを含む）か。広告ブロックの判定用。</summary>
     bool IsSameSite(string? url)
