@@ -151,33 +151,6 @@ public sealed class PaletteTests
         Assert.Null(plain["Accent2Brush"]);
     }
 
-    /// <summary>さし色は、自分で Theme.xaml を取り込む画面の中にも届き、外すと戻る（生成の画面のように、部品の辞書をじかに読む画面でも）。</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PageAccent_ReachesThePagesInside(bool loadsParts) => UiThread.Run(() =>
-    {
-        var text = new TextBlock();
-        text.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
-        var page = new UserControl { Content = text };
-        if (loadsParts)
-            page.Resources = new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) };
-        else
-            page.Resources.MergedDictionaries.Add(new Palette());
-        var host = new ContentControl { Content = page };
-        Color Now() => ((SolidColorBrush)text.Foreground).Color;
-        var standard = Now();
-        PageAccent.SetOf(host, "即売会");
-        var green = Now();
-        Assert.True(green.G > green.R && green.G > green.B, green.ToString());
-        Assert.Equal(green, ((SolidColorBrush)PageAccent.Brush(text, "Accent2")).Color);
-        PageAccent.SetOf(host, "生成");
-        Assert.True(Now().R > Now().B);
-        PageAccent.SetOf(host, null);
-        Assert.Equal(standard, Now());
-        return Task.CompletedTask;
-    });
-
     /// <summary>選んだテーマは設定に残る。前の設定ファイル（テーマがない）はダークのまま。</summary>
     [Fact]
     public void Theme_IsRemembered()
@@ -264,5 +237,37 @@ public sealed class PaletteTests
         store.Save(store.Load() with { Skin = "sakura", BackgroundPicture = "background-1.jpg", BackgroundStrength = PictureStrength.Clear });
         Assert.Equal(new Look(AppTheme.Dark, "sakura", "background-1.jpg", PictureStrength.Clear), store.Load().Look);
         Assert.Same(Skin.Standard, Skin.Of("架空の組"));
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen
+    {
+        /// <summary>さし色は、自分で Theme.xaml を取り込む画面の中にも届き、外すと戻る（生成の画面のように、部品の辞書をじかに読む画面でも）。</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PageAccent_ReachesThePagesInside(bool loadsParts) => UiThread.Run(() =>
+        {
+            var text = new TextBlock();
+            text.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
+            var page = new UserControl { Content = text };
+            if (loadsParts)
+                page.Resources = new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) };
+            else
+                page.Resources.MergedDictionaries.Add(new Palette());
+            var host = new ContentControl { Content = page };
+            Color Now() => ((SolidColorBrush)text.Foreground).Color;
+            var standard = Now();
+            PageAccent.SetOf(host, "即売会");
+            var green = Now();
+            Assert.True(green.G > green.R && green.G > green.B, green.ToString());
+            Assert.Equal(green, ((SolidColorBrush)PageAccent.Brush(text, "Accent2")).Color);
+            PageAccent.SetOf(host, "生成");
+            Assert.True(Now().R > Now().B);
+            PageAccent.SetOf(host, null);
+            Assert.Equal(standard, Now());
+            return Task.CompletedTask;
+        });
     }
 }
