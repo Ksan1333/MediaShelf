@@ -878,7 +878,7 @@ try {
   await go('#/gallery'); await js(`document.querySelector('[data-act="go"]').click()`);
   await check('外出先でも、押せばメディア別を出す', await until(`document.querySelectorAll('.mcard').length === 6`));
   // ---------- PC が眠っているとき（返事が来ない。2026-12-26） ----------
-  const sleepPc = (on) => js(`fetch('/api/mock/sleep?on=${on ? 1 : 0}').then(() => true)`);
+  const sleepPc = (on) => fetch(`http://127.0.0.1:${PORT}/api/mock/sleep?on=${on ? 1 : 0}`); // 画面からは頼まない。返事を待つ要求で接続がふさがっていると、起こす合図が届かない
   const kept1 = torn, opens = `document.querySelector('.reader .spread img')?.naturalWidth > 0`;
   await moveTo('home'); await go('#/saved'); await js(`import('/js/offline.js').then((m) => m.enqueue({ id: '${kept1}', title: '架空の本' }))`);
   await until(`import('/js/offline.js').then((m) => m.saved.has('${kept1}'))`, 15000);
