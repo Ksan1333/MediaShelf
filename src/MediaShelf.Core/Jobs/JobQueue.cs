@@ -312,7 +312,7 @@ public sealed class JobQueue : IAsyncDisposable
         if (_restUntil > _time.GetUtcNow())
             return "すべて休んでいます";
         if (_conditions.Playing)
-            return "動画を見ている間は休みます"; // 同じ HDD を読むと動画が止まるので、持ち主が始めた作業も
+            return "動画を見ているので休んでいます。止めると、自動で続けます"; // 同じ HDD を読むと動画が止まるので、持ち主が始めた作業も
         if (job.Priority == JobPriority.Started)
             return null;
         if (_conditions.Hidden)

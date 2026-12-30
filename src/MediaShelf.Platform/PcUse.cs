@@ -23,8 +23,8 @@ public static class PcUse
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out PowerStatus status);
 
-    /// <summary>全画面のアプリ・全画面のゲーム・プレゼン中（分からなければ false）。</summary>
-    public static bool IsFullScreen() => SHQueryUserNotificationState(out var state) == 0 && state is (2 or 3 or 4);
+    /// <summary>画面いっぱいに出している、ほかのアプリの名前（全画面のゲーム・動画・発表など。名前が分からなければ空、なければ null）。</summary>
+    public static string? FullScreenAppName() => SHQueryUserNotificationState(out var state) == 0 && state is (2 or 3 or 4) ? FullScreenApp.Find() : null;
 
     /// <summary>電池で動いている（電池のない PC・分からないときは false）。</summary>
     public static bool IsOnBattery() => GetSystemPowerStatus(out var status) && status.AcLine == 0;

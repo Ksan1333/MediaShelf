@@ -176,7 +176,7 @@ public sealed class JobQueueTests
 
         queue.SetConditions(new() { Playing = true });
         await AssertStopped();
-        Assert.Equal("動画を見ている間は休みます", big.Reason);
+        Assert.Equal("動画を見ているので休んでいます。止めると、自動で続けます", big.Reason);
         queue.SetConditions(new() { Viewing = true }); // 一時停止: 持ち主が始めた作業は続ける
         await AssertGoesOn();
 

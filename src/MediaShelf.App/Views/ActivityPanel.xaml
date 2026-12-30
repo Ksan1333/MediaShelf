@@ -97,7 +97,7 @@
                         </DockPanel>
                         <views:ProgressBars Margin="0,8,0,0" Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}"
                                             Percent="{Binding Percent, Mode=OneWay}" FilePercent="{Binding FilePercent, Mode=OneWay}" IsMany="{Binding IsMany, Mode=OneWay}" />
-                        <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                        <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextWrapping="Wrap"
                                    Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
                 </DataTemplate>

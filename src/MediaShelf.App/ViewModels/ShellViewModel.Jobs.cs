@@ -98,7 +98,7 @@ public partial class ShellViewModel
             Viewing = shells.Any(s => s.IsViewerFull || s.IsPlayingVideo),
             Playing = shells.Any(s => s.IsWatchingVideo || s.Viewer?.DisplayedPages.Any(p => p.IsVideo) == true),
             Gaming = shells.Any(s => s.IsGameRunning),
-            FullScreen = PcUse.IsFullScreen(),
+            FullScreenApp = PcUse.FullScreenAppName(),
             OnBattery = PcUse.IsOnBattery(),
             PhoneBusy = IsPhoneBusy,
             Hidden = shells[0]._jobsHidden,

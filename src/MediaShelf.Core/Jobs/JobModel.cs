@@ -46,7 +46,10 @@ public sealed record JobConditions
     public bool Playing { get; init; }
 
     public bool Gaming { get; init; }
-    public bool FullScreen { get; init; }
+
+    /// <summary>全画面で出しているほかのアプリの名前（名前が分からなければ空、なければ null）。</summary>
+    public string? FullScreenApp { get; init; }
+
     public bool OnBattery { get; init; }
     public bool PhoneBusy { get; init; }
 
@@ -56,12 +59,12 @@ public sealed record JobConditions
     /// <summary>最後に触ってからの時間。</summary>
     public TimeSpan Idle { get; init; }
 
-    /// <summary>持ち主がほかのことをしている（理由の文。なければ null）。</summary>
-    public string? BusyReason => Viewing ? "ビューアを開いている間は休みます"
-        : Gaming ? "ゲームをしている間は休みます"
-        : FullScreen ? "ほかのアプリを全画面で使っている間は休みます"
-        : OnBattery ? "電池で動いている間は休みます"
-        : PhoneBusy ? "スマホから見ている間は休みます"
+    /// <summary>持ち主がほかのことをしている（なければ null）。今なぜ休んでいて、いつ動き出すかを書く。</summary>
+    public string? BusyReason => Viewing ? "ビューアで見ているので休んでいます。閉じると、自動で続けます"
+        : Gaming ? "ゲーム中なので休んでいます。終わると、自動で続けます"
+        : FullScreenApp is { } app ? $"{(app.Length > 0 ? $"「{app}」" : "ほかのアプリ")}が画面いっぱいに出ているので休んでいます。全画面をやめると、自動で続けます"
+        : OnBattery ? "電池で動いているので休んでいます。電源につなぐと、自動で続けます"
+        : PhoneBusy ? "スマホから見ているので休んでいます。見終わると、自動で続けます"
         : null;
 }
 

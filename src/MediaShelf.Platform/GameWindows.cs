@@ -273,7 +273,7 @@ public static partial class GameWindows
 
     // ---------- 下回り ----------
 
-    private static string? ImagePath(uint pid)
+    internal static string? ImagePath(uint pid)
     {
         var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
         if (process == 0)
