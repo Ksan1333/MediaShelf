@@ -1,0 +1,239 @@
+using System.IO;
+using System.Text.Json;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// 保存したページの作者とタグ（2026-12-30 ユーザー希望「rule34videoから動画をDLするときにタグや作者も一緒に入れて、移行先の候補に表示する」）:
+/// 作品に付け、新着の整理の「入れる先」に、作者のフォルダーとタグと同じ名前のフォルダーを出す。名前はすべて架空。
+/// </summary>
+[Collection(ViewCollection.Name)]
+public sealed class PageInfoTests : IDisposable
+{
+    private const string Video = @"1_video\@tmp\Sample Artist\架空の動画 [rule34video-123].mp4";
+    private readonly TempDirectory _temp = new();
+    private readonly CatalogStore _store;
+    private readonly LibraryService _library;
+    private readonly string _root, _data;
+
+    public PageInfoTests()
+    {
+        (_root, _data) = (_temp.Combine("E", "Library"), _temp.Combine("data"));
+        Directory.CreateDirectory(_root);
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(Path.Combine(_data, "library.db"));
+        database.Migrate();
+        _store = new CatalogStore(database);
+        _library = new LibraryService(_store, volumes, new DirectoryWalker(new ZipInspector()),
+            new FakeRecycleBin(), new OperationJournal(Path.Combine(_data, "journal", "operations.jsonl")));
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private string Full(string relative) => Path.Combine(_root, relative);
+
+    private string Write(string relative)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Full(relative))!);
+        File.WriteAllBytes(Full(relative), [1, 2, 3]);
+        return Full(relative);
+    }
+
+    private Store Collect(PageInfo info)
+    {
+        var store = new Store(Path.Combine(_data, CollectImport.FileName));
+        CollectImport.MarkOwned(store);
+        store.RecordPageInfo(Sources.Rule34Video, "123", info);
+        store.RecordSaved(Sources.Rule34Video, "123", null, "架空の動画", Full(Video));
+        return store;
+    }
+
+    private ShellViewModel Shell(Dialogs? dialogs = null)
+    {
+        var rootId = _library.AddRoot(_root).Root?.Id ?? _library.GetRoots().Single().Root.Id;
+        var video = _library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Video);
+        _library.SaveMediaDefinition(video.Id, video.Name, video.Icon, video.OpenAs, video.Extensions, [new MediaFolder(rootId, "1_video")], null);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs ?? new Dialogs(),
+            settings: new ViewSettingsStore(Path.Combine(_data, "settings.json")), dataDirectory: _data));
+        shell.Reload();
+        shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
+        return shell;
+    }
+
+    private static async Task TakeInAsync(ShellViewModel shell, string path)
+    {
+        await shell.TakeInSavedAsync([path]);
+        await shell.WhenSavedTakenIn();
+    }
+
+    private WorkSummary Work() => _library.ListWorks().Single(w => w.SourcePath.EndsWith(".mp4", StringComparison.Ordinal));
+
+    private static List<string> Authors(WorkSummary work) => [.. work.Facts.Where(f => f.Field == "author").Select(f => f.Value)];
+
+    [Fact]
+    public void TheAuthorsAndTagsOfThePage_AreAttached_AndStayAcrossScansAndMoves() => UiThread.Run(async () =>
+    {
+        var path = Write(Video);
+        Collect(new(["Sample Artist", "Second Artist"], ["long hair", "sample character"]));
+        var shell = Shell();
+
+        await TakeInAsync(shell, path);
+
+        Assert.Equal(["Sample Artist", "Second Artist"], Authors(Work()));
+        Assert.Equal(["sample character", "長い髪"], Work().Tags.Order(StringComparer.Ordinal)); // 表にあるタグは、AI のタグと同じ日本語
+        Assert.Equal("Sample Artist", shell.Works.Single().Author);
+
+        // 走査し直しても・移しても残る。手で外したタグは、付け直さない
+        _library.SetWorkTags(Work(), ["sample character"]);
+        var root = _library.GetRoots().Single();
+        _library.ScanRoot(root);
+        await TakeInAsync(shell, path);
+        Assert.Equal(["Sample Artist", "Second Artist"], Authors(Work()));
+        Assert.Equal(["sample character"], Work().Tags);
+        Directory.CreateDirectory(Full(@"1_video\架空の作品"));
+        Assert.Null(_library.MoveWorkTo(Work(), root.Root.Id, @"1_video\架空の作品", _library.GetRoots()).Error);
+        Assert.StartsWith(@"1_video\架空の作品\", Work().SourcePath);
+        Assert.Contains("Second Artist", Authors(Work()));
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Contains("Second Artist", Authors(Work()));
+        Assert.Equal(["sample character"], Work().Tags);
+    });
+
+    /// <summary>手で直した作者は、ページの作者で変えない。</summary>
+    [Fact]
+    public void AnAuthorFixedByHand_IsKept() => UiThread.Run(async () =>
+    {
+        var path = Write(Video);
+        var shell = Shell();
+        _library.ScanRoot(_library.GetRoots().Single());
+        _store.SetFactsManually(Work().Id, "author", ["手で決めた作者"]);
+        Collect(new(["Sample Artist"], ["sample character"]));
+
+        await TakeInAsync(shell, path);
+
+        Assert.Equal(["手で決めた作者"], Authors(Work()));
+        Assert.Equal(["sample character"], Work().Tags);
+    });
+
+    [Fact]
+    public void TheInbox_OffersTheFoldersOfTheAuthorsAndTheTags() => UiThread.Run(async () =>
+    {
+        foreach (var folder in new[] { @"1_video\作者^Second Artist", @"1_video\原作^Sample_Character", @"1_video\長い髪", @"1_video\シリーズ\another", @"1_video\@tmp\another" })
+            Directory.CreateDirectory(Full(folder));
+        var path = Write(Video);
+        Collect(new(["Sample Artist", "Second Artist"], ["sample character (sample show)", "another", "long hair", "no folder"]));
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        await TakeInAsync(shell, path);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.SelectedItem = shell.Works.Single();
+        await CollectWindow.WaitAsync(() => shell.AuthorDestinations.Count == 3, "入れる先の候補");
+
+        // 作者のフォルダー（あるもの）→ タグと同じ名前のフォルダー（2 つまで。新着の整理のフォルダーの中は出さない）
+        Assert.Equal(@"1_video\作者^Second Artist", shell.AuthorDestinations[0].RelativePath);
+        var tags = shell.AuthorDestinations.Skip(1).ToList();
+        Assert.All(tags, t => Assert.Equal((DestinationKind.Tag, "タグ"), (t.Kind, t.Reason)));
+        Assert.All(tags, t => Assert.Contains(t.RelativePath, new[] { @"1_video\原作^Sample_Character", @"1_video\長い髪", @"1_video\シリーズ\another" }));
+        Assert.Equal(shell.AuthorDestinations, shell.PaneDestinations.Take(3));
+        Assert.StartsWith("タグ: ", tags[0].MenuHeader);
+        Assert.Contains($"タグ「{tags[0].Tag}」と同じ名前のフォルダー", tags[0].Note);
+
+        // 新しいフォルダーの名前の候補: 作者 → サイトのタグ
+        await shell.MoveToCommand.ExecuteAsync(shell.NewFolderDestination);
+        Assert.Equal(["作者^Sample Artist", "作者^Second Artist", "sample character (sample show)", "another", "長い髪", "no folder"], dialogs.Asked!.Ideas);
+
+        await shell.MoveToCommand.ExecuteAsync(tags[0]);
+        Assert.True(File.Exists(Path.Combine(Full(tags[0].RelativePath), Path.GetFileName(Video))));
+    });
+
+    [Theory]
+    [InlineData("作者^架空の作家", "架空の作家")]
+    [InlineData("Sample_Character", "samplecharacter")]
+    [InlineData("ｓａｍｐｌｅ-show", "sampleshow")]
+    [InlineData("架空の子 (架空の作品)", "架空の子(架空の作品)", "架空の子", "架空の作品")]
+    [InlineData("3d")]
+    [InlineData("猫")]
+    [InlineData("猫耳", "猫耳")]
+    public void FolderNamesAndTags_AreComparedLoosely(string name, params string[] keys) => Assert.Equal(keys, ShellViewModel.FolderKeys(name));
+
+    private const string Page = """
+        <!doctype html><title>架空の動画</title>
+        <div class="info">
+          <a href="/models/sample-artist/"><img src="x.png"> Sample  Artist </a><a href="https://www.rule34video.com/models/second-artist/">Second Artist</a>
+          <a href="/members/5/">架空の投稿者</a>
+          <a href="/categories/sample-show/">Sample Show</a>
+          <a href="/tags/12/">sample character</a><a href="/tags/13/">long hair</a><a href="/tags/14/">1080p</a><a href="/tags/">すべてのタグ</a>
+          <a href="/tags/suggest/">+ | Suggest</a><a href="https://example.com/tags/15/">ほかのサイト</a>
+        </div>
+        <div class="aside_wrap"><a href="/models/popular/">人気の作者</a><a href="/tags/99/">人気のタグ</a></div>
+        """;
+
+    /// <summary>本物のブラウザ（見えない窓）で、架空の作品のページから読む。</summary>
+    [Fact]
+    public void ThePageScript_ReadsOnlyTheWorksOwnLinks() => UiThread.Run(async () =>
+    {
+        var collect = CollectWindow.Open(_temp, shown: true, store =>
+        {
+            store.SetSetting(SettingKeys.PausedSources, string.Join(',', Sources.Downloadable));
+            store.SetSetting(SettingKeys.SaveFolder, _temp.Combine("saved"));
+        }, _ => Page);
+        try
+        {
+            collect.Shell.ShowNavPage(ShellViewModel.SitesLabel);
+            collect.View.Show(ShellViewModel.SitesLabel);
+            collect.View.SelectTab("Rule34Video");
+            await CollectWindow.WaitAsync(() => collect.Browsers.Any(b => b.Page == Sources.Rule34Video && b.Browser.CoreWebView2 is { } core
+                && core.Source.Contains("rule34video", StringComparison.Ordinal)), "Rule34Video の画面");
+            for (var i = 0; i < 200 && await collect.RunAsync(Sources.Rule34Video, "document.readyState + document.querySelectorAll('.aside_wrap a').length") != "\"complete2\""; i++)
+                await Task.Delay(50);
+
+            var info = PageInfo.Parse(await collect.RunAsync(Sources.Rule34Video, PageInfo.Script(Sources.Rule34Video)));
+
+            Assert.NotNull(info);
+            Assert.Equal(["Sample Artist", "Second Artist"], info.Authors);
+            Assert.Equal(["Sample Show", "sample character", "long hair"], info.Tags);
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    private sealed class Dialogs : IDialogService
+    {
+        public NewFolderRequest? Asked { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public NewFolderAnswer? AskNewFolder(NewFolderRequest request)
+        {
+            Asked = request;
+            return null;
+        }
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+}

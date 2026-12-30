@@ -393,6 +393,21 @@ public sealed partial class DownloadService
         }
     }
 
+    /// <summary>作品のページに載っている作者とタグを覚える（保存したファイルがライブラリに入るときに付ける）。読めなくても、保存は続ける。</summary>
+    async Task RecordPageInfoAsync(CoreWebView2 core, DownloadJob job)
+    {
+        if (job.Id.Length == 0 || !PageInfo.Applies(job.Source)) return;
+        try
+        {
+            if (PageInfo.Parse(await core.ExecuteScriptAsync(PageInfo.Script(job.Source))) is { } info)
+                store.RecordPageInfo(job.Source, job.Id, info);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            Log($"作品のページのタグを読めない {job.Url}：{ex.GetType().Name} {ex.Message}");
+        }
+    }
+
     sealed record PageLink([property: System.Text.Json.Serialization.JsonPropertyName("url")] string? Url,
         [property: System.Text.Json.Serialization.JsonPropertyName("text")] string? Text);
 

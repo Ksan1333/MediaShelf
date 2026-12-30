@@ -166,10 +166,10 @@ public sealed partial class CatalogStore
         var pRole = link.Parameters.Add("$role", SqliteType.Text);
         var pOrdinal = link.Parameters.Add("$ordinal", SqliteType.Integer);
 
-        // 自動検出値は毎回作り直す。手動の値と、手動で編集した項目（field_locks の fact:項目）は残す
-        using var clearFacts = Command(connection, transaction, """
+        // 自動検出値は毎回作り直す。手動の値・保存したページにあった値（PagePattern）と、手動で編集した項目（field_locks の fact:項目）は残す
+        using var clearFacts = Command(connection, transaction, $"""
             DELETE FROM work_facts
-            WHERE work_id = $work AND pattern <> 'manual'
+            WHERE work_id = $work AND pattern NOT IN ('manual', '{PagePattern}')
               AND NOT EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = $work AND l.field = 'fact:' || work_facts.field);
             """);
         var pClearFactsWork = clearFacts.Parameters.Add("$work", SqliteType.Text);

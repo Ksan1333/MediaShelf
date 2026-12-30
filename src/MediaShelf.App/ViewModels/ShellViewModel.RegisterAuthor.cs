@@ -29,11 +29,11 @@ public sealed partial class ShellViewModel
     /// <summary>作品のフォルダー（親フォルダー）ごとに、このセッションで登録した作者の名前（作者のフォルダーの名前が作品のフォルダーと違うとき）。</summary>
     private readonly Dictionary<string, string> _registeredAuthors = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>新着の整理の一覧で選んだ作品の作者のフォルダー（右クリックの「入れる先」の先頭）。</summary>
+    /// <summary>新着の整理の一覧で選んだ作品の作者のフォルダーと、タグと同じ名前のフォルダー（右クリックの「入れる先」の先頭）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> AuthorDestinations { get; private set; } = [];
 
-    /// <summary>ビューアで見ている作品の作者のフォルダー（仕分けの帯・右クリックの「入れる先」の先頭）。</summary>
+    /// <summary>ビューアで見ている作品の作者のフォルダーと、タグと同じ名前のフォルダー（仕分けの帯・右クリックの「入れる先」の先頭）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasActionAuthorDestinations))]
     public partial IReadOnlyList<MoveDestination> ActionAuthorDestinations { get; private set; } = [];
@@ -116,6 +116,7 @@ public sealed partial class ShellViewModel
             if (await Task.Run(() => MakeFolder(path)))
             {
                 _authorFolders.Add(path);
+                _foldersByName = null;
                 made = AuthorDestination(target, AuthorFolderName(name), MoveToCommand);
             }
         }
@@ -199,10 +200,11 @@ public sealed partial class ShellViewModel
     /// <summary>作品の作者のフォルダーの候補（作品のメディアの対象フォルダーのすぐ下の「作者^名前」。あるとは限らない）。</summary>
     private List<(string FullPath, MoveDestination Destination)> AuthorDestinationsFor(WorkRow? row, System.Windows.Input.ICommand command)
     {
-        if (row is null || !IsInboxPage || IsLoose(row.Work) || AuthorNameOf(row) is not { } name)
+        if (row is null || !IsInboxPage || IsLoose(row.Work) || AuthorNamesOf(row) is not { Count: > 0 } names)
             return [];
-        var folderName = AuthorFolderName(name);
-        return [.. AuthorMediaFolders(row).Select(f => (Path.Combine(f.FullPath, folderName), AuthorDestination(f, folderName, command)))];
+        // ページに作者が何人も載っていれば、フォルダーのある人をみな出す
+        return [.. names.Select(AuthorFolderName).Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(n => AuthorMediaFolders(row).Select(f => (Path.Combine(f.FullPath, n), AuthorDestination(f, n, command))))];
     }
 
     private MoveDestination AuthorDestination((string RootId, string RelativePath, string FullPath, string MediaName) folder, string folderName,
@@ -216,7 +218,7 @@ public sealed partial class ShellViewModel
     /// <summary>新着の整理の右の欄に並べる入れる先の数。これより多いと、低い窓で選んだ作品の絵が見えなくなる。</summary>
     private const int PaneDestinationCount = 5;
 
-    /// <summary>新着の整理の右の欄の入れる先: 作品の作者のフォルダー・最近使った先・メディアのフォルダーの順。</summary>
+    /// <summary>新着の整理の右の欄の入れる先: 作品の作者のフォルダー・タグと同じ名前のフォルダー・最近使った先・メディアのフォルダーの順。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> PaneDestinations { get; private set; } = [];
 
@@ -246,11 +248,16 @@ public sealed partial class ShellViewModel
 
     private void ShowAuthorDestinations(List<(string FullPath, MoveDestination Destination)> listed, List<(string FullPath, MoveDestination Destination)> viewed)
     {
-        AuthorDestinations = [.. listed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
-        ActionAuthorDestinations = [.. viewed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
+        AuthorDestinations = WithTags(listed, IsInboxPage ? SelectedWork : null, MoveToCommand);
+        ActionAuthorDestinations = WithTags(viewed, IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
         DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups, .. NewFolderItems(NewFolderDestination)];
         PaneDestinations = [.. AuthorDestinations.Concat(RecentDestinations).Concat(Destinations)
             .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant())).Take(PaneDestinationCount)];
         ActionDestinationMenu = [.. ActionAuthorDestinations, .. ActionRecentDestinations, .. ActionDestinationGroups, .. NewFolderItems(ActionNewFolderDestination)];
+
+        // 作者のフォルダー（あるもの）→ タグと同じ名前のフォルダー
+        List<MoveDestination> WithTags(List<(string FullPath, MoveDestination Destination)> authors, WorkRow? row, System.Windows.Input.ICommand command) =>
+            [.. authors.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination).Concat(TagDestinationsFor(row, command))
+                .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant()))];
     }
 }

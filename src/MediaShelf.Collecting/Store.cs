@@ -28,6 +28,7 @@ public sealed partial class Store
         Exec(c, EventSchema);
         Exec(c, ShootSchema);
         Exec(c, CreatorNameSchema);
+        Exec(c, PageInfoSchema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");
         EnsureColumn(c, "download_queue", "error", "TEXT"); // 2026-11-14: エラーで止まった作品も再起動後に残す

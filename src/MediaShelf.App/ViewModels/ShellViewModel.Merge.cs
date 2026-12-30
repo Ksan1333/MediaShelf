@@ -53,6 +53,7 @@ public sealed partial class ShellViewModel
     /// <summary>走査したフォルダー（"" はルート全体）の作品を入れ替える。roots なら、ルート（最後に走査した日時など）も読み直す。</summary>
     private async Task MergeScannedAsync(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes, bool roots = false)
     {
+        await Task.Run(() => ApplyPageInfo(scopes)); // 保存したものなら、ページにあった作者とタグを付ける
         await MergeAsync(new WorksChange { Folders = [.. scopes.Select(s => (s.Root.Root.Id, s.Folders))], Roots = roots });
         WakeDlsiteLookup(); // 新しい音声作品があれば、DLsite で調べる
     }

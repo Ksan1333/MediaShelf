@@ -597,6 +597,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
             }
             if (string.IsNullOrWhiteSpace(job.Title) || job.Title.StartsWith("ID ")) job.Title = core.DocumentTitle;
             author = await RecordPageAuthorAsync(core, job);
+            await RecordPageInfoAsync(core, job);
 
             TimeSpan wait;
             if (job.Source == Sources.Rule34Video)

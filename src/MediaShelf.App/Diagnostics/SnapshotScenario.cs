@@ -74,6 +74,11 @@ public static class SnapshotScenario
                             var media = library.GetMediaDefinitions().Single(m => m.Id == id);
                             library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(added.Root.Id, folder)], null);
                         }
+                        if (options.Dialog is "inbox-page-info" or "new-folder") // 保存したページの作者とタグ・タグと同じ名前のフォルダー（架空）
+                        {
+                            Directory.CreateDirectory(Path.Combine(root, "20_anime", "作者^架空の動画作者"));
+                            Directory.CreateDirectory(Path.Combine(root, "20_anime", "シリーズ", "架空の作品"));
+                        }
                         if (options.Dialog == "inbox-pixiv") // 2026-12-20: pixiv の何枚かの作品と、「登録して入れる」
                         {
                             DemoLibrary.AddPixivPost(root);
@@ -111,6 +116,11 @@ public static class SnapshotScenario
                     };
                     if (tags.Length > 0)
                         library.SetWorkTags(work, tags);
+                }
+                if (options.Page == "新着の整理" && options.Dialog is "inbox-page-info" or "new-folder")
+                {
+                    library.ApplyPageInfo(library.ListWorks().Where(w => w.SourcePath.StartsWith("10_video", StringComparison.Ordinal)).Select(w => (added.Root.Id, w.SourcePath,
+                        new MediaShelf.Collecting.PageInfo(["架空の動画作者", "架空の作者B"], ["架空の作品", "sample character", "long hair", "smile"]))), ShellViewModel.PageTagName);
                 }
                 // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
                 library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
@@ -587,7 +597,11 @@ public static class SnapshotScenario
                     }
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
-                    shell.SelectCommand.Execute(shell.Works[0]); // 新着の整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                {
+                    shell.SelectCommand.Execute(shell.Works.FirstOrDefault(w => options.Dialog == "inbox-page-info" && w.Work.Facts.Any(f => f.Pattern == MediaShelf.Data.CatalogStore.PagePattern))
+                        ?? shell.Works[0]); // 新着の整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                    Wait(shell.FolderNamesRead);
+                }
                 if (options.Dialog == "inbox-pixiv" && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == "画像") is { } pictureCard)
                 {
                     shell.OpenItemCommand.Execute(pictureCard);

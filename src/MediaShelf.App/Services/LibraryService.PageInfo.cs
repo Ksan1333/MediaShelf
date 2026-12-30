@@ -1,0 +1,33 @@
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Services;
+
+// ---- 保存したページにあった作者とタグ（読むのは Collect/Downloads。覚えるのは collect.db の item_tag） ----
+public sealed partial class LibraryService
+{
+    /// <summary>
+    /// 保存したファイルの作品に、ページにあった作者とタグを付ける。手で直した作者・手で外したタグは変えない。
+    /// もう付けてあれば何もしないので、走査のたびに呼んでよい。
+    /// </summary>
+    /// <param name="translate">サイトのタグの名前を、ライブラリのタグの名前にする。</param>
+    public void ApplyPageInfo(IEnumerable<(string RootId, string RelativePath, PageInfo Info)> saved, Func<string, string> translate)
+    {
+        var authors = new Dictionary<string, IReadOnlyList<string>>();
+        var tags = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var (rootId, path, info) in saved)
+        {
+            if (store.FindWorkIds(rootId, [path]) is not [var id])
+                continue; // ファイルが 1 つの作品になっていない（フォルダーで 1 作品にしている・もうない）
+            if (info.Authors.Count > 0)
+                authors[id] = info.Authors;
+            if (info.Tags.Count > 0)
+                tags[id] = [.. info.Tags.Select(translate)];
+        }
+        store.SetPageAuthors(authors);
+        if (tags.Count > 0)
+            store.ApplyAutoTags(tags);
+    }
+
+    /// <summary>作品に自動で付けたタグ（サイトから付けたもの）。</summary>
+    public IReadOnlyList<string> AutoTagsOf(string workId) => store.GetAutoTags(workId);
+}

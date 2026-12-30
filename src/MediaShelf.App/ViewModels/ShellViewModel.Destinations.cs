@@ -29,6 +29,8 @@ public enum DestinationKind
     Found,
     /// <summary>作品の作者のフォルダー（「作者^名前」。作品と同じ種類のメディアのもの。押すとすぐ移す。2026-11-24）。</summary>
     Author,
+    /// <summary>作品のタグと同じ名前のフォルダー（押すとすぐ移す）。</summary>
+    Tag,
     /// <summary>「新しいフォルダーを作って入れる…」（作る場所と名前を聞き、作ったフォルダーへ移す）。</summary>
     NewFolder,
 }
@@ -87,6 +89,34 @@ public sealed partial class MoveDestination : ObservableObject
     public static MoveDestination Leaf(DestinationKind kind, string pathText, string rootId, string relativePath, string folderText, ICommand command) =>
         new(kind, pathText, rootId, relativePath, folderText, pathText, command, null);
 
+    /// <summary>作品のタグ（tag）と同じ名前のフォルダー。</summary>
+    public static MoveDestination OfTag(string tag, string pathText, string rootId, string relativePath, string folderText, ICommand command) =>
+        new(DestinationKind.Tag, pathText, rootId, relativePath, folderText, pathText, command, null) { Tag = tag };
+
+    /// <summary>この先を候補に出したもとのタグ（<see cref="DestinationKind.Tag"/> だけ）。</summary>
+    public string? Tag { get; private init; }
+
+    /// <summary>候補に出した理由の絵文字（作者・タグ・最近使った先。ほかはフォルダー）。</summary>
+    public string Glyph => Kind switch
+    {
+        DestinationKind.Author => "\uE77B",
+        DestinationKind.Tag => "\uE8EC",
+        DestinationKind.Recent => "\uE81C",
+        _ => "\uE8B7",
+    };
+
+    /// <summary>候補に出した理由（ほかは空）。</summary>
+    public string Reason => Kind switch { DestinationKind.Author => "作者", DestinationKind.Tag => "タグ", DestinationKind.Recent => "最近", _ => "" };
+
+    /// <summary>候補の説明（理由と場所）。</summary>
+    public string Note => Kind switch
+    {
+        DestinationKind.Author => $"作者のフォルダー: {FolderText}",
+        DestinationKind.Tag => $"タグ「{Tag}」と同じ名前のフォルダー: {FolderText}",
+        DestinationKind.Recent => $"最近使った先: {FolderText}",
+        _ => FolderText,
+    };
+
     /// <summary>場所を決めずに出す「新しいフォルダーを作って入れる…」（メニューの終わり・新着の整理の帯と右の欄・ビューアの帯）。</summary>
     public static MoveDestination NewFolder(ICommand command) =>
         new(DestinationKind.NewFolder, NewFolderHeader, "", "", "作る場所と名前を決めて、作品をそこへ移します", "", command, null);
@@ -119,7 +149,7 @@ public sealed partial class MoveDestination : ObservableObject
     public string Header { get; }
 
     /// <summary>メニューの名前（_ をアクセスキーにしない）。</summary>
-    public string MenuHeader => (Kind == DestinationKind.Recent ? "最近: " : Kind == DestinationKind.Author ? "作者: " : "") + Header.Replace("_", "__", StringComparison.Ordinal);
+    public string MenuHeader => (Reason.Length > 0 ? Reason + ": " : "") + Header.Replace("_", "__", StringComparison.Ordinal);
 
     public string RootId { get; }
 
@@ -143,7 +173,7 @@ public sealed partial class MoveDestination : ObservableObject
     public bool IsLeaf => _leaf;
 
     /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
-    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author or DestinationKind.NewFolder || _leaf;
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author or DestinationKind.Tag or DestinationKind.NewFolder || _leaf;
 
     public bool IsEnabled => !IsPlaceholder;
 
@@ -479,6 +509,7 @@ public sealed partial class ShellViewModel
         Destinations = MakeTops(MoveToCommand);
         DestinationGroups = MakeGroups(Destinations, MoveToCommand);
         _destinationIndex = null;
+        _foldersByName = null;
         BuildRecentDestinations();
         if (DestinationQuery.Trim().Length > 0)
             _ = SearchDestinationsAsync(); // 探している途中なら、新しい入れる先で探し直す
@@ -578,8 +609,7 @@ public sealed partial class ShellViewModel
     {
         if (_destinationIndex is null)
         {
-            var tops = Destinations.Select(t => (t.RootId, t.RelativePath, t.FolderText, t.PathText,
-                Full: _roots.FirstOrDefault(r => r.Root.Id == t.RootId) is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, t.RelativePath) : null)).ToList();
+            var tops = DestinationTops();
             _destinationIndex = Task.Run(() => IndexDestinations(tops));
         }
         var index = _destinationIndex;
@@ -587,6 +617,11 @@ public sealed partial class ShellViewModel
         if (ReferenceEquals(index, _destinationIndex))
             UpdateDestinationResults();
     }
+
+    /// <summary>中のフォルダーを読む、いちばん上の入れる先（つながっていないものは Full が null）。</summary>
+    private List<(string RootId, string RelativePath, string FolderText, string PathText, string? Full)> DestinationTops() =>
+        [.. Destinations.Select(t => (t.RootId, t.RelativePath, t.FolderText, t.PathText,
+            _roots.FirstOrDefault(r => r.Root.Id == t.RootId) is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, t.RelativePath) : null))];
 
     private static IReadOnlyList<(string, string, string, string)> IndexDestinations(
         IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText, string? Full)> tops)

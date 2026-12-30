@@ -206,14 +206,25 @@ public sealed partial class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var facts = new Dictionary<string, List<NameFact>>();
+        var pages = new List<(string WorkId, NameFact Fact)>();
         while (reader.Read())
         {
-            var workId = reader.GetString(0);
+            var fact = new NameFact(reader.GetString(1), reader.GetString(2), reader.GetString(3));
+            if (fact.Pattern == PagePattern)
+                pages.Add((reader.GetString(0), fact)); // 名前やフォルダーから読めた値を先にする
+            else
+                Add(reader.GetString(0), fact);
+        }
+        foreach (var (workId, fact) in pages)
+            Add(workId, fact);
+        return facts;
+
+        void Add(string workId, NameFact fact)
+        {
             if (!facts.TryGetValue(workId, out var list))
                 facts[workId] = list = [];
-            list.Add(new NameFact(reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+            list.Add(fact);
         }
-        return facts;
     }
 
     /// <summary>minAge より長く開いている DB のつなぎ（「DB が使用中」で書けなかったとき crash.log に残す。2026-11-22）。</summary>

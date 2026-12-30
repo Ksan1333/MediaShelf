@@ -15,6 +15,8 @@ public partial class NewFolderDialog : Window
         PlaceBox.ItemsSource = request.Places;
         PlaceBox.SelectedIndex = request.Start;
         NameBox.Text = request.Name;
+        IdeaList.ItemsSource = request.Ideas;
+        IdeaPanel.Visibility = request.Ideas.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Refresh();
         Loaded += (_, _) =>
         {
@@ -38,6 +40,14 @@ public partial class NewFolderDialog : Window
     private void OnChanged(object sender, SelectionChangedEventArgs e) => Refresh();
 
     private void OnNameChanged(object sender, TextChangedEventArgs e) => Refresh();
+
+    /// <summary>名前の候補を押した: 名前の欄に入れる（続けて直せるように、欄に移る）。</summary>
+    private void OnIdea(object sender, RoutedEventArgs e)
+    {
+        NameBox.Text = (string)((FrameworkElement)sender).DataContext;
+        NameBox.Focus();
+        NameBox.CaretIndex = NameBox.Text.Length;
+    }
 
     private void OnOk(object sender, RoutedEventArgs e) => DialogResult = true;
 }

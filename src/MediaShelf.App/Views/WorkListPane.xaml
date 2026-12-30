@@ -50,10 +50,12 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Style="{StaticResource GhostButton}" Height="36" Margin="0,0,0,5" Padding="12,0" HorizontalContentAlignment="Left"
-                                    Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding FolderText}">
+                                    Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding Note}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
-                                    <TextBlock Margin="10,0,0,0" Text="{Binding Header}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="290" />
+                                    <!-- 絵文字で、出した理由（作者・タグ・最近使った先）が分かるように -->
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                                    <TextBlock Margin="10,0,0,0" Text="{Binding Header}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="250" />
+                                    <TextBlock Margin="8,0,0,0" Text="{Binding Reason}" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </DataTemplate>

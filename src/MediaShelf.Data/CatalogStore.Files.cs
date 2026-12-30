@@ -247,9 +247,9 @@ public sealed partial class CatalogStore
             }
         }
 
-        using (var clear = Command(connection, transaction, """
+        using (var clear = Command(connection, transaction, $"""
             DELETE FROM work_facts
-            WHERE work_id = $id AND pattern <> 'manual'
+            WHERE work_id = $id AND pattern NOT IN ('manual', '{PagePattern}')
               AND NOT EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = $id AND l.field = 'fact:' || work_facts.field);
             """))
         {

@@ -159,6 +159,25 @@ public sealed partial class CatalogStore
         return added;
     }
 
+    /// <summary>作品に自動で付けたタグのうち、今も付いているもの（付けた順）。</summary>
+    public IReadOnlyList<string> GetAutoTags(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT t.name FROM auto_tags a
+            LEFT JOIN tag_aliases ta ON ta.alias_key = a.tag_key
+            JOIN tags t ON t.id = ta.tag_id OR t.name_key = a.tag_key
+            JOIN work_tags wt ON wt.work_id = a.work_id AND wt.tag_id = t.id
+            WHERE a.work_id = $work ORDER BY a.rowid;
+            """);
+        command.Parameters.AddWithValue("$work", workId);
+        using var reader = command.ExecuteReader();
+        var names = new List<string>();
+        while (reader.Read())
+            names.Add(reader.GetString(0));
+        return names;
+    }
+
     private static void DeleteUnusedTags(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var orphans = Command(connection, transaction, """

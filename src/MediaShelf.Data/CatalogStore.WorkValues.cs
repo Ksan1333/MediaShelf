@@ -31,6 +31,40 @@ public sealed partial class CatalogStore
         transaction.Commit();
     }
 
+    /// <summary>保存したページに載っていた値の印（ファイルの名前からは読み直せないので、走査・移動・名前の変更のあとも残す）。</summary>
+    public const string PagePattern = "page";
+
+    /// <summary>保存したページに載っていた作者を付ける。手で直した作者は変えない。変わった作品の数を返す。</summary>
+    public int SetPageAuthors(IReadOnlyDictionary<string, IReadOnlyList<string>> authorsByWork)
+    {
+        if (authorsByWork.Count == 0)
+            return 0;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var insert = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern)
+            SELECT $id, 'author', $value, $pattern
+            WHERE EXISTS (SELECT 1 FROM works WHERE id = $id) AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author');
+            """);
+        var (pId, pValue) = (insert.Parameters.Add("$id", SqliteType.Text), insert.Parameters.Add("$value", SqliteType.Text));
+        insert.Parameters.AddWithValue("$pattern", PagePattern);
+        var changed = 0;
+        foreach (var (id, authors) in authorsByWork)
+        {
+            pId.Value = id;
+            var added = 0;
+            foreach (var author in authors)
+            {
+                pValue.Value = author;
+                added += insert.ExecuteNonQuery();
+            }
+            changed += added > 0 ? 1 : 0;
+        }
+        if (changed > 0)
+            transaction.Commit();
+        return changed;
+    }
+
     /// <summary>項目の値を手動で置き換える（空なら値なし）。以後の再走査で自動検出値に戻さない。</summary>
     public void SetFactsManually(string workId, string field, IReadOnlyList<string> values)
     {
