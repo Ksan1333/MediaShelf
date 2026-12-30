@@ -158,6 +158,10 @@ public static class SettingKeys
     public const string DimSeen = "dim_seen";
     /// <summary>作品を並べずに、サイトのページをそのまま見せるサイト（提供元のカンマ区切り。2026-12-17）。</summary>
     public const string PlainSites = "plain_sites";
+    /// <summary>「いつもこの条件で開く」で決めた、サイトの最初のページ（提供元ごと。2026-12-30）。</summary>
+    public static string SiteHome(string source) => "site_home_" + source;
+    /// <summary>hitomi.la の絞り込みで、最後に選んだ言語（なければ日本語）。作品のページから作者の作品を全部保存するときに使う。</summary>
+    public const string HitomiLanguage = "hitomi_language";
     /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string ArrivalSize = "arrival_size";
 

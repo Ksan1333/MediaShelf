@@ -151,10 +151,11 @@ internal sealed partial class SitePage
         frame.IsAside = shows;
         items.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
         items.IsLoading = IsLoading || page is null || items.IsEmpty;
-        // 切り替えの段は、作品の並ぶページだけ。読み込みの間は、ページの高さが変わらないようにそのまま
-        if (IsList || !onList)
+        ShowFilters();
+        // 切り替えの段は、作品の並ぶページと、絞り込みで 1 つもなくなったページだけ。読み込みの間は、ページの高さが変わらないようにそのまま
+        if (IsList || !onList && filters.Count == 0)
             StripHost.Visibility = Visibility.Collapsed;
-        else if (shows || page is { Kind: SitePageKind.List or SitePageKind.Creator })
+        else if (shows || filters.Count > 0 || page is { Kind: SitePageKind.List or SitePageKind.Creator })
             StripHost.Visibility = Visibility.Visible;
         foreach (var (plain, button) in modes)
             button.Tag = plain == IsPlain;
@@ -178,7 +179,8 @@ internal sealed partial class SitePage
             buttons.Children.Add(button);
         }
         DockPanel.SetDock(buttons, Dock.Right);
-        return new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { buttons, hint } };
+        DockPanel.SetDock(filterRow, Dock.Left);
+        return new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { buttons, filterRow, hint } };
     }
 
     void UpdateHint()
@@ -186,6 +188,7 @@ internal sealed partial class SitePage
         if (hint is null)
             return;
         hint.Text = !ShowsItems || items!.IsEmpty ? "" : "押すと保存、もう一度押すと取りやめ。作品のページは、左上のボタンか右クリックから。" + (items.HiddenCount > 0 ? $"　見たもの {items.HiddenCount}件を隠しています" : "");
+        hint.ToolTip = hint.Text.Length > 0 ? hint.Text : null; // 狭い窓では途中で切れる
     }
 
     // ───────────── 作品 ─────────────

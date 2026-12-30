@@ -578,6 +578,11 @@
     refresh: () => { lastBar = ''; updateBar(); },
   };
 
+  /** サイト自身の期間のリンク（Pawchive の人気の投稿）。アプリの絞り込みは、これがあれば同じ所へ移る */
+  const periodLinks = () => cfg.source !== 'pawchive' ? [] : [...document.querySelectorAll('a[href*="period="]')]
+    .map((a) => { const url = absUrl(a.getAttribute('href')); return [url && new URL(url).searchParams.get('period') || '', url]; })
+    .filter(([value, url]) => value && hostRe.test(new URL(url).hostname)).slice(0, 20);
+
   function updateBar() {
     if (document.readyState === 'loading') return;
     const ids = shownIds();
@@ -595,6 +600,7 @@
       percent: own && own.p != null ? own.p : -1,
       bulk: pageUser ? 'このユーザー' : pageUserLink ? (pageUserLink.name || 'このユーザー').slice(0, 40) : '',
       next: nextNumber,
+      offers: periodLinks(),
     };
     // 一覧を読み込んだあとに並べるサイト（hitomi.la）で、並ぶ前に「何もないページ」と送らない
     const early = 1500 - performance.now();

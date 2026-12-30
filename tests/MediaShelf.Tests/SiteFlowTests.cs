@@ -440,6 +440,50 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
+    /// <summary>並びの上の絞り込みで条件を変えると、その一覧を開く。「いつもこの条件で開く」で、最初に開くページも変わる。</summary>
+    [Fact]
+    public void Filters_OpenTheListWithThatCondition_AndCanBecomeTheStart() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            collect.View.SelectTab("hitomi.la");
+            var page = Page(collect, "hitomi.la");
+            string Value(string key) => page.Filters.FirstOrDefault(f => f.Key == key)?.Value ?? "?";
+            await CollectWindow.WaitAsync(() => page.ShowsItems && Value(SiteFilters.Sort) == "today", "最初のページ");
+            Assert.Equal("japanese", Value(SiteFilters.Language));
+            page.PickFilter(SiteFilters.Sort, "week");
+            await CollectWindow.WaitAsync(() => page.Address == "https://hitomi.la/popular/week-japanese.html" && Value(SiteFilters.Sort) == "week", "今週の人気");
+            page.PickFilter(SiteFilters.Language, "all");
+            await CollectWindow.WaitAsync(() => page.Address == "https://hitomi.la/popular/week-all.html" && page.ShowsItems, "すべての言語");
+            Assert.Equal("all", collect.Store.GetSetting(SettingKeys.HitomiLanguage));
+
+            page.KeepFilters();
+            page.PickFilter(SiteFilters.Kind, "manga");
+            await CollectWindow.WaitAsync(() => page.Address == "https://hitomi.la/type/popular/week/manga-all.html", "漫画だけ");
+            page.GoHome();
+            await CollectWindow.WaitAsync(() => page.Address == "https://hitomi.la/popular/week-all.html", "決めた最初のページ");
+            page.KeepFilters(); // もう一度で、はじめの条件に戻す
+            Assert.Null(collect.Store.GetSetting(SettingKeys.SiteHome(Sources.Hitomi)));
+
+            // 作品のページの「全部保存」は、選んでいる言語の作者のページから。作者のページでは、見えているとおり
+            const string all = "https://hitomi.la/artist/fictional-all.html", japanese = "https://hitomi.la/artist/fictional-japanese.html";
+            page.Navigate("https://hitomi.la/galleries/1.html");
+            await CollectWindow.WaitAsync(() => page.Address.Contains("galleries") && page.Filters.Count == 0, "作品のページ");
+            Assert.Equal(all, page.BulkUrl(all));
+            collect.Store.SetSetting(SettingKeys.HitomiLanguage, null);
+            Assert.Equal((japanese, japanese), (page.BulkUrl(all), page.BulkUrl(japanese)));
+            page.Navigate(all);
+            await CollectWindow.WaitAsync(() => page.Address == all, "作者のページ");
+            Assert.Equal(all, page.BulkUrl(all));
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
     /// <summary>「続きを読む」は、確認済みにせずに次のページを足す。「確認済みにする」で、足した分も全部確認済みにする。</summary>
     [Fact]
     public void ReadingOn_AddsTheNextPage_AndFinishingConfirmsThemAll() => UiThread.Run(async () =>

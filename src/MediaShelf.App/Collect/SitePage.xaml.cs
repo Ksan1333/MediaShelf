@@ -150,7 +150,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             }
             catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
         };
-        core.SourceChanged += (_, _) => Changed?.Invoke();
+        core.SourceChanged += (_, _) => { UpdateItems(); Changed?.Invoke(); };
         core.HistoryChanged += (_, _) => Changed?.Invoke();
         // 別のページが届いたら、前のページの中身は忘れる（新しいページの overlay.js が送り直す。何も送らないページのために、8 秒たったら押せるようにする）
         core.ContentLoading += (_, _) => { Page = null; loadedAt = DateTimeOffset.Now; HoldFinish(TimeSpan.FromSeconds(8)); };
@@ -169,7 +169,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         };
         // 起動を待つあいだに開くよう頼まれたページ（作者の画面から開いたなど）があれば、トップページの代わりにそれを開く
         started = true;
-        var first = pendingUrl ?? home;
+        var first = pendingUrl ?? Home;
         pendingUrl = null;
         Navigate(first);
     }
@@ -258,7 +258,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>見本の画面: 架空のページの状態を、すぐ押せる形で出す。</summary>
     internal void ShowDemo(PageBarState page)
     {
-        (this.page, IsLoading, CanFinish) = (page, false, true);
+        (this.page, IsLoading, CanFinish, demoAddress) = (page, false, true, page.Kind == SitePageKind.Item ? null : home);
         OnPageShown(page);
     }
 
@@ -268,6 +268,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         // 新しいページか（Rule34Video は読み直さずに一覧だけを入れ替えるので、次のページの番号でも見分ける）
         var turned = this.page is null || this.page.Next != page.Next;
         this.page = page;
+        offers = [.. page.Offers.Where(o => IsSiteUrl(o.Url))];
         IsLoading = false; // 絵が遅れて届いていても、もう見られる
         OnPageShown(page);
         if (turned) HoldFinish(Settle);
@@ -364,7 +365,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                     _ = RecordAuthorsAsync(picked);
                     break;
                 case "bulk":
-                    _ = BulkAsync(root.GetProperty("url").GetString(), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
+                    _ = BulkAsync(BulkUrl(root.GetProperty("url").GetString()), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
                     break;
                 case "cancel":
                     foreach (var item in Items(root.GetProperty("items"))) Withdraw(item);
@@ -470,6 +471,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         var owner = Window.GetWindow(this);
         name = BulkCollect.UserName(source, url!, name);
         if (name.Length > 60) name = name.Cut(60) + "…";
+        var language = LanguageNote(url!);
+        var inLanguage = language.Length > 0 ? $"（{language}）" : "";
         // 同じユーザーをもう集めているときだけ、中止するか聞く
         var key = CreatorAccounts.Parse(url)?.AccountId ?? url!;
         if (downloads.Collecting.FirstOrDefault(t => t.Source == source && (CreatorAccounts.Parse(t.Url)?.AccountId ?? t.Url) == key) is { } running)
@@ -490,7 +493,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             List<DownloadService.CollectedItem> items;
             try
             {
-                status($"「{name}」の作品を集めています…（進み具合は「ダウンロード」に出ます）");
+                status($"「{name}」の作品{inLanguage}を集めています…（進み具合は「ダウンロード」に出ます）");
                 // rule34video の投稿者（/members/123/）は、トップに「お気に入り」なども並ぶので、投稿した動画だけの一覧から集める
                 var preferred = source == Sources.Rule34Video && System.Text.RegularExpressions.Regex.IsMatch(new Uri(url!).AbsolutePath, @"^/members/\d+/?$")
                     ? new Uri(url!).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/videos/" : null;
@@ -541,8 +544,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             {
                 if (list.Count == 0)
                 {
-                    status($"「{name}」のページに作品が見つかりませんでした。");
-                    MessageBox.Show(owner, $"「{name}」のページに作品が見つかりませんでした。\nページの構成が変わったか、ログイン・確認画面が必要な可能性があります。",
+                    status($"「{name}」のページに作品{inLanguage}が見つかりませんでした。");
+                    MessageBox.Show(owner, $"「{name}」のページに作品{inLanguage}が見つかりませんでした。\nページの構成が変わったか、ログイン・確認画面が必要な可能性があります。",
                         "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
@@ -554,12 +557,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 var limit = list.Count >= BulkCollect.MaxItems ? $"\n（上限の{BulkCollect.MaxItems}件で集めるのを止めました）" : "";
                 if (todo.Count == 0)
                 {
-                    status($"「{name}」の作品 {list.Count}件は、すべて保存済みか保存待ちです。");
-                    MessageBox.Show(owner, $"「{name}」の作品が {list.Count}件見つかりましたが、すべて保存済みか保存待ちです。{limit}",
+                    status($"「{name}」の作品{inLanguage} {list.Count}件は、すべて保存済みか保存待ちです。");
+                    MessageBox.Show(owner, $"「{name}」の作品{inLanguage}が {list.Count}件見つかりましたが、すべて保存済みか保存待ちです。{limit}",
                         "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                var message = $"「{name}」の作品が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
+                var message = $"「{name}」の作品{inLanguage}が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
                     + $"\n\n{todo.Count}件を保存しますか？\n保存はダウンロードの順番待ちに入り、サイトごとの一時停止もそのまま使えます。";
                 if (MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK)
                 {
@@ -747,7 +750,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         returnPoint.Clear();
         ShowSite();
         HoldFinish(TimeSpan.FromSeconds(6)); // 届くまでの間に押して、前のページの作品を確認済みにしないように
-        Navigate(home);
+        Navigate(Home);
     }
 
     public void FocusPage()

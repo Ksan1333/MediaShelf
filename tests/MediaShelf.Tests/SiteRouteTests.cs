@@ -109,6 +109,8 @@ public sealed class SiteRouteTests
         Assert.Equal(new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62), Parse("""{"kind":"item","item":"busy","percent":62,"bulk":" 架空の作者 "}"""));
         Assert.Equal(new PageBarState(SitePageKind.List, 3, 3, 3, 0, "", SiteItemState.None, 100), Parse("""{"kind":"list","shown":3,"fresh":99,"seen":7,"next":-5,"percent":5000,"bulk":12,"item":"what"}"""));
         Assert.Equal(new PageBarState(SitePageKind.None), Parse("""{"kind":7,"shown":"x","next":1.5}"""));
+        Assert.Equal([new("week", "https://pawchive.pw/posts/popular?period=week")], Parse("""{"kind":"list","offers":[["week","https://pawchive.pw/posts/popular?period=week"],["","x"],["day"],7,["a",1]]}""").Offers);
+        Assert.Equal(new PageBarState(SitePageKind.List), Parse("""{"kind":"list","offers":"x"}"""));
         Assert.Equal(40, Parse($$"""{"kind":"item","bulk":"{{new string('あ', 200)}}"}""").Bulk.Length);
     }
 
