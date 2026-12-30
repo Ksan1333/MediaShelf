@@ -8,10 +8,13 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>品物・持ち物 1 つ（押すと「✓」が付く）。</summary>
-public sealed record ComikeCheck(int Index, string Name, string Price, bool Done, bool SoldOut = false, bool Mail = false)
+public sealed record ComikeCheck(int Index, string Name, string Price, bool Done, bool SoldOut = false, bool Mail = false, bool Got = false, string? Url = null)
 {
-    /// <summary>買えなかったもの（「通販」のボタンを出す）。</summary>
-    public bool Missed => SoldOut || Mail;
+    /// <summary>会場で買えなかったもの（「通販」「入手できた」のボタンを出す）。</summary>
+    public bool Missed => SoldOut || Mail || Got;
+
+    /// <summary>行に書いてある委託先のページ。</summary>
+    public bool HasUrl => Url is not null;
 }
 
 /// <summary>1 日分の軍資金。</summary>
@@ -64,28 +67,35 @@ public partial class ComikePage
         BuyChecks.ItemsSource = ChecksOf(text);
         AllBought.Visibility = RestSoldOut.Visibility = items.Any(b => b.IsOpen) ? Visibility.Visible : Visibility.Collapsed;
         RestSoldOut.Content = items.Any(b => !b.IsOpen) ? "残りは完売" : "全部完売";
-        RestMail.Visibility = items.Count == 0 || items.Any(b => !b.Bought && !b.Mail) ? Visibility.Visible : Visibility.Collapsed;
-        RestMail.Content = items.Any(b => b.Bought || b.Mail) ? "残りは通販で買う" : "あとで通販で買う";
-        MailPane.Visibility = items.Any(b => b.Mail) ? Visibility.Visible : Visibility.Collapsed;
-        MailButtons.ItemsSource = selected is { } entry && items.Any(b => b.Mail) ? Shops.MailSearches(entry.Name, entry.Circle.Adult).Select(s => new ComikeSite("mail", s.Name, s.Url)).ToList() : null;
+        RestMail.Visibility = items.Count == 0 || items.Any(b => b.IsOpen || b.SoldOut) ? Visibility.Visible : Visibility.Collapsed;
+        RestMail.Content = items.Any(b => !b.IsOpen && !b.SoldOut) ? "残りは通販で買う" : "あとで通販で買う";
+        var missed = items.Any(b => (b.SoldOut || b.Mail) && !b.Got);
+        MailPane.Visibility = missed ? Visibility.Visible : Visibility.Collapsed;
+        MailButtons.ItemsSource = selected is { } entry && missed ? MailSitesOf(entry.Circle).ToList() : null;
         ChangePane.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         BuysTotal.Text = TotalText(text);
         ShowChange();
     }
 
+    /// <summary>委託先：一覧に載っている店の商品のページと、サークル名で探すページ。</summary>
+    static IEnumerable<ComikeSite> MailSitesOf(ComikeCircle circle) =>
+        circle.Works.Where(w => Comike.IsShop(w.Site)).Select(w => new ComikeSite("mail", $"{Comike.SiteName(w.Site)}の商品", w.Url))
+            .Concat(Shops.MailSearches(circle.Name, circle.Adult).Select(s => new ComikeSite("mail", $"{s.Name}{(char.IsAscii(s.Name[^1]) ? " " : "")}で探す", s.Url)));
+
     static string TotalText(string text)
     {
         var (all, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
         var (items, mail) = (all.Where(b => !b.Mail).ToList(), all.Where(b => b.Mail).ToList());
-        var (free, sold) = (items.Count(b => b.Price is null && !b.SoldOut), items.Count(b => b.SoldOut));
+        var (free, sold) = (items.Count(b => b.Price is null && b.AtVenue), items.Count(b => b.SoldOut));
         string[] notes = [.. free > 0 ? [$"値段なし {free}"] : Array.Empty<string>(), .. sold > 0 ? [$"完売 {sold}"] : Array.Empty<string>()];
         var venue = items.Count == 0 ? "" : items.All(b => b.Price is null) ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (notes.Length > 0 ? $"（{string.Join("・", notes)}）" : "");
-        var post = mail.Count == 0 ? "" : $"通販 {mail.Count} つ" + (ComikeBuys.MailTotal(text) is > 0 and var cost ? $" {ComikeBuys.Yen(cost)}" : "") + (mail.Count(b => b.Ordered) is > 0 and var ordered ? $"（注文済み {ordered}）" : "");
-        return string.Join("　", new[] { venue, post }.Where(t => t.Length > 0));
+        var post = mail.Count == 0 ? "" : $"通販 {mail.Count} つ" + (ComikeBuys.MailTotal(text) is > 0 and var cost ? $" {ComikeBuys.Yen(cost)}" : "") + (mail.Count(b => b.Ordered && !b.Got) is > 0 and var ordered ? $"（注文済み {ordered}）" : "");
+        var got = all.Count(b => b.Got) is > 0 and var had ? $"入手できた {had}" : "";
+        return string.Join("　", new[] { venue, post, got }.Where(t => t.Length > 0));
     }
 
     static List<ComikeCheck> ChecksOf(string text) =>
-        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought || b.Ordered, b.SoldOut, b.Mail))];
+        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought || b.Ordered || b.Got, b.SoldOut, b.Mail, b.Got, b.Url))];
 
     void OnPaidChanged(object sender, TextChangedEventArgs e) => ShowChange();
 
@@ -130,6 +140,25 @@ public partial class ComikePage
             SaveMemo();
             SetBuys(entry, ComikeBuys.WithMail(entry.Buys, item.Index, !item.Mail));
         }
+    }
+
+    /// <summary>買えなかった品物の「入手できた」：委託や通販で、あとから手に入った（もう一度押すと、買えなかったものに戻す）。</summary>
+    void OnGot(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is ComikeCheck item && selected is { } entry)
+        {
+            SaveMemo();
+            SetBuys(entry, ComikeBuys.WithGot(entry.Buys, item.Index, !item.Got));
+        }
+    }
+
+    /// <summary>品物の「委託先」：行に書いた URL を開く。</summary>
+    void OnBuyUrl(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is ComikeCheck { Url: { } url })
+            OpenPage(new("mail", "委託先", url));
     }
 
     /// <summary>「あとで通販で買う」：買えていないものを全部通販にして、会場では回ったことにする。</summary>

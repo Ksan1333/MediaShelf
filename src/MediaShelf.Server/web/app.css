@@ -556,11 +556,12 @@ a { color: inherit; text-decoration: none; }
 .ccheck[aria-checked="true"] .grow, .ccheck[aria-checked="true"] .val { opacity: 0.55; }
 .ccheck .val { font-variant-numeric: tabular-nums; }
 .cbuys { margin-bottom: 8px; }
-.cbuy { display: flex; align-items: center; padding-right: 12px; }
+.cbuy { display: flex; flex-wrap: wrap; align-items: center; padding-right: 12px; }
 .cbuy + .cbuy { border-top: 1px solid var(--line); }
 .cbuy .ccheck { flex: 1; min-width: 0; }
 .cbuy .chip { flex: none; }
 .cbuy .chip + .chip { margin-left: 6px; }
+.cbuy-more { flex: 0 0 100%; display: flex; justify-content: flex-end; padding-bottom: 10px; }
 .cbuy.sold .ccheck .grow, .cbuy.sold .ccheck .val { opacity: 0.55; text-decoration: line-through; }
 .list .cbudget { flex-direction: column; align-items: stretch; gap: 4px; }
 .cb-in { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }

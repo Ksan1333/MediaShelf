@@ -1,7 +1,7 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, mailOf, mailTotal, matches, photosOf, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsaved, unsent, withBought, withMail, withSoldOut, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
+import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, mailOf, mailTotal, matches, photosOf, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsaved, unsent, withBought, withGot, withMail, withSoldOut, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { checkHtml, showPlan } from './comike-plan.js';
 import { bindRegister, registerHtml } from './comike-register.js';
@@ -118,7 +118,7 @@ export const bindPics = (root) => root.addEventListener('error', (e) => { if (!e
 
 // ---------- 一覧 ----------
 /** 買うものを 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
-export const buysText = (c) => buysOf(c.buys).map((b) => [b.bought ? '✓' : b.soldOut ? '完売' : b.ordered ? '通販（注文済み）' : b.mail ? '通販' : '', b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
+export const buysText = (c) => buysOf(c.buys).map((b) => [b.bought ? '✓' : b.got ? '入手済み' : b.soldOut ? '完売' : b.ordered ? '通販（注文済み）' : b.mail ? '通販' : '', b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
 /** 行の 3 行目：買うものとメモ。なければ、作者とジャンル */
 export const noteHtml = (c) => { const mine = [buysText(c), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
 /** 「回った」のボタン（もう一度押すと外す）。お気に入りでないサークルには、同じ所に「○ で入れる」ボタン */
@@ -569,13 +569,13 @@ async function showCircle(id) {
     <button class="btn cvisit" data-act="visit"></button>
     <div class="chead"><h2 class="section-title">買うもの</h2><button class="chip" data-act="rewrite" aria-pressed="false">書き直す</button></div>
     <div class="list cbuys"></div>
-    <label><span class="sr">買うもの</span><textarea class="cmemo-box" data-text="buys" rows="2" maxlength="10000" placeholder="新刊セット 1500（1 行に 1 つ）">${esc(c.buys ?? '')}</textarea></label>
+    <label><span class="sr">買うもの</span><textarea class="cmemo-box" data-text="buys" rows="2" maxlength="10000" placeholder="新刊セット 1500（1 行に 1 つ。委託先の URL も貼れます）">${esc(c.buys ?? '')}</textarea></label>
     <p class="note cbuys-total" role="status"></p>
     <div class="cpay"><div class="cpay-in"><input type="text" inputmode="numeric" maxlength="12" placeholder="出した金額" aria-label="出した金額"><b role="status"></b></div>
       <div class="chips tight" role="group" aria-label="出したお金を足す">${[500, 1000, 5000, 10000].map((n) => `<button class="chip" data-pay="${n}">＋${n.toLocaleString()}</button>`).join('')}<button class="chip" data-pay="0">消す</button></div>
       <button class="btn" data-act="all-bought">${icon.check(20)}全部買えた</button>
       <button class="btn" data-act="rest-sold"></button></div>
-    <div class="cmail"><button class="btn" data-act="rest-mail"></button><div data-mail-links><p class="note">通販でこのサークルを探す</p><div class="chips wrap">${mailLinks(c).map(([name, url]) => out(url, name)).join('')}</div></div></div>
+    <div class="cmail"><button class="btn" data-act="rest-mail"></button><div data-mail-links><p class="note">委託先・通販</p><div class="chips wrap">${mailLinks(c).map(([name, url]) => out(url, name)).join('')}</div></div></div>
     <label><span class="section-title">メモ</span><textarea class="cmemo-box" data-text="memo" rows="2" maxlength="10000" placeholder="待ち合わせ・部数の制限など">${esc(c.memo ?? '')}</textarea></label>
     <p class="note" data-sent role="status"></p>
     <div data-part="links"></div>
@@ -609,18 +609,20 @@ async function showCircle(id) {
     visit.innerHTML = `${icon.check(20)}${cur.visited ? '回った' : '回ったら押す'}`;
   };
   const buys = root.querySelector('[data-text="buys"]'), rewrite = root.querySelector('[data-act="rewrite"]'), paid = root.querySelector('.cpay input');
+  /** 品物の 2 段目：書いてある委託先のページと、買えなかったものの「入手できた」 */
+  const moreOf = (b, i) => { const missed = b.soldOut || b.mail || b.got; return !missed && !b.url ? '' : `<div class="cbuy-more">${b.url ? `<a class="chip" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">委託先を開く</a>` : ''}${missed ? `<button class="chip" data-got="${i}" aria-pressed="${b.got}" aria-label="${esc(b.name)}は入手できた">入手できた</button>` : ''}</div>`; };
   /** 買うもののチェックと、おつり（まだ買っていない分を払うとき。全部買えていれば、全部の合計） */
   const checks = () => {
     const list = buysOf(buys.value), total = totalOf(buys.value), left = total - spentOf(buys.value), cost = left > 0 ? left : total, money = yenOf(paid.value);
     root.querySelector('.cbuys').hidden = !list.length;
-    root.querySelector('.cbuys').innerHTML = list.map((b, i) => `<div class="cbuy${b.soldOut ? ' sold' : ''}">${checkHtml(i, b.count > 1 ? `${b.name} ×${b.count}` : b.name, b.price === null ? '' : yen(b.price * b.count), b.bought || b.ordered)}${b.soldOut || b.mail ? `<button class="chip" data-post="${i}" aria-pressed="${b.mail}" aria-label="${esc(b.name)}はあとで通販で買う">通販</button>` : ''}<button class="chip" data-sold="${i}" aria-pressed="${b.soldOut}" aria-label="${esc(b.name)}は完売">完売</button></div>`).join('');
+    root.querySelector('.cbuys').innerHTML = list.map((b, i) => `<div class="cbuy${b.soldOut ? ' sold' : ''}">${checkHtml(i, b.count > 1 ? `${b.name} ×${b.count}` : b.name, b.price === null ? '' : yen(b.price * b.count), b.bought || b.ordered || b.got)}${b.soldOut || b.mail || b.got ? `<button class="chip" data-post="${i}" aria-pressed="${b.mail}" aria-label="${esc(b.name)}はあとで通販で買う">通販</button>` : ''}<button class="chip" data-sold="${i}" aria-pressed="${b.soldOut}" aria-label="${esc(b.name)}は完売">完売</button>${moreOf(b, i)}</div>`).join('');
     rewrite.hidden = !list.length;
     root.querySelector('.cpay').hidden = !list.length;
     root.querySelector('.cpay-in').hidden = root.querySelector('.cpay .chips').hidden = !total;
-    const open = (b) => !b.bought && !b.soldOut && !b.mail, restMail = root.querySelector('[data-act="rest-mail"]');
-    restMail.hidden = list.length > 0 && list.every((b) => b.bought || b.mail);
-    restMail.textContent = list.some((b) => b.bought || b.mail) ? '残りは通販で買う' : 'あとで通販で買う';
-    root.querySelector('[data-mail-links]').hidden = !list.some((b) => b.mail);
+    const open = (b) => !b.bought && !b.soldOut && !b.mail && !b.got, restMail = root.querySelector('[data-act="rest-mail"]');
+    restMail.hidden = list.length > 0 && !list.some((b) => open(b) || b.soldOut);
+    restMail.textContent = list.some((b) => !open(b) && !b.soldOut) ? '残りは通販で買う' : 'あとで通販で買う';
+    root.querySelector('[data-mail-links]').hidden = !list.some((b) => (b.soldOut || b.mail) && !b.got);
     const restSold = root.querySelector('[data-act="rest-sold"]');
     root.querySelector('[data-act="all-bought"]').hidden = restSold.hidden = !list.some(open);
     restSold.textContent = list.some((b) => !open(b)) ? '残りは完売' : '全部完売';
@@ -629,19 +631,20 @@ async function showCircle(id) {
   const fit = () => {
     checks();
     for (const t of texts) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
-    const all = buysOf(texts[0].value), list = all.filter((b) => !b.mail), mail = mailOf(texts[0].value), mailYen = mailTotal(texts[0].value), ordered = mail.filter((b) => b.ordered).length, total = totalOf(texts[0].value), free = list.filter((b) => b.price === null && !b.soldOut).length, sold = list.filter((b) => b.soldOut).length;
+    const all = buysOf(texts[0].value), list = all.filter((b) => !b.mail), mail = all.filter((b) => b.mail), mailYen = mailTotal(texts[0].value), ordered = mail.filter((b) => b.ordered && !b.got).length, got = all.filter((b) => b.got).length, total = totalOf(texts[0].value), free = list.filter((b) => b.price === null && !b.soldOut && !b.got).length, sold = list.filter((b) => b.soldOut).length;
     const notes = [free ? `値段なし ${free}` : '', sold ? `完売 ${sold}` : ''].filter(Boolean).join('・');
     const post = mail.length ? `通販 ${mail.length} つ${mailYen ? ` ${yen(mailYen)}` : ''}${ordered ? `（注文済み ${ordered}）` : ''}` : '';
-    root.querySelector('.cbuys-total').textContent = [!list.length ? '' : list.some((b) => b.price !== null) ? `合計 ${yen(total)}${notes ? `（${notes}）` : ''}` : '行の終わりに値段を書くと、合計を出します', post].filter(Boolean).join('　');
+    root.querySelector('.cbuys-total').textContent = [!list.length ? '' : list.some((b) => b.price !== null) ? `合計 ${yen(total)}${notes ? `（${notes}）` : ''}` : '行の終わりに値段を書くと、合計を出します', post, got ? `入手できた ${got}` : ''].filter(Boolean).join('　');
   };
   // 買うものが書いてあれば、書く欄はしまっておく（会場では、チェックだけを使う）
   buys.hidden = !!buysOf(buys.value).length;
   rewrite.addEventListener('click', () => { buys.hidden = !buys.hidden; rewrite.setAttribute('aria-pressed', String(!buys.hidden)); fit(); if (!buys.hidden) buys.focus(); });
   const tick = (how, at, on) => { saveMemo(); buys.value = how(buys.value, at, on); change({ buys: buys.value }); fit(); marks(); state(); };
   root.querySelector('.cbuys').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-check]'), p = e.target.closest('[data-post]'), s = e.target.closest('[data-sold]');
+    const b = e.target.closest('[data-check]'), p = e.target.closest('[data-post]'), g = e.target.closest('[data-got]'), s = e.target.closest('[data-sold]');
     if (b) tick(withBought, Number(b.dataset.check), b.getAttribute('aria-checked') !== 'true');
     if (p) tick(withMail, Number(p.dataset.post), p.getAttribute('aria-pressed') !== 'true');
+    if (g) tick(withGot, Number(g.dataset.got), g.getAttribute('aria-pressed') !== 'true');
     if (s) tick(withSoldOut, Number(s.dataset.sold), s.getAttribute('aria-pressed') !== 'true');
   });
   // 全部買えたか、残りが完売か、あとで通販で買うなら、そのサークルは回ったことにする

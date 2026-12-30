@@ -276,6 +276,37 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(day, days.SelectedIndex);
     });
 
+    /// <summary>完売だったものは、委託先を出し、あとで手に入ったら「入手できた」にできる。</summary>
+    [Fact]
+    public void MissedItems_ShowWhereTheyAreSold_AndCanBeMarkedAsObtained() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var entry = o.Page.Shown.First(e => e.IsFavorite && !e.IsVisited);
+        o.Page.Select(entry);
+        o.Page.SetBuys(entry, "新刊セット 1500 https://example.com/item/1\nしおり 300");
+        List<ComikeCheck> Rows() => [.. o.Find<ItemsControl>("BuyChecks").Items.Cast<ComikeCheck>()];
+        var (pane, total) = (o.Find<StackPanel>("MailPane"), o.Find<TextBlock>("BuysTotal"));
+        Assert.Equal([("新刊セット", true, false), ("しおり", false, false)], Rows().Select(r => (r.Name, r.HasUrl, r.Missed)));
+        Assert.Equal(Visibility.Collapsed, pane.Visibility);
+
+        o.Page.SetBuys(entry, ComikeBuys.WithSoldOut(entry.Buys, 0, true));
+        Assert.Equal((Visibility.Visible, true, "合計 300 円（完売 1）"), (pane.Visibility, Rows()[0].Missed, total.Text));
+        var links = o.Find<ItemsControl>("MailButtons").Items.Cast<ComikeSite>().ToList();
+        var shop = entry.Circle.Works.Where(w => Comike.IsShop(w.Site)).Select(w => w.Url).ToList();
+        Assert.Equal(shop, links.Take(shop.Count).Select(l => l.Url)); // 一覧に載っている商品のページを先に
+        Assert.Equal(["BOOTH で探す", "メロンブックスで探す", "とらのあなで探す"], links.Skip(shop.Count).Select(l => l.Label));
+
+        o.Page.SetBuys(entry, ComikeBuys.WithGot(entry.Buys, 0, true));
+        Assert.Equal((Visibility.Collapsed, true, true, "合計 300 円　入手できた 1"), (pane.Visibility, Rows()[0].Done, Rows()[0].Got, total.Text));
+        Assert.Equal("✓✕ 新刊セット 1500 https://example.com/item/1\nしおり 300", entry.Buys);
+        o.Page.SetBuys(entry, "✓✕〒 新刊セット 1500");
+        Assert.Equal("入手済み　新刊セット", entry.NoteText);
+        var only = o.Find<System.Windows.Controls.Primitives.ToggleButton>("OnlyMail");
+        only.IsChecked = true;
+        only.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.DoesNotContain(entry, o.Page.Shown); // 届いたものは「通販で買う」に出さない
+    });
+
     [Fact]
     public void BoughtItemsAndTheBudget_ShowWhatIsLeft() => UiThread.Run(async () =>
     {

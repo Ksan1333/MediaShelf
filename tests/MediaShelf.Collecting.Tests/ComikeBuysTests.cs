@@ -60,6 +60,34 @@ public class ComikeBuysTests
         Assert.Equal("〒 新刊", ComikeBuys.WithMail(null, null, true));
     }
 
+    /// <summary>「✓✕」は、会場では買えなかったが、あとで手に入ったもの。会場のお金には数えず、外すと元の「完売」「通販」に戻る。</summary>
+    [Fact]
+    public void ATickAndACrossAtTheHead_MeansObtainedLater()
+    {
+        const string text = "✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2\n✕ 色紙 3000\n〒 缶バッジ 400\n✓ しおり 300";
+        Assert.Equal([new("新刊セット", 1500, 1) { Got = true }, new("既刊", 500, 2) { Mail = true, Ordered = true, Got = true }, new("色紙", 3000, 1) { SoldOut = true }, new("缶バッジ", 400, 1) { Mail = true }, new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
+        Assert.Equal((300, 300, 1400, 1), (ComikeBuys.Total(text), ComikeBuys.Spent(text), ComikeBuys.MailTotal(text), ComikeBuys.MailLeft(text)));
+        Assert.Equal("✓✕ 色紙 3000\n✓✕〒 缶バッジ 400", ComikeBuys.WithGot(ComikeBuys.WithGot("✕ 色紙 3000\n✓〒 缶バッジ 400", 0, true), 1, true));
+        Assert.Equal("✕ 色紙 3000\n〒 缶バッジ 400", ComikeBuys.WithGot(ComikeBuys.WithGot("✓✕ 色紙 3000\n✓✕〒 缶バッジ 400", 0, false), 1, false));
+        Assert.Equal("✕ 色紙 3000", ComikeBuys.WithBought("✓✕ 色紙 3000", 0, false)); // 左のチェックを外しても、買えなかったことは残る
+        Assert.Equal("✕ 色紙 3000", ComikeBuys.WithSoldOut("✓✕ 色紙 3000", 0, true));
+        Assert.Equal("✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2", ComikeBuys.WithMail(ComikeBuys.WithSoldOut(ComikeBuys.WithBought("✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2", null, true), null, true), null, true)); // 「全部」のボタンでは変わらない
+    }
+
+    /// <summary>行に貼った URL は委託先で、名前と値段の読み取りをじゃましない。</summary>
+    [Theory]
+    [InlineData("新刊セット 1500 https://example.com/item/200", "新刊セット", 1500, 1, "https://example.com/item/200")]
+    [InlineData("✕ 既刊 500×2　https://example.com/a?id=300", "既刊", 500, 2, "https://example.com/a?id=300")]
+    [InlineData("https://example.com/item/200 新刊 1,000円", "新刊", 1000, 1, "https://example.com/item/200")]
+    [InlineData("〒 https://example.com/item/200", "example.com", null, 1, "https://example.com/item/200")]
+    [InlineData("新刊 1000", "新刊", 1000, 1, null)]
+    public void AUrlInTheLine_IsWhereItIsSold(string line, string name, int? price, int count, string? url)
+    {
+        var item = Assert.Single(ComikeBuys.Parse(line));
+        Assert.Equal((name, price, count, url), (item.Name, item.Price, item.Count, item.Url));
+        Assert.EndsWith(ComikeBuys.Untick(line), ComikeBuys.WithGot(line, 0, true)); // 印を付けても、文は残る
+    }
+
     [Fact]
     public void Store_CountsWhatIsStillToBeOrderedByMail_PerEvent()
     {

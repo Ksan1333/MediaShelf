@@ -291,9 +291,14 @@
                 <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 買うものの 1 行：左を押すと「買えた」、右は「完売」。買えなかったものには「通販」も出す -->
+        <!-- 買うものの 1 行：左を押すと「買えた」、右は「完売」。買えなかったものには「通販」と、下の段に「入手できた」・委託先も出す -->
         <DataTemplate x:Key="BuyRow" DataType="{x:Type local:ComikeCheck}">
             <DockPanel Margin="0,0,0,5">
+                <WrapPanel x:Name="After" DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="24,4,0,3" Visibility="Collapsed">
+                    <Button x:Name="Consigned" Style="{StaticResource FilterButton}" Padding="10,3" FontSize="12" Content="委託先を開く" Click="OnBuyUrl" ToolTip="{Binding Url}" Visibility="Collapsed"/>
+                    <ToggleButton x:Name="GotIt" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" Content="入手できた" IsChecked="{Binding Got, Mode=OneWay}" Click="OnGot" Visibility="Collapsed"
+                                  ToolTip="会場では買えなかったが、委託や通販で手に入った（会場の合計には数えない）。もう一度押すと外す"/>
+                </WrapPanel>
                 <ToggleButton DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="完売" IsChecked="{Binding SoldOut, Mode=OneWay}" Click="OnSoldOut"
                               ToolTip="完売で買えなかった（合計と、これから買うものに数えない）。もう一度押すと外す"/>
                 <ToggleButton x:Name="Post" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="通販" IsChecked="{Binding Mail, Mode=OneWay}" Click="OnMail" Visibility="Collapsed"
@@ -307,7 +312,15 @@
             </DockPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
-                <DataTrigger Binding="{Binding Missed}" Value="True"><Setter TargetName="Post" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding Missed}" Value="True">
+                    <Setter TargetName="Post" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="After" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="GotIt" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasUrl}" Value="True">
+                    <Setter TargetName="After" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Consigned" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding SoldOut}" Value="True">
                     <Setter TargetName="Check" Property="Opacity" Value="0.55"/>
                     <Setter TargetName="Item" Property="TextDecorations" Value="Strikethrough"/>
@@ -876,7 +889,7 @@
                                     </DockPanel>
                                     <ItemsControl x:Name="BuyChecks" Focusable="False" ItemTemplate="{StaticResource BuyRow}" Margin="0,0,0,6"/>
                                     <ui:TextBox x:Name="BuysBox" PlaceholderText="新刊セット 1500（1 行に 1 つ）" MinHeight="56" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                                VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus" TextChanged="OnBuysChanged" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」"/>
+                                                VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus" TextChanged="OnBuysChanged" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」。委託先の URL も、行の終わりに貼れます"/>
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button x:Name="ReadMenuButton" Style="{StaticResource FilterButton}" Content="お品書きから読む" Padding="11,4" Margin="0,0,6,0" Click="OnReadMenu"
                                                 ToolTip="入れたお品書きの絵から、名前と値段を読みます" ToolTipService.ShowOnDisabled="True"/>
@@ -886,7 +899,7 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" Margin="0,2,0,0" HorizontalAlignment="Right" TextWrapping="Wrap"/>
                                     <StackPanel x:Name="MailPane" Margin="0,8,0,0" Visibility="Collapsed">
-                                        <TextBlock Style="{StaticResource Sub}" Text="通販でこのサークルを探す" Margin="0,0,0,6"/>
+                                        <TextBlock Style="{StaticResource Sub}" Text="委託先・通販" ToolTip="買うものの行の終わりに URL を貼ると、その品の「委託先を開く」が出ます" Margin="0,0,0,6"/>
                                         <ItemsControl x:Name="MailButtons" Focusable="False" ItemTemplate="{Binding ItemTemplate, ElementName=SiteButtons}">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         </ItemsControl>
@@ -1059,7 +1072,7 @@
                     <TextBlock x:Name="LargeMarkText" FontSize="13" Foreground="#C8FFFFFF" VerticalAlignment="Center" Margin="9,0,0,0" Text="押すとお気に入りに入れます"/>
                 </StackPanel>
                 <ui:TextBox x:Name="LargeBuys" Grid.Column="1" Margin="14,0,0,0" MinHeight="58" MaxHeight="58" PlaceholderText="買うもの：新刊セット 1500（1 行に 1 つ）" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                            VerticalContentAlignment="Top" TextChanged="OnLargeBuysChanged" GotKeyboardFocus="OnLargeBuysFocus" LostKeyboardFocus="OnLargeBuysFocus" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」" AutomationProperties.Name="買うもの"/>
+                            VerticalContentAlignment="Top" TextChanged="OnLargeBuysChanged" GotKeyboardFocus="OnLargeBuysFocus" LostKeyboardFocus="OnLargeBuysFocus" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」。委託先の URL も、行の終わりに貼れます" AutomationProperties.Name="買うもの"/>
                 <TextBlock x:Name="LargeTotal" Grid.Column="2" FontSize="13" Foreground="#C8FFFFFF" MaxWidth="190" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="12,0,0,20"/>
             </Grid>
         </Grid>

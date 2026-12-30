@@ -258,28 +258,41 @@ export async function saveForVenue(how = '') {
 // 1 行に 1 つ。行の終わりの数を値段と読む（PC の ComikeBuys と同じ決まり。「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から）
 const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
 // 行の頭の「✓」は、もう買えたもの（持ち物では、用意したもの）。「✕」は、完売で買えなかったもの。「〒」は、あとで通販で買うもの（「✓〒」は注文したもの）
+// 「✓✕」は、完売のあとで手に入ったもの（「✓✕〒」は通販で）。行の中の URL は、その品の委託先
 export const untick = (line) => line.replace(/^[✓✔☑✕✖✗✘〒〶\uFE0F \u3000]+/, '');
 export const isBought = (line) => /^[✓✔☑]/.test(line);
 const isSoldOut = (line) => /^[✕✖✗✘]/.test(line) && !isMail(line);
-const isMail = (line) => line.slice(0, line.length - untick(line).length).includes('〒');
+const headOf = (line) => line.slice(0, line.length - untick(line).length);
+const isMail = (line) => headOf(line).includes('〒');
+const isGot = (line) => isBought(line) && /[✕✖✗✘]/.test(headOf(line));
+const missed = (line) => `${isMail(line) ? '〒' : '✕'} ${untick(line)}`;
 export const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
 /** 「買えた」（通販の行なら「注文した」）の印を付ける・外す（at は buysOf の並び。null なら、まだ印のないものと買えたものの全部） */
-export const withBought = (text, at, bought) => linesOf(text).map((l, i) => ((at === null ? isSoldOut(l) || isMail(l) : at !== i) ? l : `${bought ? '✓' : ''}${isMail(l) ? '〒' : ''} ${untick(l)}`.trimStart())).join('\n');
+export const withBought = (text, at, bought) => linesOf(text).map((l, i) => ((at === null ? isSoldOut(l) || isMail(l) || isGot(l) : at !== i) ? l : isGot(l) && !bought ? missed(l) : `${bought ? '✓' : ''}${isMail(l) ? '〒' : ''} ${untick(l)}`.trimStart())).join('\n');
 /** 「完売」の印を付ける・外す（at が null なら、買えたものと通販のほかの全部） */
 export const withSoldOut = (text, at, sold) => linesOf(text).map((l, i) => ((at === null ? isBought(l) || isMail(l) : at !== i) ? l : sold ? `✕ ${untick(l)}` : untick(l))).join('\n');
 /** 「あとで通販で買う」の印を付ける・外す（外すと「完売」に戻る。at が null なら、買えたもののほかの全部。何も書いていなければ「新刊」を足す） */
 export const withMail = (text, at, mail) => (at === null && mail && !linesOf(text).length ? '〒 新刊'
   : linesOf(text).map((l, i) => ((at === null ? isBought(l) || isMail(l) === mail : at !== i) ? l : `${mail ? '〒' : '✕'} ${untick(l)}`)).join('\n'));
-export const mailOf = (text) => buysOf(text).filter((b) => b.mail);
-export const mailTotal = (text) => mailOf(text).reduce((sum, b) => sum + (b.price ?? 0) * b.count, 0);
-/** 通販でサークルを探すページ（PC の Shops.MailSearches と同じ） */
-export const mailLinks = (c) => { const q = encodeURIComponent(c.name.trim()); return !q ? [] : [
-  ['BOOTH', `https://booth.pm/ja/search/${q}${c.adult ? '?adult=include' : ''}`],
-  ['メロンブックス', `https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=circle&name=${q}`],
-  ['とらのあな', `https://ecs.toranoana.jp/${c.adult ? 'tora_r' : 'tora'}/ec/app/catalog/list/?searchWord=${q}`]]; };
-export const buysOf = (text) => linesOf(text).map((l) => ({ ...readBuys(untick(l))[0], bought: isBought(l) && !isMail(l), soldOut: isSoldOut(l), mail: isMail(l), ordered: isBought(l) && isMail(l) }));
+/** 完売か通販の行の「入手できた」を付ける・外す（外すと、完売か、まだ注文していない通販に戻る） */
+export const withGot = (text, at, got) => linesOf(text).map((l, i) => (at !== i ? l : got ? `✓✕${isMail(l) ? '〒' : ''} ${untick(l)}` : missed(l))).join('\n');
+/** 通販で買うもの（もう届いたもののほか） */
+export const mailOf = (text) => buysOf(text).filter((b) => b.mail && !b.got);
+export const mailTotal = (text) => buysOf(text).filter((b) => b.mail).reduce((sum, b) => sum + (b.price ?? 0) * b.count, 0);
+/** 委託先：一覧に載っている店の商品のページと、サークル名で探すページ（PC の MailSitesOf・Shops.MailSearches と同じ） */
+export const mailLinks = (c) => [...(c.works ?? []).filter((w) => w.shop).map((w) => [`${w.name}の商品`, w.url]), ...shopSearches(c)];
+const shopSearches = (c) => { const q = encodeURIComponent(c.name.trim()); return !q ? [] : [
+  ['BOOTH で探す', `https://booth.pm/ja/search/${q}${c.adult ? '?adult=include' : ''}`],
+  ['メロンブックスで探す', `https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=circle&name=${q}`],
+  ['とらのあなで探す', `https://ecs.toranoana.jp/${c.adult ? 'tora_r' : 'tora'}/ec/app/catalog/list/?searchWord=${q}`]]; };
+export const buysOf = (text) => linesOf(text).map((l) => ({ ...readBuys(untick(l))[0], bought: isBought(l) && !isMail(l) && !isGot(l), got: isGot(l), soldOut: isSoldOut(l), mail: isMail(l), ordered: isBought(l) && isMail(l) }));
 function readBuys(text) {
   return [text].map((line) => {
+    const link = /https?:\/\/[^\s　]+/i.exec(line);
+    if (link) {
+      const rest = `${line.slice(0, link.index).trimEnd()} ${line.slice(link.index + link[0].length).trim()}`.trim();
+      return { ...(rest ? readBuys(rest)[0] : { name: link[0].split('/')[2], price: null, count: 1 }), url: link[0] };
+    }
     const m = BUY.exec(line.normalize('NFKC'));
     if (!m) return { name: line, price: null, count: 1 };
     const name = m[1].trimEnd(), digits = m[3].replaceAll(',', ''), price = Number(digits);
@@ -288,8 +301,8 @@ function readBuys(text) {
     return { name, price, count: Math.max(1, Number(m[5] ?? 1)) };
   });
 }
-/** 会場で買うものの合計（完売で買えなかったものと、通販で買うものは入れない） */
-export const totalOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.soldOut || b.mail ? 0 : (b.price ?? 0) * b.count), 0);
+/** 会場で買うものの合計（完売で買えなかったものと、通販で買うもの、あとで手に入ったものは入れない） */
+export const totalOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.soldOut || b.mail || b.got ? 0 : (b.price ?? 0) * b.count), 0);
 export const spentOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.bought ? (b.price ?? 0) * b.count : 0), 0);
 /** 金額の欄の中身（全角・「,」・「円」も読む。金額でなければ null） */
 export const yenOf = (text) => { const t = text.normalize('NFKC').replace(/[,円\s]/g, ''); return /^\d{1,8}$/.test(t) ? Number(t) : null; };

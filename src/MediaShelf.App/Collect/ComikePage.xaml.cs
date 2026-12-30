@@ -793,7 +793,7 @@ public partial class ComikePage : UserControl
     bool PassesMark(ComikeEntry entry, bool visitedToo = false)
     {
         if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo
-            || OnlyMail.IsChecked == true && !ComikeBuys.Parse(entry.Buys).Any(b => b.Mail))
+            || OnlyMail.IsChecked == true && !ComikeBuys.Parse(entry.Buys).Any(b => b.Mail && !b.Got))
             return false;
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
         if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
