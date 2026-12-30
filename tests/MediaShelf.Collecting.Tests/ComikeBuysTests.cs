@@ -33,6 +33,19 @@ public class ComikeBuysTests
     }
 
     [Fact]
+    public void ACrossAtTheHead_MeansSoldOut_AndIsNotCounted()
+    {
+        const string text = "✕ 新刊セット 1500\n既刊 500×2\n✓ しおり 300";
+        Assert.Equal([new("新刊セット", 1500, 1) { SoldOut = true }, new("既刊", 500, 2), new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
+        Assert.Equal((1300, 300), (ComikeBuys.Total(text), ComikeBuys.Spent(text)));
+        Assert.Equal("新刊セット 1500\n既刊 500×2\n✓ しおり 300", ComikeBuys.WithSoldOut(text, 0, false));
+        Assert.Equal("✕ 新刊セット 1500\n既刊 500×2\n✕ しおり 300", ComikeBuys.WithSoldOut(text, 2, true));
+        Assert.Equal("✓ 新刊セット 1500\n既刊 500×2\n✓ しおり 300", ComikeBuys.WithBought(text, 0, true));
+        Assert.Equal("✕ 新刊セット 1500\n✕ 既刊 500×2\n✓ しおり 300", ComikeBuys.WithSoldOut(text, null, true)); // 残りは完売
+        Assert.Equal("✕ 新刊セット 1500\n✓ 既刊 500×2\n✓ しおり 300", ComikeBuys.WithBought(text, null, true));
+    }
+
+    [Fact]
     public void Total_AddsWhatHasAPrice_AndSkipsEmptyLines()
     {
         Assert.Equal(1500 + 1000, ComikeBuys.Total("新刊セット 1500\r\n\r\n既刊 500×2\n無料配布"));

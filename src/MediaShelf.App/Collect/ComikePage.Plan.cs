@@ -8,7 +8,7 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>品物・持ち物 1 つ（押すと「✓」が付く）。</summary>
-public sealed record ComikeCheck(int Index, string Name, string Price, bool Done);
+public sealed record ComikeCheck(int Index, string Name, string Price, bool Done, bool SoldOut = false);
 
 /// <summary>1 日分の軍資金。</summary>
 public sealed partial class ComikeDayBudget(int day, string text, string summary, string budget, Action<ComikeDayBudget> changed) : ObservableObject
@@ -58,7 +58,8 @@ public partial class ComikePage
         var text = BuysBox.Text;
         var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
         BuyChecks.ItemsSource = ChecksOf(text);
-        AllBought.Visibility = items.Any(b => !b.Bought) ? Visibility.Visible : Visibility.Collapsed;
+        AllBought.Visibility = RestSoldOut.Visibility = items.Any(b => !b.Bought && !b.SoldOut) ? Visibility.Visible : Visibility.Collapsed;
+        RestSoldOut.Content = items.Any(b => b.Bought || b.SoldOut) ? "残りは完売" : "全部完売";
         ChangePane.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         BuysTotal.Text = TotalText(text);
         ShowChange();
@@ -67,12 +68,13 @@ public partial class ComikePage
     static string TotalText(string text)
     {
         var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
-        var free = items.Count(b => b.Price is null);
-        return items.Count == 0 ? "" : total == 0 ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (free > 0 ? $"（値段なし {free}）" : "");
+        var (free, sold) = (items.Count(b => b.Price is null && !b.SoldOut), items.Count(b => b.SoldOut));
+        string[] notes = [.. free > 0 ? [$"値段なし {free}"] : Array.Empty<string>(), .. sold > 0 ? [$"完売 {sold}"] : Array.Empty<string>()];
+        return items.Count == 0 ? "" : items.All(b => b.Price is null) ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (notes.Length > 0 ? $"（{string.Join("・", notes)}）" : "");
     }
 
     static List<ComikeCheck> ChecksOf(string text) =>
-        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought))];
+        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought, b.SoldOut))];
 
     void OnPaidChanged(object sender, TextChangedEventArgs e) => ShowChange();
 
@@ -95,6 +97,27 @@ public partial class ComikePage
             SaveMemo(); // 書いている途中の文から
             SetBuys(entry, ComikeBuys.WithBought(entry.Buys, item.Index, !item.Done));
         }
+    }
+
+    /// <summary>品物の右の「完売」（もう一度押すと外す）。</summary>
+    void OnSoldOut(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is ComikeCheck item && selected is { } entry)
+        {
+            SaveMemo();
+            SetBuys(entry, ComikeBuys.WithSoldOut(entry.Buys, item.Index, !item.SoldOut));
+        }
+    }
+
+    /// <summary>まだ買えていないものが全部完売なら、そのサークルは回ったことにする。</summary>
+    void OnRestSoldOut(object sender, RoutedEventArgs e)
+    {
+        if (selected is not { } entry)
+            return;
+        SaveMemo();
+        SetBuys(entry, ComikeBuys.WithSoldOut(entry.Buys, null, true));
+        SetVisited(entry, true);
     }
 
     /// <summary>全部買えたら、そのサークルは回ったことにする。</summary>
@@ -140,7 +163,7 @@ public partial class ComikePage
         ShowItems();
     }
 
-    /// <summary>その日の、これから回る所でまだ買っていないものと、もう使った分。回ったのに買えなかったものは数えない。</summary>
+    /// <summary>その日の、これから回る所でまだ買っていないものと、もう使った分。完売のものと、回ったのに買えなかったものは数えない。</summary>
     (long Left, long Spent) MoneyOf(int day)
     {
         var circles = favorites.Where(f => f.Circle.Day == day).ToList();

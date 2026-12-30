@@ -73,9 +73,11 @@ public sealed partial class ComikeEntry : ObservableObject
     {
         get
         {
-            if (ComikeBuys.Parse(Buys) is not [var first, ..] all)
+            if (ComikeBuys.Parse(Buys) is not [_, ..] items)
                 return string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
-            return $"{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(ComikeBuys.Total(Buys) is > 0 and var total ? $"　{ComikeBuys.Yen(total)}" : "")}";
+            var left = items.Where(b => !b.SoldOut).ToList(); // 完売のものは、ほかにあれば出さない
+            var (all, first) = left.Count > 0 ? (left, left[0]) : (items, items[0]);
+            return $"{(left.Count > 0 ? "" : "完売　")}{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(ComikeBuys.Total(Buys) is > 0 and var total ? $"　{ComikeBuys.Yen(total)}" : "")}";
         }
     }
 

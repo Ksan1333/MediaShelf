@@ -198,6 +198,27 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal((all, null), (o.Page.Shown.Count, Saved(first).VisitedAt));
     });
 
+    /// <summary>完売で買えなかったものは合計に入れず、「残りは完売」で回ったことにする。</summary>
+    [Fact]
+    public void SoldOutItems_AreLeftOut_AndTheRestCanBeSoldOutAtOnce() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var entry = o.Page.Shown.First(e => e.IsFavorite && !e.IsVisited);
+        o.Page.Select(entry);
+        o.Page.SetBuys(entry, "新刊セット 1500\n既刊 500×2\nしおり 300");
+        var rest = o.Find<Button>("RestSoldOut");
+        Assert.Equal(("全部完売", Visibility.Visible), (rest.Content, rest.Visibility));
+        o.Page.SetBuys(entry, ComikeBuys.WithBought(ComikeBuys.WithSoldOut(entry.Buys, 0, true), 2, true));
+        Assert.Equal(("残りは完売", "合計 1,300 円（完売 1）", "代金 1,000 円"), (rest.Content, o.Find<TextBlock>("BuysTotal").Text, o.Find<TextBlock>("ChangeText").Text));
+        Assert.Equal([(false, true), (false, false), (true, false)], o.Find<ItemsControl>("BuyChecks").Items.Cast<ComikeCheck>().Select(c => (c.Done, c.SoldOut)));
+        Assert.Equal("既刊 ほか 1 つ　1,300 円", entry.NoteText);
+
+        rest.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(("✕ 新刊セット 1500\n✕ 既刊 500×2\n✓ しおり 300", true, Visibility.Collapsed), (entry.Buys, entry.IsVisited, rest.Visibility));
+        o.Page.SetBuys(entry, "✕ 新刊セット 1500");
+        Assert.Equal(("完売　新刊セット", "合計 0 円（完売 1）"), (entry.NoteText, o.Find<TextBlock>("BuysTotal").Text));
+    });
+
     [Fact]
     public void BoughtItemsAndTheBudget_ShowWhatIsLeft() => UiThread.Run(async () =>
     {

@@ -670,6 +670,8 @@ try {
   await check('即売会：買うものの値段と数を、PC と同じに読む', read === '新刊セット|1500|1/新刊セット|1500|1/既刊|500|2/既刊|500|3/ポストカード|50|1/新刊|1000|1/既刊3冊|1500|1/vol.2|500|1/|800|1/新刊 C109|null|1/既刊 vol 3|null|1/既刊 2冊|null|1/番号 123456789|null|1');
   await check('即売会：行の頭の ✓ を「買えた」と、PC と同じに読む', (await js(`import('/js/comike-data.js').then((m) => { const t = '✓ 新刊セット 1500\\r\\n既刊 500×2\\n✔無料配布\\n✓'; return [m.buysOf(t).map((b) => b.name + (b.bought ? '済' : '')).join('/'), m.totalOf(t), m.spentOf(t), m.withBought(t, 1, true), m.withBought(t, 0, false)].join('|'); })`))
     === '新刊セット済/既刊/無料配布済|2500|1500|✓ 新刊セット 1500\n✓ 既刊 500×2\n✔無料配布|新刊セット 1500\n既刊 500×2\n✔無料配布');
+  await check('即売会：行の頭の ✕ を「完売」と、PC と同じに読む', (await js(`import('/js/comike-data.js').then((m) => { const t = '✕ 新刊セット 1500\\n既刊 500×2\\n✓ しおり 300'; return [m.buysOf(t).map((b) => b.name + (b.soldOut ? '完' : b.bought ? '済' : '')).join('/'), m.totalOf(t), m.spentOf(t), m.withSoldOut(t, 0, false), m.withSoldOut(t, null, true), m.withBought(t, null, true)].join('|'); })`))
+    === '新刊セット完/既刊/しおり済|1300|300|新刊セット 1500\n既刊 500×2\n✓ しおり 300|✕ 新刊セット 1500\n✕ 既刊 500×2\n✓ しおり 300|✕ 新刊セット 1500\n✓ 既刊 500×2\n✓ しおり 300');
   // 回る順は PC（tests/MediaShelf.Collecting.Tests/ComikeRouteTests.cs）と同じ図・同じ答え
   await js(`(() => { const desks = []; for (let b = 0; b < 4; b++) for (let n = 0; n < 16; n++) { const row = n % 8; desks.push([150 + b * 200 + (n > 7 ? 20 : 0), 100 + row * 56 + (row > 3 ? 30 : 0), 20, 56, 'ABCD'[b], n + 1, 1, 0, 0, '']); }
     window.plan = { view: [0, 0, 1000, 700], desk: 20, desks, buildings: [[[[500, 0], [530, 0], [530, 420], [500, 420]]]], structures: [], lines: [], labels: [], toilets: [] }; })()`);
@@ -686,6 +688,11 @@ try {
   await js(`document.querySelector('[data-pay="5000"]').click()`);
   await check('即売会：品物に「買えた」を付け、残りの分のおつりを出す', unpaid === '代金 1,000 円' && (await paying()) === 'おつり 4,000 円' && (await js(`document.querySelector('[data-text="buys"]').value`)) === '新刊 1000\n✓ 既刊 500×2');
   await js(`document.querySelector('[data-check="1"]').click()`);
+  await js(`document.querySelector('[data-sold="0"]').click()`);
+  await check('即売会：品物を「完売」にすると、合計から外れる。もう一度押すと戻る', (await js(`document.querySelector('.cbuys-total').textContent + document.querySelector('[data-act="rest-sold"]').textContent + document.querySelector('[data-text="buys"]').value`)) === '合計 1,000 円（完売 1）残りは完売✕ 新刊 1000\n既刊 500×2');
+  await js(`document.querySelector('[data-act="rest-sold"]').click()`);
+  await check('即売会：「残りは完売」で、回ったことにする', await js(`document.querySelector('[data-act="visit"]').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.cbuy.sold').length === 2 && document.querySelector('[data-act="rest-sold"]').hidden`));
+  await js(`document.querySelector('[data-act="visit"]').click(); document.querySelector('[data-sold="0"]').click(); document.querySelector('[data-sold="1"]').click()`);
   await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 3`);
   await check('即売会：一覧にも、買うものと合計を出す', (await js(`document.querySelector('.ctotal').textContent`)) === '買うもの 2,000 円' && (await js(`document.querySelectorAll('.crow')[1].textContent`)).includes('既刊 ×2 1,000 円'));
   await js(`document.querySelectorAll('.crow')[1].querySelector('.cdone').click()`);

@@ -1,7 +1,7 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, matches, photosOf, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsaved, unsent, withBought, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
+import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, matches, photosOf, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsaved, unsent, withBought, withSoldOut, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { checkHtml, showPlan } from './comike-plan.js';
 import { bindRegister, registerHtml } from './comike-register.js';
@@ -108,7 +108,7 @@ export const bindPics = (root) => root.addEventListener('error', (e) => { if (!e
 
 // ---------- 一覧 ----------
 /** 買うものを 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
-export const buysText = (c) => buysOf(c.buys).map((b) => [b.bought ? '✓' : '', b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
+export const buysText = (c) => buysOf(c.buys).map((b) => [b.bought ? '✓' : b.soldOut ? '完売' : '', b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
 /** 行の 3 行目：買うものとメモ。なければ、作者とジャンル */
 export const noteHtml = (c) => { const mine = [buysText(c), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
 /** 「回った」のボタン（もう一度押すと外す）。お気に入りでないサークルには、同じ所に「○ で入れる」ボタン */
@@ -561,7 +561,8 @@ async function showCircle(id) {
     <p class="note cbuys-total" role="status"></p>
     <div class="cpay"><div class="cpay-in"><input type="text" inputmode="numeric" maxlength="12" placeholder="出した金額" aria-label="出した金額"><b role="status"></b></div>
       <div class="chips tight" role="group" aria-label="出したお金を足す">${[500, 1000, 5000, 10000].map((n) => `<button class="chip" data-pay="${n}">＋${n.toLocaleString()}</button>`).join('')}<button class="chip" data-pay="0">消す</button></div>
-      <button class="btn" data-act="all-bought">${icon.check(20)}全部買えた</button></div>
+      <button class="btn" data-act="all-bought">${icon.check(20)}全部買えた</button>
+      <button class="btn" data-act="rest-sold"></button></div>
     <label><span class="section-title">メモ</span><textarea class="cmemo-box" data-text="memo" rows="2" maxlength="10000" placeholder="待ち合わせ・部数の制限など">${esc(c.memo ?? '')}</textarea></label>
     <p class="note" data-sent role="status"></p>
     <div data-part="links"></div>
@@ -599,25 +600,33 @@ async function showCircle(id) {
   const checks = () => {
     const list = buysOf(buys.value), total = totalOf(buys.value), left = total - spentOf(buys.value), cost = left > 0 ? left : total, money = yenOf(paid.value);
     root.querySelector('.cbuys').hidden = !list.length;
-    root.querySelector('.cbuys').innerHTML = list.map((b, i) => checkHtml(i, b.count > 1 ? `${b.name} ×${b.count}` : b.name, b.price === null ? '' : yen(b.price * b.count), b.bought)).join('');
+    root.querySelector('.cbuys').innerHTML = list.map((b, i) => `<div class="cbuy${b.soldOut ? ' sold' : ''}">${checkHtml(i, b.count > 1 ? `${b.name} ×${b.count}` : b.name, b.price === null ? '' : yen(b.price * b.count), b.bought)}<button class="chip" data-sold="${i}" aria-pressed="${b.soldOut}" aria-label="${esc(b.name)}は完売">完売</button></div>`).join('');
     rewrite.hidden = !list.length;
     root.querySelector('.cpay').hidden = !list.length;
     root.querySelector('.cpay-in').hidden = root.querySelector('.cpay .chips').hidden = !total;
-    root.querySelector('[data-act="all-bought"]').hidden = list.every((b) => b.bought);
+    const restSold = root.querySelector('[data-act="rest-sold"]');
+    root.querySelector('[data-act="all-bought"]').hidden = restSold.hidden = list.every((b) => b.bought || b.soldOut);
+    restSold.textContent = list.some((b) => b.bought || b.soldOut) ? '残りは完売' : '全部完売';
     root.querySelector('.cpay b').textContent = money === null ? `代金 ${yen(cost)}` : money >= cost ? `おつり ${yen(money - cost)}` : `あと ${yen(cost - money)}`;
   };
   const fit = () => {
     checks();
     for (const t of texts) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
-    const list = buysOf(texts[0].value), total = totalOf(texts[0].value), free = list.filter((b) => b.price === null).length;
-    root.querySelector('.cbuys-total').textContent = !list.length ? '' : total ? `合計 ${yen(total)}${free ? `（値段なし ${free}）` : ''}` : '行の終わりに値段を書くと、合計を出します';
+    const list = buysOf(texts[0].value), total = totalOf(texts[0].value), free = list.filter((b) => b.price === null && !b.soldOut).length, sold = list.filter((b) => b.soldOut).length;
+    const notes = [free ? `値段なし ${free}` : '', sold ? `完売 ${sold}` : ''].filter(Boolean).join('・');
+    root.querySelector('.cbuys-total').textContent = !list.length ? '' : list.some((b) => b.price !== null) ? `合計 ${yen(total)}${notes ? `（${notes}）` : ''}` : '行の終わりに値段を書くと、合計を出します';
   };
   // 買うものが書いてあれば、書く欄はしまっておく（会場では、チェックだけを使う）
   buys.hidden = !!buysOf(buys.value).length;
   rewrite.addEventListener('click', () => { buys.hidden = !buys.hidden; rewrite.setAttribute('aria-pressed', String(!buys.hidden)); fit(); if (!buys.hidden) buys.focus(); });
-  const bought = (at, on) => { saveMemo(); buys.value = withBought(buys.value, at, on); change({ buys: buys.value }); fit(); marks(); state(); };
-  root.querySelector('.cbuys').addEventListener('click', (e) => { const b = e.target.closest('[data-check]'); if (b) bought(Number(b.dataset.check), b.getAttribute('aria-checked') !== 'true'); });
-  root.querySelector('[data-act="all-bought"]').addEventListener('click', () => { bought(null, true); cur = changeCircle(cur, { visited: true }); marks(); state(); });
+  const tick = (how, at, on) => { saveMemo(); buys.value = how(buys.value, at, on); change({ buys: buys.value }); fit(); marks(); state(); };
+  root.querySelector('.cbuys').addEventListener('click', (e) => { 
+    const b = e.target.closest('[data-check]'), s = e.target.closest('[data-sold]');
+    if (b) tick(withBought, Number(b.dataset.check), b.getAttribute('aria-checked') !== 'true');
+    if (s) tick(withSoldOut, Number(s.dataset.sold), s.getAttribute('aria-pressed') !== 'true');
+  });
+  // 全部買えたか、残りが完売なら、そのサークルは回ったことにする
+  for (const [act, how] of [['all-bought', withBought], ['rest-sold', withSoldOut]]) root.querySelector(`[data-act="${act}"]`).addEventListener('click', () => { tick(how, null, true); cur = changeCircle(cur, { visited: true }); marks(); state(); });
   root.querySelector('.cpay .chips').addEventListener('click', (e) => { const b = e.target.closest('[data-pay]'); if (!b) return; const n = Number(b.dataset.pay); paid.value = n ? String((yenOf(paid.value) ?? 0) + n) : ''; checks(); });
   paid.addEventListener('input', checks);
   visit.addEventListener('click', () => { cur = changeCircle(cur, { visited: !cur.visited }); marks(); state(); });
