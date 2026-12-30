@@ -60,9 +60,27 @@ public sealed class PhoneComikeTests : IDisposable
 
         var one = favorites.First(f => f.Circle is { Works.Count: > 0, Pixiv: not null, Dlsite: not null });
         var circle = phone.Circle(Event, one.Circle.Id)!;
-        Assert.Equal(["公式カタログ", "コミケラボ", "pixiv", "X", "お品書き（X）", "DLsite"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
+        Assert.Equal(["pixiv", "X", "DLsite", "お品書き（X）", "公式カタログ", "コミケラボ"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
         Assert.Equal(one.Circle.Works.Select(w => w.Url), circle.Works.Select(w => w.Url));
         Assert.Null(phone.Circle(Event, 1));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>スマホの「＋ 追加で買った」は、お気に入りでない人だけに付く。PC で先に ◎ を付けていれば、その印のまま、買えたことだけを入れる（2026-12-31）。</summary>
+    [Fact]
+    public void Save_KeepsTheMarkOfThePc_WhenThePhoneSaysExtra() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var marked = store.GetComikeFavorites(Event).Select(f => f.Circle.Id).ToHashSet();
+        var circle = Files.LoadCircles().First(c => !marked.Contains(c.Id));
+        ComikeFavorite Saved() => store.GetComikeFavorite(Event, circle.Id)!;
+        Assert.Equal(ComikeMark.Extra, phone.Save(Event, circle.Id, new(ComikeMark.Extra, null, null) { Buys = "✓ 買えた 800円", SeenBuys = "" })!.Mark);
+        Assert.Equal((ComikePriority.Extra, "✓ 買えた 800円"), (Saved().Priority, Saved().Buys));
+
+        var must = store.GetComikeFavorites(Event).First(f => f.Priority == ComikePriority.Must && string.IsNullOrEmpty(f.Buys)).Circle.Id;
+        Assert.Equal(ComikeMark.Must, phone.Save(Event, must, new(ComikeMark.Extra, null, null) { Buys = "✓ 買えた", SeenBuys = "" })!.Mark);
+        Assert.Equal((ComikePriority.Must, "✓ 買えた"), (store.GetComikeFavorite(Event, must)!.Priority, store.GetComikeFavorite(Event, must)!.Buys));
         return Task.CompletedTask;
     });
 

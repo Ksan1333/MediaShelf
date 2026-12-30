@@ -672,7 +672,7 @@ public partial class ComikePage
     /// <param name="saved">1 件を保存したところ。</param>
     void ShowTweetSample(bool pixiv, bool saved)
     {
-        var pictures = favorites.Select(e => ShotsOf(files, e, 0, 400).Where(s => s.Kind != ComikePictureKind.Cut).ToList()).FirstOrDefault(s => s.Count > 2) ?? [];
+        var pictures = favorites.Select(e => ShotsOf(files, e, 0, 400, []).Where(s => s.Kind != ComikePictureKind.Cut).ToList()).FirstOrDefault(s => s.Count > 2) ?? [];
         (tweets, tweetFallback, tweetBrowsing) = ([.. PostLink.Find("https://x.com/fic_sample/status/1000000001 https://x.com/i/status/1000000002 https://x.com/i/status/1000000003")], pictures.FirstOrDefault()?.Entry, false);
         over = View.Site;
         ResetTweet();

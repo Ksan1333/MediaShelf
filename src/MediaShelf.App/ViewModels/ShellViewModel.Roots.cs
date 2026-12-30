@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRescanMedia))]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(AddFoldersCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(AddFoldersCommand), nameof(RemoveRootCommand), nameof(RenameCommand))]
     public partial bool IsScanning { get; private set; }
 
     /// <summary>

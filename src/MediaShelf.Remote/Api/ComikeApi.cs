@@ -64,12 +64,12 @@ internal static class ComikeApi
 
     private static long Id(HttpContext ctx) => long.Parse((string)ctx.Request.RouteValues["id"]!, CultureInfo.InvariantCulture);
 
-    public static string? NameOf(ComikeMark mark) => mark switch { ComikeMark.Must => "must", ComikeMark.Want => "want", ComikeMark.Maybe => "maybe", _ => null };
+    public static string? NameOf(ComikeMark mark) => mark switch { ComikeMark.Must => "must", ComikeMark.Want => "want", ComikeMark.Maybe => "maybe", ComikeMark.Extra => "extra", _ => null };
 
     private static ComikeMark MarkOf(string name) => name switch
     {
-        "must" => ComikeMark.Must, "want" => ComikeMark.Want, "maybe" => ComikeMark.Maybe, "none" => ComikeMark.None,
-        _ => throw ApiError.BadRequest("mark は must・want・maybe・none のどれかにしてください"),
+        "must" => ComikeMark.Must, "want" => ComikeMark.Want, "maybe" => ComikeMark.Maybe, "extra" => ComikeMark.Extra, "none" => ComikeMark.None,
+        _ => throw ApiError.BadRequest("mark は must・want・maybe・extra・none のどれかにしてください"),
     };
 
     // ---- 返し方 ----
@@ -209,7 +209,7 @@ internal static class ComikeApi
     // ---- 印とメモ ----
 
     /// <summary>
-    /// 印（mark：must・want・maybe・none）・メモ（memo）・買えたかの記録（buys）・回った（visited）を変え、X・pixiv の URL（links）を登録する。送られたものだけを変え、変えたあとのサークルを返す。
+    /// 印（mark：must・want・maybe・extra・none）・メモ（memo）・買えたかの記録（buys）・回った（visited）を変え、X・pixiv の URL（links）を登録する。送られたものだけを変え、変えたあとのサークルを返す。
     /// 端末が見ていたメモと記録（seenMemo・seenBuys）も送る。その間に PC で書いた分とは行ごとに合わせ、外す（none）ときは、PC のものが違えば外さない（返ってきたサークルに印が残る）。
     /// </summary>
     private static JsonObject PlanJson(IReadOnlyDictionary<string, string> plan) => new(plan.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));

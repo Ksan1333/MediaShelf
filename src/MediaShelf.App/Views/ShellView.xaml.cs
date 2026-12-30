@@ -649,12 +649,6 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control, Key.Z) when !typing && !isRepeat => shell.UndoCommand,
             _ => null,
         };
-        if (command is not null && !command.CanExecute(null) && key == Key.Delete && shell.IsScanning)
-        {
-            // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: 走査中は削除を止めている。前は何も言わなかった
-            shell.StatusText = "走査中は削除できません。走査が終わってからもう一度押してください（右上の「中止」で走査を止められます）";
-            return true;
-        }
         if (command is null)
             return !shell.IsSearchResults && List.OnGalleryKey(shell, key, modifiers, isRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
         if (!command.CanExecute(null))

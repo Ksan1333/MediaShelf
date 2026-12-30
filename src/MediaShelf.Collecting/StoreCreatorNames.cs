@@ -25,6 +25,23 @@ public sealed partial class Store
 
     static object? Names(IReadOnlyList<string> names) => names.Count == 0 ? null : string.Join('\n', names);
 
+    /// <summary>作者に別名義を足す（名前・今あるサークル名・別名義と同じなら足さない）。</summary>
+    public void AddCreatorAliases(long id, IEnumerable<string> aliases)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        string name;
+        List<string> circles, have;
+        using (var cmd = Cmd(c, "SELECT name, circles, aliases FROM creator WHERE id=$id", ("$id", id)))
+        using (var r = cmd.ExecuteReader())
+        {
+            if (!r.Read()) return;
+            (name, circles, have) = (r.GetString(0), SplitNames(Str(r, 1)), SplitNames(Str(r, 2)));
+        }
+        Exec(c, "UPDATE creator SET aliases=$n WHERE id=$id", ("$n", Names(NormalizeNames([.. have, .. aliases], [name, .. circles]))), ("$id", id));
+        tx.Commit();
+    }
+
     /// <summary>作者にサークル名を足す（名前・今あるサークル名・別名義と同じなら足さない）。</summary>
     public void AddCreatorCircles(long id, IEnumerable<string> circles)
     {

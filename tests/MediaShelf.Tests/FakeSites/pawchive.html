@@ -13,12 +13,15 @@
   // /posts/popular?o=50（50 件ずつ）。いちばん最後のページには「>」のリンクがない
   const PER = 50, LAST = 3, o = +(new URLSearchParams(location.search).get('o') || 0), n = o / PER + 1;
   const user = location.pathname.match(/^\/patreon\/user\/(\d+)\/?$/);
-  const url = (p) => `${location.pathname}?o=${(p - 1) * PER}`;
+  const q = new URLSearchParams(location.search), day = q.get('date'), url = (p) => { const next = new URLSearchParams(q); next.set('o', (p - 1) * PER); return `${location.pathname}?${next}`; };
+  // 日付を選んだ人気の投稿には、サイト自身の前後のリンクがある（月は、その月の 1 日へ送る）
+  const period = (p, d, name) => `<a href="/posts/popular?date=${d}&period=${p}">${name}</a> `, first = (n) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 10);
+  const nav = !day ? '' : `<nav>${period('day', day, '日')}${period('month', first(-1), '前')}${period('month', first(0), '月')}${period('month', first(1), '次')}</nav>`;
   const pager = `<div class="paginator" id="paginator-top"><small>${o + 1} - ${o + PER}</small><menu>${Array.from({ length: LAST }, (_, i) => i + 1 === n
     ? `<li class="pagination-button-disabled pagination-button-current"><b>${n}</b></li>` : `<a href="${url(i + 1)}"><b>${i + 1}</b></a>`).join('')}${n < LAST ? `<a href="${url(n + 1)}" class="next"><b>&gt;</b></a>` : '<li class="pagination-button-disabled"><b>&gt;</b></li>'}</menu></div>`;
   const card = (id, i) => `<article class="post-card post-card--preview" data-id="${id}"><a class="fancy-link" href="/patreon/user/${user ? user[1] : 100 + i}/post/${id}">
     <header class="post-card__header">架空の投稿 ${id}</header>${i % 7 === 6 ? '' : `<div class="post-card__image-container"><img class="post-card__image" src="/thumbs/${id}.svg"></div>`}<footer class="post-card__footer"></footer></a></article>`;
   document.querySelector('main').innerHTML = /\/post\//.test(location.pathname)
     ? '<h1 class="post__title">架空の投稿</h1><a class="post__user-name" href="/patreon/user/101">架空の作者</a><p>本文</p>'
-    : `${user ? '<h1 class="user-header__name">架空の作者</h1>' : '<h1>架空の人気の投稿</h1>'}${pager}<div class="card-list"><div class="card-list__items">${Array.from({ length: PER }, (_, i) => card(700000 + n * 100 + i, i)).join('')}</div></div>`;
+    : `${user ? '<h1 class="user-header__name">架空の作者</h1>' : '<h1>架空の人気の投稿</h1>' + nav}${pager}<div class="card-list"><div class="card-list__items">${Array.from({ length: PER }, (_, i) => card(700000 + n * 100 + i, i)).join('')}</div></div>`;
 </script></body></html>

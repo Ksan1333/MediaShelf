@@ -2,10 +2,10 @@
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { after, net, store } from './api.js';
-import { comike, loadAll, loadMap, placeKey, placeOf, planOf, resultOf, resultText, setPlan } from './comike-data.js';
+import { comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
 import { routeOf } from './comike-route.js';
 import { closeResult, faceHtml, openResult } from './comike-result.js';
-import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, remember, sayUndo } from './comike.js';
+import { ALL_DAYS, V, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, remember, saidText, sayUndo } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -13,7 +13,7 @@ const NUMBER = 0.56;        // 番号の文字（机の奥行きに対して）
 const READABLE = 6.5;       // これより小さい番号は読めないので出さない（px）
 const LARGEST = 64;         // いちばん大きくしたときの、机の奥行き（px）
 const ROUTE = '#C4204A';    // 回る順の線（白の上で 5.6:1）
-const RANK = { must: 3, want: 2, maybe: 1 };
+const RANK = { must: 3, want: 2, maybe: 1, extra: 0.5 };
 const FONT = (px, weight = 700) => `${weight} ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif`;
 
 let cur = null;
@@ -75,7 +75,7 @@ class MapDrawing {
     Object.assign(this, { hall, z: 1, x: 0, y: 0, map: null, sel: null, route: [], canvas: el.querySelector('canvas') });
     if (day) this.day = day;
     this.ctx = this.canvas.getContext('2d');
-    this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper'],
+    this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['extra', '--extra'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper'],
       ['structure', '--map-structure'], ['building', '--map-building'], ['line', '--map-line'], ['desk', '--map-desk'], ['wall', '--map-wall'], ['edge', '--map-edge'], ['wallEdge', '--map-wall-edge']].map(([k, v]) => [k, cssColor(v)]));
   }
   /** 描く広さを、置いた所に合わせる */
@@ -187,13 +187,13 @@ class MapDrawing {
   mark(c, part, X, Y) {
     const { ctx, z, color } = this;
     const kind = c.mark ?? (c.creator ? 'known' : 'plain');
-    const fill = color[kind] ?? color.white, text = kind === 'must' || kind === 'plain' ? color.ink : color.white;
+    const fill = color[kind] ?? color.white, dark = ['must', 'extra', 'plain'].includes(kind), text = dark ? color.ink : color.white;
     const [x, y, w, hh] = [X(part[0]), Y(part[1]), part[2] * z, part[3] * z];
     ctx.fillStyle = fill;
     ctx.lineWidth = 1.5;
     if (Math.min(w, hh) < 9) {
       const r = kind === 'must' ? 7 : 5.5;
-      ctx.strokeStyle = kind === 'must' || kind === 'plain' ? color.ink : color.white;
+      ctx.strokeStyle = text;
       ctx.beginPath(); ctx.arc(x + w / 2, y + hh / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       return [x + w / 2 - r, y + hh / 2 - r, r * 2, r * 2];
     }
@@ -285,15 +285,14 @@ class MapScreen extends MapDrawing {
       if (hall) { this.toHall(hall); return; }
       if (e.target.closest('[data-act="first"]')) { setPlan(this.firstKey, String(this.sel.id)); this.planRoute(); return; }
       if (e.target.closest('[data-act="next"]')) { this.select(this.next); return; }
-      if (e.target.closest('.cadd')) { const c = this.sel; addCircle(c, () => this.changed(c.id)); return; }
       if (!e.target.closest('.cdone')) return;
-      const c = comike.byId.get(this.sel.id), was = !!c.visited;
+      const c = comike.byId.get(this.sel.id) ?? this.sel, had = c.mark, was = !!c.visited;
       openResult(c, (undo) => {
         const now = comike.byId.get(c.id);
         if (cur !== this) return;
-        if (!this.routing || !now.visited || was) { this.changed(c.id); return; }
-        this.planRoute(true);   // 回ったら、次の所を選ぶ
-        sayUndo(`${c.place}　${resultText(resultOf(now.buys)) || '回りました'}`, c.id, undo);
+        const next = this.routing && now.visited && !was;
+        if (next) this.planRoute(true); else this.changed(c.id);   // 回ったら、次の所を選ぶ
+        if (next || !had !== !now.mark) sayUndo(saidText(c, had), c.id, undo);
       });
     });
     const on = (act, fn) => this.el.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);

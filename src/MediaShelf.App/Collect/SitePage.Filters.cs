@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,12 +10,13 @@ namespace MediaShelf.App.Collect;
 
 /// <summary>
 /// 作品の並びの上の絞り込み（2026-12-30 ユーザー希望「Pawchive や hitomi.la、rule34video でフィルタ条件を変えられるようにしたい」）。
-/// 選ぶと、その条件の URL を開くだけ（<see cref="SiteFilters"/>）。いつもこの条件で開くようにもできる。
+/// 選ぶと、その条件の URL を開くだけ（<see cref="SiteFilters"/>）。いつもこの条件で開くようにもできる。Pawchive の人気の投稿には、前の日・次の日（週・月）のボタンも並ぶ。
 /// </summary>
 internal sealed partial class SitePage
 {
     readonly StackPanel filterRow = new() { Orientation = Orientation.Horizontal };
     IReadOnlyList<SiteFilter> filters = [];
+    IReadOnlyList<SiteStep> steps = [];
     IReadOnlyList<SiteOffer> offers = [];
 
     /// <summary>見本の画面で、開いていることにする URL。</summary>
@@ -23,18 +25,23 @@ internal sealed partial class SitePage
     /// <summary>今のページの絞り込み（一覧でないページでは空）。</summary>
     internal IReadOnlyList<SiteFilter> Filters => filters;
 
+    /// <summary>前の日・次の日などのボタン（Pawchive の人気の投稿だけ）。</summary>
+    internal IReadOnlyList<SiteStep> Steps => steps;
+
+    /// <summary>段の左のボタンと、見ている日（テスト用）。</summary>
+    internal IReadOnlyList<UIElement> FilterButtons => [.. filterRow.Children.OfType<UIElement>()];
+
     /// <summary>最初に開くページ。「いつもこの条件で開く」で変えられる。</summary>
     string Home => store.GetSetting(SettingKeys.SiteHome(source)) is { } own && SiteFilters.Of(source, own).Count > 0 ? own : home;
 
     void ShowFilters()
     {
-        var now = SiteFilters.Of(source, demoAddress ?? Address, offers);
-        if (now.Select(f => (f.Key, f.Current.Url)).SequenceEqual(filters.Select(f => (f.Key, f.Current.Url))))
-        {
-            filters = now;
+        var url = demoAddress ?? Address;
+        var (now, moves) = (SiteFilters.Of(source, url, offers), SiteFilters.Steps(source, url, DateOnly.FromDateTime(DateTime.UtcNow), offers));
+        var same = now.Select(f => (f.Key, f.Current.Url)).SequenceEqual(filters.Select(f => (f.Key, f.Current.Url))) && moves.SequenceEqual(steps);
+        (filters, steps) = (now, moves);
+        if (same)
             return;
-        }
-        filters = now;
         filterRow.Children.Clear();
         foreach (var filter in now)
         {
@@ -43,6 +50,15 @@ internal sealed partial class SitePage
             AutomationProperties.SetName(chip, $"{filter.Label}：{filter.Current.Name}");
             chip.Click += (_, _) => OpenFilterMenu(key, chip);
             filterRow.Children.Add(chip);
+        }
+        foreach (var step in moves)
+        {
+            if (!step.IsBack && SiteFilters.DayOf(source, url) is { } day)
+                filterRow.Children.Add(new TextBlock { Text = DayText(day), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0) });
+            var button = new Chip(step.Name, glyph: step.IsBack ? "\uE76B" : null, glyphAfter: step.IsBack ? null : "\uE76C") { IsEnabled = step.Url is not null, Margin = new Thickness(0, 0, 8, 0) };
+            AutomationProperties.SetName(button, step.Name);
+            button.Click += (_, _) => TakeStep(step);
+            filterRow.Children.Add(button);
         }
     }
 
@@ -56,7 +72,7 @@ internal sealed partial class SitePage
         if (page?.Kind != SitePageKind.Creator)
         {
             menu.Items.Add(new Separator());
-            Add("いつもこの条件で開く", filter.Current.Url == Home, KeepFilters);
+            Add("いつもこの条件で開く", SiteFilters.StartOf(source, filter.Current.Url) == Home, KeepFilters);
         }
         menu.IsOpen = true;
 
@@ -66,6 +82,15 @@ internal sealed partial class SitePage
             entry.Click += (_, _) => act();
             menu.Items.Add(entry);
         }
+    }
+
+    static string DayText(DateOnly day) => day.ToString(day.Year == DateTime.Now.Year ? "M/d（ddd）" : "yyyy/M/d（ddd）", CultureInfo.GetCultureInfo("ja-JP"));
+
+    /// <summary>前の日・次の日など。</summary>
+    internal void TakeStep(SiteStep step)
+    {
+        if (step.Url is { } url)
+            Navigate(url);
     }
 
     /// <summary>条件を 1 つ変えて、その一覧を 1 ページ目から開く。</summary>
@@ -83,7 +108,7 @@ internal sealed partial class SitePage
     {
         if (filters.Count == 0)
             return;
-        var url = filters[0].Current.Url;
+        var url = SiteFilters.StartOf(source, filters[0].Current.Url);
         var undo = url == Home && Home != home;
         store.SetSetting(SettingKeys.SiteHome(source), undo || url == home ? null : url);
         status(undo ? $"次から、{Sources.DisplayName(source)} は、はじめの条件で開きます。" : $"次から、{Sources.DisplayName(source)} はこの条件で開きます。");

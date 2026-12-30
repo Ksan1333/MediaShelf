@@ -51,13 +51,15 @@ public sealed partial class MoveDestination : ObservableObject
     private const int LeafCheckBatch = 32;
 
     private readonly Func<string, string?>? _fullPathOf;
+    private readonly bool _hidesAuthors;
     private Task? _loading;
     private bool _leaf;
     private int _version; // 中の項目を作り直すたびに増やす（古い項目を確かめた結果は捨てる）
 
     private MoveDestination(DestinationKind kind, string header, string rootId, string relativePath, string folderText, string pathText,
-        ICommand command, Func<string, string?>? fullPathOf)
+        ICommand command, Func<string, string?>? fullPathOf, bool hidesAuthors = false)
     {
+        _hidesAuthors = hidesAuthors;
         Kind = kind;
         Header = header;
         RootId = rootId;
@@ -70,10 +72,13 @@ public sealed partial class MoveDestination : ObservableObject
             ResetChildren();
     }
 
-    /// <summary>一番上の入れる先（メディアの対象フォルダー）。fullPathOf はルートからの相対パスを今のフルパスにする（つながっていなければ null）。</summary>
+    /// <summary>
+    /// 一番上の入れる先（メディアの対象フォルダー）。fullPathOf はルートからの相対パスを今のフルパスにする（つながっていなければ null）。
+    /// hidesAuthors は、中の作者のフォルダー（「作者^名前」）を並べない（新着の整理。その作品の作者のフォルダーは、別に先頭へ出す）。
+    /// </summary>
     public static MoveDestination Top(string header, string rootId, string relativePath, string folderText, ICommand command,
-        Func<string, string?> fullPathOf) =>
-        new(DestinationKind.Folder, header, rootId, relativePath, folderText, header, command, fullPathOf);
+        Func<string, string?> fullPathOf, bool hidesAuthors = false) =>
+        new(DestinationKind.Folder, header, rootId, relativePath, folderText, header, command, fullPathOf, hidesAuthors);
 
     /// <summary>メディアのまとまり（「動画 ▾」）。中はそのメディアのフォルダー（Top）。</summary>
     public static MoveDestination Group(string mediaName, IEnumerable<MoveDestination> folders, ICommand command)
@@ -237,7 +242,7 @@ public sealed partial class MoveDestination : ObservableObject
             return;
         var version = ++_version;
         var full = _fullPathOf?.Invoke(RelativePath);
-        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full));
+        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full, _hidesAuthors));
         if (version != _version)
             return; // 読んでいる間に忘れた・読み直した
         ClearToActions();
@@ -262,7 +267,7 @@ public sealed partial class MoveDestination : ObservableObject
     {
         var relative = RelativePath.Length == 0 ? name : RelativePath + "\\" + name;
         return new MoveDestination(DestinationKind.Folder, name, RootId, relative, FolderText + "\\" + name,
-            PathText + " › " + name, Command, _fullPathOf);
+            PathText + " › " + name, Command, _fullPathOf, _hidesAuthors);
     }
 
     /// <summary>中のフォルダーを読み直す（ツリーで開いているとき）。残っているフォルダーは同じ項目を使い（開いたまま）、その中も読み直す。</summary>
@@ -270,7 +275,7 @@ public sealed partial class MoveDestination : ObservableObject
     {
         var version = ++_version;
         var full = _fullPathOf?.Invoke(RelativePath);
-        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full));
+        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full, _hidesAuthors));
         if (version != _version)
             return;
         var old = Children.Where(c => c.Kind == DestinationKind.Folder)
@@ -315,7 +320,7 @@ public sealed partial class MoveDestination : ObservableObject
                 .ToList();
             if (batch.Count == 0)
                 continue;
-            var leaves = await Task.Run(() => batch.Select(b => !HasFolders(b.Full!)).ToList());
+            var leaves = await Task.Run(() => batch.Select(b => !HasFolders(b.Full!, b.Folder._hidesAuthors)).ToList());
             if (version != _version)
                 return; // 中を読み直した（この項目はもう出していない）
             for (var i = 0; i < batch.Count; i++)
@@ -368,22 +373,22 @@ public sealed partial class MoveDestination : ObservableObject
     }
 
     /// <summary>中のフォルダーを読み、はじめのほうから時間の許すかぎり「いちばん下か」も確かめる（裏のスレッドで呼ぶ）。</summary>
-    private static FolderRead ReadFolder(string full)
+    private static FolderRead ReadFolder(string full, bool hidesAuthors)
     {
-        var names = ListFolders(full);
+        var names = ListFolders(full, hidesAuthors);
         var leaves = new bool?[names.Count];
         var watch = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < names.Count && watch.Elapsed < LeafCheckBeforeShowing; i++)
-            leaves[i] = !HasFolders(Path.Combine(full, names[i]));
+            leaves[i] = !HasFolders(Path.Combine(full, names[i]), hidesAuthors);
         return new FolderRead(names, leaves);
     }
 
-    internal static IReadOnlyList<string> ListFolders(string path)
+    internal static IReadOnlyList<string> ListFolders(string path, bool hidesAuthors = false)
     {
         try
         {
             return new DirectoryInfo(path).EnumerateDirectories()
-                .Where(IsListed)
+                .Where(d => IsListed(d, hidesAuthors))
                 .Select(d => d.Name)
                 .Order(ExplorerOrder.Instance) // 2026-11-20: エクスプローラーと同じ名前の順
                 .ToList();
@@ -395,11 +400,11 @@ public sealed partial class MoveDestination : ObservableObject
     }
 
     /// <summary>中に（隠し・システム・リンクでない）フォルダーがあるか。読めなければない（いちばん下）とする（読めないフォルダーは中も出せないので）。</summary>
-    internal static bool HasFolders(string path)
+    internal static bool HasFolders(string path, bool hidesAuthors = false)
     {
         try
         {
-            return new DirectoryInfo(path).EnumerateDirectories().Any(IsListed);
+            return new DirectoryInfo(path).EnumerateDirectories().Any(d => IsListed(d, hidesAuthors));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -408,8 +413,9 @@ public sealed partial class MoveDestination : ObservableObject
     }
 
     /// <summary>入れる先に出すフォルダー（隠し・システム・リンクは出さない）。</summary>
-    private static bool IsListed(DirectoryInfo folder) =>
-        (folder.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0;
+    private static bool IsListed(DirectoryInfo folder, bool hidesAuthors) =>
+        (folder.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0
+        && !(hidesAuthors && AuthorFolders.NameOf(folder.Name) is not null);
 }
 
 // 受信箱の「入れる先」（v0.79.0。2026-11-06 ユーザー決定）: メディアに登録したフォルダー（とその中のフォルダー）を選ぶと、確認なしですぐ移す。番号のキーは付けない。
@@ -493,23 +499,32 @@ public sealed partial class ShellViewModel
     /// </summary>
     private string? _destinationMediaId;
 
+    /// <summary>
+    /// 入れる先に、作者のフォルダー（「作者^名前」）を並べない。新着の整理では、その作品の作者のフォルダーだけを先頭に出す
+    /// （2026-12-31 ユーザー希望「整理で入れる先に作者別を出さないでほしい。出すなら、その動画の作者のみ」）。名前で探したときは出す。
+    /// </summary>
+    private bool _hidesAuthorFolders;
+
     /// <summary>今の画面に合わせて入れる先の範囲を決め、変わったら作り直す（グループに入る・出る・項目の切り替えのたび）。</summary>
     private void UpdateDestinationScope()
     {
         var scope = IsInboxPage && _openMedia is { Length: > 0 } id ? id : null;
-        if (scope == _destinationMediaId)
+        if (scope == _destinationMediaId && IsInboxPage == _hidesAuthorFolders)
             return;
-        _destinationMediaId = scope;
-        BuildDestinations();
+        var index = scope == _destinationMediaId ? (_destinationIndex, _foldersByName) : default; // 範囲が同じなら、読んだ一覧をそのまま使う
+        (_destinationMediaId, _hidesAuthorFolders) = (scope, IsInboxPage);
+        BuildDestinations(index);
     }
 
     /// <summary>メディア・ルート・フォルダー設定が変わったら作り直す（中のフォルダーは開いたときに読み直す）。</summary>
-    private void BuildDestinations()
+    private void BuildDestinations() => BuildDestinations(default);
+
+    private void BuildDestinations((Task<IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)>>? Folders,
+        Task<ILookup<string, (string RootId, string RelativePath, string FolderText, string PathText)>>? ByName) index)
     {
         Destinations = MakeTops(MoveToCommand);
         DestinationGroups = MakeGroups(Destinations, MoveToCommand);
-        _destinationIndex = null;
-        _foldersByName = null;
+        (_destinationIndex, _foldersByName) = index;
         BuildRecentDestinations();
         if (DestinationQuery.Trim().Length > 0)
             _ = SearchDestinationsAsync(); // 探している途中なら、新しい入れる先で探し直す
@@ -547,7 +562,7 @@ public sealed partial class ShellViewModel
                 var rootId = folder.RootId;
                 list.Add(MoveDestination.Top($"{media.Name}: {name}", rootId, folder.RelativePath, text, command,
                     relative => _roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } path }
-                        ? Path.Combine(path, relative) : null));
+                        ? Path.Combine(path, relative) : null, _hidesAuthorFolders));
             }
         }
         return list;
@@ -561,6 +576,7 @@ public sealed partial class ShellViewModel
 
     private List<MoveDestination> MakeRecents(IReadOnlyList<MoveDestination> tops, ICommand command) =>
         _recentDestinations
+            .Where(r => AuthorFolders.Find(r.Path) is null) // 前の版で覚えた、ほかの作者のフォルダー
             .Select(r => DescribeDestination(tops, r.RootId, r.Path) is { } d
                 ? MoveDestination.Leaf(DestinationKind.Recent, d.PathText, r.RootId, r.Path, d.FolderText, command) : null)
             .OfType<MoveDestination>()
@@ -582,9 +598,11 @@ public sealed partial class ShellViewModel
             : (top.Header + " › " + rest.Replace("\\", " › ", StringComparison.Ordinal), top.FolderText + "\\" + rest);
     }
 
-    /// <summary>移したあと: 最近使った先の先頭にする（同じ先は 1 つ。5 つまで）。</summary>
+    /// <summary>移したあと: 最近使った先の先頭にする（同じ先は 1 つ。5 つまで）。作者のフォルダーは、ほかの作者の作品には使わないので覚えない。</summary>
     private void RememberDestination(string rootId, string path)
     {
+        if (AuthorFolders.Find(path) is not null)
+            return;
         _recentDestinations.RemoveAll(r => r.RootId == rootId && string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
         _recentDestinations.Insert(0, new RecentDestinationState(rootId, path));
         if (_recentDestinations.Count > RecentDestinationLimit)

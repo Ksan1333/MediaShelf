@@ -14,6 +14,7 @@ public class ComikeResultTests
         { new(ComikeOutcome.Missed, null, null, true), "✓✕ 買えなかった", "買えなかった　入手できた" },
         { new(ComikeOutcome.Missed, null, true, true), "✓✕〒 委託あり", "買えなかった　入手できた" },
         { new(ComikeOutcome.Missed, null, false, true), "✓✕ 委託なし", "買えなかった　入手できた" },
+        { new(ComikeOutcome.Missed, Skip: true), "✕ 買わない", "買えなかった　買わない" },
     };
 
     [Theory, MemberData(nameof(Lines))]
@@ -23,7 +24,7 @@ public class ComikeResultTests
         Assert.Equal(result, ComikeResult.Of(line));
         Assert.Equal(line, result.In("✓ 買えた 99円")); // 前の結果は入れ替える
         Assert.Equal("", ComikeResult.None.In(line));
-        Assert.Equal(result.Outcome == ComikeOutcome.Missed && !result.Got, result.IsMissing);
+        Assert.Equal(result is { Outcome: ComikeOutcome.Missed, Got: false, Skip: false }, result.IsMissing);
     }
 
     [Theory]

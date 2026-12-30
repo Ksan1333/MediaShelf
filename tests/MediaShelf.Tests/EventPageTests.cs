@@ -44,7 +44,7 @@ public sealed class EventPageTests : IDisposable
         UiThread.Layout(page, 1200, 800);
         // コミケの一覧がこの PC になければ、一覧のある催しから始める
         Assert.Equal((DemoComike.OtherEvent, "架空オンリー 3"), (page.EventId, Find<TextBlock>(page, "EventText").Text));
-        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, Find<Button>(page, "CutButton").Visibility));
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, false), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, page.Selected!.HasCuts));
         Assert.Equal(_library.Store.GetComikeFavorites(DemoComike.OtherEvent).Count, page.Shown.Count);
 
         page.ShowSample("map", "B07b");

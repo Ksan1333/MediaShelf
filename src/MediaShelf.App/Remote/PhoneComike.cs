@@ -154,7 +154,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Adult = c.Adult,
             X = c.X,
             Originals = c.Originals,
-            Links = [.. ComikePage.SitesOf(eventId, c).Select(s => new ComikeBoardLink(s.Kind, s.Label, s.Url))],
+            Links = [.. ComikePage.SitesOf(eventId, c, creator).Select(s => new ComikeBoardLink(s.Kind, s.Label, s.Url))],
             Works = [.. WorksOf(c).Select(w => new ComikeBoardWork(w.Site, Comike.SiteName(w.Site), w.Url, w.Adult, pictures.HasWork(w)) { Shop = Comike.IsShop(w.Site) })],
             Menus = c.Menus,
             Shots = pictures.ShotsOf(ComikePictureKind.Menu, c.Id),
@@ -314,7 +314,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         {
             // 端末で書いている間に PC でお気に入りから外していたら、メモ・買えたかの記録・回った印をなくさないよう ○ で入れ直す
             var writes = !string.IsNullOrWhiteSpace(change.Memo) || !string.IsNullOrWhiteSpace(change.Buys) || change.Visited == true;
-            var mark = change.Mark ?? (favorite is null && writes ? ComikeMark.Want : null);
+            // 「追加で買った」（＋）は、お気に入りでなかったものに付ける。その間に PC で ◎ などを付けていたら、そのまま
+            ComikeMark? mark = change.Mark is ComikeMark.Extra && favorite is not null ? null : change.Mark ?? (favorite is null && writes ? ComikeMark.Want : null);
             if (mark is { } m)
             {
                 store.SaveComikeFavorites(eventId, [(circle, (ComikePriority)(int)m)]);

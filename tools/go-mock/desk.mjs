@@ -122,7 +122,7 @@ function answer(op, a) {
     case 'places':
       if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
       if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];
-      return [200, { recent: [{ root: 'r1', path: 'イラスト\\風景', text: 'イラスト › 風景', more: null }], places: places.map(([root, path, text]) => ({ root, path, text, more: true })) }];
+      return [200, { own: a.ids?.length ? [{ root: 'r1', path: 'イラスト\\作者^灯台工房', text: 'イラスト: 作者^灯台工房', more: null }] : [], recent: [{ root: 'r1', path: 'イラスト\\風景', text: 'イラスト › 風景', more: null }], places: places.map(([root, path, text]) => ({ root, path, text, more: true })) }];
     case 'move': { const u = keep(`${named}を移した`); for (const w of picked) { w.inbox = false; w.folder = `PC\\${a.path}`; } return say(`${named}を「${a.path}」へ移しました`, u); }
     case 'delete': { const u = keep(`${named}をごみ箱へ移した`); works = works.filter((w) => !ids.has(w.id)); return say(`${named}をごみ箱へ移しました`, u); }
     case 'undo': if (undo?.label !== a.label) return refuse('PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください'); undo.run(); undo = null; return say('元に戻しました');

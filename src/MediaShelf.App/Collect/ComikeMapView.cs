@@ -379,8 +379,10 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
                 Center(dc, Text("WC", Math.Max(0.8 * map.DeskSize, 9 * px), ToiletBrush, dpi), toilet.Center);
 
         DrawRoute(dc, px);
+        // 印の強さ（◎ → ○ → △ → 追加で買った → 作者別の人）
+        static int RankOf(ComikeEntry entry) => entry.Priority switch { null => 0, ComikePriority.Extra => 1, var mark => (int)mark + 1 };
         var labels = new List<(ComikeEntry Entry, MapRect Part)>();
-        foreach (var entry in byPlace.Values.Where(e => e.IsMarked).OrderBy(e => e.Priority ?? 0))
+        foreach (var entry in byPlace.Values.Where(e => e.IsMarked).OrderBy(e => RankOf(e)))
         {
             if (PartOf(entry) is not { } part)
                 continue;
@@ -404,7 +406,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             Label(dc, $"{selected.Circle.Place}  {selected.Circle.Name}", chosen, 13, px, dpi, tags, [.. taken, ring], selected: true);
         }
         if (map.DeskSize * NumberRatio * zoom < SmallestNumber) // 番号が読める大きさなら、札は要らない
-            foreach (var (entry, part) in labels.OrderByDescending(l => l.Entry.Priority ?? 0))
+            foreach (var (entry, part) in labels.OrderByDescending(l => RankOf(l.Entry)))
                 Label(dc, map.HasArea ? entry.Circle.Place : entry.Circle.Place[1..], part, 12, px, dpi, tags, taken, selected: false);
     }
 

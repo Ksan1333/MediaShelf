@@ -24,9 +24,6 @@ public partial class ComikeResultBox : UserControl
     /// <summary>金額を入れ終えた（Enter）。</summary>
     internal event Action? Finished;
 
-    /// <summary>金額と委託の欄を、ボタンの右に出す（大きく見る画面。店は出さない）。</summary>
-    public bool IsBeside { get; set; }
-
     internal void Show(ComikeEntry shown)
     {
         var same = ReferenceEquals(shown, entry);
@@ -34,18 +31,25 @@ public partial class ComikeResultBox : UserControl
         var result = shown.Result;
         var (bought, missed) = (result.Outcome == ComikeOutcome.Bought, result.Outcome == ComikeOutcome.Missed);
         (BoughtButton.IsChecked, MissedButton.IsChecked, VisitedButton.IsChecked) = (bought, missed, shown.IsVisited);
+        // お気に入りでないサークルと、追加で買ったサークルは、買うつもりではなかったので「買えなかった」がない
+        MissedButton.Visibility = VisitedButton.Visibility = shown.Priority is null or ComikePriority.Extra ? Visibility.Collapsed : Visibility.Visible;
+        BoughtButton.Content = shown.IsFavorite ? "✓ 買えた" : "＋ 追加で買った";
+        BoughtButton.ToolTip = shown.Priority switch
+        {
+            null => "お気に入りに入れていなかったが、買った。出した金額の欄が出て、その日の合計に入る",
+            ComikePriority.Extra => "買えた。もう一度押すと、追加で買ったサークルから外す",
+            _ => "買えた。出した金額の欄が出て、回ったことにもなる。もう一度押すと外す",
+        };
         VisitedButton.Content = shown.VisitedText;
-        (ConsignedYes.IsChecked, ConsignedNo.IsChecked, GotButton.IsChecked) = (result.Consigned == true, result.Consigned == false, result.Got);
+        (ConsignedYes.IsChecked, ConsignedNo.IsChecked, SkipButton.IsChecked, GotButton.IsChecked) = (result.Consigned == true, result.Consigned == false, result.Skip, result.Got);
         PaidPane.Visibility = bought ? Visibility.Visible : Visibility.Collapsed;
         MissedPane.Visibility = missed ? Visibility.Visible : Visibility.Collapsed;
-        Parts.Orientation = IsBeside ? Orientation.Horizontal : Orientation.Vertical;
-        PaidPane.Margin = MissedPane.Margin = IsBeside ? new Thickness(16, 0, 0, 0) : new Thickness(0, 10, 0, 0);
-        var shops = missed && !IsBeside && result is { Got: false, Consigned: not false } ? ShopsOf(shown.Circle).ToList() : [];
+        var shops = result is { IsMissing: true, Consigned: not false } ? ShopsOf(shown.Circle).ToList() : [];
         ShopPane.Visibility = shops.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShopNote.Text = shown.HasShopWork ? "店に、このサークルの商品が載っています（新刊かどうかは、開いて確かめてください）" : "一覧には、店の商品が載っていません。店で探せます";
         Shops.ItemsSource = shops;
         var old = ComikeResult.ItemsOf(shown.Buys);
-        OldText.Visibility = old.Count > 0 && !IsBeside ? Visibility.Visible : Visibility.Collapsed;
+        OldText.Visibility = old.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         OldText.Text = "前に書いた買うもの：" + string.Join("・", old.Select(b => string.Join(' ', new[] { b.Name, b.Count > 1 ? $"×{b.Count}" : "", b.Total is { } total ? ComikeBuys.Yen(total) : "" }.Where(t => t.Length > 0))));
         if (same && PaidBox.IsKeyboardFocusWithin)
             return; // 入れている途中の数を、書き換えない
@@ -78,6 +82,12 @@ public partial class ComikeResultBox : UserControl
     void OnBought(object sender, RoutedEventArgs e)
     {
         Turn(ComikeOutcome.Bought);
+        AskPrice();
+    }
+
+    /// <summary>出した金額を、続けて入れられるようにする。</summary>
+    internal void AskPrice()
+    {
         if (entry?.Result.Outcome != ComikeOutcome.Bought)
             return;
         PaidBox.UpdateLayout();
@@ -103,13 +113,20 @@ public partial class ComikeResultBox : UserControl
     {
         var yes = ReferenceEquals(sender, ConsignedYes);
         if (entry is { } now)
-            Changed?.Invoke(now, now.Result with { Consigned = ((ToggleButton)sender).IsChecked == true ? yes : null });
+            Changed?.Invoke(now, now.Result with { Consigned = ((ToggleButton)sender).IsChecked == true ? yes : null, Skip = false });
+    }
+
+    /// <summary>「買わない」：委託も、あとで手に入れたかも、もう関わりがない。</summary>
+    void OnSkip(object sender, RoutedEventArgs e)
+    {
+        if (entry is { } now)
+            Changed?.Invoke(now, new ComikeResult(ComikeOutcome.Missed, Skip: !now.Result.Skip));
     }
 
     void OnGot(object sender, RoutedEventArgs e)
     {
         if (entry is { } now)
-            Changed?.Invoke(now, now.Result with { Got = !now.Result.Got });
+            Changed?.Invoke(now, now.Result with { Got = !now.Result.Got, Skip = false });
     }
 
     void OnShop(object sender, RoutedEventArgs e)

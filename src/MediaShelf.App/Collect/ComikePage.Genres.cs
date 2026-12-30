@@ -89,9 +89,19 @@ public partial class ComikePage
             OpenGenre(tile.Genre, ByOriginal.IsChecked == true);
     }
 
+    /// <summary>詳しい欄のジャンル・原作の札を押した：この回のそのサークルを並べる（作者別のタグの札と同じ使い方）。</summary>
+    void OpenKind(string name, bool isOriginal)
+    {
+        var marked = favorites.Select(f => f.Circle.Id).ToHashSet();
+        var all = isOriginal ? ComikeGenres.ByOriginal(circles, comike.DayCount, marked) : ComikeGenres.ByGenre(circles, comike.DayCount, marked);
+        if (all.FirstOrDefault(g => g.Name == name) is { } picked)
+            OpenGenre(picked, isOriginal);
+    }
+
     /// <summary>表で選んだ: この回のすべてのサークルから、全部のホールを並べる。いくつもの日にいるものは「すべての日」で出す。ジャンルをやめたら、前の見かたに戻す。</summary>
     internal void OpenGenre(ComikeGenre picked, bool isOriginal)
     {
+        LeaveReview();
         before ??= Now();
         loading = true;
         (genre, original) = isOriginal ? (null, picked.Name) : (picked.Name, (string?)null);

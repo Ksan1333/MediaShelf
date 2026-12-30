@@ -52,12 +52,16 @@ public sealed record UnregisteredCreator(string Source, string AccountId, IReadO
 /// <summary>保存した作品 1 つ（<see cref="UnregisteredCreator"/> の中身）。</summary>
 public sealed record SavedWork(string ExternalId, string? Path, DateTimeOffset SavedAt);
 
+/// <summary>ほかの作者に登録してあるアカウントと、その作者。</summary>
+public sealed record TakenAccount(AccountRef Account, long OwnerId, string Owner);
+
 /// <summary>ほかの作者にすでに登録されているアカウントを登録しようとした。</summary>
-public sealed class AccountTakenException(AccountRef account, string owner)
-    : InvalidOperationException($"{CreatorAccounts.SiteName(account.Source)} のアカウント（{account.Url}）は、すでに「{owner}」に登録されています。")
+public sealed class AccountTakenException(IReadOnlyList<TakenAccount> taken)
+    : InvalidOperationException(string.Join('\n', taken.Select(t => $"{CreatorAccounts.SiteName(t.Account.Source)} のアカウント（{t.Account.Url}）は、すでに「{t.Owner}」に登録されています。")))
 {
-    public AccountRef Account { get; } = account;
-    public string Owner { get; } = owner;
+    public IReadOnlyList<TakenAccount> Taken { get; } = taken;
+    public AccountRef Account => Taken[0].Account;
+    public string Owner => Taken[0].Owner;
 }
 
 public sealed partial class Store
@@ -65,22 +69,18 @@ public sealed partial class Store
     // ───────────── 作者 ─────────────
 
     /// <summary>作者を登録（<paramref name="id"/> が null）または更新して、その ID を返す。</summary>
-    /// <exception cref="AccountTakenException">アカウントがほかの作者に登録済み。</exception>
-    public long SaveCreator(long? id, CreatorDraft draft)
+    /// <param name="take">ほかの作者に登録してあるアカウントを、その作者から外して、こちらに付ける。</param>
+    /// <exception cref="AccountTakenException">アカウントがほかの作者に登録済み（<paramref name="take"/> でないとき）。</exception>
+    public long SaveCreator(long? id, CreatorDraft draft, bool take = false)
     {
         var name = draft.Name.Trim();
         if (name.Length == 0) throw new ArgumentException("名前を入れてください。", nameof(draft));
         using var c = Open();
         using var tx = c.BeginTransaction();
         var now = Iso(Now);
-        foreach (var a in draft.Accounts)
-        {
-            var owner = Scalar(c, """
-                SELECT cr.name FROM creator_account ca JOIN creator cr ON cr.id = ca.creator_id
-                WHERE ca.source=$s AND ca.account_id=$a AND ca.creator_id IS NOT $id
-                """, ("$s", a.Source), ("$a", a.AccountId), ("$id", id));
-            if (owner is string o) throw new AccountTakenException(a, o);
-        }
+        var taken = Taken(c, id, draft.Accounts);
+        if (taken.Count > 0 && !take) throw new AccountTakenException(taken);
+        foreach (var t in taken) Release(c, t.OwnerId, t.Account);
         long cid;
         if (id is { } existing)
         {
@@ -123,6 +123,58 @@ public sealed partial class Store
             Exec(c, "UPDATE creator SET aliases=$n WHERE id=$id", ("$n", Names(NormalizeNames(aliases, name))), ("$id", cid));
         tx.Commit();
         return cid;
+    }
+
+    /// <summary>アカウントのうち、ほかの作者（<paramref name="id"/> のほか）に登録してあるもの。</summary>
+    public List<TakenAccount> TakenAccounts(IEnumerable<AccountRef> accounts, long? id = null)
+    {
+        using var c = Open();
+        return Taken(c, id, accounts);
+    }
+
+    static List<TakenAccount> Taken(SqliteConnection c, long? id, IEnumerable<AccountRef> accounts)
+    {
+        var list = new List<TakenAccount>();
+        foreach (var a in accounts.DistinctBy(a => (a.Source, a.AccountId)))
+        {
+            using var cmd = Cmd(c, """
+                SELECT cr.id, cr.name FROM creator_account ca JOIN creator cr ON cr.id = ca.creator_id
+                WHERE ca.source=$s AND ca.account_id=$a AND ca.creator_id IS NOT $id
+                """, ("$s", a.Source), ("$a", a.AccountId), ("$id", id));
+            using var r = cmd.ExecuteReader();
+            if (r.Read()) list.Add(new(a, r.GetInt64(0), r.GetString(1)));
+        }
+        return list;
+    }
+
+    /// <summary>アカウントを作者から外す（リンクから足し直さないように覚える）。</summary>
+    static void Release(SqliteConnection c, long id, AccountRef a)
+    {
+        Exec(c, "DELETE FROM creator_account WHERE creator_id=$c AND source=$s AND account_id=$a", ("$c", id), ("$s", a.Source), ("$a", a.AccountId));
+        Exec(c, "INSERT OR IGNORE INTO creator_account_removed(creator_id, source, account_id) VALUES($c, $s, $a)", ("$c", id), ("$s", a.Source), ("$a", a.AccountId));
+    }
+
+    /// <summary>別の人のものだったアカウントと、その人の催しから付いたタグ・メモの行を、作者から外す。</summary>
+    public void RemoveFromCreator(long id, IEnumerable<AccountRef> accounts, IEnumerable<string> tags, string memoLine)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        foreach (var a in accounts) Release(c, id, a);
+        foreach (var tag in tags)
+            Exec(c, "DELETE FROM creator_tag WHERE creator_id=$c AND tag=$t COLLATE NOCASE", ("$c", id), ("$t", tag));
+        if (Scalar(c, "SELECT memo FROM creator WHERE id=$id", ("$id", id)) is string memo && memo.Split('\n') is var lines && lines.Any(l => l.Trim() == memoLine.Trim()))
+            Exec(c, "UPDATE creator SET memo=$m WHERE id=$id", ("$m", Blank(string.Join('\n', lines.Where(l => l.Trim() != memoLine.Trim())))), ("$id", id));
+        tx.Commit();
+    }
+
+    /// <summary>登録の窓に書いたものを、前からの作者に足す（名前・お気に入りは変えない。違う名前は別名義にする）。ほかの作者のアカウントは足さない。</summary>
+    public void JoinCreator(long id, CreatorDraft draft)
+    {
+        AddToCreator(id, draft.Tags);
+        foreach (var line in (draft.Memo ?? "").Split('\n').Where(l => l.Trim().Length > 0)) AddToCreator(id, [], line);
+        AddFoundCreatorAccounts(id, draft.Accounts, chosen: true);
+        AddCreatorCircles(id, draft.Circles ?? []);
+        AddCreatorAliases(id, [draft.Name, .. draft.Aliases ?? []]);
     }
 
     /// <summary>

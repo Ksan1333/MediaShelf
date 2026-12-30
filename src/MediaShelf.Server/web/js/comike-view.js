@@ -2,7 +2,7 @@
 // 横のスワイプでそのサークルの絵を順に、終わりまで来たら次のサークルへ。下の「前へ・次へ」は、同じ種類の絵だけをたどる（お品書きだけを次々に見られる）
 // 開いた一覧の並びをそのままたどるので、日・ホール・探した言葉の絞り込みがそのまま効く。端末に保存した絵は sw.js が返す。
 import { comike, lostPicture, resultOf, resultText } from './comike-data.js';
-import { KINDS, MARKS, picturesOf, setMark } from './comike.js';
+import { KINDS, MARKS, isPlanned, picturesOf, setMark } from './comike.js';
 import { closeResult, openResult } from './comike-result.js';
 import { toast } from './files.js';
 import { icon } from './icons.js';
@@ -25,7 +25,7 @@ window.addEventListener('popstate', closeComikeView);
 window.addEventListener('msgo:comike-undo', () => { if (view) marks(); });
 const leave = () => (history.state?.viewer ? history.back() : closeComikeView());
 
-/** その人の、出せる絵を全部（カット → お品書き → 新刊 → サンプル） */
+/** その人の、出せる絵を全部（お品書き → 新刊 → サンプル → カット） */
 const allOf = (c) => KINDS.flatMap(([kind]) => picturesOf(c, kind));
 const now = () => comike.byId.get(view.list[view.at].id) ?? view.list[view.at];
 
@@ -96,7 +96,7 @@ function marks() {
 /** 買えた・買えなかった（押すと、絵の上にシートを出す） */
 function resHtml(c) {
   const text = resultText(resultOf(c.buys)) || (c.visited ? '回った' : '');
-  return `<button class="cv-res" data-act="result" aria-haspopup="dialog"><span class="grow ellipsis">${text || '買えた・買えなかったを付ける'}</span>${icon.chevron(16)}</button>`;
+  return `<button class="cv-res" data-act="result" aria-haspopup="dialog"><span class="grow ellipsis">${text || (isPlanned(c) ? '買えた・買えなかったを付ける' : '追加で買った')}</span>${icon.chevron(16)}</button>`;
 }
 /** 絵を、上下のバーの間に収める */
 function fit() { view?.el.style.setProperty('--foot', `${view.el.querySelector('.bottombar').offsetHeight}px`); }

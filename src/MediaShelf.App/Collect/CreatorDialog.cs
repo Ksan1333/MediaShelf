@@ -9,8 +9,13 @@ using TextBox = MediaShelf.App.Collect.Ui.TextBox;
 
 namespace MediaShelf.App.Collect;
 
+/// <summary>登録・編集の窓で保存した作者。</summary>
+/// <param name="Joined">新しくは登録せずに、前からの作者に足した。</param>
+sealed record SavedCreator(long Id, bool Joined = false);
+
 /// <summary>
 /// 作者の登録・編集の窓。サイトの画面（WebView2）の上からも使えるよう、窓の中に重ねるのではなく別の窓にする。
+/// アカウントがほかの作者に登録してあれば、その人に足す・こちらへ移す・その人を開く、から選べる（2026-12-31 ユーザー指摘「既に登録されていますの時、何もアクションができない」）。
 /// </summary>
 sealed class CreatorDialog
 {
@@ -18,16 +23,22 @@ sealed class CreatorDialog
     readonly TextBox name, circles, aliases, tags, memo, accounts;
     readonly System.Windows.Controls.CheckBox favorite, adult, cosplay;
     readonly TextBlock recognized, error;
+    readonly WrapPanel choices = new() { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
     readonly Store store;
     readonly long? id;
+    readonly Action<string>? open;
 
-    /// <summary>保存した作者の ID（キャンセルなら null）。</summary>
-    public long? SavedId { get; private set; }
+    /// <summary>保存した作者（キャンセルなら null）。</summary>
+    internal SavedCreator? Saved { get; private set; }
 
-    CreatorDialog(Window? owner, Store store, long? id, CreatorDraft initial, string title)
+    /// <summary>「すでに登録されています」のときに出すボタン（テスト用）。</summary>
+    internal IReadOnlyList<Button> Choices => [.. choices.Children.OfType<Button>()];
+
+    internal CreatorDialog(Window? owner, Store store, long? id, CreatorDraft initial, string title, Action<string>? open = null)
     {
         this.store = store;
         this.id = id;
+        this.open = open;
         name = new TextBox { Text = initial.Name, PlaceholderText = "表示する名前", Margin = new Thickness(0, 4, 0, 12) };
         circles = new TextBox { Text = string.Join("、", initial.Circles ?? []), PlaceholderText = "例：架空の工房", Margin = new Thickness(0, 4, 0, 12) };
         aliases = new TextBox { Text = string.Join("、", initial.Aliases ?? []), PlaceholderText = "ほかの名前", Margin = new Thickness(0, 4, 0, 12) };
@@ -41,7 +52,11 @@ sealed class CreatorDialog
         };
         recognized = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
         recognized.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        accounts.TextChanged += (_, _) => ShowRecognized();
+        accounts.TextChanged += (_, _) =>
+        {
+            ShowRecognized();
+            HideError();
+        };
         memo = new TextBox
         {
             Text = initial.Memo ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top,
@@ -82,6 +97,7 @@ sealed class CreatorDialog
         form.Children.Add(adult);
         form.Children.Add(cosplay);
         form.Children.Add(error);
+        form.Children.Add(choices);
 
         var ok = new Button { Content = "保存", Appearance = ControlAppearance.Primary, IsDefault = true, MinWidth = 96 };
         var cancel = new Button { Content = "キャンセル", IsCancel = true, MinWidth = 96, Margin = new Thickness(8, 0, 0, 0) };
@@ -122,26 +138,33 @@ sealed class CreatorDialog
     }
 
     /// <summary>新しく登録する（サイトの作者ページから登録するときは、そのアカウントと名前の候補を入れておく）。</summary>
-    public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false, IReadOnlyList<string>? tags = null) =>
-        Add(owner, store, account is null ? [] : [account], name, adult, tags);
+    /// <param name="open">アカウントがほかの作者のものだったとき、その作者（名前）のページを開く。</param>
+    public static SavedCreator? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false, IReadOnlyList<string>? tags = null, Action<string>? open = null) =>
+        Add(owner, store, account is null ? [] : [account], name, adult, tags, open);
 
-    public static long? Add(Window? owner, Store store, IReadOnlyList<AccountRef> accounts, string? name, bool adult, IReadOnlyList<string>? tags = null) =>
+    public static SavedCreator? Add(Window? owner, Store store, IReadOnlyList<AccountRef> accounts, string? name, bool adult, IReadOnlyList<string>? tags = null, Action<string>? open = null) =>
         Show(owner, store, null, new CreatorDraft(name ?? "", null, false, tags ?? [], accounts,
-            Adult: adult || accounts.Any(a => CreatorAccounts.IsAdultSite(a.Source))), "作者を追加");
+            Adult: adult || accounts.Any(a => CreatorAccounts.IsAdultSite(a.Source))), "作者を追加", open);
 
-    public static long? Edit(Window? owner, Store store, CreatorSummary c) =>
-        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult, c.Circles, c.Aliases), "作者を編集");
+    public static SavedCreator? Edit(Window? owner, Store store, CreatorSummary c, Action<string>? open = null) =>
+        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult, c.Circles, c.Aliases), "作者を編集", open);
 
     /// <summary>スナップショット用: 架空のアカウントを入れた「作者を追加」の窓を作る（表示はしない）。</summary>
-    internal static Window CreateSample(Store store) =>
-        new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", null, true, ["イラスト"],
-            CreatorAccounts.Parse("https://x.com/example_artist") is { } a ? [a] : [], false, ["架空の工房"], ["架空堂"]), "作者を追加").window;
-
-    static long? Show(Window? owner, Store store, long? id, CreatorDraft initial, string title)
+    /// <param name="taken">アカウントがほかの作者に登録してあったところ。</param>
+    internal static Window CreateSample(Store store, bool taken = false)
     {
-        var d = new CreatorDialog(owner, store, id, initial, title);
+        var account = CreatorAccounts.Parse("https://x.com/example_artist")!;
+        var sample = new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", null, true, ["イラスト"], [account], false, ["架空の工房"], ["架空堂"]), "作者を追加", _ => { });
+        if (taken) sample.ShowTaken(new AccountTakenException([new(account, 1, "架空の絵師")]));
+        return sample.window;
+    }
+
+    static SavedCreator? Show(Window? owner, Store store, long? id, CreatorDraft initial, string title, Action<string>? open)
+    {
+        var d = new CreatorDialog(owner, store, id, initial, title, open);
         d.window.ShowDialog();
-        return d.SavedId;
+        d.leaving?.Invoke(); // 窓を閉じてから、相手の作者のページを開く
+        return d.Saved;
     }
 
     static TextBlock Label(string text) => new() { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -168,21 +191,79 @@ sealed class CreatorDialog
               + (bad.Count > 0 ? (parts.Count > 0 ? "　" : "") + $"URL ではない行が {bad.Count} 行あります" : "");
     }
 
-    void Save()
+    /// <summary>欄に書いたもの（足りない・読めないときは、その欄を知らせて null）。</summary>
+    CreatorDraft? Read()
     {
         var (list, bad) = ParseAccounts();
-        if (string.IsNullOrWhiteSpace(name.Text)) { ShowError("作者名を入れてください。"); name.Focus(); return; }
-        if (bad.Count > 0) { ShowError("URL として読めない行があります：" + bad[0]); accounts.Focus(); return; }
-        var draft = new CreatorDraft(name.Text.Trim(), memo.Text, favorite.IsChecked == true, Store.SplitTags(tags.Text), list,
+        if (string.IsNullOrWhiteSpace(name.Text)) { ShowError("作者名を入れてください。"); name.Focus(); return null; }
+        if (bad.Count > 0) { ShowError("URL として読めない行があります：" + bad[0]); accounts.Focus(); return null; }
+        return new CreatorDraft(name.Text.Trim(), memo.Text, favorite.IsChecked == true, Store.SplitTags(tags.Text), list,
             adult.IsChecked == true, Store.SplitNames(circles.Text), Store.SplitNames(aliases.Text));
+    }
+
+    /// <param name="take">ほかの作者に登録してあるアカウントを、こちらへ移す。</param>
+    internal void Save(bool take = false)
+    {
+        HideError();
+        if (Read() is { } draft)
+            Finish(() => new(store.SaveCreator(id, draft, take)));
+    }
+
+    /// <summary>新しくは登録せずに、書いたものを前からの作者に足す。</summary>
+    void Join(long owner)
+    {
+        if (Read() is not { } draft)
+            return;
+        Finish(() =>
+        {
+            store.JoinCreator(owner, draft);
+            return new(owner, Joined: true);
+        });
+    }
+
+    void Finish(Func<SavedCreator> save)
+    {
         try
         {
-            SavedId = store.SaveCreator(id, draft);
-            window.DialogResult = true;
+            Saved = save();
+            Close(true);
         }
-        catch (Exception ex) when (ex is AccountTakenException or InvalidOperationException or ArgumentException)
+        catch (AccountTakenException ex) { ShowTaken(ex); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Microsoft.Data.Sqlite.SqliteException) { ShowError("保存できませんでした：" + ex.Message); }
+    }
+
+    void Close(bool saved)
+    {
+        if (window.IsVisible) // テストでは、窓を出さない
+            window.DialogResult = saved;
+    }
+
+    /// <summary>窓を閉じたあとにすること（「〇〇を開く」）。</summary>
+    Action? leaving;
+
+    /// <summary>アカウントがほかの作者のものだった：どうするかを、その場で選んでもらう。</summary>
+    void ShowTaken(AccountTakenException ex)
+    {
+        ShowError(ex.Message + (id is null ? "\n同じ人なら「足す」、違う人なら「移して登録」を選んでください。" : "\nこの作者のものなら「移して保存」を選んでください。"));
+        var owners = ex.Taken.DistinctBy(t => t.OwnerId).ToList();
+        if (id is null && owners is [var one])
+            Choice($"「{one.Owner}」に足す", "新しくは登録せず、ここに書いたアカウント・タグ・メモを「" + one.Owner + "」に足します", () => Join(one.OwnerId));
+        Choice(id is null ? "移して登録" : "移して保存", $"アカウントを「{string.Join("」「", owners.Select(o => o.Owner))}」から外して、この作者に付けます", () => Save(take: true));
+        if (open is not null)
+            foreach (var owner in owners.Take(3))
+                Choice($"「{owner.Owner}」を開く", "この窓を閉じて、その作者のページを開きます", () =>
+                {
+                    leaving = () => open(owner.Owner);
+                    Close(false);
+                });
+        choices.Visibility = Visibility.Visible;
+
+        void Choice(string text, string tip, Action act)
         {
-            ShowError(ex.Message);
+            var button = new Button { Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 400 }, ToolTip = tip, Margin = new Thickness(0, 0, 8, 8) };
+            System.Windows.Automation.AutomationProperties.SetName(button, text);
+            button.Click += (_, _) => act();
+            choices.Children.Add(button);
         }
     }
 
@@ -190,5 +271,11 @@ sealed class CreatorDialog
     {
         error.Text = text;
         error.Visibility = Visibility.Visible;
+    }
+
+    void HideError()
+    {
+        error.Visibility = choices.Visibility = Visibility.Collapsed;
+        choices.Children.Clear();
     }
 }

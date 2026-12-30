@@ -334,6 +334,29 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_root, "@tmp", "架空の新着動画.mp4")));
     });
 
+    /// <summary>作者のフォルダーは、選んだ作品の作者のものだけを出す（名前で探せば、ほかの作者のものも出る）。</summary>
+    [Fact]
+    public void Places_OfferOnlyTheFolderOfItsOwnAuthor() => UiThread.Run(async () =>
+    {
+        foreach (var folder in new[] { "作者^架空の本人", "作者^架空の別人", @"10_video\作者^架空の別人", @"10_video\シリーズ" })
+            Directory.CreateDirectory(Path.Combine(_root, folder));
+        Directory.CreateDirectory(Path.Combine(_root, "@tmp", "架空の本人"));
+        File.WriteAllBytes(Path.Combine(_root, "@tmp", "架空の本人", "架空の作者の動画.mp4"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        var id = IdOf(await InboxAsync(shell), "架空の作者の動画");
+
+        var first = (await AskAsync(shell, "places", new JsonObject { ["ids"] = new JsonArray(id) })).Json;
+        Assert.Equal(["作者^架空の本人"], Paths(first["own"]));
+        var inside = (await AskAsync(shell, "places", new JsonObject { ["root"] = _rootId, ["path"] = "10_video" })).Json;
+        Assert.Contains(@"10_video\シリーズ", Paths(inside["places"]));
+        Assert.DoesNotContain(Paths(inside["places"]), p => p.Contains("作者^", StringComparison.Ordinal));
+        var found = (await AskAsync(shell, "places", new JsonObject { ["q"] = "別人" })).Json;
+        Assert.Contains(@"10_video\作者^架空の別人", Paths(found["places"]));
+
+        static string[] Paths(JsonNode? list) => [.. ((JsonArray)list!).Select(p => (string)p!["path"]!)];
+    });
+
     [Fact]
     public void Delete_GoesToTheRecycleBin_WithoutADialog() => UiThread.Run(async () =>
     {

@@ -72,10 +72,12 @@ public class ComikeBuysTests
     {
         using var db = new TestDb();
         ComikeCircle Circle(long id) => new(id, 1, "west12", $"西あ1{id}a", $"架空サークル{id}", "架空の作者", "創作");
-        db.Store.SaveComikeFavorites("C109", [(Circle(1), ComikePriority.Want), (Circle(2), ComikePriority.Want)]);
-        db.Store.SaveComikeFavorites("C110", [(Circle(3), ComikePriority.Want)]);
+        db.Store.SaveComikeFavorites("C109", [(Circle(1), ComikePriority.Must), (Circle(2), ComikePriority.Must), (Circle(4), ComikePriority.Want), (Circle(5), ComikePriority.Must)]);
+        db.Store.SaveComikeFavorites("C110", [(Circle(3), ComikePriority.Must)]);
         db.Store.SetComikeBuys("C109", 1, "✕ 買えなかった");
         db.Store.SetComikeBuys("C109", 2, "〒 委託あり");
+        db.Store.SetComikeBuys("C109", 4, "✕ 買えなかった"); // 買うつもりだったのは ◎ だけ
+        db.Store.SetComikeBuys("C109", 5, "✕ 買わない");
         db.Store.SetComikeBuys("C110", 3, "✓✕ 買えなかった"); // あとで手に入った
         Assert.Equal([new("C109", 2)], db.Store.CountComikeMissing());
     }

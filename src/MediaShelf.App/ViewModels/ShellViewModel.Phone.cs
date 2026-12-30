@@ -514,7 +514,10 @@ public sealed partial class ShellViewModel
 
     // ---- 入れる先 ----
 
-    /// <summary>入れる先: 何も付けなければ、最近使った先とメディアのフォルダー。root・path ならその中のフォルダー。q なら名前で探す。</summary>
+    /// <summary>
+    /// 入れる先: 何も付けなければ、ids の作品の作者のフォルダー（own。何件もあれば、全部に共通のもの）と、最近使った先とメディアのフォルダー。
+    /// root・path ならその中のフォルダー。q なら名前で探す。作者のフォルダーは、own と名前で探したときだけ出す（新着の整理と同じ）。
+    /// </summary>
     private async Task<DeskReply> PhonePlacesAsync(JsonObject args)
     {
         var tops = MakeTops(MoveToCommand, everyMedia: true);
@@ -536,17 +539,26 @@ public sealed partial class ShellViewModel
         {
             if (DescribeSafely(tops, rootId, path) is not { } here || FullPathOf(rootId, path) is not { } full)
                 return Failed("そのフォルダーには入れられません");
-            foreach (var (name, more) in await Task.Run(() => MoveDestination.ListFolders(full).Take(1000).Select((n, i) => (n, i >= 200 || MoveDestination.HasFolders(Path.Combine(full, n)))).ToList()))
+            foreach (var (name, more) in await Task.Run(() => MoveDestination.ListFolders(full, hidesAuthors: true).Take(1000)
+                .Select((n, i) => (n, i >= 200 || MoveDestination.HasFolders(Path.Combine(full, n), hidesAuthors: true))).ToList()))
                 places.Add(Place(rootId, path.Length == 0 ? name : path + "\\" + name, name, more));
             return Answer(new JsonObject { ["here"] = here.PathText, ["places"] = places });
         }
+        var own = new JsonArray();
+        var ids = Strings(args["ids"]).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count > 0 && _allWorks.Where(w => ids.Contains(w.Id)).Select(w => AuthorFoldersOf(RowFor(w), MoveToCommand)).ToList() is [var first, .. var others])
+        {
+            var shared = first.Where(f => others.All(o => o.Any(x => string.Equals(x.FullPath, f.FullPath, StringComparison.OrdinalIgnoreCase)))).ToList();
+            foreach (var (_, author) in await Task.Run(() => shared.Where(f => Directory.Exists(f.FullPath)).ToList()))
+                own.Add(Place(author.RootId, author.RelativePath, author.PathText, null));
+        }
         var recent = new JsonArray();
-        foreach (var r in _recentDestinations)
+        foreach (var r in _recentDestinations.Where(r => AuthorFolders.Find(r.Path) is null))
             if (DescribeSafely(tops, r.RootId, r.Path) is { } d)
                 recent.Add(Place(r.RootId, r.Path, d.PathText, null));
         foreach (var top in tops)
             places.Add(Place(top.RootId, top.RelativePath, top.Header, true));
-        return Answer(new JsonObject { ["recent"] = recent, ["places"] = places });
+        return Answer(new JsonObject { ["own"] = own, ["recent"] = recent, ["places"] = places });
 
         static JsonObject Place(string root, string path, string text, bool? more) => new() { ["root"] = root, ["path"] = path, ["text"] = text, ["more"] = more };
     }

@@ -4,15 +4,15 @@ namespace MediaShelf.Collecting;
 
 /// <summary>
 /// 作者のプロフィール（X の自己紹介・ウェブサイト欄）や、リンク集（lit.link・linktr.ee など）に載っているリンクから、
-/// 作者のほかのサイトのアカウントを見つける。X のプロフィールのリンクは全部、リンク集のリンクは作者のページと分かるもの
-/// （pixiv・FANBOX・Fantia・Patreon など）だけを使う。
+/// 作者のほかのサイトのアカウントを見つける。X のプロフィールのリンクは全部（自己紹介の「@ほかの人」は、本人の別のアカウントと書いてあるものだけ）、
+/// リンク集のリンクは作者のページと分かるもの（pixiv・FANBOX・Fantia・Patreon など）だけを使う。
 /// </summary>
 public static partial class CreatorLinks
 {
     /// <summary>
     /// ページで動かすスクリプト。リンクの URL（文字列の配列）を返す。
     /// X では、プロフィールの欄（アイコン・名前・自己紹介・ウェブサイトの欄。投稿やタブより上）にあるリンクを取る。
-    /// 自己紹介の中の別の X のアカウント（@ユーザー名）も https://x.com/ユーザー名 として返す（その人自身のページは除く）。
+    /// 自己紹介の中の別の X のアカウント（@ユーザー名）も、書いてある行を # のあとに付けて https://x.com/ユーザー名#行 として返す（その人自身のページは除く）。
     /// ほかのサイト（リンク集）では、ほかのサイトへのリンクを全部取る。
     /// </summary>
     public const string FindScript = """
@@ -40,6 +40,11 @@ public static partial class CreatorLinks
             if (!root) return [];
           }
           const owner = isX ? (location.pathname.split('/')[1] || '').toLowerCase() : '';
+          // 「@ユーザー名」のある行（自己紹介の文の中だけ。ウェブサイトの欄のリンクは空）
+          const lineOf = (a, name) => {
+            const text = a.closest('[data-testid="UserDescription"]')?.innerText ?? (a.textContent.trim().startsWith('@') ? a.parentElement?.innerText ?? '' : '');
+            return text.split('\n').find((l) => l.toLowerCase().includes('@' + name.toLowerCase())) ?? '';
+          };
           const out = [];
           for (const a of root.querySelectorAll('a[href]')) {
             if (isX && a.closest('article')) continue;
@@ -50,8 +55,8 @@ public static partial class CreatorLinks
               // 別の X のアカウント（/ユーザー名 だけのリンク）
               const seg = u.pathname.split('/').filter(Boolean);
               if (seg.length !== 1 || !/^[A-Za-z0-9_]{1,15}$/.test(seg[0]) || seg[0].toLowerCase() === owner) continue;
-              const x = 'https://x.com/' + seg[0];
-              if (!out.includes(x)) out.push(x);
+              const x = 'https://x.com/' + seg[0], line = lineOf(a, seg[0]).slice(0, 200);
+              if (!out.some((o) => o.split('#')[0] === x)) out.push(line ? x + '#' + encodeURIComponent(line) : x);
               continue;
             }
             if (h === host || h.endsWith('.' + host)) continue;
@@ -88,16 +93,33 @@ public static partial class CreatorLinks
 
     /// <summary>
     /// X のプロフィールに載っていたリンクをアカウントにする（作者のページと分からないリンクも「Web」として使う）。
-    /// 別の X のアカウントもそのまま使う。短縮 URL のまま（元に戻せなかった）や、X の機能のページは null。
+    /// 別の X のアカウントは、本人のものと読めるときだけ使う（<see cref="IsOwnAccount"/>）。短縮 URL のまま（元に戻せなかった）や、X の機能のページは null。
     /// </summary>
     public static AccountRef? ToProfileAccount(string? url)
     {
         if (url is null || IsShortened(url)) return null;
+        if (IsXHost(url) && url.IndexOf('#') is > 0 and var at)
+        {
+            if (!IsOwnAccount(Uri.UnescapeDataString(url[(at + 1)..]))) return null;
+            url = url[..at];
+        }
         if (ToAccount(url) is { } known) return known;
         if (CreatorAccounts.Parse(url) is not { } a) return null;
         // X の機能のページ（/i/… など）は「Web」として出てくるので使わない
         return a.Source == Sources.Web && IsXHost(url) ? null : a;
     }
+
+    /// <summary>
+    /// 自己紹介の「@ユーザー名」のある行が、本人の別のアカウントのことか（「サブ垢 @…」「R18→@…」）。アイコンを描いた人・サークルの相方・所属などは、ほかの人。
+    /// 前は全部足していて、別の人どうしが結び付いた（2026-12-30 ユーザー指摘「絶望!まくらちゃんとももももがなぜか紐づいてる」）。
+    /// </summary>
+    public static bool IsOwnAccount(string line) => OwnWords().IsMatch(line) && !OtherWords().IsMatch(line);
+
+    [GeneratedRegex(@"垢|アカ(?!ペラ|デミ)|サブ|本家|日常|雑多|雑談|作業用|告知用|避難|予備|移行|R-?1[58]|18禁|成人|えっち|\b(?:sub|alt|main|second|2nd|nsfw|sfw|backup|another|personal|private|priv|acc(?:ount)?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OwnWords();
+
+    [GeneratedRegex(@"さん|様|氏|ちゃん|くん|先生|アイコン|ヘッダー|イラスト(?:は|:|：|by)|絵師|相方|相棒|夫|妻|嫁|旦那|彼|友|所属|中の人|運営|主催|編集|担当|スタッフ|メンバー|with|\b(?:icon|header|banner|pfp|art|by|from|wife|husband|partner|staff|member|team|agency|manager)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OtherWords();
 
     static bool IsXHost(string url)
     {

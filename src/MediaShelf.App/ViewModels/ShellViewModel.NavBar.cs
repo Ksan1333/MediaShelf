@@ -45,7 +45,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>一覧の削除も、連打で次の作品まで消さない（消すと次の作品が選ばれる）。</summary>
-    internal bool IsNewListDelete() => IsNewPress("list-delete", DeletePressGap);
+    internal bool IsNewListDelete() => IsNewPress("list-delete", SortPressGap);
 
     private static void Run(ICommand? command)
     {

@@ -54,6 +54,24 @@ public class CreatorLinkTests
         Assert.Equal((source, account), (a.Source, a.AccountId));
     }
 
+    /// <summary>自己紹介の「@ユーザー名」は、本人の別のアカウントと書いてあるときだけ使う。</summary>
+    [Theory]
+    [InlineData("サブ垢→ @sub_account", true)]
+    [InlineData("R18はこちら @sub_account", true)]
+    [InlineData("日常 @sub_account", true)]
+    [InlineData("sub: @sub_account", true)]
+    [InlineData("アイコン @sub_account さん", false)]
+    [InlineData("サークル「架空堂」相方 @sub_account", false)]
+    [InlineData("@sub_account", false)]
+    [InlineData("サブ垢 @other_one / アイコン @sub_account さん", false)] // どちらのことか分からなければ足さない
+    [InlineData("header by @sub_account", false)]
+    public void Xの自己紹介のほかの人は_本人のものと分かるときだけ足す(string line, bool own)
+    {
+        var account = CreatorLinks.ToProfileAccount("https://x.com/Sub_Account#" + Uri.EscapeDataString(line));
+        Assert.Equal(own ? "sub_account" : null, account?.AccountId);
+        Assert.True(account is null || account.Url == "https://x.com/Sub_Account");
+    }
+
     [Theory]
     [InlineData("https://t.co/abc")]   // 元に戻せなかった短縮 URL
     [InlineData("https://x.gd/abc")]

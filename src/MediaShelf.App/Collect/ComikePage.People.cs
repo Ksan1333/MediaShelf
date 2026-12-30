@@ -29,11 +29,11 @@ public partial class ComikePage
             && !(entries.TryGetValue(c.Id, out var other) && other.IsFavorite));
     }
 
-    /// <summary>お気に入りの人の、足りないほかの日の場所と、付ける印（その人と同じ）。</summary>
+    /// <summary>お気に入りの人の、足りないほかの日の場所と、付ける印（その人と同じ）。追加で買っただけの人は、ほかの日にも行くわけではないので除く。</summary>
     List<(ComikeCircle Circle, ComikePriority Priority)> MissingDays()
     {
         var declined = Declined;
-        return [.. favorites.SelectMany(f => MissingDays(f, declined).Select(c => (Circle: c, Priority: f.Priority!.Value))).GroupBy(m => m.Circle.Id).Select(g => g.MaxBy(m => m.Priority)).OrderBy(m => m.Circle, ComikeCircleOrder.Instance)];
+        return [.. favorites.Where(f => f.Priority != ComikePriority.Extra).SelectMany(f => MissingDays(f, declined).Select(c => (Circle: c, Priority: f.Priority!.Value))).GroupBy(m => m.Circle.Id).Select(g => g.MaxBy(m => m.Priority)).OrderBy(m => m.Circle, ComikeCircleOrder.Instance)];
     }
 
     void ShowOthersBar()

@@ -70,6 +70,17 @@ public sealed partial class LibraryService
         return null;
     }
 
+    /// <summary>一覧から先に外し、ごみ箱へ移している途中の作品。DB ではまだ見えるので、読み直しても <see cref="WithoutLocked"/> で外す。</summary>
+    private System.Collections.Immutable.ImmutableHashSet<string> _removing = System.Collections.Immutable.ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+
+    public void BeginRemoval(IReadOnlyCollection<string> ids) => System.Collections.Immutable.ImmutableInterlocked.Update(ref _removing, s => s.Union(ids));
+
+    /// <summary>ごみ箱へ移さなかった: また一覧に出す。</summary>
+    public void EndRemoval(IReadOnlyCollection<string> ids) => System.Collections.Immutable.ImmutableInterlocked.Update(ref _removing, s => s.Except(ids));
+
+    /// <summary>まだごみ箱へ移し終わっていない（移し終えたものは、<see cref="Recycle"/> が外す）。</summary>
+    public bool IsBeingRemoved(string id) => Volatile.Read(ref _removing).Contains(id);
+
     /// <summary>
     /// ごみ箱へ移し、作品を「見つからない」にして一覧から外す（2026-11-20 ユーザー指摘「削除の取り消しができない」）。
     /// 取り消せるよう、作品の記録（タグ・お気に入り・続きの位置など）は DB に残す。取り消さないと決まったら <see cref="ForgetRecycled"/> で消す。
@@ -93,6 +104,7 @@ public sealed partial class LibraryService
         {
             return $"ごみ箱へ移しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
         }
+        EndRemoval([work.Id]); // DB でも見えなくなった
         return null;
     });
 

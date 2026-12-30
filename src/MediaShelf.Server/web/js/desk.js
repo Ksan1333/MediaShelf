@@ -410,15 +410,16 @@ function movePicker(works, after) {
   let asked = 0;
   const go = (p) => { close(); change('move', { ids: works.map((w) => w.id), root: p.root, path: p.path }, after); };
   const rows = (list, kind) => list.map((p, i) => `<button class="item" style="width:100%;text-align:left" data-k="${kind}" data-i="${i}">${icon.folder(22)}<span class="grow fr-name">${esc(p.text)}</span>${p.more ? icon.chevron(18) : ''}</button>`).join('');
-  const open = (p) => load(p ? { root: p.root, path: p.path } : {}, p);
+  const first = { ids: works.map((w) => w.id) };   // その作品の作者のフォルダーも先頭に
+  const open = (p) => load(p ? { root: p.root, path: p.path } : first, p);
   async function load(args, here = null) {
     const n = ++asked;
     let r;
     try { r = await desk('places', args, { waiting: () => { if (n === asked) box.innerHTML = STARTING; }, alive: () => el.isConnected }); } catch (e) { if (n === asked) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
     if (n !== asked) return;
-    const recent = r.recent ?? [];
+    const own = r.own ?? [], recent = r.recent ?? [], direct = own.length + recent.length > 0;
     box.innerHTML = `${here ? `<div class="place-here"><button class="icon-btn" data-up aria-label="1 つ上へ">${icon.back()}</button><span class="grow">${esc(r.here)}</span></div><button class="btn primary block" data-here style="margin-bottom:12px">ここに入れる</button>` : ''}
-      ${recent.length ? `<p class="note" style="margin:0 4px 6px">最近使った先（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(recent, 'recent')}</div><p class="note" style="margin:0 4px 6px">メディアのフォルダー</p>` : ''}
+      ${own.length ? `<p class="note" style="margin:0 4px 6px">この作者のフォルダー（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(own, 'own')}</div>` : ''}${recent.length ? `<p class="note" style="margin:0 4px 6px">最近使った先（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(recent, 'recent')}</div>` : ''}${direct ? `<p class="note" style="margin:0 4px 6px">メディアのフォルダー</p>` : ''}
       ${r.places.length ? `<div class="list">${rows(r.places, 'places')}</div>` : `<p class="note" style="margin:0 4px">${here ? 'この中にフォルダーはありません' : args.q ? '見つかりません' : 'メディアのフォルダーがまだありません。PC の MediaShelf でメディアを足してください'}</p>`}`;
     box.scrollTop = 0;
     // 中へ入った直後：続けて押した 2 回目が、同じ所に出た別のフォルダーに当たって、そこへ移してしまわないように
@@ -427,14 +428,14 @@ function movePicker(works, after) {
     box.querySelector('[data-up]')?.addEventListener('click', (e) => { if (calm(e)) { stack.pop(); open(stack.at(-1)); } });
     box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', (e) => {
       if (!calm(e)) return;
-      const p = (b.dataset.k === 'recent' ? recent : r.places)[Number(b.dataset.i)];
+      const p = ({ own, recent }[b.dataset.k] ?? r.places)[Number(b.dataset.i)];
       if (p.more) { stack.push(p); open(p); } else go(p);
     }));
   }
   let typing = 0;
   el.querySelector('input').addEventListener('input', (e) => {
     clearTimeout(typing);
-    typing = setTimeout(() => { stack.length = 0; const q = e.target.value.trim(); load(q ? { q } : {}); }, 350);
+    typing = setTimeout(() => { stack.length = 0; const q = e.target.value.trim(); load(q ? { q } : first); }, 350);
   });
   open();
 }

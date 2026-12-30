@@ -96,6 +96,54 @@ public sealed class SiteFiltersTests
         Assert.Equal("https://pawchive.pw/posts", Pick(Sources.Pawchive, home, SiteFilters.Sort, "new"));
     }
 
+    const string Popular = "https://pawchive.pw/posts/popular";
+
+    static readonly DateOnly Today = new(2026, 12, 31);
+
+    static string Steps(string url, params SiteOffer[] offers) => string.Join(' ', SiteFilters.Steps(Sources.Pawchive, url, Today, offers).Select(s => $"{s.Name}={s.Url?.Replace(Popular, "")}"));
+
+    [Theory]
+    [InlineData("", "前の日=?date=2026-12-30&period=day 前の週=?date=2026-12-24&period=week 前の月=?date=2026-11-30&period=month")] // サイトと同じく、最初のページからどれへも行ける
+    [InlineData("?o=50", "前の日=?date=2026-12-30&period=day 前の週=?date=2026-12-24&period=week 前の月=?date=2026-11-30&period=month")]
+    [InlineData("?period=day", "前の日=?date=2026-12-30&period=day 次の日=")]
+    [InlineData("?date=2026-12-30&period=day&o=100", "前の日=?date=2026-12-29&period=day 次の日=?date=2026-12-31&period=day")]
+    [InlineData("?date=2026-12-31&period=day", "前の日=?date=2026-12-30&period=day 次の日=")] // まだ来ていない日へは送らない
+    [InlineData("?date=2026-01-01&period=day", "前の日=?date=2025-12-31&period=day 次の日=?date=2026-01-02&period=day")]
+    [InlineData("?date=2026-12-24&period=week", "前の週=?date=2026-12-17&period=week 次の週=?date=2026-12-31&period=week")]
+    [InlineData("?date=2026-11-30&period=month", "前の月=?date=2026-10-30&period=month 次の月=?date=2026-12-30&period=month")]
+    [InlineData("?date=2026-12-30&period=year", "")] // 知らない期間
+    public void Pawchive_StepsThroughTheDays(string query, string expected) => Assert.Equal(expected, Steps(Popular + query));
+
+    [Fact]
+    public void Pawchive_FollowsTheLinksOfThePage()
+    {
+        SiteOffer Link(string period, string day) => new(period, $"https://pawchive.pw/posts/popular?date={day}&period={period}");
+        // 前の月の 1 日へ送るサイトなら、同じ所へ。同じ期間のリンクだけを見る
+        Assert.Equal("前の月=?date=2026-10-01&period=month 次の月=?date=2026-12-01&period=month",
+            Steps(Popular + "?date=2026-11-15&period=month", Link("month", "2026-12-01"), Link("month", "2026-11-15"), Link("month", "2026-10-01"), Link("day", "2026-11-14")));
+        // 今の月・今の週のリンクが別の日を指していても、前後と取り違えない
+        Assert.Equal("前の月=?date=2026-10-01&period=month 次の月=?date=2026-12-01&period=month",
+            Steps(Popular + "?date=2026-11-30&period=month", Link("month", "2026-10-01"), Link("month", "2026-11-01"), Link("month", "2026-12-01")));
+        Assert.Equal("前の週=?date=2026-12-14&period=week 次の週=?date=2026-12-28&period=week",
+            Steps(Popular + "?date=2026-12-24&period=week", Link("week", "2026-12-14"), Link("week", "2026-12-21"), Link("week", "2026-12-28")));
+        // 期間を替えるときは、同じ日のまま（前の日へのリンクが先にあっても、それを開かない）
+        Assert.Equal(Popular + "?date=2026-11-15&period=day", Pick(Sources.Pawchive, Popular + "?date=2026-11-15&period=month", SiteFilters.Sort, "day", Link("day", "2026-11-14"), Link("day", "2026-11-15")));
+        Assert.Equal(Popular + "?date=2026-12-31&period=day", Pick(Sources.Pawchive, Popular, SiteFilters.Sort, "day", Link("day", "2026-12-30"), Link("day", "2026-12-31")));
+    }
+
+    [Fact]
+    public void Pawchive_StepsOnlyOnThePopularPages_AndStartsWithoutADay()
+    {
+        Assert.Empty(Steps("https://pawchive.pw/posts"));
+        Assert.Empty(Steps("https://pawchive.pw/patreon/user/1"));
+        Assert.Empty(SiteFilters.Steps(Sources.Hitomi, "https://hitomi.la/popular/today-japanese.html", Today));
+        Assert.Equal(new DateOnly(2026, 11, 15), SiteFilters.DayOf(Sources.Pawchive, Popular + "?date=2026-11-15&period=month"));
+        Assert.Null(SiteFilters.DayOf(Sources.Pawchive, Popular + "?date=x"));
+        Assert.Equal(Popular + "?period=month", SiteFilters.StartOf(Sources.Pawchive, Popular + "?date=2026-11-15&period=month")); // 「いつもこの条件で開く」は、開いた日のものを出す
+        Assert.Equal(Popular, SiteFilters.StartOf(Sources.Pawchive, Popular));
+        Assert.Equal("https://hitomi.la/", SiteFilters.StartOf(Sources.Hitomi, "https://hitomi.la/"));
+    }
+
     [Fact]
     public void Hitomi_LanguageOfACreatorsPage_CanBeReplaced()
     {

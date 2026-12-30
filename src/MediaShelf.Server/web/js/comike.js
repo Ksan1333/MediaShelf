@@ -1,9 +1,10 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { NO_RESULT, canShow, changeCircle, chooseEvent, comike, cutUrl, isMissing, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, matches, oldItems, photosOf, resultOf, resultText, savedInfo, saveForVenue, sendChanges, setResult, shotUrls, smallOf, todayText, undelivered, unsaved, unsent, wordsOf, workUrl, yen } from './comike-data.js';
+import { NO_RESULT, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, matches, noteOf, oldItems, photosOf, planOf, resultOf, resultText, savedInfo, saveForVenue, sendChanges, setResult, shotUrls, smallOf, tallyOf, todayText, undelivered, unsaved, unsent, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
 import { closeComikeMap, drawPlace, openComikeMap } from './comike-map.js';
 import { showPlan } from './comike-plan.js';
+import { showReview } from './comike-review.js';
 import { bindRegister, registerHtml } from './comike-register.js';
 import { faceHtml, openResult } from './comike-result.js';
 import { openComikeView } from './comike-view.js';
@@ -15,11 +16,16 @@ import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, h, holdSc
 import { offlineSupported } from './offline.js';
 export { closeComikeMap };
 
-/** 絵の種類（PC の一覧と同じ並び） */
-export const KINDS = [['cut', 'カット'], ['menu', 'お品書き'], ['new', '新刊'], ['sample', 'サンプル']];
+/** 絵の種類（PC と同じ並び） */
+export const KINDS = [['menu', 'お品書き'], ['new', '新刊'], ['sample', 'サンプル'], ['cut', 'カット']];
+/** 行きたさ（選べるもの）。買うつもりだったのは ◎ だけとして数える */
 export const MARKS = { must: ['◎', '本命'], want: ['○', '行きたい'], maybe: ['△', '余裕があれば'] };
-const SHOWS = [['fav', 'お気に入り'], ['todo', 'まだ回っていない'], ['missed', '買えなかった'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
-const PASS = { fav: (c) => !!c.mark, todo: (c) => !!c.mark && !c.visited, missed: (c) => !!c.mark && isMissing(c), must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
+/** 出す印（お気に入りに入れていなかったが買ったサークルは、＋） */
+const SIGNS = { ...MARKS, extra: ['＋', '追加で買った'] };
+/** ◎○△ で入れてあるか（「追加で買った」は、買うつもりではなかった） */
+export const isPlanned = (c) => !!MARKS[c.mark];
+const SHOWS = [['fav', 'お気に入り'], ['todo', 'まだ回っていない'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
+const PASS = { fav: (c) => !!c.mark, todo: (c) => !!c.mark && !c.visited, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
 
 /** 見ているもの（日・出すもの・ホール・絵を並べるかは、この端末が覚える）。genre・original は、ジャンルの一覧で選んだもの（どちらか片方だけ）。before は、寄り道の前の { day, show, hall } */
 export const ALL_DAYS = -1;
@@ -34,26 +40,27 @@ function lookAround(what) {
 }
 /** 寄り道が終わったら（ジャンルも探す言葉もない）、前に見ていた日・出すもの・ホールへ戻す */
 function lookBack() {
-  if (!V.before || V.genre || V.original || (V.searching && V.q.trim())) return;
-  Object.assign(V, V.before, { before: null });
+  if (!V.before || V.genre || V.original || (V.searching && (V.adding || V.q.trim()))) return;
+  Object.assign(V, V.before, { before: null, adding: false });
 }
-/** 出すものを替える。「買えなかった」は、どの日・ホールのものもまとめて出し、やめたら前の日・ホールへ戻す */
-let beforeMissed = null;
-function showOnly(show) {
-  if (show === 'missed') { beforeMissed = { day: V.day, hall: V.hall }; Object.assign(V, { day: oneDay() ? V.day : ALL_DAYS, hall: '' }); }
-  else if (V.show === 'missed' && V.day === ALL_DAYS && !V.hall) Object.assign(V, beforeMissed ?? { day: dayNow() ?? 1 });
-  V.show = show;
+/** 振り返りの「追加で買ったサークルを入れる」：一覧へ戻って、すべてのサークルから探せるようにする（開催の途中なら今日の、ほかは全部の日の） */
+export function findExtra() {
+  lookAround({ day: oneDay() ? V.day : dayNow() ?? ALL_DAYS, q: '', searching: true, genre: '', original: '', adding: true });
+  toTop = toSearch = true;
+  goBack('#/comike');
+  toast('サークルの名前か場所（ア05）で探して、右の ＋ を押してください。', 7000);
 }
-let dayFor = '', toTop = false;   // dayFor：日を選んだ日付
+let dayFor = '', toTop = false, toSearch = false;   // dayFor：日を選んだ日付。toTop・toSearch：次に描く一覧を、上から見せる・探す欄から始める
 
 export async function showComike(id, params) {
   store.set('comike.seen', Date.now());
-  if (id === 'map' || id === 'plan') {
+  if (id === 'map' || id === 'plan' || id === 'review') {
     const ready = comike.board || await loadBoard();
     if (!location.hash.startsWith(`#/comike/${id}`)) return;   // 読んでいる間に、ほかの画面へ移った
     if (!ready) { swapTo('#/comike'); return; }
     chooseDay();
     if (id === 'plan') { showPlan(); return; }
+    if (id === 'review') { showReview(); return; }
     openComikeMap(params);
     return;
   }
@@ -68,8 +75,7 @@ export const isPast = (day) => { const today = todayText(), days = comike.board.
 function chooseDay() {
   if (dayFor) return;
   dayFor = todayText();
-  if (V.show === 'missed') V.day = oneDay() ? 1 : ALL_DAYS;   // 買えなかったものは、どの日のものもまとめて出す
-  else if (!goToday()) V.day ||= (comike.board.circles.find((c) => c.mark) ?? comike.board.circles[0])?.day || 1;
+  if (!goToday()) V.day ||= (comike.board.circles.find((c) => c.mark) ?? comike.board.circles[0])?.day || 1;
   if (!comike.board.days.some((d) => d.day === V.day) && (V.day !== ALL_DAYS || oneDay())) V.day = 1;
 }
 /** 開催の途中なら、今日（か次の開催日）にする（ほかの日のホールは、当てにならないので外す）。寄り道の間は、戻る先だけを替える */
@@ -83,11 +89,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !comike.board || !dayFor || dayFor === todayText()) return;
   dayFor = todayText();
   const day = V.day;
-  if (V.show !== 'missed') goToday();
+  goToday();
   if (V.day === day && dayNow() === undefined) return;
   if (onList()) drawList(); else if (/^#\/comike\/map/.test(location.hash)) openComikeMap(new URLSearchParams());
 });
-const oneDay = () => comike.board.days.length < 2;
+export const oneDay = () => comike.board.days.length < 2;
+/** まだ来ていない日か（日付の分からない回は false） */
+export const isComing = (day) => comike.board.days.find((d) => d.day === day)?.date > todayText();
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const dateOf = (day) => { const d = comike.board.days.find((x) => x.day === day)?.date; return d ? new Date(`${d}T00:00:00`) : null; };
 export const dayText = (day) => { const d = dateOf(day); const date = d ? `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）` : ''; return oneDay() ? date : [`${day}日目`, date].filter(Boolean).join('　'); };
@@ -96,7 +104,7 @@ export const hasMap = (id) => comike.board.halls.find((h) => h.id === id)?.map !
 export const hallName = (id) => comike.board.halls.find((h) => h.id === id)?.name ?? '';
 export const hallShort = (id) => hallName(id).replace(/ホール$/, '');
 
-export const markHtml = (c) => (c.mark ? `<span class="cmark ${c.mark}" title="${MARKS[c.mark][1]}">${MARKS[c.mark][0]}</span>` : c.creator ? '<span class="cmark known" title="作者別に登録">●</span>' : '');
+export const markHtml = (c) => (c.mark ? `<span class="cmark ${c.mark}" title="${SIGNS[c.mark][1]}">${SIGNS[c.mark][0]}</span>` : c.creator ? '<span class="cmark known" title="作者別に登録">●</span>' : '');
 /**
  * そのサークルの、この種類の絵（この端末で出せるものだけ）。新刊・サンプルがまだなければ、通販の商品・そのほかの作品の絵を 1 枚、badge を付けて代わりに出す（PC の一覧と同じ）
  */
@@ -121,17 +129,17 @@ export const daysHtml = (c) => { const days = [...new Set((c.others ?? []).map((
 // ---------- 一覧 ----------
 /** 行の 3 行目：買えた・買えなかったとメモ。なければ、作者とジャンル */
 export const noteHtml = (c) => { const mine = [resultText(resultOf(c.buys)), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
-/** 右の丸いボタン：買えた・買えなかったを付けるシートを開く（付けてあれば、その印）。お気に入りでないサークルには、同じ所に「○ で入れる」ボタン */
+/** 右の丸いボタン：買えた・買えなかったを付けるシートを開く（付けてあれば、その印）。お気に入りでないサークルでは「＋」（追加で買った・◎○△ で入れる） */
 export function doneHtml(c) {
-  if (!c.mark) return `<button class="cdone cadd" aria-label="${MARKS.want.join(' ')}で、お気に入りに入れる" title="${MARKS.want.join(' ')}で、お気に入りに入れる">${icon.plus(20)}</button>`;
-  const r = resultOf(c.buys), name = resultText(r) || (c.visited ? '回った' : '買えたかを付ける');
-  return `<button class="cdone${isMissing(c) ? ' lost' : ''}" aria-pressed="${!!c.visited || !!r.outcome}" aria-haspopup="dialog" aria-label="${name}" title="${name}">${!isMissing(c) ? icon.check(20) : r.consigned ? '〒' : icon.close(20)}</button>`;
+  const r = resultOf(c.buys), lost = r.outcome === 'missed' && !r.got, name = !c.mark ? '追加で買った・お気に入りに入れる' : resultText(r) || (c.visited ? '回った' : '買えたかを付ける');
+  return `<button class="cdone${lost ? ' lost' : ''}${c.mark ? '' : ' cadd'}"${c.mark ? ` aria-pressed="${!!c.visited || !!r.outcome}"` : ''} aria-haspopup="dialog" aria-label="${name}" title="${name}">${!c.mark ? icon.plus(20) : !lost ? icon.check(20) : r.skip ? icon.minus(20) : r.consigned ? '〒' : icon.close(20)}</button>`;
 }
-/** 「○ で入れる」。again は、変えたあとの描き直し */
-export function addCircle(c, again) {
-  changeCircle(c, { mark: 'want' });
-  again();
-  sayUndo(`${c.place} を ${MARKS.want[0]} に入れました`, c.id, () => { const now = comike.byId.get(c.id); return now?.mark && setMark(now, now.mark); });
+/** 付けたあとの知らせ（had は、付ける前の印） */
+export function saidText(c, had) {
+  const now = nowOf(c);
+  if (!had && now.mark) return now.mark === 'extra' ? `${c.place} を、追加で買ったサークルに入れました` : `${c.place} を ${SIGNS[now.mark][0]} に入れました`;
+  if (had && !now.mark) return `${c.place} を、追加で買ったサークルから外しました`;
+  return `${c.place}　${resultText(resultOf(now.buys)) || (now.visited ? '回りました' : '付けたものを消しました')}`;
 }
 let swappedAt = -1e9, closeUndo = null;
 /** 押した所に別のボタンが来る操作（行がなくなる・次の所へ移る・○ で入れる）の知らせ。8 秒の間、元に戻せる。戻したら msgo:comike-undo で、開いている画面を描き直す */
@@ -149,15 +157,15 @@ window.addEventListener('msgo:comike-undo', refresh);
 export const justSwapped = () => performance.now() - swappedAt < 400;
 /** 絵を並べているか（「すべてのサークル」は、絵のデータを持っていないので小さい行のまま） */
 const pictured = () => V.pics && V.show !== 'all';
-/** 4 種類の絵の枠。押すと大きく見る。ない種類は、名前だけを薄く出す */
+/** 4 種類の絵の枠。種類は、絵の下の札で見分ける。押すと大きく見る。ない種類は、名前だけを薄く出す */
 const slotsHtml = (c) => `<span class="cslots">${KINDS.filter(([kind]) => kind !== 'cut' || hasMap(c.hall)).map(([kind, name]) => {
-  const list = picturesOf(c, kind), badge = list[0]?.badge ?? (list.length > 1 ? `${list.length}枚` : '');
-  return list.length ? `<button class="cslot" data-kind="${kind}" aria-label="${name}を大きく見る">${name}${picHtml(list[0], 'loading="lazy"')}${badge ? `<b>${badge}</b>` : ''}</button>` : `<span class="cslot none">${name}</span>`;
+  const list = picturesOf(c, kind), label = list[0]?.badge ?? (list.length > 1 ? `${name} ${list.length}` : name);
+  return list.length ? `<button class="cslot" data-kind="${kind}" aria-label="${name}を大きく見る">${picHtml(list[0], 'loading="lazy"')}<b>${label}</b></button>` : `<span class="cslot none">${name}</span>`;
 }).join('')}</span>`;
-function rowHtml(c) {
-  const wide = pictured();
-  return `<div class="crow${wide ? ' pics' : ''}${c.visited && V.show !== 'missed' ? ' done' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
-    ${faceHtml(c)}<span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}${daysHtml(c)}</span><span class="cname ellipsis">${esc(c.name)}</span>
+/** 1 行。wide は絵を並べるか、day は場所の前に日を書くか、dim は回った行を淡くするか */
+export function rowHtml(c, { wide = pictured(), day = false, dim = true } = {}) {
+  return `<div class="crow${wide ? ' pics' : ''}${c.visited && dim ? ' done' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
+    ${faceHtml(c)}<span class="grow"><span class="cplace">${markHtml(c)}${day ? `<span class="cday">${c.day}日目</span>` : ''}${esc(c.place)}${day ? '' : daysHtml(c)}</span><span class="cname ellipsis">${esc(c.name)}</span>
       ${noteHtml(c)}</span>
     ${wide ? slotsHtml(c) : ''}${doneHtml(c)}</div>`;
 }
@@ -261,7 +269,8 @@ function drawList(keepScroll = false) {
       <a class="btn" href="#/comike/map">${icon.map(20)}配置図</a></div>
     ${V.genre || V.original ? `<div class="chips tight"><button class="chip cgenre" data-act="nogenre" aria-pressed="true" aria-label="${esc(V.genre || V.original)} の絞り込みをやめる"><b class="ellipsis">${V.genre ? 'ジャンル' : '原作'}：${esc(V.genre || V.original)}</b>${icon.close(16)}</button></div>` : ''}
     <div class="chips tight" role="group" aria-label="ホール" data-halls></div>
-    <div class="chead"><p class="note ctotal" role="status"></p><a class="chip" href="#/comike/plan" aria-label="準備（軍資金と持ち物）">準備</a></div>
+    <div class="chead"><b class="csum" role="status"></b><a class="chip" href="#/comike/review" aria-label="振り返り（買えなかったもの・追加で買ったもの）">振り返り</a><a class="chip" href="#/comike/plan" aria-label="準備（軍資金と持ち物）">準備</a></div>
+    <p class="note ctotal" role="status"></p>
     <div class="body"></div>`, keepScroll);
   root.querySelector('[data-act="search"]').addEventListener('click', () => {
     V.searching = !V.searching;
@@ -278,11 +287,12 @@ function drawList(keepScroll = false) {
     icon: e.id === comike.board.event ? icon.check(20) : '<span style="width:20px"></span>', label: [e.title, e.days, e.missing ? `買えなかった ${e.missing}` : ''].filter(Boolean).join('　'), run: () => switchEvent(e.id),
   }))));
   const input = root.querySelector('.search input');
+  if (toSearch) { toSearch = false; input?.focus(); }
   let timer = null;
   input?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { V.q = input.value; lookBack(); fill(root); }, 200); });
   root.querySelector('.cdays').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) goDay(root, Number(b.dataset.day)); });
   root.querySelector('[data-halls]').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b) { V.hall = b.dataset.hall; remember(); fill(root); } });
-  root.querySelector('[data-show]').addEventListener('change', (e) => { showOnly(e.target.value); remember(); fill(root); });
+  root.querySelector('[data-show]').addEventListener('change', (e) => { V.show = e.target.value; remember(); fill(root); });
   const body = root.querySelector('.body');
   // 絵を押したら、行を開かずに大きく見る（長押しは行のメニューのまま）
   const slot = (e) => e.target.closest('.cslot[data-kind], .cdone');
@@ -290,14 +300,13 @@ function drawList(keepScroll = false) {
     const b = slot(e);
     if (!b) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    const row = b.closest('.crow'), id = Number(row.dataset.id), c = nowOf(listed.find((x) => x.id === id));
-    if (b.matches('.cadd')) { addCircle(c, () => { const el = body.querySelector(`.crow[data-id="${id}"]`); if (el) el.outerHTML = rowHtml(nowOf(c)); showTotal(root); }); return; }
+    const row = b.closest('.crow'), id = Number(row.dataset.id), c = nowOf(listed.find((x) => x.id === id)), had = c.mark;
     if (b.matches('.cdone')) {
       if (!justSwapped()) openResult(c, (undo) => {
         const now = nowOf(c), el = body.querySelector(`.crow[data-id="${id}"]`);
-        if (PASS[V.show](now)) { if (el) el.outerHTML = rowHtml(now); showTotal(root); return; }
-        fill(root);   // 「まだ回っていない」「買えなかった」の一覧からは消える
-        sayUndo(`${c.place}　${resultText(resultOf(now.buys)) || (now.visited ? '回りました' : '付けたものを消しました')}`, id, undo);
+        const gone = !PASS[V.show](now);   // 「まだ回っていない」などの一覧からは消える
+        if (gone) fill(root); else { if (el) el.outerHTML = rowHtml(now); showTotal(root); }
+        if (gone || !had !== !now.mark) sayUndo(saidText(c, had), id, undo);
       });
       return;
     }
@@ -329,22 +338,22 @@ function pickEvent(id) {
   chooseEvent(id);
   Object.assign(V, { show: (V.before ?? V).show, day: 0, hall: '', genre: '', original: '', before: null });
   dayFor = '';
-  beforeMissed = null;
   remember();
 }
 function goDay(root, day) { V.day = day; remember(); fill(root); }
 
-/** 買えた数と使った金額・買えなかった数・回った数（今並べているお気に入りの分） */
+/** その日に使った額と、◎ のうち買えた数など（選んでいる日の全部で、ホールや探す言葉には関わらない） */
 function showTotal(root) {
-  const favs = listed.map(nowOf).filter((c) => c.mark), results = favs.map((c) => resultOf(c.buys)), bought = results.filter((r) => r.outcome === 'bought');
-  const spent = bought.reduce((n, r) => n + (r.paid ?? 0), 0), missed = favs.filter(isMissing).length, done = favs.filter((c) => c.visited).length;
+  const favs = comike.board.circles.filter((c) => c.mark && (V.day === ALL_DAYS || c.day === V.day)), t = tallyOf(favs), budget = V.day === ALL_DAYS ? null : yenOf(planOf(`budget:${V.day}`));
+  const done = favs.filter((c) => c.visited).length, [must, ...more] = t.must ? noteOf(t) : ['', ...noteOf(t)];
+  root.querySelector('.csum').textContent = favs.length ? `使った ${yen(t.spent)}` : '';
   // 狭い画面では、区切りの前で折り返す
-  root.querySelector('.ctotal').innerHTML = [done ? `回った ${done}/${favs.length}` : '', bought.length ? `買えた ${bought.length}${spent ? `（${yen(spent)}）` : ''}` : '', missed ? `買えなかった ${missed}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('　');
+  root.querySelector('.ctotal').innerHTML = [must, budget !== null && budget >= t.spent ? `あと ${yen(budget - t.spent)}` : '', ...more, done ? `回った ${done}/${favs.length}` : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('　');
 }
 /** いま並べているサークル（大きく見るとき、この順にたどる） */
 let listed = [];
 /** 印などを変えたあとの、今の中身（「すべてのサークル」の行は、読んだときのまま） */
-const nowOf = (c) => comike.byId.get(c.id) ?? c;
+export const nowOf = (c) => comike.byId.get(c.id) ?? c;
 /** 日・ホールの数と、一覧を描く */
 async function fill(root) {
   const body = root.querySelector('.body');
@@ -449,17 +458,17 @@ export async function setMark(c, mark) {
   const now = comike.byId.get(c.id) ?? c;
   const next = now.mark === mark ? null : mark;
   const lost = [now.memo && 'メモ', now.buys && '買えたかの記録'].filter(Boolean).join('と');
-  if (!next && lost && (await ask({ title: 'お気に入りから外しますか？', body: `「${now.name}」の${lost}も消えます。`, ok: '外す' })) !== 'ok') return false;
+  if (!next && lost && (await ask({ title: `${now.mark === 'extra' ? '追加で買ったサークル' : 'お気に入り'}から外しますか？`, body: `「${now.name}」の${lost}も消えます。`, ok: '外す' })) !== 'ok') return false;
   changeCircle(now, { mark: next });
   return true;
 }
 /** 長押しのメニュー */
-async function circleMenu(id, done) {
+export async function circleMenu(id, done) {
   const c = await loadCircle(id).catch(() => null);
   if (!c) { toast('サークルを読めませんでした。PC につながるか確かめてください。'); return; }
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
-  if (c.mark) actions.unshift({ icon: icon.check(20), label: '買えた・買えなかった', val: resultText(resultOf(c.buys)) || (c.visited ? '回った' : ''), run: () => openResult(c, done) });
-  if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
+  actions.unshift({ icon: isPlanned(c) ? icon.check(20) : icon.plus(20), label: isPlanned(c) ? '買えた・買えなかった' : '追加で買った', val: resultText(resultOf(c.buys)) || (c.visited ? '回った' : ''), run: () => openResult(c, done) });
+  if (c.mark) actions.push({ icon: icon.close(20), label: isPlanned(c) ? 'お気に入りから外す' : '追加で買ったサークルから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
   if (hasMap(c.hall)) actions.push({ icon: icon.map(20), label: '地図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
   actionSheet({ title: `${c.place}　${c.name}`, sub: [c.author, c.genre].filter(Boolean).join('　') }, actions);
@@ -551,10 +560,10 @@ async function showCircle(id) {
   if (location.hash !== `#/comike/${id}`) return;
   if (!c) { page('<div class="empty"><h2>サークルが見つかりません</h2><p>PC の一覧が新しくなったのかもしれません。</p></div>'); return; }
   const kinds = KINDS.filter(([kind]) => kind !== 'cut' || hasMap(c.hall));
-  // 入れた絵（一覧の枠に代わりに出す、通販・作品の絵は並べない）。お品書きは字を読むので幅いっぱい、ほかは 2 列
-  const shots = (kind, name) => {
-    const list = picturesOf(c, kind).filter((p) => !p.badge);
-    return list.length ? `<h2 class="section-title">${name}</h2><div class="cshots ${kind}">${list.map((p, n) => `<button class="cshot" data-kind="${kind}" data-n="${n}" aria-label="${name}を大きく見る">${picHtml({ ...p, small: null }, 'loading="lazy"')}</button>`).join('')}</div>` : '';
+  // 入れた絵（一覧の枠に代わりに出す、通販・作品の絵は並べない）。種類で分けずに同じ大きさで続けて並べ、種類は札で見分ける
+  const shots = () => {
+    const list = kinds.flatMap(([kind]) => picturesOf(c, kind).filter((p) => !p.badge).map((p, n) => ({ ...p, n })));
+    return list.length ? `<h2 class="section-title">絵</h2><div class="cshots">${list.map((p) => `<button class="cshot" data-kind="${p.kind}" data-n="${p.n}" aria-label="${p.name}を大きく見る">${picHtml({ ...p, small: null }, 'loading="lazy"')}<b>${p.name}</b></button>`).join('')}</div>` : '';
   };
   const out = (url, text) => `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
   const toggle = (what, on, text) => `<button class="chip" ${what} aria-pressed="${on}">${text}</button>`;
@@ -575,23 +584,26 @@ async function showCircle(id) {
     ${registerHtml(kinds)}
     ${c.links ? '' : '<p class="note">つながるときに開くと、この人のリンクも出ます。</p>'}`);
   let cur = c, timer = null;
+  /** ほかの日の場所を入れるときの印（この人と同じ。入れていなければ ○） */
+  const pick = () => (isPlanned(cur) ? cur.mark : 'want');
   /** 変わる所。同じなら描き直さない（絵がちらつくため） */
   const parts = {
-    // 買えた・買えなかった・回った。買えたら金額、買えなかったら委託の有無と店
+    // 買えた・買えなかった・回った。買えたら金額、買えなかったら委託の有無と店。お気に入りに入れていなかった人は「追加で買った」だけ
     result: () => {
-      const r = resultOf(cur.buys), missed = r.outcome === 'missed', seek = missed && !r.got && r.consigned !== false, old = oldItems(cur.buys);
-      return `<div class="cres-top" role="group" aria-label="買えたか"><button data-act="bought" aria-pressed="${r.outcome === 'bought'}">${icon.check(20)}買えた</button><button data-act="missed" aria-pressed="${missed}">${icon.close(20)}買えなかった</button><button data-act="visit" aria-pressed="${!!cur.visited}">回った</button></div>
+      const r = resultOf(cur.buys), missed = r.outcome === 'missed', seek = missed && !r.got && !r.skip && r.consigned !== false, old = oldItems(cur.buys), planned = isPlanned(cur);
+      return `<div class="cres-top${planned ? '' : ' one'}" role="group" aria-label="買えたか"><button data-act="bought" aria-pressed="${r.outcome === 'bought'}">${planned ? `${icon.check(20)}買えた` : `${icon.plus(20)}追加で買った`}</button>${planned ? `<button data-act="missed" aria-pressed="${missed}">${icon.close(20)}買えなかった</button><button data-act="visit" aria-pressed="${!!cur.visited}">回った</button>` : ''}</div>
         ${r.outcome === 'bought' ? `<button class="cres-row" data-act="paid"><span class="grow">出した金額</span><b>${r.paid === null ? '入れる' : yen(r.paid)}</b>${icon.chevron(16)}</button>` : ''}
-        ${missed ? `<div class="cres-row"><span class="grow">委託は</span>${toggle('data-consigned="yes"', r.consigned === true, 'ある')}${toggle('data-consigned="no"', r.consigned === false, 'ない')}${toggle('data-act="got"', r.got, '入手できた')}</div>` : ''}
+        ${missed ? `<div class="cres-row"><span class="grow">委託は</span>${toggle('data-consigned="yes"', r.consigned === true, 'ある')}${toggle('data-consigned="no"', r.consigned === false, 'ない')}</div>
+          <div class="cres-row"><span class="grow">あとは</span>${toggle('data-act="skip"', r.skip, '買わない')}${toggle('data-act="got"', r.got, '入手できた')}</div>` : ''}
         ${seek ? `<p class="note">${(c.works ?? []).some((w) => w.shop) ? '店に、このサークルの商品が載っています（新刊かどうかは、開いて確かめてください）。' : '一覧には、店の商品が載っていません。店で探せます。'}</p><div class="chips wrap">${mailLinks(c).map(([name, url]) => out(url, name)).join('')}</div>` : ''}
         ${old ? `<p class="note">前に書いた買うもの：${esc(old)}</p>` : ''}`;
     },
     // 同じ人の、ほかの日・ほかの場所。まだ入れていなければ、この人と同じ印で入れられる
     others: () => (c.others?.length ? `<h2 class="section-title">この人のほかの場所</h2><div class="list">${c.others.map(([other, day, place]) => {
       const o = comike.byId.get(other);
-      return `<div class="cother"><a class="item" href="#/comike/${other}"><span class="grow">${esc([dayText(day), place].filter(Boolean).join('　'))}</span>${o?.mark ? markHtml(o) : ''}${icon.chevron(16)}</a>${o?.mark ? '' : `<button class="chip" data-other="${other}">${MARKS[cur.mark ?? 'want'][0]} で入れる</button>`}</div>`;
+      return `<div class="cother"><a class="item" href="#/comike/${other}"><span class="grow">${esc([dayText(day), place].filter(Boolean).join('　'))}</span>${o?.mark ? markHtml(o) : ''}${icon.chevron(16)}</a>${o?.mark ? '' : `<button class="chip" data-other="${other}">${MARKS[pick()][0]} で入れる</button>`}</div>`;
     }).join('')}</div>` : ''),
-    shots: () => `${shots('menu', 'お品書き')}${shots('new', '新刊')}${shots('sample', 'サンプル')}${shots('cut', 'サークルカット')}`,
+    shots,
     links: () => { const all = [...(c.creatorKey ? [`<a class="chip" href="#/authors?${esc(new URLSearchParams({ a: c.creatorKey, n: c.creator }))}">作者別で見る</a>`] : []), ...(c.links ?? []).map((l) => out(l.url, l.name)), ...(c.menus ?? []).map((u, i, list) => out(u, list.length > 1 ? `告知の投稿 ${i + 1}` : '告知の投稿'))];
       return all.length ? `<h2 class="section-title">この人のページ</h2><div class="chips wrap">${all.join('')}</div>` : ''; },
   }, drawn = {};
@@ -633,8 +645,9 @@ async function showCircle(id) {
     else if (act === 'paid') { openResult(cur, show, { paid: true }); return; }
     else if (act === 'missed') setResult(cur, r.outcome === 'missed' ? NO_RESULT : { ...NO_RESULT, outcome: 'missed' });
     else if (act === 'visit') changeCircle(cur, { visited: !cur.visited });
-    else if (act === 'got') setResult(cur, { ...r, got: !r.got });
-    else if (consigned) setResult(cur, { ...r, consigned: b.getAttribute('aria-pressed') === 'true' ? null : consigned === 'yes' });
+    else if (act === 'got') setResult(cur, { ...r, got: !r.got, skip: false });
+    else if (act === 'skip') setResult(cur, { ...NO_RESULT, outcome: 'missed', skip: !r.skip });
+    else if (consigned) setResult(cur, { ...r, skip: false, consigned: b.getAttribute('aria-pressed') === 'true' ? null : consigned === 'yes' });
     show();
   });
   /** ほかの日の場所を、この人と同じ印で入れる */
@@ -642,9 +655,9 @@ async function showCircle(id) {
     button.disabled = true;
     const o = comike.byId.get(other) ?? await loadCircle(other).catch(() => null);
     if (!o) { button.disabled = false; toast('その場所を読めませんでした。PC につながるか確かめてください。'); return; }
-    changeCircle(o, { mark: cur.mark ?? 'want' });
+    changeCircle(o, { mark: pick() });
     show();
-    sayUndo(`${o.place} を ${MARKS[cur.mark ?? 'want'][0]} に入れました`, id, () => { const now = comike.byId.get(other); return now?.mark && setMark(now, now.mark); });
+    sayUndo(`${o.place} を ${MARKS[pick()][0]} に入れました`, id, () => { const now = comike.byId.get(other); return now?.mark && setMark(now, now.mark); });
   }
   memo.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(saveMemo, 900); });
   memo.addEventListener('blur', saveMemo);

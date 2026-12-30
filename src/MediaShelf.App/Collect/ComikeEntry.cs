@@ -10,9 +10,9 @@ namespace MediaShelf.App.Collect;
 /// <summary>即売会のサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
 public sealed partial class ComikeEntry : ObservableObject
 {
-    /// <summary>行きたさの色（◎ 金・○ 青・△ 灰）。作者別に登録しているだけの人は緑。</summary>
+    /// <summary>行きたさの色（◎ 金・○ 青・△ 灰・追加で買った ＋ は桃色）。作者別に登録しているだけの人は緑。</summary>
     static Brush MustBrush => Themes.Palette.Brush("WarningFill");
-    static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
+    static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58), ExtraBrush = Frozen(0xF0, 0x8F, 0xC0);
 
     readonly Action<ComikeSlot>? loadImage;
     readonly Func<ComikeEntry, CreatorFace>? makeFace;
@@ -31,12 +31,12 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>行きたさ（お気に入りに入れていなければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(FavoriteVisibility), nameof(AddVisibility))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(ListTip), nameof(FavoriteVisibility), nameof(AddVisibility))]
     public partial ComikePriority? Priority { get; set; }
 
     /// <summary>作者別に登録してある作者（いなければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint), nameof(ListTip))]
     public partial CreatorSummary? Creator { get; set; }
 
     partial void OnCreatorChanged(CreatorSummary? value)
@@ -56,12 +56,12 @@ public sealed partial class ComikeEntry : ObservableObject
     public string OtherDays => otherDays?.Invoke(this) ?? "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NoteText))]
+    [NotifyPropertyChangedFor(nameof(ListTip))]
     public partial string? Memo { get; set; }
 
     /// <summary>「買えた・買えなかった」を覚えている文（読み方は <see cref="ComikeResult"/>）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Result), nameof(ResultText), nameof(IsOnlyVisited))]
+    [NotifyPropertyChangedFor(nameof(Result), nameof(ResultText), nameof(ListText), nameof(IsOnlyVisited))]
     public partial string? Buys { get; set; }
 
     partial void OnBuysChanged(string? value) => result = null;
@@ -77,12 +77,15 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>行に出す、買えたか（「買えた　1,500 円」「買えなかった　委託あり」。まだなら空）。委託をまだ調べていなければ、店に商品が載っているかを出す。</summary>
     public string ResultText => Result.Text + (Result is { IsMissing: true, Consigned: null } && HasShopWork ? "　店に商品あり" : "");
 
+    /// <summary>一覧の行の 2 行目（場所のあと）：買えたか。まだなら作者。</summary>
+    public string ListText => ResultText is { Length: > 0 } text ? text : IsVisited ? VisitedText : Circle.Author;
+
     /// <summary>「回った」だけを付けた（買えたかを付けていない）。</summary>
     public bool IsOnlyVisited => IsVisited && Result.Outcome == ComikeOutcome.None;
 
     /// <summary>もう回った（一覧では淡く、地図では薄く出す）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisitedText), nameof(FirstVisibility), nameof(IsOnlyVisited))]
+    [NotifyPropertyChangedFor(nameof(VisitedText), nameof(ListText), nameof(FirstVisibility), nameof(IsOnlyVisited))]
     public partial bool IsVisited { get; set; }
 
     /// <summary>「回った」を押した日時（最後に回った所から、次の道を出す）。</summary>
@@ -102,8 +105,8 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>「次はここへ」（もう次の所なら要らない）。</summary>
     public Visibility FirstVisibility => RouteNumber > 1 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>一覧の行の 4 行目：メモ、書いていなければジャンル。</summary>
-    public string NoteText => string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
+    /// <summary>一覧の行の吹き出し：名前・場所・ジャンル・印とメモ。</summary>
+    public string ListTip => string.IsNullOrWhiteSpace(Memo) ? Hint : $"{Hint}\nメモ：{Memo.ReplaceLineEndings("\n").Trim()}";
 
     public string VisitedText => IsVisited ? "✓ 回った" : "回ったら押す";
 
@@ -126,7 +129,7 @@ public sealed partial class ComikeEntry : ObservableObject
 
     public string Mark => Priority is { } p ? Comike.MarkOf(p) : IsKnown ? "●" : "";
     public Visibility MarkVisibility => IsMarked ? Visibility.Visible : Visibility.Collapsed;
-    public Brush Brush => Priority switch { ComikePriority.Must => MustBrush, ComikePriority.Want => WantBrush, ComikePriority.Maybe => MaybeBrush, _ => KnownBrush };
+    public Brush Brush => Priority switch { ComikePriority.Must => MustBrush, ComikePriority.Want => WantBrush, ComikePriority.Maybe => MaybeBrush, ComikePriority.Extra => ExtraBrush, _ => KnownBrush };
 
     public string Place => Circle.Place;
     public string PlaceText => Circle.Place.Length > 0 ? Circle.Place : "場所は未定";

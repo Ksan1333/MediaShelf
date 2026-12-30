@@ -20,7 +20,7 @@ public partial class ComikePage
     /// <summary>日・ホールで分ける前の、絞り込みに合うサークル。</summary>
     IReadOnlyList<ComikeEntry> matches = [];
 
-    ToggleButton[] Marks => [OnlyMust, OnlyWant, OnlyMaybe, OnlyNoMenu, OnlyNotVisited, OnlyMissing];
+    ToggleButton[] Marks => [OnlyMust, OnlyWant, OnlyMaybe, OnlyNoMenu, OnlyNotVisited];
 
     Seen Now() => new(ShowEverything.IsChecked == true ? ShowEverything : ShowKnown.IsChecked == true ? ShowKnown : ShowFavorites,
         backToAllDays ? 0 : Day, backToAllHalls ? "" : Hall, Marks.Select((m, i) => m.IsChecked == true ? 1 << i : 0).Sum());
@@ -64,6 +64,8 @@ public partial class ComikePage
         var scope = ShowEverything.IsChecked == true ? "" : ShowKnown.IsChecked == true ? "作者別の人" : "お気に入り";
         if (SearchBox.Text.Trim() is { Length: > 0 } text)
             return ("見つかりません", $"{(scope.Length > 0 ? $"{(place.Length > 0 ? place + "の" : "")}{scope}に、" : at)}「{text}」に合うサークルはありません。" + (nowhere ? "\nすべてのサークルにもありません。別の言葉で探してください。" : ""));
+        if (Reviewing)
+            return ("まだ何も付けていません", at + "「買えた」「買えなかった」を付けたサークルはありません。\nサークルを選んで付けると、ここで振り返れます。");
         var done = OnlyNotVisited.IsChecked == true ? Source.Count(e => PassesMark(e, visitedToo: true) && (Day == 0 || e.Circle.Day == Day) && (Hall.Length == 0 || e.Circle.Hall == Hall)) : 0;
         return done > 0 ? ("全部回りました", $"{(place.Length > 0 ? place + "の " : "")}{done:N0} サークルは、全部「回った」になっています。")
             : IsNarrowed ? ("サークルがありません", at + "この絞り込みに合うサークルはありません。")
@@ -83,6 +85,11 @@ public partial class ComikePage
         EmptyJumps.ItemsSource = MapJumps.ItemsSource = null;
         if (!none)
             return;
+        if (Reviewing && SearchBox.Text.Trim().Length == 0)
+        {
+            EmptyJumps.ItemsSource = new ComikeJump[] { new("＋ 追加で買ったサークルを入れる", "すべてのサークルから探して、「追加で買った」を押す", FindExtra), new("振り返りをやめる", null, () => SetReview(false)) };
+            return;
+        }
         var (words, onMap) = (ComikeEntry.WordsOf(SearchBox.Text), Mode == View.Map);
         var places = PlacesOf(onMap).ToList();
         var wider = ShowEverything.IsChecked != true && circles.Count > 0;
@@ -157,6 +164,7 @@ public partial class ComikePage
     /// <summary>「すべてのサークルから探す」：この回の全部の日とホールから探す。</summary>
     void SearchEverywhere()
     {
+        LeaveReview(); // 振り返りは、付けたものだけの一覧
         before ??= Now();
         Look(new(ShowEverything, comike.DayCount > 1 ? 0 : 1, "", 0));
         FilterChanged();

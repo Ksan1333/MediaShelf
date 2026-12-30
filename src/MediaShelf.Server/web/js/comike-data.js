@@ -258,7 +258,7 @@ export async function saveForVenue(how = '') {
 }
 
 // ---------- 買えた・買えなかった ----------
-// お気に入りの buys に、結果を 1 行で覚える（PC の ComikeResult と同じ決まり）：「✓ 買えた 1500円」「✕ 買えなかった」「〒 委託あり」「✕ 委託なし」。あとで手に入ったら、頭に「✓✕」を付ける。
+// お気に入りの buys に、結果を 1 行で覚える（PC の ComikeResult と同じ決まり）：「✓ 買えた 1500円」「✕ 買えなかった」「〒 委託あり」「✕ 委託なし」「✕ 買わない」。あとで手に入ったら、頭に「✓✕」を付ける。
 // 前の版で書いた「買うもの」の行も残っていることがある（1 行に 1 つ。PC の ComikeBuys と同じ決まり）。行の終わりの数が値段で、「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から
 const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
 // 行の頭の「✓」は、買えたもの（持ち物では、用意したもの）。「✕」は買えなかったもの、「〒」は委託があるもの（買うものでは、通販で買うもの）、「✓✕」はあとで手に入ったもの
@@ -269,10 +269,10 @@ const headOf = (line) => line.slice(0, line.length - untick(line).length);
 const isMail = (line) => headOf(line).includes('〒');
 const isGot = (line) => isBought(line) && /[✕✖✗✘]/.test(headOf(line));
 export const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
-const RESULT = /^(?:(買えた)(?:[\s　]+(\d[\d,]{0,9})円)?|買えなかった|(委託あり)|(委託なし))$/;
+const RESULT = /^(?:(買えた)(?:[\s　]+(\d[\d,]{0,9})円)?|買えなかった|(委託あり)|(委託なし)|(買わない))$/;
 const isResult = (line) => (isBought(line) || /^[✕✖✗✘]/.test(line) || isMail(line)) && RESULT.test(untick(line));
-/** 結果。outcome：'bought'・'missed'・''（まだ）、paid：出した金額（入れていなければ null）、consigned：委託の有無（調べていなければ null）、got：あとで手に入った */
-const result = (outcome, paid = null, consigned = null, got = false) => ({ outcome, paid, consigned, got });
+/** 結果。outcome：'bought'・'missed'・''（まだ）、paid：出した金額（入れていなければ null）、consigned：委託の有無（調べていなければ null）、got：あとで手に入った、skip：もう買わないことにした */
+const result = (outcome, paid = null, consigned = null, got = false, skip = false) => ({ outcome, paid, consigned, got, skip });
 export const NO_RESULT = result('');
 /** 結果の行を読む。なければ、前の版で書いた品物の印から読む */
 export function resultOf(text) {
@@ -283,20 +283,48 @@ export function resultOf(text) {
       : list.some((b) => b.mail) ? result('missed', null, true, list.every((b) => b.got || !b.mail))
         : list.some((b) => b.soldOut || b.got) ? result('missed', null, null, list.every((b) => !b.soldOut)) : NO_RESULT;
   }
-  const [, bought, yen, yes, no] = RESULT.exec(untick(line));
-  return bought ? result('bought', yen ? Number(yen.replaceAll(',', '')) : null) : result('missed', null, yes ? true : no ? false : null, isGot(line));
+  const [, bought, yen, yes, no, skip] = RESULT.exec(untick(line));
+  return bought ? result('bought', yen ? Number(yen.replaceAll(',', '')) : null) : skip ? result('missed', null, null, false, true) : result('missed', null, yes ? true : no ? false : null, isGot(line));
 }
 /** この結果にした文。前の版で書いた品物の行は残す（結果を外すときは、その行の印も外す） */
-export function withResult(text, { outcome, paid, consigned, got }) {
+export function withResult(text, { outcome, paid, consigned, got, skip }) {
   const line = outcome === 'bought' ? `✓ 買えた${paid === null ? '' : ` ${paid}円`}`
-    : outcome ? `${got ? '✓✕' : consigned ? '' : '✕'}${consigned ? '〒 委託あり' : consigned === null ? ' 買えなかった' : ' 委託なし'}` : '';
+    : outcome && skip ? '✕ 買わない' : outcome ? `${got ? '✓✕' : consigned ? '' : '✕'}${consigned ? '〒 委託あり' : consigned === null ? ' 買えなかった' : ' 委託なし'}` : '';
   return [...linesOf(text).filter((l) => !isResult(l)).map((l) => (outcome ? l : untick(l))), line].filter(Boolean).join('\n');
 }
 /** 一覧の行に出す言葉（何も付けていなければ空） */
-export const resultText = ({ outcome, paid, consigned, got }) => (outcome === 'bought' ? `買えた　${paid === null ? '金額はまだ' : yen(paid)}`
-  : outcome ? `買えなかった${got ? '　入手できた' : consigned === null ? '' : consigned ? '　委託あり' : '　委託なし'}` : '');
-/** 買えなかったままの（まだ手に入れていない）サークルか */
-export const isMissing = (c) => { const r = resultOf(c.buys); return r.outcome === 'missed' && !r.got; };
+export const resultText = ({ outcome, paid, consigned, got, skip }) => (outcome === 'bought' ? `買えた　${paid === null ? '金額はまだ' : yen(paid)}`
+  : outcome ? `買えなかった${got ? '　入手できた' : skip ? '　買わない' : consigned === null ? '' : consigned ? '　委託あり' : '　委託なし'}` : '');
+/** 買えなかったままの（まだ手に入れておらず、買わないとも決めていない）サークルか */
+export const isMissing = (c) => { const r = resultOf(c.buys); return r.outcome === 'missed' && !r.got && !r.skip; };
+/**
+ * 数え方（PC の ComikeTally と同じ。2026-12-31 ユーザー希望「最終的に◎のみを購入意思のあったサークルとして扱いたい」「その日使った値段を合計できるようにしたい」）：
+ * 買うつもりだったのは ◎ だけ。◎ のほかで買ったものは「追加」に数え、◎ のほかで買えなかったものは数に入れない。使った額は、印に関係なく全部
+ */
+export function tallyOf(circles) {
+  const t = { must: 0, bought: 0, missed: 0, settled: 0, extra: 0, spent: 0, noPrice: 0 };
+  for (const c of circles) {
+    const r = resultOf(c.buys), wanted = c.mark === 'must';
+    if (wanted) t.must++;
+    if (r.outcome === 'bought') { t[wanted ? 'bought' : 'extra']++; t.spent += r.paid ?? 0; if (r.paid === null) t.noPrice++; }
+    else if (wanted && r.outcome) t[isMissing(c) ? 'missed' : 'settled']++;
+  }
+  return { ...t, left: t.must - t.bought - t.missed - t.settled };
+}
+/** 「◎ 6 のうち 買えた 2・買えなかった 1・まだ 3」「追加で買った 1」「金額を入れていない 1」（ないものは出さない） */
+export const noteOf = (t) => [t.must ? `◎ ${t.must} のうち ${[`買えた ${t.bought}`, t.missed ? `買えなかった ${t.missed}` : '', t.left ? `まだ ${t.left}` : ''].filter(Boolean).join('・')}` : '',
+  t.extra ? `追加で買った ${t.extra}` : '', t.noPrice ? `金額を入れていない ${t.noPrice}` : ''].filter(Boolean);
+/** 振り返りの見出し（この順に並べる。PC の ComikeReview と同じ） */
+export const GROUPS = [['mail', '買えなかった　委託あり'], ['unknown', '買えなかった　委託は分からない'], ['nomail', '買えなかった　委託なし'], ['left', '◎ で、まだ付けていない'], ['extra', '追加で買った'],
+  ['bought', '◎ で、買えた'], ['got', 'あとで手に入れた'], ['skip', '買わないことにした'], ['other', '◎ のほかで、買えなかった']];
+/** どの見出しに入れるか（印も結果もないものは空） */
+export function groupOf(c) {
+  const r = resultOf(c.buys);
+  if (!c.mark) return '';
+  if (r.outcome === 'bought') return c.mark === 'must' ? 'bought' : 'extra';
+  if (c.mark !== 'must') return r.outcome ? 'other' : '';
+  return !r.outcome ? 'left' : r.got ? 'got' : r.skip ? 'skip' : r.consigned ? 'mail' : r.consigned === null ? 'unknown' : 'nomail';
+}
 /** 前の版で書いた品物を 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
 export const oldItems = (text) => linesOf(text).filter((l) => !isResult(l)).map(itemOf).map((b) => [b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
 /** 委託先：一覧に載っている店の商品のページと、サークル名で探すページ（PC の ComikeResultBox.ShopsOf と同じ） */
@@ -355,7 +383,7 @@ function putLinks(c, { posts, x, pixiv }) {
 }
 
 // ---------- 印・メモ・買えたか・回った・登録した URL ----------
-// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買えたかの記録, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, visitedAt?: 押した時刻, links?: 登録した URL（空白区切り）, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
+// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買えたかの記録, mark?: 'must'|'want'|'maybe'|'extra'（追加で買った）|'none', memo?, buys?, visited?, visitedAt?: 押した時刻, links?: 登録した URL（空白区切り）, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
 let pending = store.get('comike.pending', []);
 const persist = () => store.set('comike.pending', pending);
 // 端末で選んだ絵：{ event, id, kind, key }（key は絵ごとの名前。PC は、同じ名前のものを 2 度は入れない）
@@ -395,7 +423,7 @@ function applyChange(p) {
   }
   if (p.links) putLinks(c, linksOf(p.links));
   if (p.mark === 'none') { for (const k of ['mark', 'memo', 'buys', 'visited']) delete c[k]; return; }
-  if (p.mark) c.mark = p.mark;
+  if (p.mark && !(p.mark === 'extra' && c.mark)) c.mark = p.mark;   // PC で先に ◎ などを付けていたら、その印を残す（PC も同じ）
   for (const k of ['memo', 'buys', 'visited']) if (p[k] !== undefined) { if (p[k]) c[k] = k === 'visited' ? p.visitedAt ?? 1 : p[k]; else delete c[k]; }
 }
 /** PC の答えのとおりにする（画面が持っているものを、そのまま書き換える） */
@@ -413,7 +441,7 @@ function putIn(c) {
 /**
  * 印（mark：'must'・'want'・'maybe'、null で外す）・メモ（memo）・買えたかの記録（buys）・回った（visited）を変える。すぐ画面に出し、PC へはあとで送る。
  * links は、足す X・pixiv の URL（空白区切り）。
- * お気に入りでない人にメモを書いたら（買えた・回ったを押しても、投稿を登録しても）、○ で入れる。
+ * お気に入りでない人にメモを書いたら（投稿を登録しても）、○ で入れる。「買えた」を付けたら、「追加で買った」（extra）で入れる。
  * seen は、書き始めたときに欄に出ていた文。PC は、これとの違いだけを今の文に当てる（ComikeTextMerge）。
  */
 export function changeCircle(c, change, seen = {}) {
@@ -422,12 +450,13 @@ export function changeCircle(c, change, seen = {}) {
   const p = i >= 0 ? { ...pending[i] } : { event: comike.board.event, id: c.id, base: seen.memo ?? now.memo ?? '', baseBuys: seen.buys ?? now.buys ?? '', rev: 0 };
   if (!comike.byId.has(c.id)) p.circle = c;
   if ('mark' in change) {
-    if (change.mark) p.mark = change.mark; else { p.mark = 'none'; delete p.memo; delete p.buys; delete p.visited; }
+    if (change.mark) p.mark = change.mark;
+    else { p.mark = 'none'; delete p.memo; delete p.buys; delete p.visited; }
   }
   for (const k of ['memo', 'buys']) if (k in change) p[k] = change[k].trim();
   if ('visited' in change) { p.visited = change.visited; p.visitedAt = change.visited ? Date.now() : undefined; }
   if (change.links) p.links = [p.links, change.links].filter(Boolean).join(' ');
-  if (!('mark' in change) && !now.mark && (p.memo || p.buys || p.visited || (change.links && linksOf(change.links).posts.length))) p.mark = 'want';
+  if (!('mark' in change) && !now.mark && (p.memo || p.buys || p.visited || (change.links && linksOf(change.links).posts.length))) p.mark = resultOf(p.buys).outcome === 'bought' ? 'extra' : 'want';
   p.rev++;
   if (i >= 0) pending[i] = p; else pending.push(p);
   persist();
@@ -439,15 +468,23 @@ export function changeCircle(c, change, seen = {}) {
 }
 /** 買えた・買えなかったを付ける。visited を渡さなければ、付けたら回ったことにし、外したら「回った」も外す（PC の SetResult と同じ） */
 export function setResult(c, next, visited = null) {
-  const now = comike.byId.get(c.id) ?? c, was = resultOf(now.buys).outcome;
-  return putBack(now, withResult(now.buys, next), visited ?? (was === next.outcome ? now.visited : next.outcome));
+  const now = comike.byId.get(c.id) ?? c, was = resultOf(now.buys).outcome, buys = withResult(now.buys, next);
+  if (now.mark === 'extra' && !next.outcome && !buys && !now.memo) return changeCircle(now, { mark: null });   // 「追加で買った」を外したら、入れる前へ戻す
+  return put(now, { buys, visited: !!(visited ?? (was === next.outcome ? now.visited : next.outcome)) });
 }
 /** 記録と「回った」を、この形にする（変わる所だけを送る） */
-export function putBack(c, buys, visited) {
-  const now = comike.byId.get(c.id) ?? c, change = {};
+function put(now, { buys, visited }, change = {}) {
   if (buys !== linesOf(now.buys).join('\n')) change.buys = buys;
-  if (!!visited !== !!now.visited) change.visited = !!visited;
+  if (visited !== !!now.visited) change.visited = visited;
   return Object.keys(change).length ? changeCircle(now, change) : now;
+}
+/** 付ける前の形（元に戻すときに putBack へ渡す） */
+export const stateOf = (c) => { const now = comike.byId.get(c.id) ?? c; return { mark: now.mark ?? null, buys: linesOf(now.buys).join('\n'), visited: !!now.visited }; };
+/** 印・記録・「回った」を、付ける前の形に戻す。お気に入りでなかった人は、お気に入りから外す（そのあとメモを書いていたら、残す） */
+export function putBack(c, was) {
+  const now = comike.byId.get(c.id) ?? c;
+  if (!was.mark && now.mark && !now.memo) return changeCircle(now, { mark: null });
+  return put(now, was, was.mark && was.mark !== now.mark ? { mark: was.mark } : {});
 }
 /** 端末で選んだ絵（JPEG の Blob）を入れる。すぐ画面に出し、PC へはあとで送る。お気に入りでなければ ○ で入れる。端末に置いておけないアドレスでは、その場で送る */
 export async function addPhoto(c, kind, blob) {

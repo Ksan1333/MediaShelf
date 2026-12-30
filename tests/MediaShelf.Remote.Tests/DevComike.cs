@@ -230,7 +230,8 @@ public sealed class DevComike : IComike
                     _visited.Remove(circleId);
                     if (visited) _visited[circleId] = change.VisitedAt ?? DateTimeOffset.UtcNow;
                 }
-                _marks[circleId] = (change.Mark ?? (had ? now.Mark : ComikeMark.Want), change.Memo is { } memo ? memo.Trim() is { Length: > 0 } m ? m : null : now.Memo);
+                // 「追加で買った」は、もう印が付いていれば、その印を残す（本物の PC と同じ）
+                _marks[circleId] = (change.Mark is { } mark && !(had && mark == ComikeMark.Extra) ? mark : had ? now.Mark : ComikeMark.Want, change.Memo is { } memo ? memo.Trim() is { Length: > 0 } m ? m : null : now.Memo);
             }
         }
         return Circle(eventId, circleId);

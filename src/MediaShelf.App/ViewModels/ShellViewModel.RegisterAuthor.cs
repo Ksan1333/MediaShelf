@@ -198,9 +198,12 @@ public sealed partial class ShellViewModel
     private int _authorFolderCheck;
 
     /// <summary>作品の作者のフォルダーの候補（作品のメディアの対象フォルダーのすぐ下の「作者^名前」。あるとは限らない）。</summary>
-    private List<(string FullPath, MoveDestination Destination)> AuthorDestinationsFor(WorkRow? row, System.Windows.Input.ICommand command)
+    private List<(string FullPath, MoveDestination Destination)> AuthorDestinationsFor(WorkRow? row, System.Windows.Input.ICommand command) =>
+        row is null || !IsInboxPage ? [] : AuthorFoldersOf(row, command);
+
+    private List<(string FullPath, MoveDestination Destination)> AuthorFoldersOf(WorkRow row, System.Windows.Input.ICommand command)
     {
-        if (row is null || !IsInboxPage || IsLoose(row.Work) || AuthorNamesOf(row) is not { Count: > 0 } names)
+        if (IsLoose(row.Work) || AuthorNamesOf(row) is not { Count: > 0 } names)
             return [];
         // ページに作者が何人も載っていれば、フォルダーのある人をみな出す
         return [.. names.Select(AuthorFolderName).Distinct(StringComparer.OrdinalIgnoreCase)

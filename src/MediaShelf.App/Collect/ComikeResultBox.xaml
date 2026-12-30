@@ -5,28 +5,30 @@
              xmlns:local="clr-namespace:MediaShelf.App.Collect">
     <!--
         買えた・買えなかった（2026-12-30 ユーザー希望「かえたか、かえなかったか、かえなかったら委託はあるか、分かるようにしたい」「買ったを推した時に一緒に入力する形」）。
-        詳しい欄では下に、大きく見る画面では横に、出した金額か委託の欄を出す。札の見た目は、置いた画面（ComikePage）のものを使う
+        下に、出した金額か、買えなかったあとどうするか（委託・買わない・入手できた）を出す。お気に入りでないサークルには「追加で買った」だけを出す
+        （2026-12-31 ユーザー希望「買えなかった時は買わないも選びたい」「追加で購入したサークルについては登録できるようにしたい」）。
+        札の見た目は、置いた画面（ComikePage）のものを使う
     -->
     <StackPanel x:Name="Parts">
-        <WrapPanel VerticalAlignment="Center">
-            <ToggleButton x:Name="BoughtButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,0" Content="✓ 買えた" Click="OnBought" ToolTip="買えた。出した金額の欄が出て、回ったことにもなる。もう一度押すと外す"/>
-            <ToggleButton x:Name="MissedButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,0" Content="✕ 買えなかった" Click="OnMissed" ToolTip="完売などで買えなかった。委託があるかを選ぶ欄が出て、回ったことにもなる。もう一度押すと外す"/>
-            <ToggleButton x:Name="VisitedButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0" Click="OnVisited" ToolTip="買わずに、見て回った。もう一度押すと外す"/>
+        <WrapPanel Margin="0,0,0,-6">
+            <ToggleButton x:Name="BoughtButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,6" Click="OnBought"/>
+            <ToggleButton x:Name="MissedButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,6" Content="✕ 買えなかった" Click="OnMissed" ToolTip="完売などで買えなかった。そのあとどうするかを選ぶ欄が出て、回ったことにもなる。もう一度押すと外す"/>
+            <ToggleButton x:Name="VisitedButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,0,6" Click="OnVisited" ToolTip="買わずに、見て回った。もう一度押すと外す"/>
         </WrapPanel>
-        <StackPanel x:Name="PaidPane" Orientation="Horizontal" Visibility="Collapsed">
+        <StackPanel x:Name="PaidPane" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
             <TextBlock Text="出した金額" FontSize="13" VerticalAlignment="Center" Margin="0,0,9,0" Foreground="{DynamicResource TextBrush}"/>
             <ui:TextBox x:Name="PaidBox" Width="104" HorizontalContentAlignment="Right" PlaceholderText="1500" ClearButtonEnabled="False" KeyDown="OnPaidKey" TextChanged="OnPaidChanged" LostKeyboardFocus="OnPaidLostFocus" AutomationProperties.Name="出した金額"/>
             <TextBlock Text="円" FontSize="13" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{DynamicResource TextBrush}"/>
             <TextBlock x:Name="PaidNote" Style="{DynamicResource Sub}" VerticalAlignment="Center" Margin="11,0,0,0"/>
         </StackPanel>
-        <StackPanel x:Name="MissedPane" Visibility="Collapsed">
-            <WrapPanel>
-                <TextBlock Text="委託は" FontSize="13" VerticalAlignment="Center" Margin="0,0,9,0" Foreground="{DynamicResource TextBrush}"/>
-                <ToggleButton x:Name="ConsignedYes" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,0" Content="ある" Click="OnConsigned" ToolTip="委託か通販で買える。もう一度押すと外す"/>
-                <ToggleButton x:Name="ConsignedNo" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,14,0" Content="ない" Click="OnConsigned" ToolTip="委託も通販もない。もう一度押すと外す"/>
-                <ToggleButton x:Name="GotButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0" Content="入手できた" Click="OnGot" ToolTip="委託や通販で、あとから手に入った（「買えなかった」の絞り込みから外れる）。もう一度押すと外す"/>
+        <StackPanel x:Name="MissedPane" Margin="0,10,0,0" Visibility="Collapsed">
+            <WrapPanel Margin="0,0,0,-6">
+                <ToggleButton x:Name="ConsignedYes" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,6" Content="委託あり" Click="OnConsigned" ToolTip="委託か通販で買える。もう一度押すと外す"/>
+                <ToggleButton x:Name="ConsignedNo" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,6" Content="委託なし" Click="OnConsigned" ToolTip="委託も通販もない。もう一度押すと外す"/>
+                <ToggleButton x:Name="SkipButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,6,6" Content="買わない" Click="OnSkip" ToolTip="委託があっても、もう買わないことにする。もう一度押すと外す"/>
+                <ToggleButton x:Name="GotButton" Style="{DynamicResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="0,0,0,6" Content="入手できた" Click="OnGot" ToolTip="委託や通販で、あとから手に入った。もう一度押すと外す"/>
             </WrapPanel>
-            <StackPanel x:Name="ShopPane" Margin="0,9,0,0">
+            <StackPanel x:Name="ShopPane" Margin="0,10,0,-6">
                 <TextBlock x:Name="ShopNote" Style="{DynamicResource Sub}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                 <ItemsControl x:Name="Shops" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

@@ -228,20 +228,23 @@ internal sealed partial class AuthorHeader : UserControl
         {
             Style = (Style)Resources["AccountButton"],
             ToolTip = c.Accounts.Count == 0 ? "作者のページの URL を足す（pixiv・X など）" : "アカウントを足す・直す",
-            Content = new Grid
-            {
-                Children =
-                {
-                    new Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)) },
-                    new TextBlock { Text = "\uE710", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                },
-            },
+            Content = AddMark((FontFamily)FindResource("IconFont")),
         };
         AutomationProperties.SetName(add, "アカウントを足す");
         add.Click += (_, _) => desk?.Edit(person);
         Accounts.Children.Add(add);
         FitAccounts();
     }
+
+    /// <summary>「＋」の丸い印（即売会の詳しい欄でも使う）。</summary>
+    internal static Grid AddMark(FontFamily icons) => new()
+    {
+        Children =
+        {
+            new Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)) },
+            new TextBlock { Text = "\uE710", FontFamily = icons, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        },
+    };
 
     /// <summary>
     /// 右に置くときの、サイトの印の幅。8 個までは 1 段、多ければ同じくらいの数の段に分ける（「＋」だけが次の段に残らないように）。下に置くときは、幅いっぱい。

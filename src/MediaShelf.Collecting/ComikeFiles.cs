@@ -85,7 +85,8 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
 
     string SourcesPath => Path.Combine(Folder, "pictures.json");
 
-    string KeyOf(string path) => Path.GetRelativePath(Folder, path).Replace('\\', '/');
+    /// <summary><see cref="ReadSources"/> の、その絵の名前。</summary>
+    public string KeyOf(string path) => Path.GetRelativePath(Folder, path).Replace('\\', '/');
 
     /// <summary>絵ごとの元の投稿（読めなければ空）。</summary>
     public Dictionary<string, string> ReadSources()

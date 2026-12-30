@@ -250,6 +250,7 @@ public sealed partial class CollectView : UserControl
             name => new ShootPeople(store.GetCreators()).In(name) is [var id] ? store.GetCreators().Find(c => c.Id == id)?.Accounts.FirstOrDefault(a => a.Source == Sources.X)?.AccountId : null);
         createComike = () =>
         {
+            _ = CreatorsOf(shell); // 見出しのサイトの印（アイコン・右クリック・「＋」）に使う
             var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
                 url => OpenFrom(shell, url, ShellViewModel.ComikeLabel, () => shell.ShowNavPage(ShellViewModel.ComikeLabel)), shell.OpenAuthorByName, ComikeThumbnailsForSnapshot, loadFace: avatars.Apply);
             page.Registered += ids =>
@@ -606,7 +607,7 @@ public sealed partial class CollectView : UserControl
                 SetStatus(x is null ? $"X で「{key}」のアカウントは見つかりませんでした（X にログインしていないと探せません）。" : $"X で {x.Url} が見つかりました。");
             }
         }
-        if (CreatorDialog.Add(owner, store, x is null ? posters : [.. posters, x], key, adult) is not { } id)
+        if (CreatorDialog.Add(owner, store, x is null ? posters : [.. posters, x], key, adult) is not { Id: var id })
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
         creatorTools?.RaiseChanged();

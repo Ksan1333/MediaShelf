@@ -6,7 +6,14 @@ namespace MediaShelf.Collecting;
 /// <param name="Added">新しく登録した作者の数。</param>
 /// <param name="Updated">前から登録してあった作者の数（お気に入り・タグ・足りないアカウントだけを足した）。</param>
 /// <param name="Creators">登録した・足した作者の ID（保存済みの作品を、作者のフォルダーへ移すのに使う）。</param>
-public sealed record ComikeRegisterResult(int Added, int Updated, IReadOnlyList<long> Creators);
+public sealed record ComikeRegisterResult(int Added, int Updated, IReadOnlyList<long> Creators)
+{
+    /// <summary>ほかの作者に付いていたのを、サークルの本人へ移した X。</summary>
+    public IReadOnlyList<ComikeAccountMove> Moved { get; init; } = [];
+}
+
+/// <summary>ほかの作者（<paramref name="From"/>）に付いていたのを、サークルの本人（<paramref name="To"/>）へ移したアカウント。</summary>
+public sealed record ComikeAccountMove(AccountRef Account, string From, string To);
 
 /// <summary>
 /// コミケのサークルと作者別の作者をつなぐ（2026-12-15 ユーザー希望「ここに在るサークルをお気に入りアーティストに登録し、タグ付けしてくれないか？」
@@ -91,6 +98,7 @@ public static class ComikeCreators
 
     /// <summary>
     /// お気に入りのサークルを作者別に登録する。前からの作者は、名前・今あるタグとアカウントを変えず、タグ・足りないアカウント・メモの 1 行だけを足す。
+    /// サークルの X が別の人に付いていたら（<see cref="IsOwn"/> でない）、その人から外して本人に付ける。前は、登録がそこで止まり、残りの人も登録できなかった（2026-12-31 ユーザー指摘）。
     /// 作者のお気に入りは付けも外しもしない（2026-12-19: まとめて登録すると、作者のお気に入りが一度に 152 人増えて、見分けに使えなくなった。行くサークルはコミケの画面とタグで分かる）。
     /// </summary>
     public static ComikeRegisterResult Register(Store store, string eventId, IReadOnlyList<ComikeFavorite> favorites)
@@ -98,11 +106,16 @@ public static class ComikeCreators
         var creators = store.GetCreators();
         var ids = new HashSet<long>();
         var (added, updated) = (0, 0);
+        var moved = new List<ComikeAccountMove>();
         foreach (var item in favorites)
         {
             var circle = item.Circle;
             var tags = Tags(eventId, circle);
             var existing = creators.FirstOrDefault(c => c.Id == item.CreatorId && IsOwn(c, circle)) ?? Find(creators, circle);
+            var strangers = store.TakenAccounts(Accounts(circle), existing?.Id)
+                .Where(t => t.Account.Source == Sources.X && creators.Find(c => c.Id == t.OwnerId) is { } owner && !IsOwn(owner, circle)).ToList();
+            foreach (var stranger in strangers)
+                LeaveTo(store, eventId, circle, creators.First(c => c.Id == stranger.OwnerId), stranger.Account);
             long id;
             if (existing is not null)
             {
@@ -114,15 +127,27 @@ public static class ComikeCreators
             }
             else
             {
-                id = store.SaveCreator(null, new(NewName(creators, circle), MemoLine(eventId, circle), false, tags, Accounts(circle), circle.Adult));
+                // 共通の Web ページなど、ほかの作者にも付いているものは付けない
+                var others = store.TakenAccounts(Accounts(circle)).Select(t => t.Account).ToList();
+                id = store.SaveCreator(null, new(NewName(creators, circle), MemoLine(eventId, circle), false, tags, [.. Accounts(circle).Except(others)], circle.Adult));
                 store.AddCreatorCircles(id, [circle.Name]);
                 added++;
-                creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
             }
+            if (existing is null || strangers.Count > 0)
+                creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
+            moved.AddRange(strangers.Select(s => new ComikeAccountMove(s.Account, s.Owner, creators.Find(c => c.Id == id)?.Name ?? circle.Name)));
             store.SetComikeCreator(eventId, circle.Id, id);
             ids.Add(id);
         }
-        return new(added, updated, [.. ids]);
+        return new(added, updated, [.. ids]) { Moved = moved };
+    }
+
+    /// <summary>別の人（<paramref name="creator"/>）に付いていたアカウントを外す。そのサークルから付いた回と日のタグ・メモの行も、本人のほかのサークルのものでなければ外す。</summary>
+    static void LeaveTo(Store store, string eventId, ComikeCircle circle, CreatorSummary creator, AccountRef account)
+    {
+        var own = store.GetEventLinks().Where(l => l.Event == eventId && l.CreatorId == creator.Id).Select(l => l.Circle)
+            .Concat(store.GetComikeFavorites(eventId).Where(f => f.CreatorId == creator.Id).Select(f => f.Circle)).Where(c => c.Id != circle.Id && IsOwn(creator, c));
+        store.RemoveFromCreator(creator.Id, [account], EventTags(eventId, circle).Except(own.SelectMany(c => EventTags(eventId, c)), StringComparer.OrdinalIgnoreCase), MemoLine(eventId, circle));
     }
 
     /// <summary>作者別に登録してある作者のうち、この回に出る人（お気に入りに入れていない人を見つけるのに使う。見分け方は <see cref="EventMatcher"/>）。</summary>

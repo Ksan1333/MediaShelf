@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Model;
@@ -16,15 +17,29 @@ namespace MediaShelf.App.Collect;
 
 /// <summary>入れた絵 1 枚（詳しい欄と、大きく見る画面）。</summary>
 /// <param name="Label">「お品書き」（何枚もあれば「お品書き 2 / 3」）。</param>
-public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, string Path, ImageSource? Image, double BlurRadius, string Label)
+/// <param name="Poster">その絵の元の投稿をした、ほかの人の X のアカウント（その人の投稿か、分からなければ null）。</param>
+public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, string Path, ImageSource? Image, double BlurRadius, string Label, string? Poster = null)
 {
     public bool IsBlurred => BlurRadius > 0;
+
+    /// <summary>左上の札（種類で分けずに並べるので、これで見分ける）。</summary>
+    public string KindName => ComikeFiles.NameOf(Kind);
+
+    /// <summary>絵の形（横 ÷ 縦。まだ読めていなければ、同人誌の表紙くらい）。</summary>
+    public double Ratio => Image is BitmapSource { PixelHeight: > 0 } b ? (double)b.PixelWidth / b.PixelHeight : 0.7;
+
+    public bool IsStranger => Poster is not null;
+
+    public string StrangerText => $"@{Poster} の投稿";
+
+    public string Hint => $"{Label}{(IsStranger ? $"（{StrangerText}）" : "")}\nクリックで大きく見る・右クリックで移す・消すなど";
 }
 
 /// <summary>サークルの絵（カット・お品書き・新刊・サンプル）を出す・入れる・大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。</summary>
 public partial class ComikePage
 {
-    static readonly ComikePictureKind[] Kinds = Enum.GetValues<ComikePictureKind>();
+    /// <summary>並べる順（2026-12-31：どの種類も 1 つの並びにして、種類は札で見分ける）。</summary>
+    static readonly ComikePictureKind[] Kinds = [ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample, ComikePictureKind.Cut];
 
     /// <summary>この回の絵の枚数（一覧を読むときに、裏で数える）。</summary>
     Dictionary<(ComikePictureKind Kind, long CircleId), int> pictureCounts = [];
@@ -243,8 +258,8 @@ public partial class ComikePage
             status($"{ComikeFiles.NameOf(to)}へ移しました。");
     }
 
-    /// <summary>絵をごみ箱へ移す（Ctrl+Z で戻せる）。</summary>
-    internal async Task RemoveAsync(ComikeEntry entry, ComikePictureKind kind, string path)
+    /// <summary>絵をごみ箱へ移す（Ctrl+Z で戻せる）。移せたら true。</summary>
+    internal async Task<bool> RemoveAsync(ComikeEntry entry, ComikePictureKind kind, string path)
     {
         var (from, what) = (files, $"「{ViewModels.ShellViewModel.UndoName(entry.Name)}」の{ComikeFiles.NameOf(kind)}");
         async Task Again()
@@ -259,10 +274,11 @@ public partial class ComikePage
         if (await shell.RecycleEventPictureAsync(path, what, Again) is { } error)
         {
             status("絵を消せませんでした：" + error);
-            return;
+            return false;
         }
         await Again();
         status($"{what}をごみ箱へ移しました（Ctrl+Z で元に戻せます）。");
+        return true;
     }
 
     void PickPictures(ComikeEntry entry, ComikePictureKind kind)
@@ -302,9 +318,9 @@ public partial class ComikePage
     /// <summary>その種類の絵を入れる方法。</summary>
     void AddKindItems(ItemsControl menu, ComikeEntry entry, ComikePictureKind kind)
     {
-        if (kind == ComikePictureKind.Cut)
-            menu.Items.Add(Item("公式カタログを開いてカットを保存", () => OpenPage(SitesOf(entry)[0])));
-        else if (Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
+        if (kind == ComikePictureKind.Cut && SitesOf(entry).Find(s => s.Kind == Catalog) is { } catalog)
+            menu.Items.Add(Item("公式カタログを開いてカットを保存", () => OpenPage(catalog)));
+        if (kind != ComikePictureKind.Cut && Comike.MenuSearchUrl(comike.Id, entry.Circle) is { Length: > 0 } url)
             menu.Items.Add(Item("X で投稿を探す", () => FindPosts(entry, MenuSearch, url)));
         if (kind != ComikePictureKind.Cut && Comike.PixivWorksUrl(entry.Circle) is { Length: > 0 } works)
             menu.Items.Add(Item("pixiv で作品を探す", () => FindPosts(entry, Sources.Pixiv, works)));
@@ -375,44 +391,129 @@ public partial class ComikePage
 
     // ───────────── 詳しい欄の絵 ─────────────
 
-    /// <summary>「カットを入れる」：公式カタログを開く・画像を選ぶ・貼り付ける。</summary>
-    void OnCutButton(object sender, RoutedEventArgs e)
-    {
-        if (selected is not { } entry)
-            return;
-        var menu = MenuAt(CutButton);
-        menu.Placement = PlacementMode.Bottom;
-        AddKindItems(menu, entry, ComikePictureKind.Cut);
-        menu.IsOpen = true;
-    }
-
     int shotsVersion;
 
-    /// <summary>選んだサークルのお品書き・新刊・サンプル。</summary>
+    /// <summary>選んだサークルの絵の全部と、上の札で選んだ種類（null はすべて）。</summary>
+    List<ComikeShot> shots = [];
+    ComikePictureKind? shotKind;
+
+    /// <summary>選んだサークルのお品書き・新刊・サンプル・カット。</summary>
     async void ShowShots(ComikeEntry entry)
     {
         var (version, from) = (++shotsVersion, files);
         var some = Kinds.Any(k => Has(entry, k));
-        CutButton.Visibility = entry.HasCuts && !Has(entry, ComikePictureKind.Cut) ? Visibility.Visible : Visibility.Collapsed;
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
         MenuHint.Text = "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
         if (!some || MenuShots.Tag != entry)
-            MenuShots.ItemsSource = null;
+            (shots, shotKind) = ([], null);
+        FillShots();
         MenuShots.Tag = entry;
         if (!some)
             return;
         var blur = BlurOf(entry.Circle, ComikePictureKind.New, null);
-        var shots = await Run(() => ShotsOf(from, entry, blur, 560));
-        if (version == shotsVersion)
-            MenuShots.ItemsSource = shots;
+        var own = OwnXOf(entry);
+        var read = await Run(() => ShotsOf(from, entry, blur, 560, own));
+        if (version != shotsVersion)
+            return;
+        shots = read;
+        FillShots();
+    }
+
+    /// <summary>絵を並べる。2 種類以上あれば、上に種類の札（「すべて 12・お品書き 3・新刊 2」）を出す。</summary>
+    void FillShots()
+    {
+        ShotKinds.Children.Clear();
+        var kinds = shots.GroupBy(s => s.Kind).ToList();
+        if (kinds.All(k => k.Key != shotKind))
+            shotKind = null;
+        if (kinds is [var only])
+            ShotKinds.Children.Add(new TextBlock { Text = $"{ComikeFiles.NameOf(only.Key)}　{only.Count():N0}", Style = (Style)FindResource("Sub"), Margin = new Thickness(2, 7, 0, 8) }); // 選ぶものがない
+        else if (kinds.Count > 1)
+        {
+            Add("すべて", shots.Count, null);
+            foreach (var kind in kinds)
+                Add(ComikeFiles.NameOf(kind.Key), kind.Count(), kind.Key);
+        }
+        MenuShots.ItemsSource = shotKind is { } picked ? shots.Where(s => s.Kind == picked).ToList() : shots;
+        ShowStrangers();
+
+        void Add(string name, int count, ComikePictureKind? kind)
+        {
+            var chip = new Chip(name, $"{count:N0}") { IsOn = kind == shotKind, Margin = new Thickness(0, 0, 8, 8) };
+            chip.Click += (_, _) =>
+            {
+                shotKind = kind;
+                FillShots();
+            };
+            ShotKinds.Children.Add(chip);
+        }
     }
 
     /// <summary>そのサークルに入れた絵の全部（<paramref name="width"/> が 0 なら、絵は読まない）。</summary>
-    static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width) =>
-        [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id) is var paths ? paths.Select((p, i) => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0,
-            ComikeFiles.NameOf(k) + (paths.Count > 1 ? $" {i + 1} / {paths.Count}" : ""))) : [])];
+    /// <param name="own">その人の X のアカウント（空なら、ほかの人の投稿かは見分けない）。</param>
+    static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width, HashSet<string> own)
+    {
+        var sources = own.Count > 0 ? from.ReadSources() : [];
+        return [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id) is var paths ? paths.Select((p, i) => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0,
+            ComikeFiles.NameOf(k) + (paths.Count > 1 ? $" {i + 1} / {paths.Count}" : ""), PosterOf(p))) : [])];
+
+        string? PosterOf(string path) => PostLink.Find(sources.GetValueOrDefault(from.KeyOf(path))) is [{ User: { } user }, ..] && !own.Contains(user) ? user : null;
+    }
+
+    // ───────────── ほかの人の投稿から入った絵 ─────────────
+
+    /// <summary>そのサークルの人の X のアカウント（一覧に載っているものと、作者別に登録したもの）。「このままでよい」と言ったサークルと、分からない人は空。</summary>
+    HashSet<string> OwnXOf(ComikeEntry entry) => ComikePlan.IdsOf(plan.GetValueOrDefault(ComikePlan.MixedOk)).Contains(entry.Circle.Id) ? []
+        : new(new[] { CreatorAccounts.Parse(entry.Circle.XUrl) }.Concat(entry.Creator?.Accounts ?? []).Where(a => a?.Source == Sources.X).Select(a => a!.AccountId), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// ほかの人の投稿から入った絵を知らせ、まとめて外せるようにする（2026-12-31 ユーザー指摘「２日目の海鳩堂の画像がめっちゃ混ざりすぎておかしい」。
+    /// まとめて登録したときに、前の人の投稿を次の人に入れていた。直す前に入ったものは、ここで外す）。
+    /// </summary>
+    void ShowStrangers()
+    {
+        var strangers = shots.Where(s => s.IsStranger).ToList();
+        StrangerBar.Visibility = strangers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (strangers.Count == 0)
+            return;
+        var posters = strangers.Select(s => s.Poster!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        StrangerText.Text = $"ほかの人の投稿の絵が {strangers.Count:N0} 枚入っています（{string.Join("・", posters.Take(4).Select(p => "@" + p))}{(posters.Count > 4 ? $" ほか {posters.Count - 4} 人" : "")}）。";
+        StrangerRemove.Content = $"{strangers.Count:N0} 枚を外す";
+    }
+
+    async void OnStrangerRemove(object sender, RoutedEventArgs e) => await RemoveStrangersAsync();
+
+    /// <summary>ほかの人の投稿の絵を、まとめてごみ箱へ移す。</summary>
+    internal async Task RemoveStrangersAsync()
+    {
+        if (selected is not { } entry)
+            return;
+        StrangerRemove.IsEnabled = StrangerKeep.IsEnabled = false;
+        try
+        {
+            var strangers = shots.Where(s => s.IsStranger).ToList();
+            var removed = 0;
+            foreach (var shot in strangers)
+                if (await RemoveAsync(shot.Entry, shot.Kind, shot.Path))
+                    removed++;
+            if (removed == strangers.Count) // 外せなかったときは、理由を出したまま
+                status($"「{entry.Name}」から、ほかの人の投稿の絵を {removed:N0} 枚外しました（ごみ箱にあります。Ctrl+Z で 1 枚ずつ戻せます）。");
+        }
+        finally { StrangerRemove.IsEnabled = StrangerKeep.IsEnabled = true; }
+    }
+
+    /// <summary>合同誌の相手の投稿など、正しい絵だった：このサークルでは、もう知らせない。</summary>
+    void OnStrangerKeep(object sender, RoutedEventArgs e)
+    {
+        if (selected is not { } entry)
+            return;
+        var ids = ComikePlan.IdsOf(plan.GetValueOrDefault(ComikePlan.MixedOk));
+        if (ids.Add(entry.Circle.Id))
+            SetPlan(ComikePlan.MixedOk, string.Join(' ', ids));
+        ShowShots(entry);
+    }
 
     void FindPosts(ComikeEntry entry, string kind, string url)
     {
@@ -444,8 +545,18 @@ public partial class ComikePage
         menu.Items.Add(new Separator());
         foreach (var kind in Kinds.Where(k => k != ComikePictureKind.Cut))
             menu.Items.Add(Item($"コピーした画像を{ComikeFiles.NameOf(kind)}に", () => PastePicture(entry, kind)));
+        if (entry.HasCuts)
+        {
+            menu.Items.Add(new Separator());
+            var cut = new MenuItem { Header = "カットを入れる" };
+            AddKindItems(cut, entry, ComikePictureKind.Cut);
+            menu.Items.Add(cut);
+        }
         menu.IsOpen = true;
     }
+
+    /// <summary>絵の角を丸く切る（作者のページの絵と同じ）。</summary>
+    void OnShotSizeChanged(object sender, SizeChangedEventArgs e) => ((UIElement)sender).Clip = new RectangleGeometry(new Rect(e.NewSize), 12, 12);
 
     void OnShot(object sender, MouseButtonEventArgs e)
     {
@@ -485,14 +596,29 @@ public partial class ComikePage
     /// <summary>見ているサークルが最後に入っていた一覧。印を変えて絞り込みから外れても、その続きへ進める（別の一覧にしたら空）。</summary>
     List<ComikeEntry> largeList = [];
 
-    /// <summary>絵を画面いっぱいに見せる（null で閉じる）。場所を言わなければ、その種類の最初の絵。</summary>
+    /// <summary>
+    /// 大きい絵の枠を、窓に合わせた 16:9 にする（2026-12-31 ユーザー希望「今のモーダルはでかすぎるので、16:9のモーダルにしてほしい」）。
+    /// 広い窓では 8 割弱、狭い窓では字が読めるように、端まで使う。
+    /// </summary>
+    void FitLarge()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0)
+            return;
+        var width = Math.Max(ActualWidth * 0.78, Math.Min(ActualWidth * 0.96, 1000));
+        width = Math.Round(Math.Min(width, ActualHeight * (ActualHeight < 640 ? 0.94 : 0.86) * 16 / 9));
+        (LargeCard.Width, LargeCard.Height) = (width, Math.Round(width * 9 / 16));
+        LargeSide.Width = new GridLength(width >= 900 ? 280 : 236);
+    }
+
+    /// <summary>絵を大きく見せる（null で閉じる）。場所を言わなければ、その種類の最初の絵。</summary>
     void ShowLarge(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null) => _ = ShowLargeAsync(entry, path, kind);
 
     /// <param name="at">その絵がもうないとき（消した・移した）に見せる、同じ種類の何枚目か。</param>
     internal async Task ShowLargeAsync(ComikeEntry? entry, string? path = null, ComikePictureKind? kind = null, int at = 0)
     {
         var (version, from) = (++largeVersion, files);
-        var shots = entry is null ? [] : await Run(() => ShotsOf(from, entry, 0, 0));
+        var own = entry is null ? [] : OwnXOf(entry);
+        var shots = entry is null ? [] : await Run(() => ShotsOf(from, entry, 0, 0, own));
         if (version != largeVersion)
             return;
         SaveMemo(); // ほかのサークルへ移る前に、下の段に入れている金額を入れる
@@ -522,7 +648,7 @@ public partial class ComikePage
             return;
         var (version, from, shot) = (++largeVersion, files, largeShots[index]);
         largeAt = index;
-        LargeText.Text = $"{shot.Entry.PlaceText}　{shot.Entry.Name}　—　{shot.Label}";
+        LargeText.Text = shot.Label + (shot.IsStranger ? $"　（{shot.StrangerText}）" : "");
         LargeBack.IsEnabled = index > 0;
         LargeForward.IsEnabled = index < largeShots.Count - 1;
         swapped |= LargePane.Visibility != Visibility.Visible;
@@ -546,14 +672,15 @@ public partial class ComikePage
             LargeText.Text += "　（この絵は開けませんでした）";
     }
 
-    /// <summary>下の段：見ているサークルの印と、買えたか。</summary>
+    /// <summary>右の列：見ているサークルの名前・場所・印と、買えたか。</summary>
     void ShowLargeBar()
     {
         if (largeEntry is not { } entry)
             return;
+        (LargeName.Text, LargeName.ToolTip) = (entry.Name, entry.Name);
+        LargePlace.Text = string.Join("　", new[] { comike.DayText(entry.Circle.Day), entry.PlaceText, entry.Circle.Author }.Where(t => t.Length > 0));
         ShowMarks(entry, LargeMust, LargeWant, LargeMaybe);
-        LargeMarkText.Visibility = entry.AddVisibility;
-        LargeResult.Visibility = entry.FavoriteVisibility;
+        LargeMarkText.Text = MarkTextOf(entry);
         ShowTexts(entry);
     }
 
@@ -769,7 +896,7 @@ public partial class ComikePage
         ComikeSlot slot => (slot.Entry, slot.Kind),
         ComikeShot shot => (shot.Entry, shot.Kind),
         ComikeEntry entry => (entry, ComikePictureKind.Menu),
-        _ => (selected, CutButton.IsVisible && e.OriginalSource is DependencyObject at && CutButton.IsAncestorOf(at) ? ComikePictureKind.Cut : ComikePictureKind.Menu),
+        _ => (selected, ComikePictureKind.Menu),
     };
 
     static string[]? Dropped(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null;

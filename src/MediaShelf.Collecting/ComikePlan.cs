@@ -14,7 +14,10 @@ public static partial class ComikePlan
     /// <summary>お気に入りから自分で外した、ほかの日の場所（サークルの番号を空白で区切る。端末からは変えられない）。</summary>
     public const string Declined = "declined";
 
-    /// <summary><see cref="Declined"/> の中身（サークルの番号を、空白で区切ったもの）。</summary>
+    /// <summary>ほかの人の投稿の絵が入っていても、このままでよいと言ったサークル（書き方は <see cref="Declined"/> と同じ）。</summary>
+    public const string MixedOk = "mixed-ok";
+
+    /// <summary><see cref="Declined"/>・<see cref="MixedOk"/> の中身（サークルの番号を、空白で区切ったもの）。</summary>
     public static SortedSet<long> IdsOf(string? text) =>
         [.. (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0).Where(id => id != 0)];
 

@@ -112,36 +112,52 @@ public sealed partial class ShellViewModel
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
-    /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
+    /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。タグの件数は、除いてから裏で数え直す。</summary>
     internal async Task RemoveWorksAsync(IReadOnlySet<string> ids)
     {
-        // 全作品をたどるのは裏で（RefreshWorksAsync と同じ）
-        (List<WorkChange> Changes, IReadOnlyList<WorkSummary> Left) Without(IReadOnlyList<WorkSummary> works)
-        {
-            List<WorkChange> gone = [.. works.Where(w => ids.Contains(w.Id)).Select(w => new WorkChange(w, null))];
-            return (gone, ReplaceInOrder(works, gone));
-        }
+        List<WorkSummary> Gone(IReadOnlyList<WorkSummary> works) => [.. works.Where(w => ids.Contains(w.Id))];
         var before = _allWorks;
-        var (tags, (changes, left), index) = await Task.Run(() =>
-        {
-            var removed = Without(before);
-            return (_library.GetTagInfosWithoutCounts(), removed, WorkTagIndex.Build(removed.Left));
-        });
+        var gone = await Task.Run(() => Gone(before)); // 全作品をたどるのは裏で（RefreshWorksAsync と同じ）
+        if (!ReferenceEquals(before, _allWorks))
+            gone = Gone(_allWorks); // 裏で探しているあいだに一覧が変わった
         var next = FirstIndexOf(ids);
+        ChangeWorks([.. gone.Select(w => new WorkChange(w, null))]);
+        OnSelectionChanged();
+        SelectNextAfterRemoval(next);
+        await RecountTagsAsync();
+        PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
+    }
+
+    /// <summary>作品の一覧（全体と今の画面）を、変わった作品だけ直す（タブの件数もその分だけ足し引きする）。タグの件数は <see cref="RecountTagsAsync"/>。</summary>
+    private void ChangeWorks(IReadOnlyList<WorkChange> changes)
+    {
         Interlocked.Increment(ref _worksVersion);
-        var same = ReferenceEquals(before, _allWorks);
-        if (!same)
-            (changes, left) = Without(_allWorks); // 裏で読んでいるあいだに一覧が変わった
-        SetAllWorks(left, changes); // 2026-11-20 フリーズ対策 #2: タブの件数は除いた作品の分だけ引く
-        if (same)
-            Volatile.Write(ref _tagIndex, index);
+        SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
+        ApplyWorkChanges(changes);
+    }
+
+    private Task _tagRecount = Task.CompletedTask;
+
+    /// <summary>今の一覧のタグの件数を、裏で数え直す。数えている間に一覧が変われば、数え直してから画面に出す（画面のスレッドでは数えない）。</summary>
+    private Task RecountTagsAsync() => _tagRecount is { IsCompleted: false } running ? running : _tagRecount = CountAsync();
+
+    private async Task CountAsync()
+    {
+        IReadOnlyList<WorkSummary> works;
+        IReadOnlyList<TagInfo> tags;
+        WorkTagIndex index;
+        do
+        {
+            works = _allWorks;
+            (tags, index) = await Task.Run(() => (_library.GetTagInfosWithoutCounts(), WorkTagIndex.Build(works)));
+        }
+        while (!ReferenceEquals(works, _allWorks));
+        Volatile.Write(ref _tagIndex, index);
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshMediaFilters();
-        ApplyWorkChanges(changes); // 除いた作品だけを今の一覧から外す
-        OnSelectionChanged();
-        SelectNextAfterRemoval(next);
-        PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
+        if (IsTagsPage)
+            ApplyFilter();
     }
 
     /// <summary>DB から全部を読む。Token は読む前に受け取った DB の印（キャッシュに書く。2026-11-19）。</summary>

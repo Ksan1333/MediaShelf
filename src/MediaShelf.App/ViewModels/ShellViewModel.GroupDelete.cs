@@ -17,20 +17,15 @@ public sealed partial class ShellViewModel
 
     private async Task DeleteGroupWorksAsync(IReadOnlyList<WorkRow> works)
     {
-        if (works.Count == 0 || IsScanning)
-        {
-            if (IsScanning)
-                StatusText = "走査中は削除できません。走査が終わってからもう一度押してください";
+        if (works.Count == 0)
             return;
-        }
         // 作品の親フォルダー（作者のフォルダー）。消したあと空になっていたら消す（作品を戻すとフォルダーも戻る）
         var parents = works.Where(w => !IsLoose(w.Work)).Select(w => FullPathOf(w) is { } full ? Path.GetDirectoryName(full) : null)
             .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var protectedFolders = _roots.Select(r => r.CurrentPath).OfType<string>().Select(Path.TrimEndingDirectorySeparator)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (await PrepareDeleteAsync(works) is not { } change)
+        if (!await DeleteFromListAsync(works))
             return;
-        await change.Run();
         await Task.Run(() =>
         {
             using var own = _library.OwnChanges.Begin();

@@ -39,11 +39,11 @@ public sealed partial class Store
         return list.OrderByDescending(e => e.Length).ThenByDescending(e => e, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>回ごとの、買えなかったまま、まだ手に入れていないサークルの数（ない回は入れない）。</summary>
+    /// <summary>回ごとの、買えなかったままの ◎ のサークルの数（ない回は入れない。買うつもりだったのは ◎ だけ。<see cref="ComikeTally"/>）。</summary>
     public Dictionary<string, int> CountComikeMissing()
     {
         using var c = Open();
-        using var cmd = Cmd(c, "SELECT event, buys FROM comike_circle WHERE buys LIKE '%〒%' OR buys LIKE '%✕%'");
+        using var cmd = Cmd(c, "SELECT event, buys FROM comike_circle WHERE priority=$p AND (buys LIKE '%〒%' OR buys LIKE '%✕%')", ("$p", (int)ComikePriority.Must));
         using var r = cmd.ExecuteReader();
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         while (r.Read())

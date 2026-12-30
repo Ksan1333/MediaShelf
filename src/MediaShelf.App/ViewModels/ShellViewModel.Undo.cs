@@ -29,11 +29,12 @@ public sealed partial class ShellViewModel
 
     private bool _undoing;
 
-    /// <summary>戻せる操作がある（戻している途中は押せない）。</summary>
-    public bool CanUndo => _undoSteps.Count > 0 && !_undoing;
+    /// <summary>戻せる操作がある（ごみ箱へ移している途中のものも。戻している途中は押せない）。</summary>
+    public bool CanUndo => (_undoSteps.Count > 0 || LastPendingDelete is not null) && !_undoing;
 
     /// <summary>状態欄の「元に戻す」に添える、次に戻す操作。</summary>
-    public string UndoText => _undoSteps.Count > 0 ? $"元に戻す: {_undoSteps[^1].Label}" : "元に戻す";
+    public string UndoText => LastPendingDelete is { } pending ? $"元に戻す: {pending.What}をごみ箱へ移した"
+        : _undoSteps.Count > 0 ? $"元に戻す: {_undoSteps[^1].Label}" : "元に戻す";
 
     /// <summary>覚えている操作の数（テスト用）。</summary>
     public int UndoCount => _undoSteps.Count;
@@ -83,11 +84,26 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private async Task UndoAsync()
     {
-        if (_undoing || _undoSteps.Count == 0)
+        if (!CanUndo)
             return;
+        var pending = LastPendingDelete;
+        if (pending is { Started: false })
+        {
+            CancelPendingDelete(pending);
+            return;
+        }
+        _undoing = true;
+        NotifyUndo();
+        if (pending is not null)
+            await pending.Done; // 消したばかりのもの: ごみ箱へ移し終わってから、それを戻す（その前の操作を戻さない）
+        if (_undoSteps.Count == 0)
+        {
+            _undoing = false;
+            NotifyUndo();
+            return;
+        }
         var step = _undoSteps[^1];
         _undoSteps.RemoveAt(_undoSteps.Count - 1);
-        _undoing = true;
         NotifyUndo();
         try
         {

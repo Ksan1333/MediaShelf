@@ -160,6 +160,44 @@ public sealed class PageInfoTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Full(tags[0].RelativePath), Path.GetFileName(Video))));
     });
 
+    /// <summary>2026-12-31 ユーザー希望「整理で入れる先に作者別を出さないでほしい。出すなら、その動画の作者のみ」。</summary>
+    [Fact]
+    public void TheInbox_NeverOffersTheFoldersOfOtherAuthors() => UiThread.Run(async () =>
+    {
+        foreach (var folder in new[] { @"1_video\作者^Sample Artist", @"1_video\作者^Someone Else", @"1_video\作者^another", @"1_video\シリーズ" })
+            Directory.CreateDirectory(Full(folder));
+        var path = Write(Video);
+        Collect(new(["Sample Artist"], ["another"])); // タグが、ほかの作者の名前と同じ
+        var shell = Shell();
+        await TakeInAsync(shell, path);
+        var root = shell.Works.Single().Work.RootId;
+        shell.SeedRecentDestination(root, @"1_video\作者^Someone Else"); // 前に、ほかの作品をここへ移した
+        shell.SeedRecentDestination(root, @"1_video\シリーズ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.SelectedItem = shell.Works.Single();
+        await shell.FolderNamesRead;
+        await CollectWindow.WaitAsync(() => shell.AuthorDestinations.Count > 0, "入れる先の候補");
+
+        Assert.Equal([@"1_video\作者^Sample Artist"], shell.AuthorDestinations.Select(d => d.RelativePath));
+        Assert.Equal([@"1_video\シリーズ"], shell.RecentDestinations.Select(d => d.RelativePath));
+        Assert.Equal([@"1_video\作者^Sample Artist", @"1_video\シリーズ"], shell.PaneDestinations.Take(2).Select(d => d.RelativePath));
+        var top = shell.Destinations.Single(d => d.RelativePath == "1_video");
+        await top.EnsureLoadedAsync();
+        Assert.Contains(top.Children, c => c.RelativePath == @"1_video\シリーズ");
+        Assert.DoesNotContain(top.Children, c => c.RelativePath.Contains("作者^", StringComparison.Ordinal));
+
+        // 名前で探せば出る（作者が違って付いていたときなど）
+        shell.DestinationQuery = "Someone";
+        await shell.SearchDestinationsAsync();
+        Assert.Equal([@"1_video\作者^Someone Else"], shell.DestinationResults.Select(d => d.RelativePath));
+
+        // ほかの画面の「入れる先」では、これまでどおり並べる
+        shell.ShowNavPage("フォルダー");
+        top = shell.Destinations.Single(d => d.RelativePath == "1_video");
+        await top.EnsureLoadedAsync();
+        Assert.Contains(top.Children, c => c.RelativePath == @"1_video\作者^Someone Else");
+    });
+
     [Theory]
     [InlineData("作者^架空の作家", "架空の作家")]
     [InlineData("Sample_Character", "samplecharacter")]

@@ -6,8 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace MediaShelf.Collecting;
 
-/// <summary>行きたさ（コミケラボのお気に入りの △ 余裕があれば・○ 行きたい・◎ 本命）。</summary>
-public enum ComikePriority { Maybe = 1, Want = 2, Must = 3 }
+/// <summary>
+/// 行きたさ（コミケラボのお気に入りの △ 余裕があれば・○ 行きたい・◎ 本命）。
+/// Extra は、お気に入りに入れていなかったのに買ったサークル（2026-12-31 ユーザー希望「追加で購入したサークルについては登録できるようにしたい」）。自分では選べず、「買えた」を押すと付く。
+/// </summary>
+public enum ComikePriority { Maybe = 1, Want = 2, Must = 3, Extra = 4 }
 
 /// <summary>サークルの作品・商品 1 つ（pixiv の絵、DLsite・FANZA・メロンブックス・とらのあなの商品）。</summary>
 /// <param name="Site">提供元（<see cref="Sources.Pixiv"/>・<see cref="Sources.Dlsite"/>・<see cref="CreatorAccounts.Fanza"/>・<see cref="Comike.Melon"/>・<see cref="Comike.Toranoana"/>）。</param>
@@ -173,9 +176,12 @@ public static partial class Comike
     /// <summary>コミックマーケットの回（C109）か。</summary>
     public static bool IsComike(string id) => ComikeId().IsMatch(id);
 
-    public static string MarkOf(ComikePriority priority) => priority switch { ComikePriority.Must => "◎", ComikePriority.Want => "○", _ => "△" };
+    public static string MarkOf(ComikePriority priority) => priority switch { ComikePriority.Must => "◎", ComikePriority.Want => "○", ComikePriority.Extra => "＋", _ => "△" };
 
-    public static string NameOf(ComikePriority priority) => priority switch { ComikePriority.Must => "本命", ComikePriority.Want => "行きたい", _ => "余裕があれば" };
+    public static string NameOf(ComikePriority priority) => priority switch { ComikePriority.Must => "本命", ComikePriority.Want => "行きたい", ComikePriority.Extra => "追加で買った", _ => "余裕があれば" };
+
+    /// <summary>自分で選べる印（◎○△）。</summary>
+    public static IReadOnlyList<ComikePriority> Marks { get; } = [ComikePriority.Must, ComikePriority.Want, ComikePriority.Maybe];
 
     public static string SiteName(string site) => site switch
     {

@@ -165,10 +165,10 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。確認なしですぐ移し、Ctrl+Z で戻せる（2026-11-20）。
+    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。確認なしですぐ一覧から外し、Ctrl+Z で戻せる（ShellViewModel.QuickDelete）。
     /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、状態欄に理由を出す。
     /// </summary>
-    [RelayCommand(CanExecute = nameof(CanDelete))]
+    [RelayCommand(CanExecute = nameof(CanDelete), AllowConcurrentExecutions = true)]
     private async Task DeleteAsync(WorkRow? row)
     {
         if (IsBesideViewer)
@@ -176,12 +176,16 @@ public sealed partial class ShellViewModel
             await ChangeBesideViewerAsync(TargetsOf(row), PrepareDeleteAsync); // 2026-11-22: ギャラリーと並べた左のギャラリーから
             return;
         }
-        if (await PrepareDeleteAsync(TargetsOf(row)) is { } change)
-            await change.Run();
+        await DeleteFromListAsync(TargetsOf(row));
     }
 
-    /// <summary>削除の計画を作る（消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
-    private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets)
+    private Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets) => PrepareDeleteAsync(targets, takenOut: false);
+
+    /// <summary>
+    /// 削除の計画を作る（消せる作品がないときは null）。ファイルを変えるのは Run。
+    /// takenOut は、もう今の一覧から外した（<see cref="DeleteFromListAsync"/>。一覧に戻す・タグを数え直すのは、そちらでする）。
+    /// </summary>
+    private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets, bool takenOut)
     {
         if (targets.Count == 0)
             return null;
@@ -250,6 +254,12 @@ public sealed partial class ShellViewModel
             // フォルダー画面: 消したファイルをすぐ一覧から外す（ディスクを読み直すまで残っていた。2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）
             ForgetDiskPaths([.. recycled.SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p))), .. recycledFiles.Select(f => f.Work.SourcePath)]);
             await NoteLooseChangesAsync(recycledFiles.Select(f => f.Work.SourcePath));
+            if (takenOut)
+            {
+                if (recycledFiles.Count > 0)
+                    ApplyFilter();
+                return;
+            }
             if (results.Any(r => r.Error is not null))
                 await ReloadAsync();
             else if (recycled.Count > 0)
@@ -263,8 +273,8 @@ public sealed partial class ShellViewModel
     /// <summary>名前の変更: 走査中・保管フォルダーの作品・複数選択中は使えない（右クリックの項目を淡色にする）。</summary>
     private bool CanEditFiles(WorkRow? row) => !IsScanning && (row ?? SelectedWork)?.Work.IsKept != true && TargetsOf(row).Count <= 1;
 
-    /// <summary>削除: 走査中は使えない。対象（複数選択中は選んだ作品）に保管フォルダー以外の作品が 1 件でもあれば使える。</summary>
-    private bool CanDelete(WorkRow? row) => !IsScanning && TargetsOf(row).Any(t => !t.Work.IsKept);
+    /// <summary>削除: 対象（複数選択中は選んだ作品）に保管フォルダー以外の作品が 1 件でもあれば使える（走査中は、一覧から外しておき、走査が終わってから移す）。</summary>
+    private bool CanDelete(WorkRow? row) => TargetsOf(row).Any(t => !t.Work.IsKept);
 
     private void Copy(string text, string what) =>
         StatusText = _clipboard.SetText(text) ? $"{what}をコピーしました: {text}" : $"{what}をコピーできませんでした（クリップボードが使用中）";

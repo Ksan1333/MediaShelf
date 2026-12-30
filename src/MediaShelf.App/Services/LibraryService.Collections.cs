@@ -138,20 +138,21 @@ public sealed partial class LibraryService
         return (id, work) => media.TryGetValue(id, out var matcher) && matcher.Contains(work);
     }
 
-    /// <summary>鍵のかかったコレクションの作品を外した一覧。外した作品は <see cref="HiddenWorks"/> に覚える。</summary>
+    /// <summary>鍵のかかったコレクションの作品と、ごみ箱へ移している途中の作品を外した一覧。鍵で外した作品は <see cref="HiddenWorks"/> に覚える。</summary>
     public IReadOnlyList<WorkSummary> WithoutLocked(IReadOnlyList<WorkSummary> works)
     {
         var locked = LockedWorks();
+        var removing = Volatile.Read(ref _removing);
         var hidden = new List<string>();
         var shown = new List<WorkSummary>(works.Count);
         foreach (var work in works)
         {
             if (locked(work))
                 hidden.Add(work.Id);
-            else
+            else if (removing.Count == 0 || !removing.Contains(work.Id))
                 shown.Add(work);
         }
-        if (hidden.Count == 0)
+        if (shown.Count == works.Count)
             return works;
         ImmutableInterlocked.Update(ref _hiddenWorks, s => s.Union(hidden));
         return shown;

@@ -51,7 +51,7 @@ public sealed partial class ShellViewModel
             Add(own.RootId, own.RelativePath);
         foreach (var recent in _recentDestinations)
         {
-            if (System.IO.Path.GetDirectoryName(recent.Path) is { } parent)
+            if (System.IO.Path.GetDirectoryName(recent.Path) is { } parent && Core.Catalog.AuthorFolders.Find(parent) is null)
                 Add(recent.RootId, parent);
         }
         foreach (var top in Destinations)

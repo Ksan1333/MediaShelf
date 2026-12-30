@@ -200,6 +200,54 @@ public class ComikeTests
         Assert.Equal(known, db.Store.GetComikeFavorites("C109").Single(f => f.Circle.Id == 200).CreatorId);
     }
 
+    /// <summary>2026-12-31 ユーザー指摘「作者の登録をしようとするとエラーが出て登録できない」：自己紹介から足した X が別の人に付いていると、そこで止まり、残りの人も登録できなかった。</summary>
+    [Fact]
+    public void サークルのXが別の人に付いていたら_本人へ移して登録し_残りの人も登録する()
+    {
+        using var db = new TestDb();
+        // 「絵の上手な人」には、自己紹介の「@booth_owner」から、別の人の X が 2 つ目として付いている
+        var stranger = db.Store.SaveCreator(null, new("絵の上手な人", "前からのメモ", false, ["絵師"], [CreatorAccounts.Parse("https://x.com/main_artist")!, CreatorAccounts.Parse("https://x.com/booth_owner")!, CreatorAccounts.Parse("https://x.com/other_one")!]));
+        var mine = Circle(1, 2, "west12", "西お08b", "絵の上手な店", "絵の上手な人") with { X = "main_artist" };
+        var theirs = Circle(2, 3, "east123", "東セ14a", "部屋の本屋", "せまい部屋の人") with { X = "booth_owner", Pixiv = "829" };
+        var rest = Circle(3, 3, "east7", "東A01a", "最後の店", "最後の作者") with { X = "last_user" };
+        db.Store.SaveComikeFavorites("C109", [(mine, ComikePriority.Want), (theirs, ComikePriority.Must), (rest, ComikePriority.Want)]);
+        // 前の版で、別の人のサークルがつながり、回と日のタグとメモが付いた
+        db.Store.SetComikeCreator("C109", 1, stranger);
+        db.Store.SetComikeCreator("C109", 2, stranger);
+        db.Store.AddToCreator(stranger, ComikeCreators.EventTags("C109", mine), ComikeCreators.MemoLine("C109", mine));
+        db.Store.AddToCreator(stranger, ComikeCreators.EventTags("C109", theirs), ComikeCreators.MemoLine("C109", theirs));
+
+        var result = ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109"));
+
+        Assert.Equal((2, 1), (result.Added, result.Updated));
+        var creators = db.Store.GetCreators();
+        var owner = creators.Single(c => c.Name == "せまい部屋の人");
+        Assert.Equal(["829", "booth_owner"], owner.Accounts.Select(a => a.AccountId).Order(StringComparer.Ordinal));
+        Assert.Contains("C109-3日目", owner.Tags);
+        Assert.Contains(creators, c => c.Name == "最後の作者");
+        var before = creators.Single(c => c.Id == stranger);
+        Assert.Equal(["main_artist", "other_one"], before.Accounts.Select(a => a.AccountId)); // 本人のものと、だれのものか分からないものは残す
+        Assert.Equal(["C109", "C109-2日目", "絵師"], before.Tags.Order(StringComparer.Ordinal)); // 本人の出る 2 日目のタグは残す
+        Assert.Equal("前からのメモ\nC109 2日目 西お08b 絵の上手な店", before.Memo);
+        Assert.Equal([(stranger, 1L), (owner.Id, 2L)], db.Store.GetComikeFavorites("C109").Take(2).Select(f => (f.CreatorId!.Value, f.Circle.Id)));
+        var move = Assert.Single(result.Moved);
+        Assert.Equal(("booth_owner", "絵の上手な人", "せまい部屋の人"), (move.Account.AccountId, move.From, move.To));
+
+        // リンクから、また足し直さない。もう一度押しても、何も移さない
+        Assert.Empty(db.Store.AddFoundCreatorAccounts(stranger, [CreatorAccounts.Parse("https://x.com/booth_owner")!]));
+        Assert.Empty(ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109")).Moved);
+    }
+
+    [Fact]
+    public void ほかの作者にも付いているWebのページは_付けずに登録する()
+    {
+        using var db = new TestDb();
+        db.Store.SaveCreator(null, new("先の作者", null, false, [], [CreatorAccounts.Parse("https://shared.example.invalid/")!]));
+        db.Store.SaveComikeFavorites("C109", [(Circle(1, 1, "east7", "東A01a", "架空の店", "見本の作者") with { X = "sample_user", Url = "https://shared.example.invalid/" }, ComikePriority.Want)]);
+        Assert.Equal(1, ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109")).Added);
+        Assert.Equal([Sources.X], db.Store.GetCreators().Single(c => c.Name == "見本の作者").Accounts.Select(a => a.Source));
+    }
+
     [Fact]
     public void 同じ名前の別の作者がいれば_サークル名を付けて登録する()
     {

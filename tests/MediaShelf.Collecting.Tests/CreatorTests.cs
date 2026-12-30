@@ -133,6 +133,31 @@ public class CreatorStoreTests
     }
 
     [Fact]
+    public void ほかの作者のアカウントは_移して登録するか_その作者に足せる()
+    {
+        using var db = new TestDb();
+        var a = db.Store.SaveCreator(null, new("作者A", "メモA", true, ["絵"], [A("https://x.com/main"), A("https://x.com/moved")]));
+        var draft = new CreatorDraft("作者B", "メモB", false, ["絵", "本"], [A("https://x.com/moved"), A("https://www.pixiv.net/users/5")], Circles: ["工房"], Aliases: ["別の名前"]);
+        Assert.Equal([("moved", a, "作者A")], db.Store.TakenAccounts(draft.Accounts).Select(t => (t.Account.AccountId, t.OwnerId, t.Owner)));
+
+        // 移して登録
+        var b = db.Store.SaveCreator(null, draft, take: true);
+        Assert.Equal(["main"], db.Store.GetCreators().Single(c => c.Id == a).Accounts.Select(x => x.AccountId));
+        Assert.Equal(["moved", "5"], db.Store.GetCreators().Single(c => c.Id == b).Accounts.Select(x => x.AccountId));
+        Assert.Empty(db.Store.AddFoundCreatorAccounts(a, [A("https://x.com/moved")])); // 外した人には、リンクから足し直さない
+
+        // 前からの作者に足す：名前とお気に入りはそのまま、違う名前は別名義に
+        db.Store.DeleteCreator(b);
+        db.Store.JoinCreator(a, draft);
+        var joined = db.Store.GetCreators().Single();
+        Assert.Equal(("作者A", "メモA\nメモB", true), (joined.Name, joined.Memo, joined.Favorite));
+        Assert.Equal(["main", "moved", "5"], joined.Accounts.Select(x => x.AccountId));
+        Assert.Equal(["本", "絵"], joined.Tags.Order(StringComparer.Ordinal));
+        Assert.Equal(["工房"], joined.Circles);
+        Assert.Equal(["作者B", "別の名前"], joined.Aliases);
+    }
+
+    [Fact]
     public void 作者を消してもアカウントとタグだけが消え_保存の記録は残る()
     {
         using var db = new TestDb();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace MediaShelf.Collecting;
@@ -18,6 +19,10 @@ public sealed record SiteFilter(string Key, string Label, string Value, IReadOnl
 
 /// <summary>ページに載っていた、サイト自身の絞り込みのリンク（overlay.js が読む。今は Pawchive の期間だけ）。</summary>
 public sealed record SiteOffer(string Value, string Url);
+
+/// <summary>人気の投稿を、前の日・次の日（週・月）へ送るボタン 1 つ。</summary>
+/// <param name="Url">開くページ。まだ来ていない日へは送らないので null。</param>
+public sealed record SiteStep(string Name, bool IsBack, string? Url);
 
 /// <summary>
 /// 作品を並べるサイト（hitomi.la・Rule34Video・Pawchive）の一覧の絞り込み（2026-12-30 ユーザー希望）。
@@ -186,19 +191,70 @@ public static partial class SiteFilters
 
     // ───────────── Pawchive ─────────────
 
-    /// <summary>投稿の一覧（新しい順）と、人気の投稿（期間は、ページにそのリンクがあればそれを使う）。投稿者のページは、並び順を変えられないので出さない。</summary>
+    /// <summary>投稿の一覧（新しい順）と、人気の投稿。投稿者のページは、並び順を変えられないので出さない。</summary>
     static IReadOnlyList<SiteFilter> Pawchive(Uri uri, IReadOnlyList<SiteOffer> offers)
     {
         var path = uri.AbsolutePath.TrimEnd('/');
         if (uri.Host is not ("pawchive.pw" or "www.pawchive.pw") || path is not ("/posts" or "/posts/popular"))
             return [];
-        var period = ReadQuery(uri).FirstOrDefault(q => q.Name == "period").Value ?? "";
-        var value = path == "/posts" ? "new" : period is "" or "recent" ? "recent" : period;
+        var (value, day) = path == "/posts" ? ("new", null) : PopularOf(uri);
         return [Make(Sort, "並び順", value, [("recent", "人気（最近）"), ("day", "人気（1 日）"), ("week", "人気（1 週間）"), ("month", "人気（1 か月）"), ("new", "新しい順")], v => v switch
         {
             "new" => "https://pawchive.pw/posts",
             "recent" => "https://pawchive.pw/posts/popular",
-            _ => offers.FirstOrDefault(o => o.Value == v)?.Url ?? $"https://pawchive.pw/posts/popular?period={v}",
+            // 日付を選んでいれば、同じ日のまま期間だけを替える。選んでいなければ、ページにあるいちばん新しい日
+            _ => day is { } d ? Popular(v, d, offers) : offers.Where(o => o.Value == v).MaxBy(o => DayIn(o.Url))?.Url ?? $"{PopularPage}?period={v}",
         })];
+    }
+
+    const string PopularPage = "https://pawchive.pw/posts/popular";
+
+    static readonly (string Value, string Name)[] Units = [("day", "日"), ("week", "週"), ("month", "月")];
+
+    static (string Period, DateOnly? Day) PopularOf(Uri uri) =>
+        (ReadQuery(uri).FirstOrDefault(q => q.Name == "period").Value is { Length: > 0 } period ? period : "recent", DayIn(uri.AbsoluteUri));
+
+    static DateOnly? DayIn(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && DateOnly.TryParseExact(ReadQuery(uri).FirstOrDefault(q => q.Name == "date").Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    /// <summary>その日の人気の投稿。ページに同じ日のリンクがあれば、それを使う。</summary>
+    static string Popular(string period, DateOnly day, IReadOnlyList<SiteOffer> offers) =>
+        offers.FirstOrDefault(o => o.Value == period && DayIn(o.Url) == day)?.Url ?? $"{PopularPage}?date={day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&period={period}";
+
+    /// <summary>人気の投稿で、見ている日（URL に日付があるときだけ）。</summary>
+    public static DateOnly? DayOf(string source, string? url) => source == Sources.Pawchive && url is not null ? DayIn(url) : null;
+
+    /// <summary>「いつもこの条件で開く」で覚える URL。人気の投稿は、開くたびに同じ日にならないように、日付を外す。</summary>
+    public static string StartOf(string source, string url) =>
+        DayOf(source, url) is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri) ? $"{PopularPage}?period={PopularOf(uri).Period}" : url;
+
+    /// <summary>
+    /// 人気の投稿を、日・週・月ごとに前後へ送るボタン（2026-12-31 ユーザー希望「サイトと同様に前日や前月にいけるように」）。「人気（最近）」では、前の日・前の週・前の月の 3 つ。
+    /// 送る先は、ページに同じ期間のリンクがあればその日、なければ見ている日（なければ今日）から数えた日。
+    /// </summary>
+    /// <param name="today">サイトの今日（UTC）。これより先へは送らない。</param>
+    public static IReadOnlyList<SiteStep> Steps(string source, string? url, DateOnly today, IReadOnlyList<SiteOffer>? offers = null)
+    {
+        if (source != Sources.Pawchive || Of(source, url).FirstOrDefault()?.Value is not { } period || period == "new")
+            return [];
+        var (at, links) = (DayOf(source, url) ?? today, offers ?? []);
+        return period == "recent" ? [.. Units.Select(u => Back(u.Value, u.Name))]
+            : Units.FirstOrDefault(u => u.Value == period).Name is { } unit ? [Back(period, unit), Next(unit)] : [];
+
+        SiteStep Back(string period, string unit) => new($"前の{unit}", true, Popular(period, Linked(period).Where(d => Order(period, d) < Order(period, at)).DefaultIfEmpty(Move(period, -1)).Max(), links));
+
+        SiteStep Next(string unit)
+        {
+            var linked = Linked(period).Where(d => Order(period, d) > Order(period, at)).ToList();
+            var next = linked.Count > 0 ? linked.Min() : Move(period, 1);
+            return new($"次の{unit}", false, linked.Count > 0 || next <= today ? Popular(period, next, links) : null);
+        }
+
+        IEnumerable<DateOnly> Linked(string period) => links.Where(o => o.Value == period).Select(o => DayIn(o.Url)).OfType<DateOnly>();
+
+        // 今の月のリンクが月の 1 日を指していても、前の月と取り違えないように、週（月曜から）・月の番号で比べる
+        static int Order(string period, DateOnly day) => period switch { "day" => day.DayNumber, "week" => day.DayNumber / 7, _ => day.Year * 12 + day.Month };
+
+        DateOnly Move(string period, int by) => period switch { "day" => at.AddDays(by), "week" => at.AddDays(7 * by), _ => at.AddMonths(by) };
     }
 }

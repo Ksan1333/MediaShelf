@@ -15,24 +15,24 @@ internal sealed partial class CreatorDesk
     /// <summary>新しい作者を登録する。</summary>
     public void Add(string? name = null)
     {
-        if (CreatorDialog.Add(Owner(), Store, null, name) is { } id)
-            Registered(id, reveal: true);
+        if (CreatorDialog.Add(Owner(), Store, null, name, open: shell.OpenAuthorByName) is { } saved)
+            Registered(saved, reveal: true);
     }
 
     /// <summary>まだ登録していない人を登録する。名前と、保存の記録から分かったアカウントを、登録の窓に入れておく。</summary>
     public void Register(ArtistRow row)
     {
         var account = row.Found is { } found ? CreatorAccounts.FromId(found.Source, found.AccountId) : null;
-        if (CreatorDialog.Add(Owner(), Store, account, row.Name) is { } id)
-            Registered(id, reveal: false); // 続けて次の人を登録できるよう、棚は動かさない
+        if (CreatorDialog.Add(Owner(), Store, account, row.Name, open: shell.OpenAuthorByName) is { } saved)
+            Registered(saved, reveal: false); // 続けて次の人を登録できるよう、棚は動かさない
     }
 
-    private void Registered(long id, bool reveal)
+    private void Registered(SavedCreator saved, bool reveal)
     {
-        if (Store.GetCreators().Find(c => c.Id == id) is not { } c)
+        if (Store.GetCreators().Find(c => c.Id == saved.Id) is not { } c)
             return;
-        Say($"「{c.Name}」を作者に登録しました。");
-        tools.Mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+        Say(saved.Joined ? $"「{c.Name}」に足しました。" : $"「{c.Name}」を作者に登録しました。");
+        tools.Mover.Request(c.Id); // 集めるで保存した作品を、作者のフォルダーへ移す
         if (reveal)
             Revealed?.Invoke(c.Name);
         tools.RaiseChanged();
@@ -69,13 +69,13 @@ internal sealed partial class CreatorDesk
             && Ask($"このページは、対応しているサイトの作者ページとして見分けられませんでした。\n\n{account.Url}\n\nこのページの URL をそのままアカウントとして登録しますか？",
                 "MediaShelf - 作者に登録", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;
-        if (CreatorDialog.Add(Owner(), Store, account, CreatorAccounts.GuessName(title, account), tags: cosplayer ? [Cosplay.Tag] : null) is { } id)
-            Registered(id, reveal: false);
+        if (CreatorDialog.Add(Owner(), Store, account, CreatorAccounts.GuessName(title, account), tags: cosplayer ? [Cosplay.Tag] : null, open: shell.OpenAuthorByName) is { } saved)
+            Registered(saved, reveal: false);
     }
 
     public void Edit(ArtistRow row)
     {
-        if (row.Data is not { } c || CreatorDialog.Edit(Owner(), Store, c) is not { } id)
+        if (row.Data is not { } c || CreatorDialog.Edit(Owner(), Store, c, shell.OpenAuthorByName) is not { Id: var id })
             return;
         var name = Store.GetCreators().Find(x => x.Id == id)?.Name ?? c.Name;
         Say("作者の登録内容を保存しました。");

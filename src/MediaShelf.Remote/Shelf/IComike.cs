@@ -4,8 +4,8 @@ using System.Text.Json.Nodes;
 
 namespace MediaShelf.Remote.Shelf;
 
-/// <summary>行きたさ（△ 余裕があれば・○ 行きたい・◎ 本命）。None はお気に入りでない・お気に入りから外す。</summary>
-public enum ComikeMark { None = 0, Maybe = 1, Want = 2, Must = 3 }
+/// <summary>行きたさ（△ 余裕があれば・○ 行きたい・◎ 本命）。None はお気に入りでない・お気に入りから外す。Extra は、お気に入りに入れていなかったのに買った（＋）。</summary>
+public enum ComikeMark { None = 0, Maybe = 1, Want = 2, Must = 3, Extra = 4 }
 
 /// <summary>PC に入れた絵の種類（サークルカットのほか）。</summary>
 public enum ComikeShotKind { Menu, New, Sample }

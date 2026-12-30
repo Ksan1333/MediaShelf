@@ -59,40 +59,42 @@ public partial class ComikePage
     /// <summary>「買えた・買えなかった」と金額・委託を付ける。付けたら回ったことにもし、外したら「回った」も外す（押し間違いを 1 回で戻せるように）。</summary>
     internal void SetResult(ComikeEntry entry, ComikeResult result)
     {
-        if (!entry.IsFavorite || result == entry.Result)
+        if (result == entry.Result)
             return;
+        var extra = !entry.IsFavorite;
+        if (extra)
+        {
+            if (result.Outcome != ComikeOutcome.Bought)
+                return;
+            SaveMemo();
+            AddFavorite(entry, ComikePriority.Extra);
+        }
+        else if (entry.Priority == ComikePriority.Extra && result.Outcome == ComikeOutcome.None)
+            SaveMemo(); // 書いている途中のメモがあれば、お気に入りから外さない
         var was = entry.Result.Outcome;
         entry.Buys = store.EditComikeBuys(comike.Id, entry.Circle.Id, entry.Buys, result.In(entry.Buys));
         writes++;
         if (was != result.Outcome && entry.IsVisited != (result.Outcome != ComikeOutcome.None))
             SetVisited(entry, result.Outcome != ComikeOutcome.None);
-        else if (OnlyMissing.IsChecked == true)
-            ShowCircles();
+        if (entry.Priority == ComikePriority.Extra && result.Outcome == ComikeOutcome.None && string.IsNullOrWhiteSpace(entry.Memo) && string.IsNullOrWhiteSpace(entry.Buys))
+        {
+            RemoveFavorite(entry); // 「追加で買った」を外したら、入れる前へ戻す（メモを書いていたら残す）
+            extra = true;
+            status($"「{entry.Name}」を、追加で買ったサークルから外しました。");
+        }
+        else if (extra)
+            status($"「{entry.Name}」を、追加で買ったサークルに入れました。出した金額は、その日の合計に入ります。");
+        if (extra)
+            MarkChanged(entry);
+        else if (Reviewing)
+        {
+            ShowCircles(); // 見出しが変わる
+            if (ReferenceEquals(entry, selected))
+                ScrollToCard(entry);
+        }
         else
             ShowTotals();
         ShowResult(entry);
-    }
-
-    /// <summary>「買えなかった」の絞り込みの前に見ていた日とホール（どの日のサークルでも、まとめて出すため）。</summary>
-    (int Day, string Hall)? beforeMissing;
-
-    void OnMissingFilter(object sender, RoutedEventArgs e)
-    {
-        if (OnlyMissing.IsChecked == true)
-        {
-            beforeMissing = (Day, Hall);
-            OnlyNotVisited.IsChecked = false; // 買えなかったサークルは、回ったことになっている
-            if (comike.DayCount > 1 && Mode != View.Map)
-                PickDay(0);
-            if (Mode != View.Map)
-                PickHall("");
-        }
-        else if (beforeMissing is { } back && Day == 0 && Hall.Length == 0)
-        {
-            PickDay(back.Day);
-            PickHall(back.Hall);
-        }
-        FilterChanged();
     }
 
     // ───────────── 準備（軍資金・持ち物） ─────────────
@@ -111,8 +113,8 @@ public partial class ComikePage
             return;
         Budgets.ItemsSource = Enumerable.Range(1, comike.DayCount).Select(day =>
         {
-            var (spent, unknown) = MoneyOf(day);
-            var row = new ComikeDayBudget(day, comike.DayText(day), $"使った {ComikeBuys.Yen(spent)}{(unknown > 0 ? $"（金額を入れていないもの {unknown}）" : "")}",
+            var tally = TallyOf(day);
+            var row = new ComikeDayBudget(day, comike.DayText(day), $"使った {ComikeBuys.Yen(tally.Spent)}{(tally.NoPrice > 0 ? $"（金額を入れていないもの {tally.NoPrice}）" : "")}",
                 plan.GetValueOrDefault(ComikePlan.Budget(day), ""), OnBudget);
             ShowRest(row);
             return row;
@@ -120,18 +122,9 @@ public partial class ComikePage
         ShowItems();
     }
 
-    /// <summary>その日に使った金額と、買えたのに金額を入れていないサークルの数。</summary>
-    (long Spent, int Unknown) MoneyOf(int day) => MoneyOf(favorites.Where(f => f.Circle.Day == day));
-
-    static (long Spent, int Unknown) MoneyOf(IEnumerable<ComikeEntry> list)
-    {
-        var bought = list.Where(c => c.Result.Outcome == ComikeOutcome.Bought).ToList();
-        return (bought.Sum(c => c.Result.Paid ?? 0), bought.Count(c => c.Result.Paid is null));
-    }
-
     void ShowRest(ComikeDayBudget row)
     {
-        var rest = (Digits(row.Budget) ?? 0) - MoneyOf(row.Day).Spent;
+        var rest = (Digits(row.Budget) ?? 0) - TallyOf(row.Day).Spent;
         row.IsShort = Digits(row.Budget) is not null && rest < 0;
         row.Rest = Digits(row.Budget) is null ? "" : rest < 0 ? $"{ComikeBuys.Yen(-rest)} 多く使いました" : $"あと {ComikeBuys.Yen(rest)}";
     }
@@ -140,6 +133,7 @@ public partial class ComikePage
     {
         SetPlan(ComikePlan.Budget(row.Day), Digits(row.Budget)?.ToString(CultureInfo.InvariantCulture) ?? "");
         ShowRest(row);
+        ShowDayTotal();
     }
 
     string ItemsText => plan.GetValueOrDefault(ComikePlan.Items, ComikePlan.DefaultItems);

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using MediaShelf.App.Collect;
+using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
@@ -460,6 +461,49 @@ public sealed class SiteFlowTests : IDisposable
             page.GoBack();
             await CollectWindow.WaitAsync(() => page.ShowsItems, "並びに戻る");
             Assert.Contains(tile, items.Tiles); // 同じページなので、並べ直さない
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>Pawchive の人気の投稿は、サイトと同じように、前の日・前の月などへ送れる。</summary>
+    [Fact]
+    public void Pawchive_StepsThroughTheDays() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            collect.View.SelectTab("Pawchive");
+            var page = Page(collect, "Pawchive");
+            string Names() => string.Join(' ', page.Steps.Select(s => s.Name + (s.Url is null ? "×" : "")));
+            async Task Press(string name, string address)
+            {
+                await CollectWindow.PressAsync(page.FilterButtons.OfType<Chip>().Single(c => c.Text == name), name);
+                await CollectWindow.WaitAsync(() => page.Address == "https://pawchive.pw/posts/popular" + address && page.ShowsItems, name);
+            }
+            await CollectWindow.WaitAsync(() => page.ShowsItems && Names() == "前の日 前の週 前の月", "最初のページ");
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            string Month(DateOnly day) => $"?date={day:yyyy-MM-dd}&period=month";
+            await Press("前の月", Month(today.AddMonths(-1)));
+
+            // ページにサイト自身のリンクが出たら、その日（この架空のサイトは、月の 1 日）へ送る
+            var first = new DateOnly(today.AddMonths(-1).Year, today.AddMonths(-1).Month, 1);
+            await CollectWindow.WaitAsync(() => page.Steps is [{ Url: { } back }, { Url: { } next }] && back.EndsWith(Month(first.AddMonths(-1)), StringComparison.Ordinal) && next.EndsWith(Month(first.AddMonths(1)), StringComparison.Ordinal), "サイトのリンク");
+            Assert.Equal("前の月 次の月", Names());
+            Assert.Contains(page.FilterButtons.OfType<TextBlock>(), t => t.Text.Contains(today.AddMonths(-1).ToString("M/d", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)); // 見ている日
+            await Press("前の月", Month(first.AddMonths(-1)));
+            await Press("次の月", Month(first));
+
+            // 期間を替えても、見ている日はそのまま。最初のページにするときは、日付を外す
+            page.PickFilter(SiteFilters.Sort, "day");
+            await CollectWindow.WaitAsync(() => page.Address.EndsWith($"?date={first:yyyy-MM-dd}&period=day", StringComparison.Ordinal) && Names() == "前の日 次の日", "同じ日の 1 日分");
+            page.KeepFilters();
+            Assert.Equal("https://pawchive.pw/posts/popular?period=day", collect.Store.GetSetting(SettingKeys.SiteHome(Sources.Pawchive)));
+            page.GoHome();
+            await CollectWindow.WaitAsync(() => page.Address.EndsWith("?period=day", StringComparison.Ordinal) && Names() == "前の日 次の日×", "いちばん新しい日");
         }
         finally
         {

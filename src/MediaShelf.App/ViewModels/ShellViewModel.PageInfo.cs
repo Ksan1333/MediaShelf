@@ -79,7 +79,8 @@ public sealed partial class ShellViewModel
         [
             .. row.Work.Tags.SelectMany(tag => FolderKeys(WithoutAxis(tag)).SelectMany(key => folders.Result[key]).Select(f => (Tag: tag, Folder: f)))
                 .DistinctBy(f => (f.Folder.RootId, f.Folder.RelativePath.ToUpperInvariant()))
-                .Where(f => _policies.Resolve(f.Folder.RootId, f.Folder.RelativePath).Handling != FolderHandling.Inbox)
+                .Where(f => AuthorFolders.Find(f.Folder.RelativePath) is null // 同じ名前の作者のフォルダーは、その作者の作品にだけ出す
+                    && _policies.Resolve(f.Folder.RootId, f.Folder.RelativePath).Handling != FolderHandling.Inbox)
                 .Take(TagDestinationLimit)
                 .Select(f => MoveDestination.OfTag(f.Tag, f.Folder.PathText, f.Folder.RootId, f.Folder.RelativePath, f.Folder.FolderText, command)),
         ];
