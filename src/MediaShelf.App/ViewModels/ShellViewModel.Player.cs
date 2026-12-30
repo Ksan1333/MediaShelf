@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Diagnostics;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Collect.Downloads;
@@ -157,17 +158,22 @@ public sealed partial class ShellViewModel
             return;
         }
         if (work.Kind == MediaKind.Video)
+        {
             HoldSaves(OpeningLimit);
+            StopCardFrames(); // 押したカードのコマを取り出している途中なら、同じ HDD を取り合わないようにやめる
+        }
         _playerOpening = Stopwatch.GetTimestamp();
         await _variantSave;
         var roots = _roots;
         var request = ++_playerOpen;
         var tab = _activeTab;
-        var (items, progress, error) = await Task.Run(() =>
-        {
-            var (list, reason) = _library.OpenPlaylist(work, roots);
-            return (list, list is null ? null : _library.GetProgress(work), reason);
-        });
+        // 続きの位置（C: の DB）と、ファイルの確かめ（HDD）は、別々に進める
+        var reading = OnOwnThread(() => _library.GetProgress(work));
+        var checking = OnOwnThread(() => _library.OpenPlaylist(work, roots));
+        var progress = await reading;
+        var single = SingleVideoPath(work, roots);
+        var isLate = single is not null && await Task.WhenAny(Task.Delay(CheckPatience), checking) != checking;
+        var (items, error) = isLate ? ([new PlaylistItem(single!, Path.GetFileName(work.SourcePath))], null) : await checking;
         if (request != _playerOpen)
             return; // あとから別の作品を開いた
         if (work.Kind == MediaKind.Video && !ReferenceEquals(tab, _activeTab))
@@ -184,12 +190,36 @@ public sealed partial class ShellViewModel
 
         var index = fromStart ? 0 : Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
         var start = fromStart ? 0 : (at ?? progress?.PositionMs ?? 0) / 1000.0;
-        if (!StartPlayer(row, items, index, start, i => i))
+        if (!StartPlayer(row, items, index, start, i => i, isResume: at is null))
             return;
         Note(start > 0 || index > 0
             ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}"
             : $"「{row.Title}」を再生します");
+        if (isLate)
+            await CloseIfMissingAsync(row, checking, Player!);
     }
+
+    /// <summary>ファイルがあるかの確かめを、これより長くは待たずに開き始める（混んでいる HDD では、確かめるだけで 1 秒以上かかる。開くときにどうせ同じ所を読む）。</summary>
+    public TimeSpan CheckPatience { get; init; } = TimeSpan.FromMilliseconds(60);
+
+    /// <summary>ファイル 1 つの動画の場所（ほかの作品なら null。中のファイルを並べてからでないと開けない）。</summary>
+    private string? SingleVideoPath(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
+        work is not { Kind: MediaKind.Video, Unit: WorkUnit.File } ? null : IsLoose(work) ? work.SourcePath : _library.FullPathOf(work, roots);
+
+    /// <summary>確かめ終える前に開いた動画のファイルが、やはりなかった: 閉じて理由を出す。</summary>
+    private async Task CloseIfMissingAsync(WorkRow row, Task<(IReadOnlyList<PlaylistItem>? Items, string? Error)> checking, PlayerViewModel player)
+    {
+        if (await checking is not { Items: null, Error: var error } || !ReferenceEquals(Player, player))
+            return;
+        ClosePlayer();
+        StatusText = $"「{row.Title}」を再生できません: {error}";
+    }
+
+    /// <summary>
+    /// 専用のスレッドで動かす。Task.Run の順番待ち（サムネイルなどが HDD を待って、使えるスレッドを使い切っていると数秒かかる）に並ばない。
+    /// </summary>
+    private static Task<T> OnOwnThread<T>(Func<T> work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>動画を開いている間、保存の書き込みを待たせる長さの上限。</summary>
     private static readonly TimeSpan OpeningLimit = TimeSpan.FromSeconds(12);
@@ -207,33 +237,92 @@ public sealed partial class ShellViewModel
     private long? _playerOpening;
 
     /// <summary>
-    /// 開いた動画が流れ始めるまで保存の書き込みを待たせ、2 秒以上かかったら、どこで待ったかを crash.log に残す（作品の名前は書かない）。
+    /// 開いた動画が流れ始めるまで（途中で読み込みを待って止まったときも）保存の書き込みを待たせ、流れ始めたら次の動画の用意をする。
+    /// 1.5 秒以上かかったら、どこで待ったかを crash.log に残す（作品の名前は書かない）。
     /// </summary>
     private void WatchOpening(PlayerViewModel player, long began, long creating, long created)
     {
         var isFirst = true;
         player.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName != nameof(PlayerViewModel.IsLoading) || !ReferenceEquals(Player, player))
+            if (!ReferenceEquals(Player, player))
                 return;
-            if (player.IsLoading)
-            {
-                HoldSaves(OpeningLimit); // 次の動画へ進んだ
+            if (e.PropertyName == nameof(PlayerViewModel.IsLoading))
+                HoldSaves(player.IsLoading ? OpeningLimit : TimeSpan.FromSeconds(1.5)); // 次の動画へ進んだ・開き終えて、先を少し読むまで
+            else if (e.PropertyName == nameof(PlayerViewModel.IsBuffering))
+                HoldSaves(player.IsBuffering ? OpeningLimit : TimeSpan.FromSeconds(4)); // 足りなくなった先を、取り戻すまで
+        };
+        player.Opened += times =>
+        {
+            if (!ReferenceEquals(Player, player))
                 return;
-            }
-            HoldSaves(TimeSpan.FromSeconds(1.5)); // 最初のコマが出て、先を少し読むまで
-            if (isFirst && Stopwatch.GetElapsedTime(began) is { TotalSeconds: >= 2 } total)
-                MediaShelf.App.Collect.CrashLog.Write($"動画の始まり {total.TotalSeconds:0.0} 秒（一覧と続きから {Stopwatch.GetElapsedTime(began, creating).TotalSeconds:0.0}・再生部品 {Stopwatch.GetElapsedTime(creating, created).TotalSeconds:0.0}・ファイル {Stopwatch.GetElapsedTime(created).TotalSeconds:0.0}）");
+            var before = isFirst ? Stopwatch.GetElapsedTime(began, created).TotalSeconds : 0;
+            if (before + times.Total >= 1.5)
+                MediaShelf.App.Collect.CrashLog.Write($"動画の始まり {before + times.Total:0.0} 秒（"
+                    + (isFirst ? $"一覧と続きから {Stopwatch.GetElapsedTime(began, creating).TotalSeconds:0.0}・再生部品 {Stopwatch.GetElapsedTime(creating, created).TotalSeconds:0.0}・" : "")
+                    + $"ファイル {times.File:0.0}・最初のコマ {times.Total - times.File:0.0}）{(times.Slow is null ? "" : $"・待った所: {times.Slow}")}");
             isFirst = false;
+            _ = WarmNextAsync(player);
         };
     }
+
+    /// <summary>次に開く動画の頭を、先に読んでおく関数（アプリでだけ入れる。<see cref="VideoHead.Warm"/>）。</summary>
+    public Action<string>? WarmVideo { get; init; }
+
+    /// <summary>今の動画の先が、これだけ（秒）読めてから、次の動画の用意をする。</summary>
+    private const double SpareForNext = 15;
+
+    /// <summary>
+    /// 一覧の次の動画の、始まりと索引だけを先に読んでおく（数 MB。Windows のメモリに残るので、次へ進んだときにディスクを待たない）。
+    /// 新着の整理で 1 本ずつ見ていくときに効く。今の動画の先読みが足りている間だけ読む。
+    /// </summary>
+    private async Task WarmNextAsync(PlayerViewModel player)
+    {
+        if (WarmVideo is not { } warm || NeighborOf(+1)?.Work is not { } next || SingleVideoPath(next, _roots) is not { } path)
+            return;
+        while (ReferenceEquals(Player, player) && !await Task.Run(() => player.HasReadAhead(SpareForNext)))
+            await Task.Delay(500);
+        if (ReferenceEquals(Player, player))
+            await OnOwnThread(() =>
+            {
+                warm(path);
+                return true;
+            });
+    }
+
+    /// <summary>
+    /// 動画の作品を選んだ: まもなく開くとみて、映像を出す用意（ウィンドウと GPU）を裏で始める。開くまでの間に済むので、初めの 1 本も早く映る。
+    /// </summary>
+    private void PrepareVideo(WorkRow? row)
+    {
+        if (!YieldSaves || Player is not null || VideoWindow == 0 || _players is not { } players || row is not { Work.Kind: MediaKind.Video })
+            return;
+        var options = VideoOptions();
+        Task.Run(() =>
+        {
+            try
+            {
+                players.Prepare(options);
+            }
+            catch (PlaybackException)
+            {
+                // 使えないときは、開いたときに理由を出す
+            }
+        });
+    }
+
+    private PlayerOptions VideoOptions() =>
+        new(VideoWindow, Volume: _playerVolume.For(isVideo: true), ReadAheadMb: PlayerOptions.LongReadAhead, Reuse: true);
+
+    /// <summary>映像のウィンドウを壊す前に、残してある再生部品を手放す。</summary>
+    internal void ForgetVideoWindow(nint window) => _players?.Forget(window);
 
     /// <summary>
     /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
     /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
     /// workAt は、曲の場所からその曲の作品を引く（1 曲ずつの作品が並ぶフォルダー。位置と聴いた記録は、その曲に残す）。
     /// </summary>
-    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false, Func<string, WorkSummary?>? workAt = null)
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false, Func<string, WorkSummary?>? workAt = null, bool isResume = false)
     {
         var work = row.Work;
         var isVideo = work.Kind == MediaKind.Video;
@@ -248,8 +337,7 @@ public sealed partial class ShellViewModel
             try
             {
                 UiActivity.Mark("Player.Create"); // 2026-11-20 フリーズ対策の見張り（再生部品を画面のスレッドで作る。#7）
-                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume.For(isVideo),
-                    ReadAheadMb: PlayerOptions.LongReadAhead));
+                media = _players!.Create(isVideo ? VideoOptions() : new PlayerOptions(VideoEnabled: false, Volume: _playerVolume.For(isVideo: false), ReadAheadMb: PlayerOptions.LongReadAhead));
             }
             catch (PlaybackException ex)
             {
@@ -263,7 +351,7 @@ public sealed partial class ShellViewModel
                 DisposeViewer(); // 読み込めてから切り替える（ビューアから動画へ移るときに一覧が見えない）
                 (_viewerList, _viewerListLabel) = kept;
             }
-            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused, workAt);
+            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused, workAt, isResume);
             if (isVideo)
                 WatchOpening(Player!, _playerOpening is { } began && began < creating ? began : creating, creating, Stopwatch.GetTimestamp());
             _playerOpening = null;
@@ -277,13 +365,14 @@ public sealed partial class ShellViewModel
         return true;
     }
 
-    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex, bool paused, Func<string, WorkSummary?>? workAt)
+    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex, bool paused, Func<string, WorkSummary?>? workAt, bool isResume)
     {
         var work = row.Work;
         WorkSummary At(int i) => workAt?.Invoke(items[i].Path) ?? work;
         var player = new PlayerViewModel(media, workAt is null ? row.DisplayName : AudioAlbum.Of(work)?.Title ?? row.DisplayName, items, isVideo, index, start, paused,
             transcriptSubtitle: IsFeatureOn(Feature.Transcripts) ? _library.TranscriptSubtitleFile : null,
-            sides: _players is { } players ? new(players.FindOnlySide, () => _library.GetBothSides(work), on => _library.SetBothSides(work, on)) : null) { Work = row, AutoNextWork = AutoNextWork };
+            sides: _players is { } players ? new(players.FindOnlySide, () => _library.GetBothSides(work), on => _library.SetBothSides(work, on)) : null,
+            startNear: isVideo && isResume) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)
@@ -361,28 +450,36 @@ public sealed partial class ShellViewModel
     /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ。</summary>
     private async Task OpenNeighborAsync(int delta, bool auto = false)
     {
-        if (_playerWork is not { } current || IsVideoAway) // ほかのタブの一覧では、次が分からない
+        if (_playerWork is null || IsVideoAway) // ほかのタブの一覧では、次が分からない
             return;
+        if (NeighborOf(delta) is not { } row)
+        {
+            StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
+            return;
+        }
+        var next = AlbumOf(row.Work);
+        if (auto)
+            Note($"次の作品「{next?.Album.Title ?? row.Title}」へ進みます");
+        if (next is not null)
+            await PlayAlbumAsync(next, null, fromStart: false);
+        else if (IsLoose(row.Work))
+            await OpenLooseRowAsync(row);
+        else
+            await OpenPlayerAsync(row);
+    }
+
+    /// <summary>再生中の作品の、一覧で前後にある同じ種類の作品（なければ null）。</summary>
+    private WorkRow? NeighborOf(int delta)
+    {
+        if (_playerWork is not { } current || IsVideoAway)
+            return null;
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
         var works = (_viewerList ?? (kind == MediaKind.Audio && IsTreeView ? TracksInView : ViewedSource)).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
         var playing = AlbumOf(current.Work); // 同じフォルダーの曲は、もう続けて流した
         bool IsPlaying(WorkRow r) => r.Work.Id == current.Work.Id || playing?.Contains(r.Work.Id) == true;
         var index = (delta > 0 ? works.FindLastIndex(IsPlaying) : works.FindIndex(IsPlaying)) + delta;
-        if (index < 0 || index >= works.Count)
-        {
-            StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
-            return;
-        }
-        var next = AlbumOf(works[index].Work);
-        if (auto)
-            Note($"次の作品「{next?.Album.Title ?? works[index].Title}」へ進みます");
-        if (next is not null)
-            await PlayAlbumAsync(next, null, fromStart: false);
-        else if (IsLoose(works[index].Work))
-            await OpenLooseRowAsync(works[index]);
-        else
-            await OpenPlayerAsync(works[index]);
+        return index < 0 || index >= works.Count ? null : works[index];
     }
 
     /// <summary>流したままの動画のタブへ戻る（画面の下の再生バー）。</summary>
@@ -410,6 +507,7 @@ public sealed partial class ShellViewModel
     {
         HideHoverPreview();
         StopPlayer();
+        _players?.Forget();
         EndViewing();
         MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めた");
         ForgetUndo(); // もう取り消せないので、ごみ箱へ移した作品の記録を DB から消す（2026-11-20）

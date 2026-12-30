@@ -58,6 +58,7 @@ public sealed class Palette : LiveColors
         ("Badge", 0x8C000000, 0x8C000000), // サムネイルの上の札の地（絵の上なので、どちらも同じ）
         ("BadgeStar", 0xFFFFD60A, 0xFFFFD60A), // その札に書く★（2026-12-16。ライトの濃い金色では読めなかった）
         ("Track", 0xFF5A5A61, 0xFFB4B4BE), // 切り替えスイッチ・日付の列の、切のときの地
+        ("SeekLoaded", 0xFF85858F, 0xFF8A8A96), // シークバーの、読み込めている所（下地の Surface3 と、再生した所の Accent の間）
         ("Hover", 0x18FFFFFF, 0x12000000),
         ("Edge", 0x40FFFFFF, 0x40000000),
         ("Veil", 0xB30A0A0B, 0xD9FFFFFF), // 絵の上に重ねる一覧の地

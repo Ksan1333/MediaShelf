@@ -882,6 +882,19 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- スライダーのつまみ（幅を変えたら SeekLine.ThumbWidth も合わせる） -->
+    <ControlTemplate x:Key="SliderKnob" TargetType="Thumb">
+        <Grid Width="22" Height="22" Background="Transparent">
+            <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+        <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                <Setter TargetName="Knob" Property="Width" Value="18" />
+                <Setter TargetName="Knob" Property="Height" Value="18" />
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Accent2Brush}" />
+            </DataTrigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
     <!-- 2026-11-08 ユーザー指摘「シークバーが押しづらい」: 押せる高さを 30px にし、帯のどこからでもドラッグできるようにした（SliderPress） -->
     <Style x:Key="PlayerSlider" TargetType="Slider">
         <!-- 押した位置へは SliderPress が移す（WPF の IsMoveToPointEnabled は押す知らせを処理済みにして、ドラッグを始められなくしていた） -->
@@ -901,24 +914,39 @@
                             <RepeatButton Style="{StaticResource SliderTrackButton}" Background="{DynamicResource Surface3Brush}" Command="Slider.IncreaseLarge" />
                         </Track.IncreaseRepeatButton>
                         <Track.Thumb>
-                            <Thumb>
-                                <Thumb.Template>
-                                    <ControlTemplate TargetType="Thumb">
-                                        <Grid Width="22" Height="22" Background="Transparent">
-                                            <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <ControlTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
-                                                <Setter TargetName="Knob" Property="Width" Value="18" />
-                                                <Setter TargetName="Knob" Property="Height" Value="18" />
-                                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Thumb.Template>
-                            </Thumb>
+                            <Thumb Template="{StaticResource SliderKnob}" />
                         </Track.Thumb>
                     </Track>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- 再生位置のスライダー: PlayerSlider と同じ押し方で、メモリに読み込めている所も薄く出す（SeekLine.Loaded に渡す） -->
+    <Style x:Key="SeekSlider" TargetType="Slider" BasedOn="{StaticResource PlayerSlider}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <views:SeekLine x:Name="Line" IsHitTestVisible="False" Value="{TemplateBinding Value}" Maximum="{TemplateBinding Maximum}"
+                                        Ranges="{Binding Path=(views:SeekLine.Loaded), RelativeSource={RelativeSource TemplatedParent}}"
+                                        RestBrush="{DynamicResource Surface3Brush}" PlayedBrush="{DynamicResource AccentBrush}" LoadedBrush="{DynamicResource SeekLoadedBrush}" />
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderTrackButton}" Background="Transparent" Command="Slider.DecreaseLarge" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderTrackButton}" Background="Transparent" Command="Slider.IncreaseLarge" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Template="{StaticResource SliderKnob}" />
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Line" Property="LineHeight" Value="8" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

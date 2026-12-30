@@ -99,6 +99,8 @@ public sealed partial class ShellViewModel
             RefreshFoldersOnOpen = RefreshFoldersOnOpen,
             WatchFileChanges = WatchFileChanges,
             ScrubVideoCards = ScrubVideoCards,
+            YieldSaves = YieldSaves,
+            WarmVideo = WarmVideo,
             PinnedSource = PinnedSource,
             TabsInSidebar = TabsInSidebar,
             DateRail = DateRail,

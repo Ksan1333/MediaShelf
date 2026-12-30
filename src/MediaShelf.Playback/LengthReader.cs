@@ -21,8 +21,8 @@ public sealed class LengthReader : IDisposable
             return;
         foreach (var (name, value) in new[]
         {
-            ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("resume-playback", "no"), ("save-position-on-quit", "no"), ("sub-auto", "no"), ("audio-file-auto", "no"),
-            ("idle", "yes"), ("pause", "yes"), ("vid", "no"), ("sid", "no"), ("vo", "null"), ("ao", "null"), ("cache", "no"), ("cover-art-auto", "no"),
+            ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("resume-playback", "no"), ("save-position-on-quit", "no"), ("autoload-files", "no"),
+            ("idle", "yes"), ("pause", "yes"), ("vid", "no"), ("sid", "no"), ("vo", "null"), ("ao", "null"), ("cache", "no"),
         })
         {
             if (LibMpv.mpv_set_option_string(_handle, name, value) < 0)

@@ -148,7 +148,8 @@ public static class AppComposition
         _ = drives.RefreshAsync();
         return new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
             new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
-            players: new MpvPlayerFactory(Path.Combine(dataDirectory, "shaders"), seconds => Collect.CrashLog.Write($"動画が読み込みを待って止まった {seconds:0.0} 秒")), games: new ProcessGameLauncher(),
+            players: new MpvPlayerFactory(Path.Combine(dataDirectory, "shaders"), seconds => Collect.CrashLog.Write($"動画が読み込みを待って止まった {seconds:0.0} 秒"),
+                () => Collect.CrashLog.Write("動画の再生中に GPU のドライバーが落ちた（次に開く動画は作り直す）")), games: new ProcessGameLauncher(),
             flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe"), // ADR 0005
             drives: drives)
         {
@@ -157,6 +158,7 @@ public static class AppComposition
             FallbackLibraryHome = ShellViewModel.DefaultLibraryHome, // 2026-12-17: メディアのフォルダーを MediaShelf が作る（テスト・見本の画面では作らない）
             ScrubVideoCards = true, // 2026-11-22: 動画のカードの上でマウスを左右に動かすとコマを出す
             YieldSaves = true, // 2026-12-17: 動画を開いている間は、保存の書き込みを待たせる
+            WarmVideo = VideoHead.Warm, // 次の動画の始まりと索引を、先に読んでおく
             WatchFileChanges = true, // 2026-11-22: ファイルの変更を見張って自動で反映する（テスト・見本の画面では見張らない）
         };
     }

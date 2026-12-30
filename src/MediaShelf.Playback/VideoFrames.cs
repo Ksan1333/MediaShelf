@@ -52,7 +52,8 @@ public static class VideoFrames
                 ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("osc", "no"),
                 ("resume-playback", "no"), ("save-position-on-quit", "no"), ("keep-open", "no"),
                 ("idle", "once"), // no だと、起動してから動画を渡すまでの間に「再生するものがない」と終わってしまい、コマが取れないことがある（2026-12-15）
-                ("ao", "null"), ("aid", "no"), ("sid", "no"), ("sub-auto", "no"), ("audio-display", "no"),
+                ("ao", "null"), ("aid", "no"), ("sid", "no"), ("audio-display", "no"),
+                ("autoload-files", "no"), // 隣のファイルを探して、フォルダーの全部の名前を読まない
                 ("vo", "image"), ("vo-image-format", "jpg"), ("vo-image-jpeg-quality", "80"), ("vo-image-outdir", folder),
                 ("frames", "1"), ("hr-seek", "no"), // キーフレームで十分（速さを取る）
                 ("start", percent.ToString("0.###", CultureInfo.InvariantCulture) + "%"),
@@ -63,13 +64,16 @@ public static class VideoFrames
                     return false;
             if (LibMpv.mpv_initialize(handle) < 0)
                 return false;
-            LibMpv.Command(handle, wait: true, ["loadfile", video]);
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (DateTime.UtcNow < deadline && !cancel.IsCancellationRequested)
+            using (cancel.Register(() => LibMpv.mpv_wakeup(handle))) // やめたら、すぐ手を止める（これから開く動画と HDD を取り合わない）
             {
-                var e = Marshal.PtrToStructure<LibMpv.Event>(LibMpv.mpv_wait_event(handle, 1));
-                if (e.EventId is LibMpv.EventId.EndFile or LibMpv.EventId.Shutdown)
-                    break;
+                LibMpv.Command(handle, wait: true, ["loadfile", video]);
+                var deadline = DateTime.UtcNow.AddSeconds(15);
+                while (DateTime.UtcNow < deadline && !cancel.IsCancellationRequested)
+                {
+                    var e = Marshal.PtrToStructure<LibMpv.Event>(LibMpv.mpv_wait_event(handle, 1));
+                    if (e.EventId is LibMpv.EventId.EndFile or LibMpv.EventId.Shutdown)
+                        break;
+                }
             }
         }
         finally

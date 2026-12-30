@@ -27,6 +27,7 @@ public partial class ShellView : UserControl
             if (DataContext is ShellViewModel shell)
                 shell.VideoWindow = handle;
         };
+        VideoPlayer.VideoSurface.HandleDestroying += handle => (DataContext as ShellViewModel)?.ForgetVideoWindow(handle);
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
         VideoPlayer.BackRequested += () =>
         {

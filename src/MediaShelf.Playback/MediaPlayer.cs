@@ -29,6 +29,15 @@ public sealed record MediaTrack(long Id, TrackKind Kind, string? Title, string? 
 
 public sealed record MediaChapter(int Index, string? Title, double Time);
 
+/// <summary>メモリに読み込めている所（秒）。</summary>
+public sealed record LoadedRange(double Start, double End);
+
+/// <summary>
+/// 開き始めてから最初のコマ（音声は最初の音）が出るまでにかかった時間（秒）。File はファイルを開き終えるまで。
+/// Slow は、その間でいちばん長く待った所（再生部品の記録で間のあいた所。ファイルの名前は含めない）。長く待っていなければ null。
+/// </summary>
+public sealed record OpeningTimes(double File, double Total, string? Slow);
+
 public enum PlaybackEndReason
 {
     /// <summary>最後まで再生した（最後のコマで止まっている）。</summary>
@@ -66,9 +75,10 @@ public sealed class PlaybackException(string message, Exception? innerException 
 /// AudioOutput が false なら音を出さない（テスト用）。ReadAheadMb はメモリに先読みしておく量
 /// （ディスクが詰まっても、ためた分を流して止まらない）。0 なら mpv の既定の約 1 秒分だけ。
 /// Screen を渡すと、ウィンドウの代わりにそこへ描く（字幕は出さない）。
+/// Reuse なら、閉じたあとも映像を出す用意（ウィンドウと GPU）をしばらく残し、同じウィンドウで次に開く動画で使い回す。
 /// </summary>
 public sealed record PlayerOptions(nint VideoWindow = 0, bool VideoEnabled = true, bool AudioOutput = true, double Volume = 100, double Speed = 1,
-    int ReadAheadMb = PlayerOptions.ShortReadAhead, VideoScreen? Screen = null)
+    int ReadAheadMb = PlayerOptions.ShortReadAhead, VideoScreen? Screen = null, bool Reuse = false)
 {
     /// <summary>ちらっと見るとき（小さいビューア・見比べ）の先読み。</summary>
     public const int ShortReadAhead = 64;
@@ -93,11 +103,24 @@ public interface IMediaPlayer : IDisposable
     IReadOnlyList<MediaTrack> Tracks { get; }
     IReadOnlyList<MediaChapter> Chapters { get; }
 
+    /// <summary>メモリに読み込めている所（始まりの順）。ここへの移動は、ディスクを待たない。</summary>
+    IReadOnlyList<LoadedRange> Loaded => [];
+
+    /// <summary>再生の途中で、読み込みを待って止まっている。</summary>
+    bool IsBuffering => false;
+
     /// <summary>位置・一時停止・音量などが変わった。</summary>
     event Action? StateChanged;
 
     /// <summary>ファイルを開き終えた（長さ・トラックが分かる）。</summary>
     event Action? FileLoaded;
+
+    /// <summary>最初のコマが出た（かかった時間）。</summary>
+    event Action<OpeningTimes>? Opened
+    {
+        add { }
+        remove { }
+    }
 
     /// <summary>最後まで再生した、または開けなかった。</summary>
     event Action<PlaybackEnd>? Ended;
@@ -107,6 +130,9 @@ public interface IMediaPlayer : IDisposable
 
     /// <summary>ファイルを開く（今のファイルは止める）。start 秒から、paused なら止めた状態で。</summary>
     void Load(string path, double start = 0, bool paused = false);
+
+    /// <summary>続きから開く。start の近くの、すぐ出せるコマ（start より少し前のキーフレーム）から始めるので、正確な位置から始めるより早く映る。</summary>
+    void LoadNear(string path, double start) => Load(path, start);
 
     /// <summary>次の Load で開くファイルに足す字幕のファイル（文字に起こした文。ほかの字幕と同じく、再生のしくみの決め方で選ばれる）。null なら足さない。</summary>
     void AddSubtitleOnLoad(string? path) { }
@@ -151,6 +177,12 @@ public interface IMediaPlayerFactory
 {
     /// <summary>プレイヤーを作る。再生部品が使えないときは PlaybackException。</summary>
     IMediaPlayer Create(PlayerOptions options);
+
+    /// <summary>まもなく開く動画のために、映像を出す用意（Reuse）を先にしておく。もう残してあれば何もしない。どのスレッドで呼んでもよい。</summary>
+    void Prepare(PlayerOptions options) { }
+
+    /// <summary>残してある用意（Reuse）をすぐ手放す（ウィンドウを壊すとき・アプリを終えるとき）。window が 0 なら全部。</summary>
+    void Forget(nint window = 0) { }
 
     /// <summary>ずっと片側からしか音の出ていない曲なら、その側（<see cref="Sound.FindOnlySide"/>）。画面のスレッドでは呼ばない。</summary>
     SoundSide? FindOnlySide(string path, CancellationToken cancel) => null;

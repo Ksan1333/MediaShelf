@@ -43,8 +43,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     private double? _scrub;
     private long _lastScrubSeek;
 
+    /// <param name="startNear">続きから: startSeconds の近くの、すぐ出せるコマから始める（早く映る）。</param>
     public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0,
-        bool startPaused = false, Func<string, string?>? transcriptSubtitle = null, SideFix? sides = null)
+        bool startPaused = false, Func<string, string?>? transcriptSubtitle = null, SideFix? sides = null, bool startNear = false)
     {
         _player = player;
         _sides = sides;
@@ -59,6 +60,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         AudioTracks = [];
         SubtitleTracks = [];
         Chapters = [];
+        LoadedRanges = [];
         // 2026-11-23: 最初の値はプレイヤーから写すだけ（プレイヤーへ送り返さず、音量の設定も書き換えない）
         _syncing = true;
         Volume = player.Volume;
@@ -66,13 +68,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         _syncing = false;
         player.StateChanged += OnStateChanged;
         player.FileLoaded += () => Post(OnLoaded);
+        player.Opened += times => Post(() =>
+        {
+            if (!_disposed)
+                Opened?.Invoke(times);
+        });
         player.Ended += end => Post(() => OnEnded(end));
         player.Input += input => Post(() =>
         {
             if (!_disposed)
                 Input?.Invoke(input);
         });
-        Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds), startPaused);
+        Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds), startPaused, startNear);
     }
 
     /// <summary>作品のタイトル。</summary>
@@ -107,6 +114,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     /// <summary>映像の上でダブルクリックした・マウスを動かした（v0.28.0。UI スレッドで届く）。</summary>
     public event Action<PlayerInput>? Input;
 
+    /// <summary>最初のコマが出た（開くのにかかった時間）。</summary>
+    public event Action<OpeningTimes>? Opened;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ItemText))]
@@ -123,7 +132,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     public partial bool IsPaused { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWaiting))]
     public partial bool IsLoading { get; private set; }
+
+    /// <summary>再生の途中で、読み込みを待って止まっている。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWaiting))]
+    public partial bool IsBuffering { get; private set; }
+
+    /// <summary>「読み込んでいます…」を出すとき。</summary>
+    public bool IsWaiting => IsLoading || IsBuffering;
+
+    /// <summary>メモリに読み込めている所（シークバーに薄く出す。ここへは、すぐ移れる）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<LoadedRange> LoadedRanges { get; private set; }
 
     /// <summary>最後まで再生し終えた。</summary>
     [ObservableProperty]
@@ -491,7 +513,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     // ---- 再生からの知らせ ----
 
-    private void Play(int index, double start, bool paused = false)
+    private void Play(int index, double start, bool paused = false, bool near = false)
     {
         if (Items.Count == 0)
             return;
@@ -503,11 +525,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         Error = null;
         Position = start;
         Duration = 0;
+        (LoadedRanges, IsBuffering) = ([], false);
         UpdateTime();
         if (IsVideo && TranscriptSubtitle?.Invoke(Items[index].Path) is { } subtitle)
             _player.AddSubtitleOnLoad(subtitle);
         LookForSide(index);
-        _player.Load(Items[index].Path, start, paused);
+        if (near && start > 0 && !paused)
+            _player.LoadNear(Items[index].Path, start);
+        else
+            _player.Load(Items[index].Path, start, paused);
         Report(start);
     }
 
@@ -543,6 +569,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
             if (!IsLoading)
                 Position = _player.Position;
             Duration = _player.Duration ?? 0;
+            IsBuffering = !IsLoading && _player.IsBuffering;
+            LoadedRanges = IsLoading ? [] : _player.Loaded;
             IsPaused = _player.IsPaused || Error is not null;
             Volume = _player.Volume;
             IsMuted = _player.IsMuted;

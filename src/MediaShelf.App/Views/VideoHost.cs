@@ -19,6 +19,9 @@ public sealed class VideoHost : HwndHost
     /// <summary>ウィンドウができた（引数は HWND）。</summary>
     public event Action<nint>? HandleCreated;
 
+    /// <summary>ウィンドウを壊す（引数は HWND）。ここへ描いている再生部品は、先に手放す。</summary>
+    public event Action<nint>? HandleDestroying;
+
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
         var handle = CreateWindowExW(0, "STATIC", "", WsChild | WsVisible | WsClipChildren | WsClipSiblings | SsBlackRect,
@@ -29,7 +32,11 @@ public sealed class VideoHost : HwndHost
         return new HandleRef(this, handle);
     }
 
-    protected override void DestroyWindowCore(HandleRef hwnd) => DestroyWindow(hwnd.Handle);
+    protected override void DestroyWindowCore(HandleRef hwnd)
+    {
+        HandleDestroying?.Invoke(hwnd.Handle);
+        DestroyWindow(hwnd.Handle);
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern nint CreateWindowExW(int exStyle, string className, string windowName, int style,

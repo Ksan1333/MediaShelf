@@ -620,6 +620,7 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectionEnd = newValue;
         FollowQuickLook(newValue);
         SelectedWork = newValue as WorkRow;
+        PrepareVideo(SelectedWork);
         OnSelectionChanged();
         EnsureShown(newValue);
         // 2026-11-22: ギャラリーと並べているとき、左のギャラリーで選んだ作品を右のビューアに出す（エクスプローラーのプレビューと同じ）

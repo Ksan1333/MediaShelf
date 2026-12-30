@@ -76,7 +76,7 @@ public static class Sound
         {
             foreach (var (name, value) in new[]
             {
-                ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("resume-playback", "no"), ("save-position-on-quit", "no"),
+                ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("resume-playback", "no"), ("save-position-on-quit", "no"), ("autoload-files", "no"),
                 ("idle", "yes"), ("keep-open", "yes"), ("vid", "no"), ("sid", "no"), ("vo", "null"), ("ao", "null"), ("ao-null-untimed", "yes"),
                 ("af", "@sides:lavfi=[astats=metadata=1:reset=0:measure_perchannel=Peak_level:measure_overall=none]"),
             })

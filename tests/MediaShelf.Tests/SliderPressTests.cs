@@ -2,7 +2,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using MediaShelf.App.Services;
+using MediaShelf.App.Themes;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 
@@ -42,6 +44,44 @@ public sealed class SliderPressTests
         Assert.False(result[0].MoveToPoint); // 押した位置へは SliderPress が移す
         Assert.All(result, r => Assert.True(r.Dragging && r.Ended, $"IsMoveToPointEnabled={r.MoveToPoint}"));
     }
+
+    /// <summary>読み込めている所は、つまみの真ん中と同じ数え方で置き、はしまで読めていれば、はしまで塗る。</summary>
+    [Fact]
+    public void LoadedParts_LineUpWithTheKnob_AndReachTheEnds()
+    {
+        const double width = 122; // つまみの真ん中が動くのは 11〜111
+        Assert.Equal([(31, 61)], SeekLine.Spans([new(20, 50)], 100, width));
+        Assert.Equal([(0, 61)], SeekLine.Spans([new(0.04, 50)], 100, width));
+        Assert.Equal([(0, 122)], SeekLine.Spans([new(0, 99.5)], 100, width));
+        Assert.Equal([(21, 41), (61, 122)], SeekLine.Spans([new(10, 20), new(20.2, 30), new(50, 100)], 100, width));
+        Assert.Empty(SeekLine.Spans([new(0, 50)], 0, width)); // 長さがまだ分からない
+        Assert.Empty(SeekLine.Spans(null, 100, width));
+    }
+
+    /// <summary>再生した所・読み込めている所・まだの所が、色で見分けられる。</summary>
+    [Fact]
+    public void SeekBar_DrawsPlayedLoadedAndRest() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        _ = new ContextMenu(); // WPF の部品を先に作る（pack:// の読み込みを使えるようにする）
+        var theme = new ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
+        var window = new Grid();
+        window.Resources.MergedDictionaries.Add(theme);
+        var bar = new Slider { Maximum = 100, Value = 20, Width = 422, Height = 30, Style = (Style)theme["SeekSlider"] };
+        SeekLine.SetLoaded(bar, [new(20, 60), new(80, 90)]);
+        window.Children.Add(bar);
+        UiThread.Layout(window, 422, 30);
+        var picture = new RenderTargetBitmap(422, 30, 96, 96, PixelFormats.Pbgra32);
+        picture.Render(window);
+        Color At(double percent)
+        {
+            var pixel = new byte[4];
+            picture.CopyPixels(new Int32Rect((int)(11 + (4 * percent)), 15, 1, 1), pixel, 4, 0);
+            return Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+        }
+        var (played, loaded, rest) = (Palette.Color("Accent"), Palette.Color("SeekLoaded"), Palette.Color("Surface3"));
+        Assert.Equal([played, loaded, rest, loaded, rest], new[] { 10d, 40, 70, 85, 97 }.Select(At));
+    });
 
     private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {

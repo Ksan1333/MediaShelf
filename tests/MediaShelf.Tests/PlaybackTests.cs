@@ -550,7 +550,8 @@ public sealed class PlaybackTests : IDisposable
 
     // ---- 一覧から再生する ----
 
-    private (LibraryService Library, ShellViewModel Shell, CountingFactory Factory) DemoShell(IMediaPlayerFactory? inner = null, IFileOpener? opener = null)
+    private (LibraryService Library, ShellViewModel Shell, CountingFactory Factory) DemoShell(IMediaPlayerFactory? inner = null, IFileOpener? opener = null,
+        TimeSpan? checkPatience = null, Action<string>? warm = null)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
@@ -561,7 +562,11 @@ public sealed class PlaybackTests : IDisposable
         library.ScanRoot(library.GetRoots().Single());
         var factory = new CountingFactory(inner ?? new HeadlessFactory());
         var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), new NullDialogs(),
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory));
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory)
+        {
+            CheckPatience = checkPatience ?? TimeSpan.FromSeconds(30), // いつも同じ流れになるように、確かめ終わるまで待つ
+            WarmVideo = warm,
+        });
         shell.Reload();
         TestShell.ShowAllMedia(shell);
         return (library, shell, factory);
@@ -622,6 +627,81 @@ public sealed class PlaybackTests : IDisposable
         Assert.True(shell.IsVideoOpen);
         shell.CloseTabCommand.Execute(null);
         Assert.Equal((null, false), (shell.Player, shell.IsVideoOpen));
+    }
+
+    /// <summary>ファイルの確かめを待たずに開き始め、あとからファイルがないと分かったら、閉じて理由を出す（混んでいる HDD では、確かめるだけで数秒かかる）。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingVideo_ClosesWithTheReason_EvenIfItIsKnownLate(bool isLate) => UiThread.Run(async () =>
+    {
+        var (_, shell, factory) = DemoShell(new FakeFactory(), checkPatience: isLate ? TimeSpan.Zero : TimeSpan.FromSeconds(30));
+        var row = Row(shell, "夜明けの記録");
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.NotNull(shell.Player); // あれば、どちらでも開く
+        await Task.Delay(300);
+        Assert.NotNull(shell.Player);
+        shell.ClosePlayerCommand.Execute(null);
+
+        File.Delete(Directory.EnumerateFiles(_temp.Combine("E"), Path.GetFileName(row.Work.SourcePath), SearchOption.AllDirectories).Single());
+        await shell.OpenCommand.ExecuteAsync(row);
+        await WaitUntil(() => shell.Player is null && shell.StatusText.Contains("再生できません", StringComparison.Ordinal), "理由");
+        Assert.Contains(row.Title, shell.StatusText);
+        Assert.Equal(isLate ? 2 : 1, factory.Created.Count);
+        Assert.True(factory.Created.All(p => p.IsDisposed));
+    });
+
+    /// <summary>続きからは、近くのすぐ出せるコマから始める（正確な位置のコマを作るより早く映る）。</summary>
+    [Fact]
+    public async Task ResumingAVideo_StartsNearTheSavedPosition()
+    {
+        var (library, shell, factory) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空の動画作品");
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Equal((0, false), (factory.Created[^1].Fake.LoadedStart, factory.Created[^1].Fake.IsNear)); // まだ見ていない
+        shell.ClosePlayerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+        library.SaveProgress(row.Work, 0, 30_000);
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Equal((30, true), (factory.Created[^1].Fake.LoadedStart, factory.Created[^1].Fake.IsNear));
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    /// <summary>最初のコマが出て、今の動画の先読みが足りてから、一覧の次の動画の始まりを読んでおく。</summary>
+    [Fact]
+    public async Task NextVideo_IsReadAhead_OnlyAfterTheCurrentOneHasEnough()
+    {
+        var warmed = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var (_, shell, factory) = DemoShell(new FakeFactory(), warm: warmed.Enqueue);
+        var videos = shell.Works.Where(w => w.Work.Kind == MediaKind.Video).ToList();
+        var (now, next) = videos.Zip(videos.Skip(1)).First(p => p.First.Work.Unit == WorkUnit.File && p.Second.Work.Unit == WorkUnit.File);
+        await shell.OpenCommand.ExecuteAsync(now);
+        var fake = factory.Created.Single().Fake;
+        fake.ReadAhead = 3;
+        fake.Loaded();
+        fake.ShowFirstFrame();
+        await Task.Delay(700);
+        Assert.Empty(warmed);
+        fake.ReadAhead = 60;
+        await WaitUntil(() => !warmed.IsEmpty, "次の動画");
+        Assert.Equal(Path.GetFileName(next.Work.SourcePath), Path.GetFileName(Assert.Single(warmed)));
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    /// <summary>読み込めている所と、途中で読み込みを待っていることが、画面に届く。次の曲・動画へ移ると消える。</summary>
+    [Fact]
+    public void Player_ShowsTheLoadedPart_AndWaiting()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", [new PlaylistItem("a.mp4", "a"), new PlaylistItem("b.mp4", "b")], isVideo: true);
+        Assert.Equal((true, 0), (player.IsWaiting, player.LoadedRanges.Count));
+        fake.Loaded();
+        fake.SetLoaded([new(0, 12)], isBuffering: false);
+        Assert.Equal((false, new LoadedRange(0, 12)), (player.IsWaiting, Assert.Single(player.LoadedRanges)));
+        fake.SetLoaded([new(0, 12)], isBuffering: true);
+        Assert.Equal((false, true), (player.IsLoading, player.IsWaiting));
+        player.NextItem();
+        Assert.Equal((true, 0), (player.IsLoading, player.LoadedRanges.Count));
     }
 
     /// <summary>動画を見ている間、元のファイルを読むサムネイルは、先読みに余裕ができるまで待つ（作ってあるものはすぐ出す）。</summary>
@@ -1530,7 +1610,9 @@ public sealed class PlaybackTests : IDisposable
         public event Action? FileLoaded { add => inner.FileLoaded += value; remove => inner.FileLoaded -= value; }
         public event Action<PlaybackEnd>? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
         public event Action<PlayerInput>? Input { add => inner.Input += value; remove => inner.Input -= value; }
+        public event Action<OpeningTimes>? Opened { add => inner.Opened += value; remove => inner.Opened -= value; }
         public void Load(string path, double start = 0, bool paused = false) => inner.Load(path, start, paused);
+        public void LoadNear(string path, double start) => inner.LoadNear(path, start);
         public void SetPaused(bool paused) => inner.SetPaused(paused);
         public void Seek(double seconds) => inner.Seek(seconds);
         public void SetVolume(double volume) => inner.SetVolume(volume);
@@ -1573,10 +1655,30 @@ public sealed class PlaybackTests : IDisposable
 
         public event Action? StateChanged;
         public event Action? FileLoaded;
+        public event Action<OpeningTimes>? Opened;
         public event Action<PlaybackEnd>? Ended;
         public event Action<PlayerInput>? Input;
 
         public void Raise(PlayerInput input) => Input?.Invoke(input);
+
+        public void ShowFirstFrame() => Opened?.Invoke(new(0.1, 0.2, null));
+
+        public bool IsNear { get; private set; }
+        IReadOnlyList<LoadedRange> IMediaPlayer.Loaded => _ranges;
+        private IReadOnlyList<LoadedRange> _ranges = [];
+        public bool IsBuffering { get; private set; }
+
+        public void SetLoaded(IReadOnlyList<LoadedRange> ranges, bool isBuffering)
+        {
+            (_ranges, IsBuffering) = (ranges, isBuffering);
+            StateChanged?.Invoke();
+        }
+
+        public void LoadNear(string path, double start)
+        {
+            Load(path, start);
+            IsNear = true;
+        }
 
         public List<string?> SubtitlesOnLoad { get; } = [];
         private string? _subtitle;
@@ -1587,7 +1689,7 @@ public sealed class PlaybackTests : IDisposable
         {
             SubtitlesOnLoad.Add(_subtitle);
             _subtitle = null;
-            (LoadedPath, LoadedStart, IsPaused, Position, Duration) = (path, start, paused, start, null);
+            (LoadedPath, LoadedStart, IsPaused, Position, Duration, IsNear) = (path, start, paused, start, null, false);
             Loads++;
         }
 

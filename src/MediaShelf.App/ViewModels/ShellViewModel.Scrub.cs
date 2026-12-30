@@ -24,6 +24,9 @@ public sealed partial class ShellViewModel
     public Func<string, IReadOnlyList<double>, IReadOnlyList<string>, CancellationToken, int> FrameExtractor { get; init; } =
         (video, positions, outputs, cancel) => VideoFrames.Extract(video, positions, outputs, 320, cancel);
 
+    /// <summary>コマを取り出し始めるまで、マウスをカードに乗せておく長さ（通り過ぎただけ・これから押すカードでは、動画を読まない）。</summary>
+    public TimeSpan ScrubPatience { get; init; } = TimeSpan.FromMilliseconds(300);
+
     private WorkRow? _scrubRow;
     private CancellationTokenSource? _scrubCancel;
     private readonly Dictionary<string, (Task<string?> Job, CancellationToken Cancel)> _scrubJobs = new(StringComparer.OrdinalIgnoreCase);
@@ -68,6 +71,9 @@ public sealed partial class ShellViewModel
         _scrubRow = null;
     }
 
+    /// <summary>動画を開く: カードのコマの取り出しを途中でやめる（始まるまで、同じ HDD を取り合わない）。</summary>
+    private void StopCardFrames() => EndScrub();
+
     private async Task ShowScrubFrameAsync(WorkRow row, int index, CancellationToken cancel)
     {
         var video = FullPathOf(row);
@@ -108,8 +114,13 @@ public sealed partial class ShellViewModel
             var outputs = wanted.Select(i => Path.Combine(folder, i + ".jpg")).ToArray();
             if (outputs.All(File.Exists))
                 return folder;
-            if (only is null && IsAnyVideoWatched)
-                return null; // カードの上を通っただけで、見ている動画と HDD を取り合わない
+            if (only is null)
+            {
+                // カードの上を通っただけ・これから開くところ・動画を見ている間は、動画と HDD を取り合わない
+                await Task.Delay(ScrubPatience, CancellationToken.None);
+                if (cancel.IsCancellationRequested || _playerOpening is not null || IsAnyVideoWatched)
+                    return null;
+            }
             await _scrubGate.WaitAsync(CancellationToken.None);
             try
             {

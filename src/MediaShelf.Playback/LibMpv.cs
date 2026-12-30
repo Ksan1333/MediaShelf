@@ -23,6 +23,8 @@ internal static partial class LibMpv
     {
         None = 0,
         Shutdown = 1,
+        LogMessage = 2,
+        CommandReply = 5,
         StartFile = 6,
         EndFile = 7,
         FileLoaded = 8,
@@ -75,6 +77,50 @@ internal static partial class LibMpv
         public int PlaylistInsertNumEntries;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct EventLogMessage
+    {
+        public nint Prefix;
+        public nint Level;
+        public nint Text;
+        public int LogLevel;
+
+        /// <summary>失敗の記録（MPV_LOG_LEVEL_ERROR か、もっと重いもの）。</summary>
+        public readonly bool IsError => LogLevel is > 0 and <= 20;
+    }
+
+    /// <summary>mpv_node（値の入れ物）。Value は形式ごとの中身か、その場所。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Node
+    {
+        public nint Value;
+        public int Format;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NodeList
+    {
+        public int Count;
+        public nint Values;
+        public nint Keys;
+    }
+
+    private const int NodeMap = 8;
+
+    /// <summary>loadfile の返事から、開くファイルの番号（playlist_entry_id）を読む。なければ 0。</summary>
+    public static long EntryOf(nint reply)
+    {
+        if (reply == 0 || Marshal.PtrToStructure<Node>(reply) is not { Format: NodeMap, Value: not 0 } result)
+            return 0;
+        var map = Marshal.PtrToStructure<NodeList>(result.Value);
+        for (var i = 0; i < map.Count; i++)
+        {
+            if (Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(map.Keys, i * nint.Size)) == "playlist_entry_id")
+                return Marshal.PtrToStructure<Node>(map.Values + (i * Marshal.SizeOf<Node>())) is { Format: (int)Format.Int64 } id ? id.Value : 0;
+        }
+        return 0;
+    }
+
     [LibraryImport(Library)]
     public static partial nint mpv_create();
 
@@ -124,6 +170,14 @@ internal static partial class LibMpv
 
     [LibraryImport(Library)]
     public static partial nint mpv_wait_event(nint handle, double timeout);
+
+    /// <summary>mpv_wait_event で待っている所を起こす（どのスレッドからでもよい）。</summary>
+    [LibraryImport(Library)]
+    public static partial void mpv_wakeup(nint handle);
+
+    /// <summary>再生部品の記録を、この細かさから受け取る（「no」でやめる）。</summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int mpv_request_log_messages(nint handle, string minLevel);
 
     public const int ErrorLoadingFailed = -13;
     public const int ErrorGeneric = -20;
@@ -185,15 +239,15 @@ internal static partial class LibMpv
 
     public static string ErrorText(int error) => Marshal.PtrToStringUTF8(mpv_error_string(error)) ?? error.ToString();
 
-    /// <summary>NULL 終端の UTF-8 文字列の配列を作って command を呼ぶ（mpv は呼び出し中に引数を複写する）。</summary>
-    public static int Command(nint handle, bool wait, IReadOnlyList<string> args)
+    /// <summary>NULL 終端の UTF-8 文字列の配列を作って command を呼ぶ（mpv は呼び出し中に引数を複写する）。待たないときは、reply を付けて返事（CommandReply）を受け取れる。</summary>
+    public static int Command(nint handle, bool wait, IReadOnlyList<string> args, ulong reply = 0)
     {
         var argv = new nint[args.Count + 1];
         try
         {
             for (var i = 0; i < args.Count; i++)
                 argv[i] = Marshal.StringToCoTaskMemUTF8(args[i]);
-            return wait ? mpv_command(handle, argv) : mpv_command_async(handle, 0, argv);
+            return wait ? mpv_command(handle, argv) : mpv_command_async(handle, reply, argv);
         }
         finally
         {

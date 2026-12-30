@@ -121,7 +121,7 @@
                 <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedBrush}" />
                 <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Slider x:Name="SeekBar" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
+                    <Slider x:Name="SeekBar" Style="{StaticResource SeekSlider}" views:SeekLine.Loaded="{Binding LoadedRanges, Mode=OneWay}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                             views:SliderPress.ScrubTarget="{Binding}" ToolTip="再生位置" />
                     <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
