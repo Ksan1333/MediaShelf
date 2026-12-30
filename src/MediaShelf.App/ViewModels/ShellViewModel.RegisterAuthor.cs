@@ -248,9 +248,9 @@ public sealed partial class ShellViewModel
     {
         AuthorDestinations = [.. listed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
         ActionAuthorDestinations = [.. viewed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
-        DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups];
+        DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups, .. NewFolderItems(NewFolderDestination)];
         PaneDestinations = [.. AuthorDestinations.Concat(RecentDestinations).Concat(Destinations)
             .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant())).Take(PaneDestinationCount)];
-        ActionDestinationMenu = [.. ActionAuthorDestinations, .. ActionRecentDestinations, .. ActionDestinationGroups];
+        ActionDestinationMenu = [.. ActionAuthorDestinations, .. ActionRecentDestinations, .. ActionDestinationGroups, .. NewFolderItems(ActionNewFolderDestination)];
     }
 }

@@ -382,6 +382,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
+                "new-folder" => new SnapshotDialogs("架空の新作"), // 2026-12-30: 入れる先の「新しいフォルダーを作って入れる…」
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
                 "delete" or "albums" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" or "shoot" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
@@ -1623,6 +1624,12 @@ public static class SnapshotScenario
         }
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)) ?? shell.Collections.Select(c => c.Row).OfType<WorkRow>().FirstOrDefault()
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
+        static Task SelectAndMove(ShellViewModel shell, WorkRow row)
+        {
+            shell.SelectedItem = row;
+            return shell.MoveToCommand.ExecuteAsync(shell.NewFolderDestination);
+        }
+
 
         static Task SelectAllAndBulkRename(ShellViewModel shell)
         {
@@ -1634,6 +1641,7 @@ public static class SnapshotScenario
         var task = options.Dialog switch
         {
             "delete" => shell.DeleteCommand.ExecuteAsync(row),
+            "new-folder" => SelectAndMove(shell, row),
             "tags" => shell.EditTagsCommand.ExecuteAsync(row),
             "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),

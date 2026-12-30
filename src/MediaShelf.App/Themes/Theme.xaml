@@ -1061,7 +1061,7 @@
         <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
         <Setter Property="ToolTip" Value="{Binding FolderText}" />
         <Style.Triggers>
-            <!-- v0.81.0: 押せるのは ここに入れる・最近・探した先。2026-11-20: 新しいフォルダーをなくし、いちばん下のフォルダーを足した -->
+            <!-- 押せるのは、ここに入れる・新しいフォルダーを作って入れる…・最近・探した先と、いちばん下のフォルダー -->
             <DataTrigger Binding="{Binding IsAction}" Value="True">
                 <Setter Property="Command" Value="{Binding Command}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />

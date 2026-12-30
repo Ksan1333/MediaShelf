@@ -102,6 +102,9 @@ public interface IDialogService
     /// <summary>Windows にサインインしている本人かを確かめる（Windows Hello）。確かめられたら null、だめなら理由。</summary>
     Task<string?> VerifyWindowsUserAsync(string reason) => Task.FromResult<string?>("この PC では確かめられません");
 
+    /// <summary>入れる先の「新しいフォルダーを作って入れる…」: 作る場所と名前を聞く。キャンセルは null。</summary>
+    NewFolderAnswer? AskNewFolder(NewFolderRequest request) => null;
+
     /// <summary>1 行の入力（タグの名前の変更・統合先）。validate が理由を返す間は確定できない。キャンセルは null。</summary>
     string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
@@ -287,6 +290,12 @@ public sealed class WpfDialogService : IDialogService
     }
 
     public Task<string?> VerifyWindowsUserAsync(string reason) => WindowsUser.VerifyAsync(FrontWindow, reason);
+
+    public NewFolderAnswer? AskNewFolder(NewFolderRequest request)
+    {
+        var dialog = new NewFolderDialog(request) { Owner = FrontWindow };
+        return dialog.ShowDialog() == true ? dialog.Answer : null;
+    }
 
     public string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate)

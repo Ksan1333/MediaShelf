@@ -33,7 +33,17 @@
             <DockPanel>
             <!-- 押すものは、作品の名前の長さで動かないよう、下の端から積む -->
             <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                <TextBlock Margin="0,0,0,6" FontSize="14" FontWeight="SemiBold" Text="入れる先（押すと移す）" />
+                <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="0" Command="{Binding MoveToCommand}" CommandParameter="{Binding NewFolderDestination}"
+                            Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding HasSelectedWork}"
+                            AutomationProperties.Name="新しいフォルダーを作って入れる" ToolTip="作る場所と名前を決めて、選んだ作品をそこへ移します">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" FontSize="13" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="新しいフォルダー…" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="入れる先（押すと移す）" />
+                </DockPanel>
                 <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="まだありません（メディア別の「メディアを足す」で作れます）"
                            Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}" />
                 <ItemsControl x:Name="PaneDestinationList" ItemsSource="{Binding PaneDestinations}" IsEnabled="{Binding HasSelectedWork}" Focusable="False">

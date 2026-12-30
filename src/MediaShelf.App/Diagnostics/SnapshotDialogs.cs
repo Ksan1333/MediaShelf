@@ -27,6 +27,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public NewFolderAnswer? AskNewFolder(NewFolderRequest request)
+    {
+        Captured = new NewFolderDialog(renameTo is null ? request : request with { Name = renameTo });
+        return null;
+    }
+
     public BulkRenameRule? PromptBulkRename(string heading, string sampleName, Func<BulkRenameRule, RenamePreview> preview)
     {
         var dialog = new BulkRenameDialog(heading, sampleName, preview);

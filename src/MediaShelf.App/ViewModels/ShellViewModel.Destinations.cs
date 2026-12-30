@@ -29,14 +29,15 @@ public enum DestinationKind
     Found,
     /// <summary>作品の作者のフォルダー（「作者^名前」。作品と同じ種類のメディアのもの。押すとすぐ移す。2026-11-24）。</summary>
     Author,
+    /// <summary>「新しいフォルダーを作って入れる…」（作る場所と名前を聞き、作ったフォルダーへ移す）。</summary>
+    NewFolder,
 }
 
 /// <summary>
 /// 「入れる先」の 1 つ（v0.79.0。v0.81.0 でメディアごとのまとまり・最近使った先・探した先を足した）。
 /// フォルダーの項目は、メニューを開いたときに中のフォルダーを裏で読む（UI スレッドでフォルダーを読まない）。
-/// 押せるのは IsAction の項目（ここに入れる・いちばん下のフォルダー・最近・探した先）だけ。
-/// 2026-11-20（ユーザー希望「入れる先で新しいフォルダを追加はなくていい。最下層のフォルダをタップしたら、自動でそこに入れるようにしたい」）:
-/// 「新しいフォルダーを作って入れる…」をなくした。中のフォルダーを読んだら、そのそれぞれにさらに中のフォルダーがあるかも裏で確かめ、
+/// 押せるのは IsAction の項目（ここに入れる・新しいフォルダー・いちばん下のフォルダー・最近・探した先）だけ。
+/// 2026-11-20（ユーザー希望「最下層のフォルダをタップしたら、自動でそこに入れるようにしたい」）: 中のフォルダーを読んだら、そのそれぞれにさらに中のフォルダーがあるかも裏で確かめ、
 /// ないもの（いちばん下）は下の段を出さずに、押すとすぐそこへ移す項目にする（メディアのまとまりは、開いたときにその対象フォルダーを確かめる）。
 /// </summary>
 public sealed partial class MoveDestination : ObservableObject
@@ -86,6 +87,12 @@ public sealed partial class MoveDestination : ObservableObject
     public static MoveDestination Leaf(DestinationKind kind, string pathText, string rootId, string relativePath, string folderText, ICommand command) =>
         new(kind, pathText, rootId, relativePath, folderText, pathText, command, null);
 
+    /// <summary>場所を決めずに出す「新しいフォルダーを作って入れる…」（メニューの終わり・新着の整理の帯と右の欄・ビューアの帯）。</summary>
+    public static MoveDestination NewFolder(ICommand command) =>
+        new(DestinationKind.NewFolder, NewFolderHeader, "", "", "作る場所と名前を決めて、作品をそこへ移します", "", command, null);
+
+    private const string NewFolderHeader = "新しいフォルダーを作って入れる…";
+
     public DestinationKind Kind { get; }
 
     /// <summary>
@@ -105,7 +112,7 @@ public sealed partial class MoveDestination : ObservableObject
     /// <summary>ツリーに出す名前（一番上のフォルダーは「メディア: 」を付けない。まとまりの下に出すので）。</summary>
     public string TreeHeader => Kind == DestinationKind.Folder && Header.IndexOf(": ", StringComparison.Ordinal) is > 0 and var i ? Header[(i + 2)..] : Header;
 
-    /// <summary>ツリーに出す項目（フォルダー・まとまり・読み込み中）。「ここに入れる」はツリーでは右クリックに出す。</summary>
+    /// <summary>ツリーに出す項目（フォルダー・まとまり・読み込み中）。「ここに入れる」「新しいフォルダーを作って入れる…」は、ツリーでは右クリックに出す。</summary>
     public bool IsTreeNode => Kind is DestinationKind.Folder or DestinationKind.Group or DestinationKind.Placeholder;
 
     /// <summary>メニュー・ボタンに出す名前。</summary>
@@ -136,14 +143,14 @@ public sealed partial class MoveDestination : ObservableObject
     public bool IsLeaf => _leaf;
 
     /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
-    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author || _leaf;
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author or DestinationKind.NewFolder || _leaf;
 
     public bool IsEnabled => !IsPlaceholder;
 
     /// <summary>移す先になれる（押せる項目と、フォルダーそのもの）。まとまり・読み込み中は移す先にならない。</summary>
     public bool CanMoveHere => IsAction || Kind == DestinationKind.Folder;
 
-    /// <summary>メニューの中身（フォルダー: 「ここに入れる」と中のフォルダー。いちばん下のフォルダーは空。まとまり: フォルダー）。</summary>
+    /// <summary>メニューの中身（フォルダー: 「ここに入れる」「新しいフォルダーを作って入れる…」と中のフォルダー。いちばん下のフォルダーは空。まとまり: フォルダー）。</summary>
     public ObservableCollection<MoveDestination> Children { get; } = [];
 
     private MoveDestination Make(DestinationKind kind, string header) =>
@@ -151,11 +158,18 @@ public sealed partial class MoveDestination : ObservableObject
 
     private MoveDestination Here() => Make(DestinationKind.Here, "ここに入れる");
 
-    /// <summary>開く前の中身（「ここに入れる」と「読み込み中…」）。</summary>
-    private void ResetChildren()
+    /// <summary>どの段にもある 2 つ（「ここに入れる」「新しいフォルダーを作って入れる…」）だけにする。</summary>
+    private void ClearToActions()
     {
         Children.Clear();
         Children.Add(Here());
+        Children.Add(Make(DestinationKind.NewFolder, NewFolderHeader));
+    }
+
+    /// <summary>開く前の中身（押せる 2 つと「読み込み中…」）。</summary>
+    private void ResetChildren()
+    {
+        ClearToActions();
         Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
     }
 
@@ -196,8 +210,7 @@ public sealed partial class MoveDestination : ObservableObject
         var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full));
         if (version != _version)
             return; // 読んでいる間に忘れた・読み直した
-        Children.Clear();
-        Children.Add(Here());
+        ClearToActions();
         var unknown = new List<MoveDestination>();
         for (var i = 0; i < read.Names.Count; i++)
         {
@@ -233,8 +246,7 @@ public sealed partial class MoveDestination : ObservableObject
         var old = Children.Where(c => c.Kind == DestinationKind.Folder)
             .DistinctBy(c => c.Header, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(c => c.Header, StringComparer.OrdinalIgnoreCase);
-        Children.Clear();
-        Children.Add(Here());
+        ClearToActions();
         var unknown = new List<MoveDestination>();
         for (var i = 0; i < read.Names.Count; i++)
         {
@@ -372,8 +384,10 @@ public sealed partial class MoveDestination : ObservableObject
 
 // 受信箱の「入れる先」（v0.79.0。2026-11-06 ユーザー決定）: メディアに登録したフォルダー（とその中のフォルダー）を選ぶと、確認なしですぐ移す。番号のキーは付けない。
 // v0.81.0（2026-11-06 ユーザー回答）: 帯はメディアごとの「動画 ▾」にまとめ、最近使った先を先頭に出し、名前で探せるようにし、
-// 「新しいフォルダーを作って入れる…」を足した。移し方は前と同じ（上書きしない・別ドライブはコピーして SHA-256 で照合してから元を消す・ジャーナル。§5.11）。
-// 2026-11-20（ユーザー希望）: 「新しいフォルダーを作って入れる…」はなくし、いちばん下のフォルダーは押すとすぐ移すようにした（MoveDestination.IsLeaf）。
+// 移し方は前と同じ（上書きしない・別ドライブはコピーして SHA-256 で照合してから元を消す・ジャーナル。§5.11）。
+// 2026-11-20（ユーザー希望）: いちばん下のフォルダーは押すとすぐ移すようにした（MoveDestination.IsLeaf）。
+// 2026-12-30（ユーザー希望「新着の整理でフォルダを追加できるようにしたい」・回答「移す先に新しく作る」）: 11/20 に外した
+// 「新しいフォルダーを作って入れる…」を戻した（ShellViewModel.NewFolder.cs。いちばん下のフォルダーは、押すとすぐ移すまま）。
 public sealed partial class ShellViewModel
 {
     /// <summary>最近使った入れる先の数。</summary>
@@ -661,6 +675,8 @@ public sealed partial class ShellViewModel
     {
         if (destination is null || !destination.CanMoveHere)
             return Task.CompletedTask;
+        if (destination.Kind == DestinationKind.NewFolder)
+            return MoveToNewFolderAsync(destination, IsMediaListVisible && !IsGalleryActive ? ActionTargets : TargetsOf(null), MoveToAsync);
         // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）。
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したなら、ギャラリーで選んだ作品を移す（見ている作品なら先に次の作品を開く）
         return IsMediaListVisible && !IsGalleryActive ? ActionMoveToAsync(destination)
@@ -672,7 +688,8 @@ public sealed partial class ShellViewModel
     /// <summary>ビューア・プレイヤーの「入れる先」（帯・右クリック）。相手は ActionTargets。</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ActionMoveToAsync(MoveDestination? destination) =>
-        destination is not { CanMoveHere: true } || !IsNewPress("move", SortPressGap) ? Task.CompletedTask : MoveViewedTargetsAsync(ActionTargets, destination);
+        destination is { Kind: DestinationKind.NewFolder } ? MoveToNewFolderAsync(destination, ActionTargets, ActionMoveToAsync)
+        : destination is not { CanMoveHere: true } || !IsNewPress("move", SortPressGap) ? Task.CompletedTask : MoveViewedTargetsAsync(ActionTargets, destination);
 
     /// <summary>
     /// ビューア・プレイヤーを出したまま targets を移す（帯・右クリック。2026-11-22 から、ギャラリーと並べた左のギャラリーからも）。
