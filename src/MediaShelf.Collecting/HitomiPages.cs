@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -7,7 +8,8 @@ namespace MediaShelf.Collecting;
 /// <param name="Pages">ページの順の、絵の番号（hash）。</param>
 /// <param name="Author">作家（いなければサークル）。何人かいれば「・」でつなぐ。</param>
 /// <param name="Aspect">表紙の幅 ÷ 高さ。</param>
-public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect);
+/// <param name="Posted">サイトに投稿した日時（分からなければ null）。</param>
+public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null);
 
 /// <summary>
 /// hitomi.la の作品の、ページごとの小さい絵の場所。作品の記録（galleries/ID.js）にある絵の番号（hash）から、サイトと同じ決まりで URL を作る。
@@ -27,7 +29,7 @@ public static partial class HitomiPages
     /// <summary>作品の記録（var galleryinfo = {…}）から、ページの順の hash を読む。読めなければ空。</summary>
     public static IReadOnlyList<string> Parse(string script) => ParseGallery(script)?.Pages ?? [];
 
-    /// <summary>作品の記録から、ページ・作者・表紙の形を読む。読めなければ null。</summary>
+    /// <summary>作品の記録から、ページ・作者・表紙の形・投稿した日時を読む。読めなければ null。</summary>
     public static HitomiGallery? ParseGallery(string script)
     {
         var start = script.IndexOf('{');
@@ -44,7 +46,7 @@ public static partial class HitomiPages
                 .Where(h => Hash().IsMatch(h))];
             var cover = files.EnumerateArray().FirstOrDefault();
             double? aspect = Side(cover, "width") is { } width && Side(cover, "height") is { } height ? width / height : null;
-            return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect);
+            return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect, PostedAt(json.RootElement));
         }
         catch (JsonException)
         {
@@ -54,6 +56,11 @@ public static partial class HitomiPages
 
     private static double? Side(JsonElement file, string name) =>
         file.ValueKind == JsonValueKind.Object && file.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var side) && side > 0 ? side : null;
+
+    /// <summary>投稿した日時（「2022-01-15 22:28:00-06」の形）。</summary>
+    private static DateTimeOffset? PostedAt(JsonElement root) =>
+        root.TryGetProperty("date", out var date) && date.ValueKind == JsonValueKind.String
+        && DateTimeOffset.TryParseExact(date.GetString(), ["yyyy-MM-dd HH:mm:sszz", "yyyy-MM-dd HH:mm:ss.FFFFFFFzz"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
 
     private static string? Names(JsonElement root, string list, string name)
     {

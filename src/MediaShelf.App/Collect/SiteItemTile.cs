@@ -21,7 +21,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
     /// <summary>絵の下の字の高さ（作者も出すなら 1 行多い）。</summary>
     public static double CaptionHeightOf(bool withAuthor) => withAuthor ? TitleHeight + 19 : TitleHeight;
 
-    /// <summary>題名の下に作者を出すか（hitomi.la）。</summary>
+    /// <summary>題名の下に、作者と投稿日を出すか（hitomi.la）。</summary>
     public bool ShowsAuthor { get; init; }
 
     private const double Corner = 10, DimLight = 0.35;
@@ -123,7 +123,8 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
     {
         DrawPicture();
         DrawOver();
-        var tip = Item.Name + (Item.LengthText is { Length: > 0 } length ? $"（{length}）" : "") + (Item.Author is { } author ? "\n" + author : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
+        var tip = Item.Name + (Item.LengthText is { Length: > 0 } length ? $"（{length}）" : "") + (Item.Author is { } author ? "\n" + author : "")
+            + (Item.Posted is { } posted ? "\n" + posted.LocalDateTime.ToString("yyyy/M/d H:mm", CultureInfo.InvariantCulture) + " に投稿" : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
         if (ToolTip as string != tip)
             ToolTip = tip;
     }
@@ -223,13 +224,23 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         title.MaxLineCount = 2;
         title.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(title, new Point(0, size.Height + 5));
-        if (!ShowsAuthor || Item.Author is not { Length: > 0 } author)
+        if (!ShowsAuthor)
+            return;
+        var (line, left) = (size.Height + 5 + title.Height + 1, size.Width);
+        if (Item.PostedText is { Length: > 0 } posted)
+        {
+            var date = Formatted(posted, Muted, dpi);
+            left -= date.Width;
+            dc.DrawText(date, new Point(left, line));
+            left -= 8;
+        }
+        if (Item.Author is not { Length: > 0 } author)
             return;
         var by = Formatted(author, Muted, dpi);
-        by.MaxTextWidth = Math.Max(10, size.Width);
+        by.MaxTextWidth = Math.Max(10, left);
         by.MaxLineCount = 1;
         by.Trimming = TextTrimming.CharacterEllipsis;
-        dc.DrawText(by, new Point(0, size.Height + 5 + title.Height + 1));
+        dc.DrawText(by, new Point(0, line));
     }
 
     private FormattedText Formatted(string text, Brush brush, double dpi, bool bold = false) => new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
@@ -301,7 +312,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
 
         protected override string GetClassNameCore() => nameof(SiteItemTile);
 
-        protected override string GetNameCore() => owner.Item.Name + (owner.Item.Author is { } author ? "、" + author : "")
+        protected override string GetNameCore() => owner.Item.Name + (owner.Item.Author is { } author ? "、" + author : "") + (owner.Item.PostedText is { Length: > 0 } posted ? $"、{posted} に投稿" : "")
             + (owner.Item.LengthText is { Length: > 0 } length ? "、" + length : "") + (owner.Item.StatusText is { Length: > 0 } status ? $"（{status}）" : "");
 
         public override object GetPattern(PatternInterface patternInterface) => patternInterface == PatternInterface.Invoke ? this : base.GetPattern(patternInterface);

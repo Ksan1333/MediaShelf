@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Media;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.Collecting;
@@ -27,6 +28,12 @@ internal sealed class SiteItem(SiteFound found)
 
     /// <summary>ページ数（hitomi.la。分からなければ 0）。</summary>
     public int Pages { get; private set; } = found.Pages;
+
+    /// <summary>投稿した日時（hitomi.la。分からなければ null）。</summary>
+    public DateTimeOffset? Posted { get; private set; } = found.Posted;
+
+    /// <summary>投稿日（今年なら「12/30」、前の年なら「2025/12/30」。分からなければ空）。</summary>
+    public string PostedText => Posted?.LocalDateTime is { } at ? at.ToString(at.Year == DateTime.Now.Year ? "M/d" : "yyyy/M/d", CultureInfo.InvariantCulture) : "";
 
     /// <summary>作品の記録（hitomi.la。ページ数と、乗せたときに見せるページ）。</summary>
     public HitomiGallery? Gallery { get; private set; }
@@ -113,13 +120,14 @@ internal sealed class SiteItem(SiteFound found)
         return true;
     }
 
-    /// <summary>作品の記録から、ページ数・作者・絵の形を足す（一覧や絵から分かっているものは変えない）。</summary>
+    /// <summary>作品の記録から、ページ数・作者・絵の形・投稿した日時を足す（一覧や絵から分かっているものは変えない）。</summary>
     public void Learn(HitomiGallery gallery)
     {
         Gallery = gallery;
         Pages = gallery.Pages.Count;
         Author ??= gallery.Author;
         Aspect ??= gallery.Aspect;
+        Posted ??= gallery.Posted;
     }
 
     /// <summary>絵に重ねる様子の言葉（なければ空）。</summary>

@@ -98,7 +98,7 @@ public sealed class SitePreviewTests : IDisposable
             FetchGallery = (item, _) =>
             {
                 asked.Add(item.Id);
-                return Task.FromResult(item.Id == "3" ? null : new HitomiGallery([.. Enumerable.Repeat("x", 20 + int.Parse(item.Id))], "記録の作者", null));
+                return Task.FromResult(item.Id == "3" ? null : new HitomiGallery([.. Enumerable.Repeat("x", 20 + int.Parse(item.Id))], "記録の作者", null, item.Id == "2" ? null : new DateTimeOffset(2019, 3, 4, 12, 0, 0, TimeSpan.Zero)));
             },
         };
         view.Show([.. shapes.Select((_, i) => new SiteFound($"{i}", $"https://hitomi.la/galleries/{i}.html",
@@ -110,6 +110,8 @@ public sealed class SitePreviewTests : IDisposable
 
         Assert.Equal(("21ページ", "記録の作者"), (view.Tiles[1].Item.LengthText, view.Tiles[1].Item.Author)); // 一覧に作者がなければ、記録から
         Assert.Equal("架空の作者", view.Tiles[0].Item.Author);
+        Assert.Equal(("2019/3/4", "", ""), (view.Tiles[1].Item.PostedText, view.Tiles[2].Item.PostedText, view.Tiles[3].Item.PostedText)); // 投稿日。記録になければ出さない
+        Assert.Contains("2019/3/4", (string)view.Tiles[1].ToolTip, StringComparison.Ordinal);
         Assert.Equal(("", 2), (view.Tiles[3].Item.LengthText, asked.Count(a => a == "3"))); // 読めなければ 2 回まで
         var places = view.Tiles.Select(t => (At: t.TranslatePoint(default, view), t.ActualWidth, Height: t.ActualHeight - SiteItemTile.CaptionHeightOf(true))).ToList();
         foreach (var row in places.GroupBy(p => p.At.Y))
@@ -187,6 +189,13 @@ public sealed class SitePreviewTests : IDisposable
         var group = HitomiPages.ParseGallery($"var galleryinfo = {{\"artists\":null,\"groups\":[{{\"group\":\"g\"}}],\"files\":[{{\"hash\":\"{hash}\"}}]}}")!;
         Assert.Equal("g", group.Author);
         Assert.Null(group.Aspect);
+        Assert.Null(group.Posted);
+        // 投稿した日時は、時差が「-06」の形。秒の下が付くこともある
+        DateTimeOffset? Posted(string date) => HitomiPages.ParseGallery($"var galleryinfo = {{\"date\":{date},\"files\":[]}}")!.Posted;
+        Assert.Equal(new DateTimeOffset(2022, 1, 15, 22, 28, 0, TimeSpan.FromHours(-6)), Posted("\"2022-01-15 22:28:00-06\""));
+        Assert.Equal(new DateTimeOffset(2016, 3, 27, 13, 37, 33, 612, TimeSpan.FromHours(-5)), Posted("\"2016-03-27 13:37:33.612-05\""));
+        Assert.Null(Posted("null"));
+        Assert.Null(Posted("\"いつか\""));
         Assert.Null(HitomiPages.ParseGallery("<html>"));
         Assert.Null(HitomiPages.ParseGallery("var galleryinfo = {\"files\":[]}")!.Author);
     }
