@@ -115,6 +115,8 @@ public sealed partial class ShellViewModel
             NotifyVideoShown(); // 動画は、開いたタブにいる間だけ出す
         OnPropertyChanged(nameof(ActiveTab));
         OnPropertyChanged(nameof(IsEditorShown)); // 編集の画面も、開いたタブにいる間だけ
+        if (!IsEditorShown)
+            Editor?.PauseVideo();
         SaveSettings();
         _ = LeaveViewerOnlyIfNothingOpenAsync(); // ビュワーだけで起動したあと、一覧のタブへ移った
     }

@@ -65,9 +65,10 @@ public sealed class PlaybackException(string message, Exception? innerException 
 /// 再生の設定。VideoWindow は映像を描くウィンドウ（HWND）。0 なら映像は出さない（ウィンドウを勝手に開かない）。
 /// AudioOutput が false なら音を出さない（テスト用）。ReadAheadMb はメモリに先読みしておく量
 /// （ディスクが詰まっても、ためた分を流して止まらない）。0 なら mpv の既定の約 1 秒分だけ。
+/// Screen を渡すと、ウィンドウの代わりにそこへ描く（字幕は出さない）。
 /// </summary>
 public sealed record PlayerOptions(nint VideoWindow = 0, bool VideoEnabled = true, bool AudioOutput = true, double Volume = 100, double Speed = 1,
-    int ReadAheadMb = PlayerOptions.ShortReadAhead)
+    int ReadAheadMb = PlayerOptions.ShortReadAhead, VideoScreen? Screen = null)
 {
     /// <summary>ちらっと見るとき（小さいビューア・見比べ）の先読み。</summary>
     public const int ShortReadAhead = 64;
@@ -117,6 +118,12 @@ public interface IMediaPlayer : IDisposable
 
     /// <summary>近くのキーフレームへすぐ移る（シークバーをドラッグしている間。読む量が少ない）。</summary>
     void SeekNear(double seconds) => Seek(seconds);
+
+    /// <summary>1 コマだけ進む・戻る（一時停止になる）。</summary>
+    void Step(bool back) { }
+
+    /// <summary>この間（秒）を繰り返す。null なら、繰り返さない。</summary>
+    void SetLoop((double Start, double End)? part) { }
 
     /// <summary>今の位置から seconds 秒先まで、または決めた量・終わりまで読んであるか。</summary>
     bool HasReadAhead(double seconds) => true;

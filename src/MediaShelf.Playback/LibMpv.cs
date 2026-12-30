@@ -145,6 +145,44 @@ internal static partial class LibMpv
     public static unsafe partial int mpv_stream_cb_add_ro(nint handle, string protocol, nint userData,
         delegate* unmanaged<nint, byte*, StreamCallbacks*, int> open);
 
+    // ---- 映像をメモリに描く（include/mpv/render.h。ScreenPainter） ----
+
+    public enum RenderParamType
+    {
+        None = 0,
+        ApiType = 1,
+        BlockForTargetTime = 12,
+        SoftwareSize = 17,
+        SoftwareFormat = 18,
+        SoftwareStride = 19,
+        SoftwarePointer = 20,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RenderParam
+    {
+        public RenderParamType Type;
+        public nint Data;
+    }
+
+    /// <summary>mpv_render_context_update の結果: 描くコマがある。</summary>
+    public const ulong RenderUpdateFrame = 1;
+
+    [LibraryImport(Library)]
+    public static unsafe partial int mpv_render_context_create(nint* context, nint handle, RenderParam* parameters);
+
+    [LibraryImport(Library)]
+    public static unsafe partial void mpv_render_context_set_update_callback(nint context, delegate* unmanaged[Cdecl]<nint, void> callback, nint data);
+
+    [LibraryImport(Library)]
+    public static partial ulong mpv_render_context_update(nint context);
+
+    [LibraryImport(Library)]
+    public static unsafe partial int mpv_render_context_render(nint context, RenderParam* parameters);
+
+    [LibraryImport(Library)]
+    public static partial void mpv_render_context_free(nint context);
+
     public static string ErrorText(int error) => Marshal.PtrToStringUTF8(mpv_error_string(error)) ?? error.ToString();
 
     /// <summary>NULL 終端の UTF-8 文字列の配列を作って command を呼ぶ（mpv は呼び出し中に引数を複写する）。</summary>

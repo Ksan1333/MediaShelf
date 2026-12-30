@@ -1,8 +1,5 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Text;
-using System.Text.RegularExpressions;
 
 namespace MediaShelf.App.Services;
 
@@ -54,8 +51,10 @@ public sealed record ShrinkResult(string? Path, long Size, string? Problem);
 /// 動画を小さい形式に変換する（docs/design/features/shrink.md）。元は読むだけで、変換したものを別の場所に書き、
 /// 終わりまで再生できること・長さ・大きさ・音声の数が元と同じことを確かめてから渡す。
 /// </summary>
-public sealed partial class VideoShrinker(string ffmpeg)
+public sealed class VideoShrinker(string ffmpeg)
 {
+    private readonly FfmpegTool _ffmpeg = new(ffmpeg);
+
     // 画質の値（2026-12-21 に持ち主が実際に変換して見て決めた）
     private const string HevcGpuQuality = "24", HevcCpuQuality = "22", Av1Quality = "28";
 
@@ -84,7 +83,7 @@ public sealed partial class VideoShrinker(string ffmpeg)
     /// <param name="fit">縮める先（null なら縦横を変えない）。</param>
     public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from = null, IProgress<double>? progress = null, CancellationToken cancel = default, ShrinkFit? fit = null)
     {
-        var before = Streams.Of(Probe(source, cancel));
+        var before = _ffmpeg.Look(source, cancel);
         if (before is null)
             return new(null, 0, "動画として読めません");
         if (before.IsHdr)
@@ -99,7 +98,7 @@ public sealed partial class VideoShrinker(string ffmpeg)
             string? error = null;
             foreach (var encoder in Encoders(kind, before.IsTenBit))
             {
-                error = Run(Arguments(source, path, before, encoder, from, fit), t => progress?.Report(Math.Clamp(t / seconds, 0, 1)), cancel);
+                error = _ffmpeg.Run(Arguments(source, path, before, encoder, from, fit), t => progress?.Report(Math.Clamp(t / seconds, 0, 1)), cancel);
                 if (error is null)
                     break; // GPU で変換できない PC・大きさの動画は、次の CPU で変換する
             }
@@ -126,8 +125,7 @@ public sealed partial class VideoShrinker(string ffmpeg)
         var picture = Path.Combine(Path.GetTempPath(), $"MediaShelf-{Guid.NewGuid():N}.png");
         try
         {
-            return Run(["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", seconds.ToString("0.###", CultureInfo.InvariantCulture), "-i", path, "-map", "0:V:0", "-frames:v", "1", picture],
-                _ => { }, cancel) is null && File.Exists(picture) ? File.ReadAllBytes(picture) : null;
+            return _ffmpeg.Run([.. FfmpegTool.Quiet, "-y", "-ss", FfmpegTool.Number(seconds), "-i", path, "-map", "0:V:0", "-frames:v", "1", picture], null, cancel) is null && File.Exists(picture) ? File.ReadAllBytes(picture) : null;
         }
         finally
         {
@@ -146,13 +144,12 @@ public sealed partial class VideoShrinker(string ffmpeg)
         yield return ["-c:v", "libx265", "-preset", "medium", "-crf", HevcCpuQuality, "-x265-params", "log-level=error", "-pix_fmt", tenBit ? "yuv420p10le" : "yuv420p"];
     }
 
-    private static List<string> Arguments(string source, string path, Streams streams, string[] encoder, (double Start, double Seconds)? from, ShrinkFit? fit)
+    private static List<string> Arguments(string source, string path, VideoStreams streams, string[] encoder, (double Start, double Seconds)? from, ShrinkFit? fit)
     {
-        static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
-        List<string> arguments = ["-hide_banner", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", "-y"];
+        List<string> arguments = [.. FfmpegTool.Quiet, "-progress", "pipe:1", "-y"];
         if (from is { } part)
-            arguments.AddRange(["-ss", Number(part.Start), "-t", Number(part.Seconds)]);
-        arguments.AddRange(["-i", source, "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", "-fps_mode", "passthrough"]);
+            arguments.AddRange(["-ss", FfmpegTool.Number(part.Start), "-t", FfmpegTool.Number(part.Seconds)]);
+        arguments.AddRange(["-i", source, "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", .. FfmpegTool.KeepTimes]);
         List<string> filters = [];
         if (streams.IsInterlaced)
             filters.Add("bwdif=mode=send_frame"); // H.265・AV1 は、飛び越し走査のままでは横じまが残る
@@ -174,9 +171,9 @@ public sealed partial class VideoShrinker(string ffmpeg)
     }
 
     /// <summary>元と同じものができたか。終わりまで読んで確かめる。だめなら理由。</summary>
-    private string? Check(string path, Streams before, double seconds, ShrinkFit? fit, CancellationToken cancel)
+    private string? Check(string path, VideoStreams before, double seconds, ShrinkFit? fit, CancellationToken cancel)
     {
-        if (Streams.Of(Probe(path, cancel)) is not { } after)
+        if (_ffmpeg.Look(path, cancel) is not { } after)
             return "変換したものを再生できませんでした";
         if (Math.Abs(after.Info.Seconds - seconds) > SameLength)
             return $"変換したものの長さが違います（{seconds:0.0} 秒 → {after.Info.Seconds:0.0} 秒）";
@@ -186,99 +183,8 @@ public sealed partial class VideoShrinker(string ffmpeg)
             return "変換したものの縦横が違います";
         if (after.Audio.Count != before.Audio.Count || after.Subtitles != before.Subtitles)
             return "変換したものの音声か字幕の数が違います";
-        var last = 0d;
-        if (Run(["-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-progress", "pipe:1", "-i", path, "-map", "0:v", "-map", "0:a?", "-f", "null", "-"], t => last = t, cancel) is { } error)
+        if (_ffmpeg.Play(path, out var last, cancel) is { } error)
             return "変換したものを終わりまで再生できませんでした: " + error;
         return Math.Abs(last - seconds) > SameLength ? $"変換したものが途中で終わっています（{last:0.0} 秒まで）" : null;
-    }
-
-    private string Probe(string path, CancellationToken cancel)
-    {
-        var text = "";
-        Start(["-hide_banner", "-nostdin", "-i", path], null, t => text = t, cancel);
-        return text;
-    }
-
-    /// <summary>動かす。だめなら理由の 1 行。</summary>
-    private string? Run(IEnumerable<string> arguments, Action<double> progress, CancellationToken cancel)
-    {
-        var text = "";
-        var code = Start(arguments, progress, t => text = t, cancel);
-        return code == 0 ? null : text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? $"ffmpeg が {code} で終わりました";
-    }
-
-    private int Start(IEnumerable<string> arguments, Action<double>? progress, Action<string> errors, CancellationToken cancel)
-    {
-        cancel.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(ffmpeg)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
-            StandardErrorEncoding = Encoding.UTF8, StandardOutputEncoding = Encoding.UTF8,
-        };
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("ffmpeg を起動できませんでした");
-        try
-        {
-            process.PriorityClass = ProcessPriorityClass.BelowNormal; // 変換中もほかの作業を重くしない
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // もう終わっている
-        }
-        using var stop = cancel.Register(() => Kill(process));
-        using var rest = ProcessRest.Follow(process);
-        var (at, isStalled) = (0L, false);
-        using var stall = StallWatch.Follow(process, () => Interlocked.Read(ref at), () =>
-        {
-            Volatile.Write(ref isStalled, true);
-            Kill(process);
-        });
-        var text = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        while (process.StandardOutput.ReadLine() is { } line)
-            if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var us))
-            {
-                Interlocked.Exchange(ref at, us);
-                progress?.Invoke(us / 1e6);
-            }
-        process.WaitForExit();
-        var said = text.GetAwaiter().GetResult();
-        errors(Volatile.Read(ref isStalled) ? "途中で進まなくなったので、止めました" : said);
-        cancel.ThrowIfCancellationRequested();
-        return process.ExitCode;
-    }
-
-    private static void Kill(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
-        {
-            // もう終わっている
-        }
-    }
-
-    /// <summary>「ffmpeg -i」の説明から読んだ、動画の中身。</summary>
-    internal sealed partial record Streams(VideoInfo Info, IReadOnlyList<string> Audio, int Subtitles, bool IsTenBit, bool IsHdr, bool IsInterlaced)
-    {
-        public static Streams? Of(string text)
-        {
-            if (FfmpegVideoReader.Parse(text) is not { } info)
-                return null;
-            var lines = text.Split('\n');
-            var video = lines.First(l => l.Contains(": Video: ", StringComparison.Ordinal) && !l.Contains("(attached pic)", StringComparison.Ordinal));
-            return new(info, [.. lines.Select(l => AudioPattern().Match(l)).Where(m => m.Success).Select(m => m.Groups[1].Value)],
-                lines.Count(l => l.Contains(": Subtitle: ", StringComparison.Ordinal)),
-                TenBitPattern().IsMatch(video), video.Contains("smpte2084", StringComparison.Ordinal) || video.Contains("arib-std-b67", StringComparison.Ordinal),
-                video.Contains("top first", StringComparison.Ordinal) || video.Contains("bottom first", StringComparison.Ordinal));
-        }
-
-        [GeneratedRegex(@": Audio: (\w+)")]
-        private static partial Regex AudioPattern();
-
-        [GeneratedRegex(@"p1[02]([lb]e)?\b")]
-        private static partial Regex TenBitPattern();
     }
 }

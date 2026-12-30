@@ -20,7 +20,7 @@ public enum MotionOrder
     Bounce,
 }
 
-/// <summary>動く絵（GIF）の編集のうち、コマの出し方（docs/design/features/edit.md）。</summary>
+/// <summary>動く絵（GIF・動画）の編集のうち、コマの出し方（docs/design/features/edit.md）。</summary>
 public sealed record MotionEdit
 {
     public static readonly MotionEdit None = new();
@@ -28,10 +28,10 @@ public sealed record MotionEdit
     /// <summary>GIF のコマの長さの下限（1/100 秒）。これより短い指定は、ブラウザなどが 0.1 秒にしてしまう。</summary>
     private const int Shortest = 2;
 
-    /// <summary>頭から切るコマの数。</summary>
+    /// <summary>頭から切るコマの数（動画では 1/1000 秒の数）。</summary>
     public int Skip { get; init; }
 
-    /// <summary>終わりから切るコマの数。</summary>
+    /// <summary>終わりから切るコマの数（動画では 1/1000 秒の数）。</summary>
     public int Cut { get; init; }
 
     public double Speed { get; init; } = 1;

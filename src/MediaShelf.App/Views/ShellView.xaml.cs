@@ -517,7 +517,7 @@ public partial class ShellView : UserControl
     private bool HandleKey(ShellViewModel shell, KeyChord pressed, KeyChord mapped, bool isRepeat, bool typing)
     {
         var (modifiers, key) = mapped;
-        if (shell.Player is { } player && OnMediaKey(shell, player, pressed.Key))
+        if (shell.Player is { } player && !(shell.IsEditorShown && player.IsVideo) && OnMediaKey(shell, player, pressed.Key)) // 編集の後ろに隠れている動画は動かさない
             return true;
         if (shell.IsViewedHolding)
             return true; // 名前を変えている間: 後ろの一覧を操作しない
@@ -532,7 +532,7 @@ public partial class ShellView : UserControl
             if (OnViewedOrganizeKey(shell, key, modifiers, isRepeat))
                 return true;
         }
-        if (shell.IsVideoFull && shell.Player is { } video && !galleryKeys)
+        if (shell.ShowVideoPlayer && shell.Player is { } video && !galleryKeys)
         {
             if (!isRepeat || CanHold(pressed, video: true))
                 OnPlayerKey(shell, video, pressed.Key);
@@ -664,7 +664,7 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>
-    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
+    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・E 編集・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
     /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
     /// </summary>
     internal static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, ModifierKeys modifiers, bool isRepeat)
@@ -680,6 +680,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Delete) when !isRepeat => (shell.WorkActionCommand, "delete"),
             (ModifierKeys.None, Key.F2) when !isRepeat && (shell.IsActionSingle || shell.IsLooseSingle) => (shell.WorkActionCommand, "rename"),
             (ModifierKeys.None, Key.T) when !isRepeat => (shell.WorkActionCommand, "tags"),
+            (ModifierKeys.None, Key.E) when !isRepeat && shell.CanEditViewed => (shell.WorkActionCommand, "edit"),
             // ライブラリの外のファイル（v1.14.0）: エクスプローラーと同じ Alt+Enter プロパティ・Ctrl+Shift+C パスのコピー
             (ModifierKeys.Alt, Key.Enter) when !isRepeat && shell.IsLooseSingle => (shell.WorkActionCommand, "properties"),
             (ModifierKeys.Control | ModifierKeys.Shift, Key.C) when !isRepeat && shell.IsLooseAction => (shell.WorkActionCommand, "copy-path"),
@@ -1047,9 +1048,20 @@ public partial class ShellView : UserControl
         {
             // Space は、押したばかりのボタンでなく再生に（ボタンは Enter で押せる）
             if (pressed.Key != Key.Space)
-                editor.Seek(editor.At + (pressed.Key == Key.Left ? -1 : 1));
+                editor.Step(back: pressed.Key == Key.Left);
             else if (!isRepeat)
                 editor.PlayCommand.Execute(null);
+            return true;
+        }
+        if (editor.IsVideo && pressed.Modifiers == ModifierKeys.Shift && pressed.Key is Key.Left or Key.Right)
+        {
+            editor.Skip(pressed.Key == Key.Left ? -1 : 1);
+            return true;
+        }
+        if (editor.IsVideo && pressed.Modifiers == ModifierKeys.None && pressed.Key is Key.I or Key.O)
+        {
+            if (!isRepeat)
+                editor.CutHereCommand.Execute(pressed.Key == Key.I ? "first" : "last");
             return true;
         }
         // ボタンをキーで選んで押せるように。矢印は、選んでいるスライダーを動かすときだけ

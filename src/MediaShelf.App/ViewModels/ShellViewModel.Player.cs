@@ -45,8 +45,8 @@ public sealed partial class ShellViewModel
     /// <summary>動画だけを出している（v0.35.0 で並べて表示を外したので IsVideoOpen と同じ）。</summary>
     public bool IsVideoFull => IsVideoOpen;
 
-    /// <summary>動画のプレイヤーを画面に出す。</summary>
-    public bool ShowVideoPlayer => IsVideoOpen;
+    /// <summary>動画のプレイヤーを画面に出す（編集している間は、止めて隠しておく。映像の窓は、何を重ねても上に出る）。</summary>
+    public bool ShowVideoPlayer => IsVideoOpen && !IsEditorShown;
 
     /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };

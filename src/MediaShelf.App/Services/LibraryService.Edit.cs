@@ -52,7 +52,7 @@ public sealed partial class LibraryService
         return KeepEdited(source, PictureEditor.ExtensionFor(source), partial => File.WriteAllBytes(partial, bytes), work);
     }
 
-    /// <summary>GIF の編集に使う ffmpeg（なければ null）。</summary>
+    /// <summary>GIF と動画の編集に使う ffmpeg（なければ null）。</summary>
     public Func<string?> EditFfmpeg { get; set; } = () => FfmpegOf(store.DataDirectory);
 
     /// <summary>編集した GIF を、元の隣に GIF か動画（MP4）として保存する。長くかかるので、裏の作業の列から呼ぶ。</summary>
@@ -83,6 +83,59 @@ public sealed partial class LibraryService
             if (folder is not null)
                 DeleteWorking(folder);
         }
+    }
+
+    /// <summary>編集した動画（またはその GIF・1 つの場面の画像）を、元の隣に保存する。長くかかるので、裏の作業の列から呼ぶ。</summary>
+    public EditSaved SaveVideoEdit(string source, EditVideo video, PictureEdit edit, VideoMake make, WorkSummary? work, Action<double>? progress = null, CancellationToken cancel = default)
+    {
+        if (EditProblem(source) is { } refused)
+            return new(null, null, refused);
+        if (EditFfmpeg() is not { } ffmpeg)
+            return new(null, null, "ffmpeg が見つかりません");
+        string? folder = null, partial = null;
+        try
+        {
+            var file = new FileInfo(source);
+            if (!file.Exists)
+                return new(null, null, "元のファイルが見つかりません");
+            // 動画は大きいので、できたものを写さずに済むように、はじめから元と同じフォルダーに書く
+            RemoveLeftParts(file.DirectoryName!);
+            var needed = make.Form == VideoForm.Video ? (long)(file.Length * VideoEditor.LengthOf(video, edit) * edit.Motion.Speed / video.Seconds) : 0; // GIF は 30 秒までなので、余りに収まる
+            if (MoveEnvironment.FreeSpace(source) is { } free && free < needed + EditMargin)
+                return new(null, null, $"ドライブの空きが足りません（あと {MoveExecutor.FormatBytes(free)}）");
+            partial = Path.Combine(file.DirectoryName!, EditingPrefix + Guid.NewGuid().ToString("N") + MoveExecutor.PartialSuffix);
+            folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "MediaShelf", "edit", Guid.NewGuid().ToString("N"))).FullName;
+            if (new VideoEditor(ffmpeg).Make(source, video, edit, make, partial, folder, progress, cancel) is { } problem)
+                return new(null, null, problem);
+            var size = new FileInfo(partial).Length;
+            if (work is not null)
+                work = ListWorks([work.Id]).FirstOrDefault() ?? work; // 待っている間に、タグが変わっていることがある
+            return KeepEdited(source, make.Extension, to => File.Move(partial, to), work) with { Size = size };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException or System.ComponentModel.Win32Exception)
+        {
+            return new(null, null, ex is OutOfMemoryException ? "メモリが足りませんでした" : ex.Message);
+        }
+        finally
+        {
+            if (folder is not null)
+                DeleteWorking(folder);
+            if (partial is not null && File.Exists(partial))
+                TryDelete(partial);
+        }
+    }
+
+    /// <summary>書き出している途中のファイルの名前の始まり（終わりは <see cref="MoveExecutor.PartialSuffix"/>。一覧と見張りには出ない）。</summary>
+    private const string EditingPrefix = "MediaShelf-編集-";
+
+    /// <summary>書き出しのほかに空けておく量。</summary>
+    private const long EditMargin = 256L << 20;
+
+    /// <summary>前に、書き出している間に電源が切れたなどで残ったものを消す。</summary>
+    private static void RemoveLeftParts(string folder)
+    {
+        foreach (var left in Directory.EnumerateFiles(folder, EditingPrefix + "*" + MoveExecutor.PartialSuffix).Where(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(2)).ToList())
+            TryDelete(left);
     }
 
     private static void DeleteWorking(string folder)

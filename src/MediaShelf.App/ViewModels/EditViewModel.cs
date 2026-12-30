@@ -27,18 +27,33 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     public EditViewModel(EditSource source, string path, WorkRow? row = null)
     {
         (Source, FullPath, Row) = (source, path, row);
+        if (source.Video is { } video)
+        {
+            _small = PrepareVideo(video);
+            Picture = Draw(PictureEdit.None with { Turns = video.Turns });
+        }
+        else
+        {
+            _small = MakeSmall(source);
+            if (source.Motion is not null)
+                ReadFrames(source.Motion);
+            Picture = Draw(PictureEdit.None);
+            IsPlaying = IsGif;
+        }
+        SaveText = $"元の{Noun}は残し、「{System.IO.Path.GetFileName(LibraryService.EditedPath(path, source.ExtensionFor(path)))}」を同じフォルダーに作ります"
+            + (source.Video is { HasSubtitles: true } ? "。字幕は入りません" : "");
+    }
+
+    private static SKBitmap MakeSmall(EditSource source)
+    {
         var size = source.Bitmap.Info;
         var scale = Math.Min(1, PreviewLong / (double)Math.Max(size.Width, size.Height));
         if (source.Motion is { } motion)
             scale = Math.Min(scale, Math.Sqrt(MostPreviewBytes / (4d * size.Width * size.Height * motion.FrameCount)));
         using var srgb = SKColorSpace.CreateSrgb();
-        _small = new SKBitmap(new SKImageInfo(Math.Max(1, (int)Math.Round(size.Width * scale)), Math.Max(1, (int)Math.Round(size.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
-        Shrink(source.Bitmap, _small);
-        if (source.Motion is not null)
-            ReadFrames(source.Motion);
-        Picture = Draw(PictureEdit.None);
-        IsPlaying = IsMotion;
-        SaveText = $"元の{Noun}は残し、「{System.IO.Path.GetFileName(LibraryService.EditedPath(path, source.ExtensionFor(path)))}」を同じフォルダーに作ります";
+        var small = new SKBitmap(new SKImageInfo(Math.Max(1, (int)Math.Round(size.Width * scale)), Math.Max(1, (int)Math.Round(size.Height * scale)), SKColorType.Bgra8888, SKAlphaType.Premul, srgb));
+        Shrink(source.Bitmap, small);
+        return small;
     }
 
     private static void Shrink(SKBitmap from, SKBitmap to)
@@ -50,7 +65,7 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>編集しているものの呼び方。</summary>
-    public string Noun => IsMotion ? " GIF " : "画像";
+    public string Noun => IsVideo ? "動画" : IsGif ? " GIF " : "画像";
 
     public EditSource Source { get; }
 
@@ -88,7 +103,7 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
 
     public bool CanUndo => _history.Count > 0 && !IsSaving;
 
-    private (int Width, int Height) Size => (Source.Bitmap.Width, Source.Bitmap.Height);
+    private (int Width, int Height) Size => Source.Size;
 
     /// <summary>枠（向きを直したあとの絵の 0〜1）。</summary>
     public CropArea Crop
@@ -114,8 +129,8 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     {
         get
         {
-            var (w, h) = Edit.Result(Size.Width, Size.Height);
-            return $"{w:N0} × {h:N0}" + (LongSide > Math.Max(w, h) ? "（小さい画像は大きくしません）" : "") + (IsMotion ? MotionSizeText() : "");
+            var (w, h) = Source.Video is { } video ? VideoEditor.SizeOf(video, Edit) : Edit.Result(Size.Width, Size.Height);
+            return $"{w:N0} × {h:N0}" + (LongSide > Math.Max(w, h) + 1 ? $"（小さい{(IsVideo ? "動画" : "画像")}は大きくしません）" : "") + (IsGif ? MotionSizeText() : "");
         }
     }
 
@@ -190,12 +205,16 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
     {
         var before = Edit;
         (Edit, Ratio, _lastGroup, Problem) = (next, ratio, null, null);
-        if (before.Motion != next.Motion)
+        if (IsVideo)
+            TellEdit(before);
+        else if (before.Motion != next.Motion)
             Replan();
         if (before.Turns != next.Turns || before.Flip != next.Flip)
         {
             // 枠と絵の向きがずれて見えないように、その場で描く
-            if (IsMotion)
+            if (IsVideo)
+                ShowScreen();
+            else if (IsMotion)
                 ShowFrame(At);
             else
                 Picture = Draw(next);
@@ -260,6 +279,7 @@ public sealed partial class EditViewModel : ObservableObject, IDisposable
             if (_disposed)
                 return;
             _disposed = true;
+            ReleasePlayer();
             _small.Dispose();
             _frames = [];
         }

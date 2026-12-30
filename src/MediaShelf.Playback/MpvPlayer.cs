@@ -37,10 +37,11 @@ public sealed class MpvPlayer : IMediaPlayer
     private bool _loaded;
     private long _lastMouseMove;
     private long _waitStarted;
+    private readonly ScreenPainter? _painter;
 
-    private MpvPlayer(nint handle)
+    private MpvPlayer(nint handle, ScreenPainter? painter)
     {
-        _handle = handle;
+        (_handle, _painter) = (handle, painter);
         for (var i = 0; i < Observed.Length; i++)
             LibMpv.mpv_observe_property(handle, (ulong)i + 1, Observed[i].Name, Observed[i].Format);
         new Thread(RunEvents) { IsBackground = true, Name = "mpv events" }.Start();
@@ -82,6 +83,7 @@ public sealed class MpvPlayer : IMediaPlayer
         if (handle == 0)
             throw new PlaybackException("再生部品を起動できません");
 
+        ScreenPainter? painter;
         try
         {
             foreach (var (name, value) in OptionsFor(options, shaderCache))
@@ -99,6 +101,7 @@ public sealed class MpvPlayer : IMediaPlayer
             var registered = ZipMedia.Register(handle); // ZIP の中の音声（mediashelf-zip://）
             if (registered < 0)
                 throw new PlaybackException($"再生部品の設定に失敗しました: {LibMpv.ErrorText(registered)}");
+            painter = options.Screen is { } screen ? new(handle, screen) : null;
         }
         catch
         {
@@ -107,7 +110,7 @@ public sealed class MpvPlayer : IMediaPlayer
         }
         // 2026-11-23 ユーザー指摘「動画ビュワーで毎回音量をセットしても勝手に変わる」: mpv から音量・速さが届く前でも、渡した値を今の値にする
         // （前は 100 のままで、プレイヤーの画面がそれを読んで 100 に戻し、設定にも 100 を書いていた）
-        return new MpvPlayer(handle) { Volume = Sound.ClampVolume(options.Volume), Speed = options.Speed };
+        return new MpvPlayer(handle, painter) { Volume = Sound.ClampVolume(options.Volume), Speed = options.Speed };
     }
 
     private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options, string? shaderCache)
@@ -140,6 +143,15 @@ public sealed class MpvPlayer : IMediaPlayer
         {
             yield return ("vid", "no"); // 音声のカバー画像も出さない
             yield return ("vo", "null");
+        }
+        else if (options.Screen is not null)
+        {
+            yield return ("vo", "libmpv");
+            yield return ("hwdec", "auto-copy-safe");
+            yield return ("video-rotate", "no"); // この描き方では回せないので、受け取る側で回す
+            yield return ("keepaspect", "no");
+            yield return ("video-timing-offset", "0"); // 出す時刻より早く渡さない
+            yield return ("sid", "no");
         }
         else if (options.VideoWindow == 0)
         {
@@ -213,6 +225,14 @@ public sealed class MpvPlayer : IMediaPlayer
 
     public void SeekNear(double seconds) => Send("seek", Number(Math.Max(0, seconds)), "absolute+keyframes");
 
+    public void Step(bool back) => Send(back ? "frame-back-step" : "frame-step");
+
+    public void SetLoop((double Start, double End)? part)
+    {
+        Send("set", "ab-loop-a", part is { } a ? Number(a.Start) : "no");
+        Send("set", "ab-loop-b", part is { } b ? Number(b.End) : "no");
+    }
+
     public void SetVolume(double volume)
     {
         // 100 より上は、mpv の音量ではなく音の加工で大きくする（割れないように抑える。Sound.Filters）
@@ -281,7 +301,7 @@ public sealed class MpvPlayer : IMediaPlayer
         }
     }
 
-    private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Number(double value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
 
     private void RunEvents()
     {
@@ -318,6 +338,7 @@ public sealed class MpvPlayer : IMediaPlayer
         }
         finally
         {
+            _painter?.Dispose(); // 再生部品より先に。描いた知らせの中で命令を送っていることがあるので、_gate を持たずに待つ
             lock (_gate)
             {
                 _disposed = true;

@@ -36,8 +36,11 @@ public sealed record PictureEdit
     /// <summary>長い辺をこの大きさまで縮める（0 はそのまま。小さい絵は広げない）。</summary>
     public int LongSide { get; init; }
 
-    /// <summary>コマの出し方（動く GIF だけ）。</summary>
+    /// <summary>コマの出し方（動く GIF と動画だけ）。</summary>
     public MotionEdit Motion { get; init; } = MotionEdit.None;
+
+    /// <summary>音を消す（動画だけ）。</summary>
+    public bool Mute { get; init; }
 
     public bool HasColor => (Brightness, Contrast, Saturation, Warmth) != (0, 0, 0, 0);
 
@@ -76,16 +79,24 @@ public sealed record PictureEdit
     }
 }
 
-/// <summary>編集のために読んだ画像（向きの情報は、もう絵に反映してある）。</summary>
+/// <summary>編集のために読んだもの（画像の向きの情報は、もう絵に反映してある）。</summary>
 /// <param name="motion">動く GIF のコマ（止まった絵なら null。Bitmap は最初のコマ）。</param>
 public sealed class EditSource(SKBitmap bitmap, byte[] bytes, SKEncodedImageFormat format, GifAnimation? motion = null) : IDisposable
 {
+    /// <summary>動画（絵は、再生部品が描く）。</summary>
+    public EditSource(EditVideo video) : this(new SKBitmap(1, 1), [], default) => Video = video;
+
     public SKBitmap Bitmap { get; } = bitmap;
 
     public GifAnimation? Motion { get; } = motion;
 
+    public EditVideo? Video { get; }
+
+    /// <summary>元の縦横（見えるとおりの向き）。</summary>
+    public (int Width, int Height) Size => Video is { } video ? (video.Width, video.Height) : (Bitmap.Width, Bitmap.Height);
+
     /// <summary>編集したものの拡張子。</summary>
-    public string ExtensionFor(string path) => Motion is null ? PictureEditor.ExtensionFor(path) : ".gif";
+    public string ExtensionFor(string path) => Video is not null ? ".mp4" : Motion is null ? PictureEditor.ExtensionFor(path) : ".gif";
 
     internal byte[] Bytes { get; } = bytes;
 

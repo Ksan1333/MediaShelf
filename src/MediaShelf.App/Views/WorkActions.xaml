@@ -57,7 +57,7 @@
                         </MenuItem.Icon>
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="編集…" Command="{Binding WorkActionCommand}" CommandParameter="edit" IsEnabled="{Binding CanEditViewed}"
+                    <MenuItem Header="編集…" InputGestureText="E" Command="{Binding WorkActionCommand}" CommandParameter="edit" IsEnabled="{Binding CanEditViewed}"
                               ToolTip="{Binding EditToolTip}" ToolTipService.ShowOnDisabled="True">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A8;" />

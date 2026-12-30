@@ -393,6 +393,20 @@ public static class DemoLibrary
         encoder.Save(stream);
     }
 
+    /// <summary>この PC にある ffmpeg（見本の動画を作る・帯の小さい絵を読む）。</summary>
+    public static string Ffmpeg { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), @".ksanhub\MediaShelf\collect\tools\ffmpeg.exe");
+
+    /// <summary>編集の見本の動画（見本の GIF をゆっくり流した、音つきの 1 分 56 秒）。tall なら縦長にする。</summary>
+    public static void AddVideo(string root, bool tall)
+    {
+        AddGif(root);
+        var picture = tall ? "crop=152:270:120:0,scale=720:1280:flags=lanczos" : "scale=1920:1080:flags=lanczos";
+        string[] arguments = ["-hide_banner", "-loglevel", "error", "-y", "-i", Path.Combine(root, @"60_picture\架空の夕日.gif"), "-f", "lavfi", "-i", "sine=f=220:d=116",
+            "-vf", $"setpts=N*1.8/TB,{picture},fps=30,format=yuv420p", "-t", "116", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", Path.Combine(root, @"10_video\架空の夕暮れ.mp4")];
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ffmpeg, arguments) { UseShellExecute = false, CreateNoWindow = true })!;
+        process.WaitForExit();
+    }
+
     private static void Encode(Stream stream, string name, int width, int height, int seed)
     {
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, Art(width, height, seed), width * 4);

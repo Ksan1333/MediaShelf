@@ -45,10 +45,12 @@ public partial class EditView : UserControl
             FollowPlaying();
     }
 
-    /// <summary>GIF を動かしている間だけ、画面を描くたびにコマを進める。</summary>
+    /// <summary>GIF を動かしている間だけ、画面を描くたびにコマを進める（動画は、再生部品がコマを渡してくる）。</summary>
     private void FollowPlaying()
     {
-        var playing = IsLoaded && IsVisible && DataContext is EditViewModel { IsPlaying: true };
+        // きれいに縮める計算は重いので、動画を流している間は簡単なほうで縮める
+        RenderOptions.SetBitmapScalingMode(Frame, DataContext is EditViewModel { IsPlaying: true, IsVideo: true } ? BitmapScalingMode.Linear : BitmapScalingMode.HighQuality);
+        var playing = IsLoaded && IsVisible && DataContext is EditViewModel { IsPlaying: true, IsVideo: false };
         if (playing == _isFollowing)
             return;
         _isFollowing = playing;
@@ -59,6 +61,23 @@ public partial class EditView : UserControl
     }
 
     private void OnRendering(object? sender, EventArgs e) => (DataContext as EditViewModel)?.Tick(_clock.Elapsed);
+
+    private void OnGifClick(object sender, RoutedEventArgs e)
+    {
+        var menu = GifButton.ContextMenu!;
+        (menu.PlacementTarget, menu.Placement) = (GifButton, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+        menu.IsOpen = true;
+    }
+
+    private void OnGifSizeClick(object sender, RoutedEventArgs e)
+    {
+        for (DependencyObject? parent = this; parent is not null; parent = VisualTreeHelper.GetParent(parent))
+            if (parent is ShellView { DataContext: ShellViewModel shell })
+            {
+                shell.MakeEditorGifCommand.Execute((string)((MenuItem)sender).CommandParameter);
+                return;
+            }
+    }
 
     /// <summary>スライダーを離した: 次に同じ所を動かしたら、別の「1 つ戻す」にする。</summary>
     private void OnSliderReleased(object sender, MouseButtonEventArgs e) => Dispatcher.BeginInvoke(() => (DataContext as EditViewModel)?.EndStep());

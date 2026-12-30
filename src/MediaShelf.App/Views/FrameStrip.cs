@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace MediaShelf.App.Views;
 
-/// <summary>編集の下の帯。コマを並べ、前後を切るつまみと、見せているコマの線を出す。</summary>
+/// <summary>編集の下の帯。コマを並べ、前後を切るつまみと、見せているコマの線を出す。動画では、コマの代わりに 1/1000 秒の目盛りで動かす。</summary>
 public sealed class FrameStrip : FrameworkElement
 {
     /// <summary>つまみの幅、つかめる幅（つまみの外側・内側に足す分）、上下に空ける所（線がはみ出す分）。</summary>
@@ -14,6 +14,7 @@ public sealed class FrameStrip : FrameworkElement
 
     public static readonly DependencyProperty TilesProperty = DependencyProperty.Register(nameof(Tiles), typeof(IReadOnlyList<ImageSource>), typeof(FrameStrip), new FrameworkPropertyMetadata(null, Draws));
     public static readonly DependencyProperty CountProperty = DependencyProperty.Register(nameof(Count), typeof(int), typeof(FrameStrip), new FrameworkPropertyMetadata(0, Draws));
+    public static readonly DependencyProperty LeastProperty = DependencyProperty.Register(nameof(Least), typeof(int), typeof(FrameStrip), new PropertyMetadata(2));
     public static readonly DependencyProperty FirstProperty = DependencyProperty.Register(nameof(First), typeof(int), typeof(FrameStrip), new FrameworkPropertyMetadata(0, Draws | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
     public static readonly DependencyProperty LastProperty = DependencyProperty.Register(nameof(Last), typeof(int), typeof(FrameStrip), new FrameworkPropertyMetadata(0, Draws | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
     public static readonly DependencyProperty AtProperty = DependencyProperty.Register(nameof(At), typeof(int), typeof(FrameStrip), new FrameworkPropertyMetadata(0, Draws));
@@ -33,6 +34,9 @@ public sealed class FrameStrip : FrameworkElement
 
     /// <summary>コマの数。</summary>
     public int Count { get => (int)GetValue(CountProperty); set => SetValue(CountProperty, value); }
+
+    /// <summary>少なくとも残すコマの数。</summary>
+    public int Least { get => (int)GetValue(LeastProperty); set => SetValue(LeastProperty, value); }
 
     /// <summary>使う最初・最後のコマ。</summary>
     public int First { get => (int)GetValue(FirstProperty); set => SetValue(FirstProperty, value); }
@@ -124,10 +128,9 @@ public sealed class FrameStrip : FrameworkElement
             Sought?.Invoke(this, Math.Clamp((int)Math.Floor(boundary), 0, Count - 1));
             return;
         }
-        // 少なくとも 2 コマは残す
         var (property, now, next) = drag.Grip == StripGrip.First
-            ? (FirstProperty, First, Math.Clamp((int)Math.Round(boundary), 0, Math.Max(0, Last - 1)))
-            : (LastProperty, Last, Math.Clamp((int)Math.Round(boundary) - 1, Math.Min(First + 1, Count - 1), Count - 1));
+            ? (FirstProperty, First, Math.Clamp((int)Math.Round(boundary), 0, Math.Max(0, Last + 1 - Least)))
+            : (LastProperty, Last, Math.Clamp((int)Math.Round(boundary) - 1, Math.Min(First + Least - 1, Count - 1), Count - 1));
         if (next != now)
             SetCurrentValue(property, next);
     }

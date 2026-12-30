@@ -19,7 +19,7 @@
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
                 <Setter Property="Padding" Value="18,14,12,10" />
             </Style>
-            <!-- 止まった絵だけ・動く GIF だけに出す節 -->
+            <!-- 止まった絵だけ・動くもの（GIF と動画）だけ・GIF だけ・動画だけに出す節 -->
             <Style x:Key="StillPart" TargetType="Border" BasedOn="{StaticResource Part}">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsMotion}" Value="True">
@@ -31,6 +31,29 @@
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsMotion}" Value="False">
                         <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="GifPart" TargetType="Border" BasedOn="{StaticResource Part}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsGif}" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="VideoPart" TargetType="Border" BasedOn="{StaticResource Part}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsVideo}" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- 帯のつまみの説明（GIF はコマ、動画は時刻） -->
+            <Style x:Key="Strip" TargetType="views:FrameStrip">
+                <Setter Property="ToolTip" Value="両はしのつまみで前後を切ります。中を押すと、そのコマを出します（← → で 1 コマずつ）" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsVideo}" Value="True">
+                        <Setter Property="ToolTip" Value="両はしのつまみで前後を切ります。中を押すと、その場面を出します（← → で 1 コマずつ、Shift と一緒なら 1 秒ずつ）" />
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
@@ -91,7 +114,7 @@
             </Grid.RowDefinitions>
             <views:CropFrame x:Name="Frame" Picture="{Binding Picture}" Crop="{Binding Crop, Mode=TwoWay}" Aspect="{Binding Aspect, Mode=OneWay}" />
             <views:LoadingIndicator Diameter="36" HorizontalAlignment="Center" VerticalAlignment="Center" IsPill="True" Text="保存しています…" IsActive="{Binding IsSaving, Mode=OneWay}" />
-            <!-- 前後を切る帯（動く GIF だけ） -->
+            <!-- 前後を切る帯（GIF と動画だけ） -->
             <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,12,14,10"
                     Visibility="{Binding IsMotion, Converter={StaticResource BoolToVisibility}}">
                 <DockPanel>
@@ -110,17 +133,25 @@
                         </Button.Style>
                     </Button>
                     <StackPanel>
-                        <views:FrameStrip x:Name="Strip" Height="62" Tiles="{Binding Tiles, Mode=OneWay}" Count="{Binding FrameCount, Mode=OneWay}" First="{Binding First, Mode=TwoWay}" Last="{Binding Last, Mode=TwoWay}"
-                                          At="{Binding At, Mode=OneWay}" AutomationProperties.Name="前後を切る帯" ToolTip="両はしのつまみで前後を切ります。中を押すと、そのコマを出します（← → で 1 コマずつ）" />
+                        <views:FrameStrip x:Name="Strip" Style="{StaticResource Strip}" Height="62" Least="{Binding Least, Mode=OneWay}" Tiles="{Binding Tiles, Mode=OneWay}" Count="{Binding FrameCount, Mode=OneWay}" First="{Binding First, Mode=TwoWay}" Last="{Binding Last, Mode=TwoWay}"
+                                          At="{Binding At, Mode=OneWay}" AutomationProperties.Name="前後を切る帯" />
                         <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="13" Text="{Binding FirstText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" FontSize="13" FontWeight="SemiBold" Margin="8,0" Text="{Binding LengthText, Mode=OneWay}" />
-                            <TextBlock Grid.Column="2" FontSize="13" HorizontalAlignment="Right" Text="{Binding LastText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="13" VerticalAlignment="Center" Text="{Binding FirstText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0">
+                                <Button Style="{StaticResource FilterButton}" Padding="9,3" Margin="0,0,8,0" Command="{Binding CutHereCommand}" CommandParameter="first" Content="ここから"
+                                        ToolTip="今出している場面を、始まりにする（I）" Visibility="{Binding IsVideo, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" MinWidth="52" TextAlignment="Center" Text="{Binding AtText, Mode=OneWay}"
+                                           ToolTip="今出している場面" Visibility="{Binding IsVideo, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource FilterButton}" Padding="9,3" Margin="8,0,14,0" Command="{Binding CutHereCommand}" CommandParameter="last" Content="ここまで"
+                                        ToolTip="今出している場面を、終わりにする（O）" Visibility="{Binding IsVideo, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding LengthText, Mode=OneWay}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" Text="{Binding LastText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                         </Grid>
                     </StackPanel>
                 </DockPanel>
@@ -179,7 +210,16 @@
                     </WrapPanel>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource MotionPart}">
+                <Border Style="{StaticResource VideoPart}">
+                    <StackPanel>
+                    <TextBlock Style="{StaticResource PartHead}" Text="音" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding IsMuted, Converter={StaticResource Same}, ConverterParameter=False}" Command="{Binding SetMuteCommand}" CommandParameter="keep" Content="そのまま" />
+                        <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding IsMuted, Converter={StaticResource Same}, ConverterParameter=True}" Command="{Binding SetMuteCommand}" CommandParameter="mute" Content="音を消す" />
+                    </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource GifPart}">
                     <StackPanel>
                     <TextBlock Style="{StaticResource PartHead}" Text="再生" />
                     <WrapPanel>
@@ -248,16 +288,45 @@
                     <WrapPanel>
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=0}" Command="{Binding SetLongSideCommand}" CommandParameter="0" ToolTip="元の大きさのまま" Content="そのまま" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=1920}" Command="{Binding SetLongSideCommand}" CommandParameter="1920" ToolTip="長い辺を 1920 まで縮める" Content="1920"
-                                Visibility="{Binding IsMotion, Converter={StaticResource Unless}}" />
+                                Visibility="{Binding IsGif, Converter={StaticResource Unless}}" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=1080}" Command="{Binding SetLongSideCommand}" CommandParameter="1080" ToolTip="長い辺を 1080 まで縮める" Content="1080" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=720}" Command="{Binding SetLongSideCommand}" CommandParameter="720" ToolTip="長い辺を 720 まで縮める" Content="720" />
                         <Button Style="{StaticResource FilterButton}" Margin="0,0,6,6" Tag="{Binding LongSide, Converter={StaticResource Same}, ConverterParameter=480}" Command="{Binding SetLongSideCommand}" CommandParameter="480" ToolTip="長い辺を 480 まで縮める" Content="480"
-                                Visibility="{Binding IsMotion, Converter={StaticResource BoolToVisibility}}" />
+                                Visibility="{Binding IsGif, Converter={StaticResource BoolToVisibility}}" />
                     </WrapPanel>
                     <TextBlock Style="{StaticResource PartNote}" Text="{Binding ResultText}" />
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource MotionPart}">
+                <Border Style="{StaticResource VideoPart}">
+                    <StackPanel>
+                    <TextBlock Style="{StaticResource PartHead}" Text="この動画から作る" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource GhostButton}" Margin="0,0,6,6" ToolTip="今出している場面を、切り抜き・向きを直した画像（PNG）として同じフォルダーに保存する" AutomationProperties.Name="この場面を画像に"
+                                Command="{Binding DataContext.SaveEditorFrameCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE722;" VerticalAlignment="Center" />
+                                <TextBlock Margin="7,0,0,0" Text="この場面を画像に" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="GifButton" Style="{StaticResource GhostButton}" Margin="0,0,6,6" IsEnabled="{Binding CanMakeGif}" Click="OnGifClick" ToolTip="今の編集のまま、同じフォルダーに GIF を作る" AutomationProperties.Name="GIF にする">
+                            <Button.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                    <MenuItem Header="長い辺 480（軽い）" CommandParameter="480" Click="OnGifSizeClick" />
+                                    <MenuItem Header="長い辺 720" CommandParameter="720" Click="OnGifSizeClick" />
+                                    <MenuItem Header="長い辺 1080（重い）" CommandParameter="1080" Click="OnGifSizeClick" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" VerticalAlignment="Center" />
+                                <TextBlock Margin="7,0,0,0" Text="GIF にする…" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource PartNote}" Text="{Binding GifNote, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource PartNote}" Text="{Binding VideoNote}" Visibility="{Binding VideoNote, Converter={StaticResource HasText}}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource GifPart}">
                     <StackPanel>
                     <TextBlock Style="{StaticResource PartHead}" Text="この GIF から作る" />
                     <WrapPanel>

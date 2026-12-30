@@ -54,6 +54,8 @@ public static class SnapshotScenario
                 var root = DemoLibrary.Create(temp);
                 if (options.Dialog is "edit-gif" or "edit-gif-changed")
                     DemoLibrary.AddGif(root);
+                if (options.Dialog?.StartsWith("edit-video", StringComparison.Ordinal) == true)
+                    DemoLibrary.AddVideo(root, tall: options.Dialog == "edit-video-tall");
                 var added = library.AddRoot(root);
                 if (added.Error is not null)
                     throw new InvalidOperationException(added.Error);
@@ -905,6 +907,22 @@ public static class SnapshotScenario
                     motion.SetOrderCommand.Execute("Bounce");
                     motion.Seek(36);
                 }
+            }
+            if (options.Dialog?.StartsWith("edit-video", StringComparison.Ordinal) == true)
+            {
+                library.EditFfmpeg = () => DemoLibrary.Ffmpeg;
+                Wait(shell.EditContentCommand.ExecuteAsync(shell.Works.First(w => w.CanEditContent && w.Title == "架空の夕暮れ")));
+                var clip = shell.Editor!;
+                if (options.Dialog != "edit-video")
+                {
+                    clip.SetRatioCommand.Execute("1:1");
+                    (clip.First, clip.Last) = (18_300, 71_249);
+                    clip.EndStep();
+                    clip.SetSpeedCommand.Execute("1.5");
+                    clip.SetMuteCommand.Execute("mute");
+                }
+                clip.Seek(43_200);
+                WaitUntil(() => clip.IsShown(43_200));
             }
             if (options.Dialog is "edit-image" or "edit-image-changed")
             {
