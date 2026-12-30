@@ -212,10 +212,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
         {
-            if (started && view.CoreWebView2 != null)
+            if (started && Core is { } core)
             {
                 gate.Allow(u.AbsoluteUri); // アプリから開くページ（URL の欄に入れたものなど）は、ほかのサイトでも通す
-                view.CoreWebView2.Navigate(u.AbsoluteUri);
+                core.Navigate(u.AbsoluteUri);
             }
             // 起動する前は覚えておき、起動したら開く（前は view.Source に入れていて、集めるのブラウザの設定（ログインなど）を使わない
             // 別のブラウザを作ってしまうことがあった。今はタブを開いてから起動するので、作者の画面から開くと必ずこちらになる）
@@ -225,16 +225,26 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── 帯と上の段に出す状態（ISiteScreen） ─────────────
 
-    public string Address => view.CoreWebView2?.Source ?? "";
+    /// <summary>起動したブラウザー。起動する前と、窓を閉じて片付けたあと（遅れて動くタイマーなどが見に来る）は null。</summary>
+    CoreWebView2? Core
+    {
+        get
+        {
+            try { return view.CoreWebView2; }
+            catch (ObjectDisposedException) { return null; }
+        }
+    }
 
-    public bool CanGoBack => HandsBack || view.CoreWebView2?.CanGoBack == true;
+    public string Address => Core?.Source ?? "";
 
-    public bool CanGoForward => view.CoreWebView2?.CanGoForward == true;
+    public bool CanGoBack => HandsBack || Core?.CanGoBack == true;
+
+    public bool CanGoForward => Core?.CanGoForward == true;
 
     public bool IsLoading { get; private set; }
 
     /// <summary>自分で押したリンクから、ほかのサイトのページを開いているか。</summary>
-    bool IsAway => gate.IsAway(view.CoreWebView2?.Source);
+    bool IsAway => gate.IsAway(Core?.Source);
 
     /// <summary>止めた移動の行き先（帯の「…」から開ける）。</summary>
     public string? Stopped => gate.Stopped;
@@ -346,7 +356,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public async Task FinishAsync()
     {
         HoldFinish(TimeSpan.FromSeconds(6));
-        if (view.CoreWebView2 is not null && Page is { Shown: > 0 })
+        if (Core is not null && Page is { Shown: > 0 })
         {
             finishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             BarAction("finish");
@@ -644,7 +654,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// </summary>
     async Task RecordAuthorsAsync(IReadOnlyList<SiteFound> items)
     {
-        if (items.Count == 0 || view.CoreWebView2 is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
+        if (items.Count == 0 || Core is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
         try
         {
             var page = core.Source;
@@ -688,7 +698,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public async void RegisterCreator()
     {
-        if (view.CoreWebView2 is not { } core || !IsSiteUrl(core.Source)) { status("ページを読み込んでから押してください。"); return; }
+        if (Core is not { } core || !IsSiteUrl(core.Source)) { status("ページを読み込んでから押してください。"); return; }
         ShowSite();
         var (url, title) = (core.Source, core.DocumentTitle);
         string? profile = null;
@@ -712,7 +722,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Dispatcher.BeginInvoke(() =>
         {
             // 短くした URL のページを通ってきたときは、リンクを押したページに戻しておく
-            if (away && view.CoreWebView2 is { CanGoBack: true } core) core.GoBack();
+            if (away && Core is { CanGoBack: true } core) core.GoBack();
             ElsewhereRequested?.Invoke(url);
         });
         return true;
@@ -726,7 +736,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     string? handed;
 
     /// <summary>「戻る」で、渡したサイトの画面へ戻るか（渡されたページから先へ進んでいる間は、このサイトの中を戻る）。</summary>
-    bool HandsBack => returnPoint.Armed && (handing || handed is not null && handed == view.CoreWebView2?.Source);
+    bool HandsBack => returnPoint.Armed && (handing || handed is not null && handed == Core?.Source);
 
     /// <summary>ほかのサイトの画面のリンクから開く。「〇〇に戻る」と「戻る」で、元のサイトへ戻る。</summary>
     public void OpenLinked(string url, string label, Action onReturn)
@@ -783,7 +793,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         var list = ids.Distinct().ToList();
         if (list.Count == 0) return;
         RefreshItems(list);
-        if (view.CoreWebView2 is null) return;
+        if (Core is null) return;
         var saved = store.GetStates(source, list);
         // ASMR Online の作品は DLsite の作品番号なので、DLsite で保存した作品も保存済みとして出す。
         // 翻訳版を日本語版の DLsite の保存に回したものは、回した先の保存の状態（待機・進み具合・失敗・保存済み）を出す（2026-11-12）
@@ -812,7 +822,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Post(new { type = "state", hide = Hides, items });
     }
 
-    void Post(object message) => view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
+    void Post(object message) => Core?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
 
     /// <summary>帯で押したことを、ページの overlay.js に伝える。</summary>
     void BarAction(string action) => Post(new { type = "bar-action", action });
@@ -822,10 +832,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public void GoBack()
     {
         if (HandsBack) returnPoint.ReturnNow();
-        else if (CanGoBack) view.CoreWebView2.GoBack();
+        else if (CanGoBack) Core?.GoBack();
     }
 
-    public void GoForward() { if (CanGoForward) view.CoreWebView2.GoForward(); }
+    public void GoForward() { if (CanGoForward) Core?.GoForward(); }
 
     public void ReturnNow()
     {
@@ -833,7 +843,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         else if (IsAway) Navigate(lastOwn ?? Home);
     }
 
-    public void Reload() { if (IsList) review?.Reload(); else view.CoreWebView2?.Reload(); }
+    public void Reload() { if (IsList) review?.Reload(); else Core?.Reload(); }
 
     /// <summary>サイトの最初のページ。</summary>
     public void GoHome()

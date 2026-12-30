@@ -130,6 +130,31 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
+    /// <summary>ブラウザーを片付けたあとに、遅れて動いたタイマーなどが見に来ても落ちない（落ちると、テストの組が途中で終わる）。</summary>
+    [Fact]
+    public void AfterTheBrowserIsGone_LateWorkFindsNothing() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        SitePage page;
+        try
+        {
+            collect.Shell.ShowNavPage(ShellViewModel.SitesLabel);
+            collect.View.Show(ShellViewModel.SitesLabel);
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧の 24 件");
+            page = Page(collect, collect.ShownPages.Single());
+            Assert.StartsWith("https://rule34video.com/", page.Address);
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+        Assert.Equal(("", false, false, null), (page.Address, page.CanGoBack, page.CanGoForward, page.ReturnLabel));
+        page.GoBack();
+        page.GoForward();
+        page.Reload();
+        await page.FinishAsync();
+    });
+
     /// <summary>もう見た作品は隠し、切り替えで出せる。切り替えは覚えておく。全部見終わったページを開き直しても、空のままにしない。</summary>
     [Fact]
     public void SeenWorks_AreHidden_AndTheSwitchBringsThemBack() => UiThread.Run(async () =>
