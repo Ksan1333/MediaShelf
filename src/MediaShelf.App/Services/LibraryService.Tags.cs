@@ -201,8 +201,12 @@ public sealed partial class LibraryService
         store.SetFavorite(works.Select(w => w.Id).ToList(), favorite);
 
     /// <summary>受信箱の「残す」: 確認した日時を記録する（null で受信箱に戻す）。ファイルは変えない。</summary>
-    public void SetReviewed(IReadOnlyCollection<WorkSummary> works, DateTime? reviewedAt) =>
+    public void SetReviewed(IReadOnlyCollection<WorkSummary> works, DateTime? reviewedAt, IReadOnlyList<RootStatus>? roots = null)
+    {
         store.SetReviewed(works.Select(w => w.Id).ToList(), reviewedAt);
+        if (roots is not null)
+            Sorting?.Add([.. works.SelectMany(w => SomeFilesOf(w, roots))], kept: reviewedAt is null ? null : true);
+    }
 
     /// <summary>作品のタグを置き換える。使えない名前があれば、何も変えずに理由を返す。</summary>
     public string? SetWorkTags(WorkSummary work, IReadOnlyList<string> names)

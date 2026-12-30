@@ -576,6 +576,20 @@ public sealed class PhoneCollectTests : IDisposable
             Assert.Single((JsonArray)jobs["paused"]!);
             Assert.Empty((JsonArray)(await Ask("jobs", hide: true)).Json["active"]!);
 
+            // 整理でよく消す作者の作品は止めて、もう一度頼んだら保存する（2026-12-30）
+            collect.Store.RecordItemAccounts(Sources.Rule34Video, [("1004", "artists/sample-artist", null, null, null)]);
+            collect.Store.SetAuthorRule(Sources.Rule34Video, "artists/sample-artist", stop: true);
+            var held = await Ask("save", Site(("ids", new JsonArray("1004"))));
+            Assert.Equal(("stopped", true), (held.Json["job"]!.GetValue<string>(), held.Json["message"]!.GetValue<string>().Contains("止めました")));
+            var problem = Assert.Single((JsonArray)(await Ask("jobs")).Json["problems"]!)!;
+            Assert.Equal(("1004", "stopped"), (problem["id"]!.GetValue<string>(), problem["state"]!.GetValue<string>()));
+            Assert.Contains("「sample artist」は、保存しないことにした作者です", problem["text"]!.GetValue<string>());
+            Assert.Equal("1 件の保存を頼みました（整理でよく消す作者の 1 件は止めました）",
+                (await Ask("save", Site(("ids", new JsonArray("1004", "1005"))))).Json["message"]!.GetValue<string>()); // まとめて頼んだときは、止めたまま
+            Assert.Equal("waiting", (await Ask("save", Site(("ids", new JsonArray("1004"))))).Json["job"]!.GetValue<string>());
+            await Ask("cancel", Site(("id", "1004")));
+            await Ask("cancel", Site(("id", "1005")));
+
             // 2026-12-17 に「URL から保存」をなくした
             Assert.NotEqual(200, (await collect.View.AnswerPhoneAsync(new DeskRequest("save-url", new JsonObject { ["url"] = "https://example.com/watch/1" }, false), default))?.Status ?? 404);
             Assert.Equal(200, (await Ask("cancel", Site(("id", "1003")))).Status);

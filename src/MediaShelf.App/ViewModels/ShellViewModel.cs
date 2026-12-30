@@ -142,6 +142,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _games = games;
         _flashPlayer = flashPlayer;
         _dataDirectory = dataDirectory;
+        if (!string.IsNullOrEmpty(dataDirectory))
+            library.Sorting ??= new SortingRecord(dataDirectory);
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
         _dialogs = dialogs;

@@ -71,6 +71,7 @@ public sealed partial class LibraryService
         var result = executor.ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
         if (!result.Succeeded)
             return result;
+        NoteMoved(work, preview.Moves, rootId, relativePath);
 
         var sourceRoot = RootPathOf(work, roots)!;
         var targetRoot = roots.First(r => r.Root.Id == rootId).CurrentPath!;
@@ -124,6 +125,7 @@ public sealed partial class LibraryService
             if (!result.Succeeded)
                 return result;
             var source = Path.Combine(RootPathOf(work, roots)!, work.SourcePath);
+            NoteMoved(work, [new PlannedMove(source, folder!)], rootId, relativePath);
             string? leftover = result.Leftover;
             try
             {

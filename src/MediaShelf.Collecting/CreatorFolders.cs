@@ -107,6 +107,14 @@ public static partial class CreatorFolders
         return Blank(siteName) is { } name ? Path.Combine(root, Unregistered, Name(name)) : null;
     }
 
+    /// <summary>「保存先\@tmp\名前」に保存した作品の、名前の部分（サイトでの作者の表示名）。作者の分からないときのフォルダー・ほかの場所なら null。</summary>
+    public static string? SiteNameIn(string source, string? path)
+    {
+        var parts = path?.Split('\\') ?? [];
+        var at = Array.FindIndex(parts, p => p.Equals(Unregistered, StringComparison.OrdinalIgnoreCase));
+        return at >= 0 && at + 2 < parts.Length && !parts[at + 1].Equals(FileNames.SiteFolderName(source), StringComparison.OrdinalIgnoreCase) ? parts[at + 1] : null;
+    }
+
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     /// <summary>

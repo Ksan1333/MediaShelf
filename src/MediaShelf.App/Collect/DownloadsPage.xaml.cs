@@ -214,7 +214,7 @@ internal sealed partial class DownloadsPage : UserControl
         var now = ++turn;
         var items = book.Items(downloads.Jobs, today);
         all = items;
-        problems = [.. downloads.Jobs.Where(j => !j.Withdrawn && (IsProblem(j) || j.State == DownloadState.Unavailable)).OrderByDescending(j => j.CompletedAt ?? j.AddedAt)];
+        problems = [.. downloads.Jobs.Where(j => !j.Withdrawn && (IsProblem(j) || j.State is DownloadState.Unavailable or DownloadState.Stopped)).OrderByDescending(j => j.CompletedAt ?? j.AddedAt)];
         days = Split();
         // 絵の形が分かっていれば、その形で並べる（分からなければ、サイトごとによくある形）
         await LearnAsync(ShownItems, toTop ? FirstShapes : FirstShapes / 3);
@@ -344,6 +344,9 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>取れなかったもの（一時停止で止めている最中のものは、すぐ待っているものに戻るので数えない）。</summary>
     private static bool IsProblem(DownloadJob job) => job.State == DownloadState.Failed || job is { State: DownloadState.Canceled, PauseRequested: false };
 
+    /// <summary>取れなかったものの一覧の見出し（整理でよく消す作者なので止めたものも、ここに並べる）。</summary>
+    private string ProblemsTitle => !problems.Exists(j => j.IsStopped) ? "取れなかったもの" : problems.TrueForAll(j => j.IsStopped) ? "止めたもの" : "保存しなかったもの";
+
     /// <summary>
     /// 進んでいるもの（今日届いた・これから届く・取れなかった）の数と、残り時間。進んでいるものも取れなかったものもなければ、帯ごと出さない。
     /// 見ている間に全部届いたら、画面を離れるまで「全部届きました」を出す（急に消えて、壁がずれないように）。
@@ -358,9 +361,10 @@ internal sealed partial class DownloadsPage : UserControl
         var lost = failed.Concat(jobs.Where(j => j.State == DownloadState.Unavailable)).Count(j => DownloadDay.Of(j.CompletedAt ?? j.AddedAt) == today);
         var total = arrived + active.Count + lost;
         var problemCount = failed.Count + jobs.Count(j => j is { State: DownloadState.Unavailable } && DownloadDay.Of(j.CompletedAt ?? j.AddedAt) == today);
+        var held = jobs.Count(j => j.IsStopped); // 整理でよく消す作者なので止めたもの（取れなかった数には入れない）
         sawProgress |= active.Count > 0 && isShown;
 
-        var showsProgress = active.Count > 0 || problemCount > 0 || sawProgress && arrived > 0;
+        var showsProgress = active.Count > 0 || problemCount > 0 || held > 0 || sawProgress && arrived > 0;
         Strip.Visibility = showsProgress || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = showsProgress ? Visibility.Visible : Visibility.Collapsed;
         CollectingList.Margin = new Thickness(0, showsProgress && downloads.Collecting.Count > 0 ? 6 : 0, 0, 0);
@@ -368,7 +372,9 @@ internal sealed partial class DownloadsPage : UserControl
             return;
 
         var onlyOld = active.Count == 0 && lost == 0 && problemCount > 0 && !(sawProgress && arrived > 0); // 前の日に取れなかったものだけが残っている
-        StripTitle.Text = onlyOld ? $"取れなかったものが {problemCount}件あります"
+        var onlyHeld = active.Count == 0 && problemCount == 0 && held > 0 && !(sawProgress && arrived > 0);
+        StripTitle.Text = onlyHeld ? $"整理でよく消す作者の作品 {held}件を止めました"
+            : onlyOld ? $"取れなかったものが {problemCount}件あります"
             : active.Count == 0 && lost == 0 ? $"{arrived}件が全部届きました"
             : arrived == 0 ? $"{total}件を順に保存しています"
             : $"{total}件のうち {arrived}件が届きました";
@@ -378,12 +384,12 @@ internal sealed partial class DownloadsPage : UserControl
         StripDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         StripDetail.SetResourceReference(ForegroundProperty, isWarning ? "WarningBrush" : "SubtleTextBrush");
         var moving = active.Where(j => j is { State: DownloadState.Downloading, Progress: > 0 }).Sum(j => Math.Min(1, j.Progress / 100));
-        Ring.Show(total == 0 ? 0 : (arrived + moving) / total, onlyOld ? RingMark.Warning : active.Count == 0 && lost == 0 ? RingMark.Done : RingMark.None);
+        Ring.Show(total == 0 ? 0 : (arrived + moving) / total, onlyOld || onlyHeld ? RingMark.Warning : active.Count == 0 && lost == 0 ? RingMark.Done : RingMark.None);
 
-        ProblemButton.Visibility = problemCount > 0 && !showsProblems ? Visibility.Visible : Visibility.Collapsed;
-        ProblemText.Text = isNarrow ? $"{problemCount}件" : onlyOld ? "理由を見る" : lost == 0 ? $"前に取れなかったもの {problemCount}件"
-            : problemCount == 1 ? "1件だけ取れませんでした" : $"{problemCount}件が取れませんでした";
-        ProblemButton.ToolTip = $"取れなかったもの {problemCount}件の理由を見る";
+        ProblemButton.Visibility = problemCount + held > 0 && !showsProblems ? Visibility.Visible : Visibility.Collapsed;
+        ProblemText.Text = isNarrow ? $"{problemCount + held}件" : onlyOld || onlyHeld ? "理由を見る" : problemCount == 0 ? $"{held}件を止めました"
+            : lost == 0 ? $"前に取れなかったもの {problemCount}件" : problemCount == 1 ? "1件だけ取れませんでした" : $"{problemCount}件が取れませんでした";
+        ProblemButton.ToolTip = (problemCount > 0 ? $"取れなかったもの {problemCount}件" : "") + (problemCount > 0 && held > 0 ? "と" : "") + (held > 0 ? $"止めたもの {held}件" : "") + "の理由を見る";
         RetryButton.Visibility = failed.Count > 0 && !showsProblems ? Visibility.Visible : Visibility.Collapsed; // 一覧を出している間は、一覧のボタンで
         RetryText.Visibility = PauseText.Visibility = isNarrow ? Visibility.Collapsed : Visibility.Visible;
         PauseButton.Visibility = active.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -474,6 +480,19 @@ internal sealed partial class DownloadsPage : UserControl
             downloads.Retry(job);
     }
 
+    private void OnAllowAuthor(object sender, RoutedEventArgs e)
+    {
+        if (JobOf(sender) is { } job)
+            AllowAuthor(job);
+    }
+
+    /// <summary>止めた作品の作者を、これからは止めない（止めていたその作者の作品も保存する）。</summary>
+    private void AllowAuthor(DownloadJob job)
+    {
+        var (author, started) = downloads.AllowAuthorOf(job);
+        status(SitePage.AllowedText(author, started));
+    }
+
     private void OnOpenPage(object sender, RoutedEventArgs e) => Open(JobOf(sender)?.Url);
 
     private void OnForget(object sender, RoutedEventArgs e)
@@ -493,7 +512,7 @@ internal sealed partial class DownloadsPage : UserControl
     private void OnClearProblems(object sender, RoutedEventArgs e)
     {
         var answer = MessageBox.Show(Window.GetWindow(this)!,
-            $"取れなかったもの {problems.Count}件を、この一覧から消しますか？\n消したものは「まだ保存していない」に戻ります。保存したいときは、サイトで選び直してください。",
+            $"{ProblemsTitle} {problems.Count}件を、この一覧から消しますか？\n消したものは「まだ保存していない」に戻ります。保存したいときは、サイトで選び直してください。",
             "MediaShelf", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes)
             return;
@@ -518,7 +537,7 @@ internal sealed partial class DownloadsPage : UserControl
         if (problems.Count > 0 || showsProblems)
         {
             menu.Items.Add(new Separator());
-            Add(menu, $"取れなかったもの {problems.Count}", () => ShowProblems(true), showsProblems);
+            Add(menu, $"{ProblemsTitle} {problems.Count}", () => ShowProblems(true), showsProblems);
         }
         if (all.Any(i => i.IsDone))
         {
@@ -559,7 +578,7 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>今の条件の札（サイト・取れなかったもの）。押すと、すべてに戻る。</summary>
     private void UpdateFilters()
     {
-        var text = showsProblems ? $"取れなかったもの {problems.Count}" : site is null ? "" : Sources.DisplayName(site);
+        var text = showsProblems ? $"{ProblemsTitle} {problems.Count}" : site is null ? "" : Sources.DisplayName(site);
         FilterButton.Tag = text.Length > 0;
         Chips.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (text == chipsKey)
@@ -583,6 +602,7 @@ internal sealed partial class DownloadsPage : UserControl
     {
         var showsList = showsProblems && problems.Count > 0;
         ProblemArea.Visibility = showsList ? Visibility.Visible : Visibility.Collapsed;
+        ProblemsHeading.Text = ProblemsTitle;
         RetryProblemsButton.Visibility = problems.Exists(IsProblem) ? Visibility.Visible : Visibility.Collapsed;
         WallArea.Visibility = !showsProblems && (days.Count > 0 || !isLoaded) ? Visibility.Visible : Visibility.Collapsed;
         var isEmpty = isLoaded && !showsList && (showsProblems || days.Count == 0);
@@ -745,7 +765,9 @@ internal sealed partial class DownloadsPage : UserControl
         else if (job is not null && ArrivalTile.CanDrop(item))
             Add(menu, "取りやめる", () => downloads.Withdraw(job));
         else if (job is not null)
-            Add(menu, "もう一度保存する", () => downloads.Retry(job));
+            Add(menu, job.IsStopped ? "それでも保存する" : "もう一度保存する", () => downloads.Retry(job));
+        if (job is { IsStopped: true })
+            Add(menu, "この作者は止めない", () => AllowAuthor(job));
         if (item.Url.Length > 0)
             Add(menu, "作品のページを開く", () => Open(item.Url));
         if (item.IsDone && item.LogId is { } id)

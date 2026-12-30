@@ -15,8 +15,8 @@ namespace MediaShelf.App.Collect.Downloads;
 /// <summary>作者のページで見つけたアイコンの URL と、プロフィールに載っているリンク。</summary>
 public sealed record CreatorPageInfo(string? Avatar, List<string> Links);
 
-/// <summary>Unavailable：以前「取得できない」と分かった作品（再試行ボタンからなら、もう一度試せる）。</summary>
-public enum EnqueueResult { Added, AlreadyQueued, AlreadySaved, Unavailable }
+/// <summary>Stopped：新着の整理でよく消す作者の作品なので止めた（もう一度頼めば保存する）。Unavailable：以前「取得できない」と分かった作品（再試行ボタンからなら、もう一度試せる）。</summary>
+public enum EnqueueResult { Added, AlreadyQueued, AlreadySaved, Unavailable, Stopped }
 
 /// <summary>
 /// 利用者が「保存」を押した作品を 1 件ずつ保存する。ログイン状態を共有した見えないブラウザで作品ページを開き、
@@ -114,8 +114,11 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
     /// <param name="redownload">
     /// YouTube の再ダウンロードにする（保存の記録がなく archive.txt にだけある動画も、履歴で飛ばさずに取り直す）。force と一緒に使う。
     /// </param>
+    /// <param name="evenIfStopped">
+    /// 整理でよく消す作者の作品でも、止めずに保存するか。null（1 件ずつ頼むとき）なら、止めてある作品をもう一度頼んだときだけ止めない（理由はもう見せてある）。
+    /// </param>
     public EnqueueResult Enqueue(string source, string id, string url, string? title, bool force = false, string? thumbnailUrl = null, string? folder = null,
-        bool audioOnly = false, bool redownload = false)
+        bool audioOnly = false, bool redownload = false, bool? evenIfStopped = null)
     {
         var existing = Find(source, id);
         if (existing is { IsActive: true, Withdrawn: true })
@@ -132,15 +135,18 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         if (!force && existing is { State: DownloadState.Unavailable }) return EnqueueResult.Unavailable;
         if (existing is { State: not DownloadState.Completed }) Jobs.Remove(existing);
         var options = (source == Sources.YouTube && audioOnly ? DownloadOptions.AudioOnly : DownloadOptions.None)
-            | (source == Sources.YouTube && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None);
+            | (source == Sources.YouTube && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None)
+            | ((evenIfStopped ?? existing?.State == DownloadState.Stopped) || existing is { EvenIfStopped: true } ? DownloadOptions.EvenIfStopped : DownloadOptions.None);
         var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title)
         {
             Folder = folder, Options = options, SitePaused = paused.Contains(source),
             AddedAt = existing is { State: DownloadState.Failed or DownloadState.Canceled } ? existing.AddedAt : DateTimeOffset.Now,
         };
+        var stopped = StopIfOftenDeleted(job, pageRead: false);
         Jobs.Insert(0, job);
         _ = LoadThumbnailAsync(job, thumbnailUrl);
         Raise(source, id);
+        if (stopped) return EnqueueResult.Stopped;
         Pump();
         return EnqueueResult.Added;
     }
@@ -267,10 +273,10 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         Pump();
     }
 
-    /// <summary>失敗・キャンセルしたものを一覧から消す（完了したものは履歴として残す）。</summary>
+    /// <summary>失敗・キャンセルしたものと、止めたものを一覧から消す（完了したものは履歴として残す）。</summary>
     public void ClearFinished()
     {
-        foreach (var j in Jobs.Where(j => j.State is DownloadState.Failed or DownloadState.Canceled).ToList())
+        foreach (var j in Jobs.Where(j => j.State is DownloadState.Failed or DownloadState.Canceled or DownloadState.Stopped).ToList())
         {
             if (j.Persisted) { store.RemoveQueued(j.Source, j.Id); j.Persisted = false; j.PersistedFailed = false; } // エラーの記録も消す
             Jobs.Remove(j);
@@ -495,6 +501,11 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
             Raise(job.Source, job.Id);
             return;
         }
+        if (StopIfOftenDeleted(job, pageRead: false)) // 待っている間に、止める作者になったもの
+        {
+            Raise(job.Source, job.Id);
+            return;
+        }
         job.Detail = "作品ページを開いています…";
         if (job.Source == Sources.YouTube)
         {
@@ -598,6 +609,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
             if (string.IsNullOrWhiteSpace(job.Title) || job.Title.StartsWith("ID ")) job.Title = core.DocumentTitle;
             author = await RecordPageAuthorAsync(core, job);
             await RecordPageInfoAsync(core, job);
+            if (StopIfOftenDeleted(job, pageRead: true)) return;
 
             TimeSpan wait;
             if (job.Source == Sources.Rule34Video)

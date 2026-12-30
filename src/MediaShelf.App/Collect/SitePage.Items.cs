@@ -262,18 +262,42 @@ internal sealed partial class SitePage
             Withdraw(AsPageItem(item));
             return;
         }
+        LearnAuthors(item);
         StartDownload(AsPageItem(item));
+    }
+
+    /// <summary>作品の作者を、頼む前に分かる分だけ記録する（作者のページのユーザーと、hitomi.la の作品の記録）。よく消す作者なら、作品のページを開かずに止められる。</summary>
+    void LearnAuthors(SiteItem item)
+    {
         _ = RecordAuthorsAsync([AsPageItem(item)]);
+        if (item.Gallery?.Accounts is { Count: > 0 } accounts)
+            store.RecordItemAccounts(source, accounts.Select(a => (item.Id, a, item.Title, (string?)item.Url, item.Thumb)));
+    }
+
+    /// <summary>作品の作者（作者のページなら、そのページの作者）。分からないときと、登録した作者なら null。</summary>
+    AuthorVerdict? AuthorOf(SiteItem item)
+    {
+        LearnAuthors(item);
+        var author = store.AuthorsOf(source, item.Id, item.Url, pageRead: true).FirstOrDefault();
+        if (author is not null && author.Name == author.AccountId && page is { Kind: SitePageKind.Creator, Bulk: { Length: > 0 } name } && name != PageBarState.ThisUser)
+            author = author with { Name = name };
+        return author is { IsRegistered: false } ? author : null;
     }
 
     void FillItemMenu(SiteItem item, ContextMenu menu)
     {
-        Add(item.IsSaved ? "保存済み" : item.IsBusy ? "保存を取りやめる" : "保存する", () => { item.PressedAt = long.MinValue; PressListed(item); }, !item.IsSaved);
+        Add(item.IsSaved ? "保存済み" : item.IsBusy ? "保存を取りやめる" : item.IsStopped ? "それでも保存する" : "保存する", () => { item.PressedAt = long.MinValue; PressListed(item); }, !item.IsSaved);
         Add("確認済みにする", () => Confirm([AsPageItem(item)]), !item.IsReviewed);
         menu.Items.Add(new Separator());
         Add("作品のページを開く", () => Navigate(item.Url));
         Add("既定のブラウザーで開く", () => CreatePages.OpenUrl(item.Url));
         Add("URL をコピー", () => status(CreatePages.Copy(item.Url) ? "URL をコピーしました。" : "URL をコピーできませんでした。"));
+        if (store.StopsOftenDeleted && AuthorOf(item) is { } author)
+        {
+            menu.Items.Add(new Separator());
+            var label = (author with { Name = author.Name.Length > 24 && author.Name != author.AccountId ? author.Name.Cut(24) + "…" : author.Name }).Label.Replace("_", "__");
+            Add(label + (author.Stops ? "の作品を止めない" : "の作品は保存しない"), () => ChooseAuthor(author, !author.Stops));
+        }
 
         void Add(string text, Action act, bool isEnabled = true)
         {
@@ -282,6 +306,17 @@ internal sealed partial class SitePage
             menu.Items.Add(entry);
         }
     }
+
+    /// <summary>この作者の作品を保存しない（止めない）と決める。止めないと決めたら、止めていたものを保存する。</summary>
+    void ChooseAuthor(AuthorVerdict author, bool stop)
+    {
+        var started = downloads.SetAuthorRule(author, stop);
+        status(stop ? $"{author.Label}の作品は、これから保存しません（設定の「集める」で戻せます）。" : AllowedText(author, started));
+    }
+
+    /// <summary>「この作者は止めない」と決めたときの知らせ。</summary>
+    internal static string AllowedText(AuthorVerdict? author, int started) =>
+        (author is null ? "" : $"{author.Label}の作品は、これから止めずに保存します。") + (started > 0 ? $"止めていた {started}件の保存を予約しました。" : "");
 
     /// <summary>絵のファイル。保存した作品の控えがあればそれを、なければサイトで見えている絵を取ってくる。</summary>
     async Task<string?> FetchPictureAsync(SiteItem item, bool again)

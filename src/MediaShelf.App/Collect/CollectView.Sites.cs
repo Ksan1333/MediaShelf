@@ -166,7 +166,7 @@ public sealed partial class CollectView : ISiteBrowser
     }
 
     /// <summary>見本の画面: 表示しているサイトに、架空のページの状態を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
-    /// <param name="kind">site-item（作品）・site-creator（作者）・site-list（確認・保存の一覧）・site-loading（読み込み中）。ほかは一覧のページ。</param>
+    /// <param name="kind">site-item（作品）・site-stopped（整理でよく消す作者の作品）・site-creator（作者）・site-list（確認・保存の一覧）・site-loading（読み込み中）。ほかは一覧のページ。</param>
     internal void ShowDemoPageBar(string? kind = null)
     {
         if (Screen is CreateSitePage made)
@@ -187,11 +187,12 @@ public sealed partial class CollectView : ISiteBrowser
         }
         else if (kind != "site-loading")
         {
-            if (kind != "site-item" && downloads is not null)
+            if (kind is not ("site-item" or "site-stopped") && downloads is not null)
                 site.ShowDemoItems(DemoArrivals.SiteItems(store!, downloads, site.Source, seen: kind == "site-creator" ? 0 : 7));
             site.ShowDemo(kind switch
             {
                 "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),
+                "site-stopped" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Stopped),
                 "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: "架空の作者"),
                 _ => new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
             });

@@ -263,6 +263,7 @@ public partial class App : Application
             await shell.SplitGroupedInboxFoldersAsync(); // 2026-12-15: @tmp の作者のフォルダーが丸ごと 1 作品になっているものを、中身ごとの作品にする
             // 2026-11-22: 重複のごみ箱で移したのに、DB が使用中だった・途中で落ちたために DB に残ったファイルを、ライブラリから外す
             await shell.ReconcileRecycledDuplicatesAsync();
+            await shell.CountPastSortingAsync(); // 2026-12-30: 新着の整理でよく消す作者を、これまでの操作の記録から 1 度だけ数える
         }
 
         // エクスプローラーなどからファイルを渡されて起動した: ビュワーだけのモード。起動時の読み込みなどはしない

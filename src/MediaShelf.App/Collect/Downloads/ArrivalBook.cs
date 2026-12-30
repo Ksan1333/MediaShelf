@@ -36,7 +36,7 @@ internal sealed class ArrivalBook
         var live = new Dictionary<DownloadJob, ArrivalItem>();
         foreach (var job in jobs.Reverse())
         {
-            if (job.Withdrawn
+            if (job.Withdrawn || job.State == DownloadState.Stopped // 止めたものは、「取れなかったもの」の一覧だけ
                 || job.State == DownloadState.Unavailable && DownloadDay.Of(job.CompletedAt ?? job.AddedAt) != today
                 || job.State == DownloadState.Completed && (job.Path is null || job.LogId is { } id && _log.ContainsKey(id)))
                 continue;

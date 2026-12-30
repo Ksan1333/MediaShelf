@@ -124,13 +124,14 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         DrawPicture();
         DrawOver();
         var tip = Item.Name + (Item.LengthText is { Length: > 0 } length ? $"（{length}）" : "") + (Item.Author is { } author ? "\n" + author : "")
-            + (Item.Posted is { } posted ? "\n" + posted.LocalDateTime.ToString("yyyy/M/d H:mm", CultureInfo.InvariantCulture) + " に投稿" : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
+            + (Item.Posted is { } posted ? "\n" + posted.LocalDateTime.ToString("yyyy/M/d H:mm", CultureInfo.InvariantCulture) + " に投稿" : "")
+            + (Item.StopReason is { } stopped ? "\n" + stopped : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
         if (ToolTip as string != tip)
             ToolTip = tip;
     }
 
     /// <summary>押すと起きること（保存済みなら空）。</summary>
-    private string ActionText => Item.IsSaved ? "" : Item.IsBusy ? "取りやめる" : Item.IsFailed ? "もう一度" : "保存";
+    private string ActionText => Item.IsSaved ? "" : Item.IsBusy ? "取りやめる" : Item.IsStopped ? "それでも保存" : Item.IsFailed ? "もう一度" : "保存";
 
     private void DrawPicture()
     {

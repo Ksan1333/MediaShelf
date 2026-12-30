@@ -893,6 +893,64 @@ public sealed class ArrivalPageTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// 整理でよく消す作者なので止めたもの（2026-12-30）: 取れなかった数には入れず、同じ一覧に理由を出す。1 件だけ保存するか、その作者を止めないようにするかを選べる。
+    /// </summary>
+    [Fact]
+    public void Page_ShowsWhatWasStopped_AndCanLetTheAuthorThrough() => UiThread.Run(async () =>
+    {
+        var parts = await OpenPage(store =>
+        {
+            store.SetSetting(SettingKeys.PausedSources, string.Join(',', Sources.Downloadable));
+            store.SetAuthorRule(Sources.Pawchive, "patreon.1", stop: true, "架空の作者");
+        });
+        try
+        {
+            var downloads = parts.Collect.Downloads;
+            foreach (var i in Enumerable.Range(1, 3))
+                Assert.Equal(EnqueueResult.Stopped, downloads.Enqueue(Sources.Pawchive, $"patreon.1.{i}", "https://example.invalid/", $"架空の投稿 {i}"));
+            await parts.Page.RefreshAsync();
+            Assert.Equal(("整理でよく消す作者の作品 3件を止めました", "理由を見る", false), (parts.Text("StripTitle"), parts.Text("ProblemText"), parts.Shows("RetryButton")));
+            Assert.True(parts.Shows("EmptyState")); // 壁には並べない
+
+            parts.Find<Button>("ProblemButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal(["止めたもの 3"], parts.Chips);
+            Assert.Equal(("止めたもの", false), (parts.Text("ProblemsHeading"), parts.Shows("RetryProblemsButton")));
+            UiThread.Layout(parts.Window, 1300, 800);
+            var list = parts.Find<ItemsControl>("ProblemList");
+            var row = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(0);
+            var buttons = Descendants<Button>(row).Where(b => b.IsVisible || b.Visibility == Visibility.Visible).ToList();
+            Assert.Equal(["それでも保存", "この作者は止めない"], buttons.Select(b => b.Content as string).Where(c => c is { Length: > 1 }));
+
+            buttons.Single(b => b.Content is "それでも保存").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal(1, downloads.Jobs.Count(j => j.State == DownloadState.Waiting));
+            await parts.Page.RefreshAsync();
+            UiThread.Layout(parts.Window, 1300, 800);
+            Assert.Equal(["止めたもの 2"], parts.Chips);
+            var next = Descendants<Button>((FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(0)).Single(b => b.Content is "この作者は止めない");
+            next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal(3, downloads.Jobs.Count(j => j.State == DownloadState.Waiting));
+            Assert.Equal("「架空の作者」の作品は、これから止めずに保存します。止めていた 2件の保存を予約しました。", parts.Collect.Shell.StatusText);
+
+            // 取れなかったものといっしょのときは、両方の数を分けて書く
+            AddJob(parts, "20", "取れなかった本", DownloadState.Failed);
+            parts.Collect.Store.SetAuthorRule(Sources.Pawchive, "patreon.2", stop: true);
+            downloads.Enqueue(Sources.Pawchive, "patreon.2.1", "https://example.invalid/", "架空の投稿 9");
+            await parts.Page.RefreshAsync();
+            parts.Page.ShowProblems(true);
+            Assert.Equal(["保存しなかったもの 2"], parts.Chips);
+            Assert.Equal("取れなかったもの 1件と止めたもの 1件の理由を見る", parts.Find<Button>("ProblemButton").ToolTip);
+        }
+        finally
+        {
+            await parts.Collect.CloseAsync();
+        }
+    });
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
+        Enumerable.Range(0, System.Windows.Media.VisualTreeHelper.GetChildrenCount(root)).Select(i => System.Windows.Media.VisualTreeHelper.GetChild(root, i))
+            .SelectMany(c => (c is T hit ? new[] { hit } : []).Concat(Descendants<T>(c)));
+
     /// <summary>広い窓では絵を大きくせずに枚数を増やし、狭い窓では日付の列をやめてボタンを印だけにする。</summary>
     [Fact]
     public void Page_FitsTheWindow() => UiThread.Run(async () =>

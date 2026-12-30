@@ -30,6 +30,13 @@ public static class SnapshotScenario
             SnapshotRenderer.RenderToPng(upgrade, upgradeWidth, upgradeHeight, options.Scale, options.OutputPath);
             return;
         }
+        // 2026-12-30: 整理でよく消す作者の一覧（ライブラリは要らない）
+        if (options.Dialog == "stopped-authors")
+        {
+            var authors = SnapshotDialogs.Render(Collect.StoppedAuthorsDialog.Sample(), out var authorsWidth, out var authorsHeight);
+            SnapshotRenderer.RenderToPng(authors, authorsWidth, authorsHeight, options.Scale, options.OutputPath);
+            return;
+        }
         // 2026-12-15: データの掃除の途中の窓（ライブラリは要らない）
         if (options.Dialog == "data-cleanup-progress")
         {
@@ -426,6 +433,8 @@ public static class SnapshotScenario
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
+                if (collectSettings)
+                    collectStore.SetAuthorRule(MediaShelf.Collecting.Sources.Pawchive, "patreon.1", stop: true, "架空の作者"); // 2026-12-30: 整理でよく消す作者
                 if (artists)
                     DemoCreators.Write(collectStore, library.GetRoots().Single().CurrentPath!, MediaShelf.App.Collect.CollectView.CollectFolder(data));
                 if (shoots)

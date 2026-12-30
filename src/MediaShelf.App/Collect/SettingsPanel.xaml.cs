@@ -30,7 +30,7 @@ public partial class SettingsPanel : UserControl
         this.status = status;
         DataRow.Note = dataFolder;
         LoadValues();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { LoadValues(); LookForDlsiteMoves(); } };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { LoadValues(); LookForDlsiteMoves(); _ = CountStoppedAsync(); } };
     }
 
     public void LoadValues()
@@ -45,6 +45,7 @@ public partial class SettingsPanel : UserControl
         JapaneseAudioToggle.IsChecked = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
         AskToggle.IsChecked = store.GetSetting(SettingKeys.AskSavePath) == "true";
         PdfToggle.IsChecked = store.GetSetting(SettingKeys.SaveAsPdf) == "true";
+        StopToggle.IsChecked = store.StopsOftenDeleted;
         ArchiveBox.Text = store.GetSetting(SettingKeys.ArchivePath) ?? "";
         YtDlpBox.Text = store.GetSetting(SettingKeys.YtDlpPath) ?? "";
         FfmpegBox.Text = store.GetSetting(SettingKeys.FfmpegPath) ?? "";
@@ -173,6 +174,48 @@ public partial class SettingsPanel : UserControl
         {
             DlsiteMoveButton.IsEnabled = true;
         }
+    }
+
+    // ───── 整理でよく消す作者 ─────
+
+    void OnStopChanged(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        var on = StopToggle.IsChecked == true;
+        store.SetSetting(SettingKeys.StopOftenDeleted, on ? null : "false");
+        status(on ? "新着の整理でよく消す作者の作品は、保存を始める前に止めるようにしました。" : "作者で止めずに、頼んだ作品を全部保存するようにしました。");
+        _ = CountStoppedAsync();
+    }
+
+    /// <summary>一覧の行に、止めている作者の数を出す（数えるのは裏で）。</summary>
+    internal async Task CountStoppedAsync()
+    {
+        List<AuthorVerdict> authors;
+        try { authors = await Task.Run(store.GetStoppedAuthors); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return; } // 使用中：次に開いたときに
+        var count = authors.Count(a => a.Stops);
+        StopButton.IsEnabled = authors.Count > 0;
+        StopRow.Note = count == 0 ? "まだいません" : store.StopsOftenDeleted ? $"{count:N0} 人の作品を止めています" : $"{count:N0} 人（今は止めていません）";
+    }
+
+    async void OnShowStopped(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var authors = await Task.Run(store.GetStoppedAuthors);
+            StoppedAuthorsDialog.Show(Window.GetWindow(this), authors, ChooseAuthor);
+            await CountStoppedAsync();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            status("作者の一覧を読めませんでした：" + ex.Message);
+        }
+    }
+
+    internal void ChooseAuthor(AuthorVerdict author, bool stop)
+    {
+        store.ChooseAuthor(author, stop);
+        status(stop ? $"「{author.Name}」の作品は保存しません。" : $"「{author.Name}」の作品は、これから止めずに保存します。");
     }
 
     void OnJapaneseAudioChanged(object sender, RoutedEventArgs e)

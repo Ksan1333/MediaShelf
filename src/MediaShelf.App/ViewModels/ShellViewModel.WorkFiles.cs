@@ -256,6 +256,7 @@ public sealed partial class ShellViewModel
                 await RemoveWorksAsync(recycled.Select(r => r.Row.Work.Id).ToHashSet());
             else
                 ApplyFilter();
+            await NoteStoppedAuthorsAsync();
         });
     }
 

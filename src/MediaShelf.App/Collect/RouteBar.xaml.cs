@@ -429,12 +429,13 @@ internal sealed partial class RouteBar : UserControl
             SiteItemState.Busy => page.Percent >= 0 ? $"保存中 {page.Percent}%" : "保存中",
             SiteItemState.Saved => v.ItemDone,
             SiteItemState.Failed => "保存できませんでした",
+            SiteItemState.Stopped => "整理でよく消す作者です",
             _ => "",
         };
         Set(ItemText, ItemText.Text.Length > 0);
-        ItemText.Foreground = (Brush)FindResource(page.Item switch { SiteItemState.Saved => "SuccessBrush", SiteItemState.Failed => "DangerTextBrush", _ => "Accent2Brush" });
+        ItemText.Foreground = (Brush)FindResource(page.Item switch { SiteItemState.Saved => "SuccessBrush", SiteItemState.Failed => "DangerTextBrush", SiteItemState.Stopped => "WarningBrush", _ => "Accent2Brush" });
         Set(ItemButton, item && page.Item != SiteItemState.Saved);
-        ItemButton.Content = busy ? "取りやめる" : page.Item == SiteItemState.Failed ? "もう一度保存" : v.ItemLabel;
+        ItemButton.Content = busy ? "取りやめる" : page.Item switch { SiteItemState.Failed => "もう一度保存", SiteItemState.Stopped => "それでも保存", _ => v.ItemLabel };
         ItemButton.Style = (Style)FindResource(busy ? "BarButton" : "BarPrimary");
         ItemButton.IsEnabled = v.Page is not null;
 

@@ -19,7 +19,7 @@ internal enum SitePageKind
 }
 
 /// <summary>開いている作品の、保存の状態。</summary>
-internal enum SiteItemState { None, Queued, Busy, Saved, Failed }
+internal enum SiteItemState { None, Queued, Busy, Saved, Failed, Stopped }
 
 /// <summary>
 /// サイトの画面の帯の中身。ページの overlay.js が送る（type: bar）。
@@ -48,7 +48,8 @@ internal sealed record PageBarState(SitePageKind Kind, int Shown = 0, int Fresh 
         var kind = Text("kind") switch { "list" => SitePageKind.List, "creator" => SitePageKind.Creator, "item" => SitePageKind.Item, _ => SitePageKind.None };
         var item = Text("item") switch
         {
-            "queued" => SiteItemState.Queued, "busy" => SiteItemState.Busy, "saved" => SiteItemState.Saved, "failed" => SiteItemState.Failed, _ => SiteItemState.None,
+            "queued" => SiteItemState.Queued, "busy" => SiteItemState.Busy, "saved" => SiteItemState.Saved, "failed" => SiteItemState.Failed, "stopped" => SiteItemState.Stopped,
+            _ => SiteItemState.None,
         };
         var bulk = Text("bulk");
         var shown = Number("shown");

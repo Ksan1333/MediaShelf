@@ -403,8 +403,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                     break;
                 case "download":
                     var picked = Items(root.GetProperty("items")).ToList();
-                    foreach (var item in picked) StartDownload(item);
-                    _ = RecordAuthorsAsync(picked);
+                    _ = RecordAuthorsAsync(picked); // 作者のページなら、頼む前に分かる（よく消す作者なら、すぐ止める）
+                    foreach (var item in picked) StartDownload(item, picked.Count == 1);
                     break;
                 case "bulk":
                     _ = BulkAsync(BulkUrl(root.GetProperty("url").GetString()), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
@@ -454,11 +454,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         }
     }
 
-    void StartDownload(SiteFound item)
+    /// <param name="single">1 件だけ頼んだ（止めてある作品をもう一度頼んだら、それでも保存する）。</param>
+    void StartDownload(SiteFound item, bool single = true)
     {
         // 保存ボタンを押した作品は、その時点で確認済みにする
         store.MarkReviewed(source, item.Id, item.Url, item.Title);
-        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb);
+        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb, evenIfStopped: single ? null : false);
         PushStates([item.Id]);
         review?.Reload();
         switch (result)
@@ -476,6 +477,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             case EnqueueResult.Unavailable:
                 // 2026-12-16: 前は何も言わなかった
                 status($"前に「取れない」と分かった作品です（「ダウンロード」から、もう一度試せます）：{item.Title ?? item.Id}");
+                break;
+            case EnqueueResult.Stopped:
+                status($"{downloads.Find(source, item.Id)?.Error}。保存を止めました（もう一度押すと、それでも保存します）");
                 break;
         }
     }
@@ -513,6 +517,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         var owner = Window.GetWindow(this);
         name = BulkCollect.UserName(source, url!, name);
         if (name.Length > 60) name = name.Cut(60) + "…";
+        // 作者のページそのものが、整理でよく消す作者なら、確かめる窓で知らせる（それでも保存すると決めたら、止めない）
+        var stop = store.StopsOftenDeleted && CreatorAccounts.Parse(url) is { } pageOwner && pageOwner.Source == source
+            && store.VerdictOf(source, pageOwner.AccountId) is { Stops: true } often ? often : null;
         var language = LanguageNote(url!);
         var inLanguage = language.Length > 0 ? $"（{language}）" : "";
         // 同じユーザーをもう集めているときだけ、中止するか聞く
@@ -604,16 +611,18 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                         "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                var message = $"「{name}」の作品{inLanguage}が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
+                var message = (stop is null ? "" : stop.Reason + "。\n\n") + $"「{name}」の作品{inLanguage}が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
                     + $"\n\n{todo.Count}件を保存しますか？\n保存はダウンロードの順番待ちに入り、サイトごとの一時停止もそのまま使えます。";
-                if (MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK)
+                if (MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, stop is null ? MessageBoxImage.Question : MessageBoxImage.Warning) != System.Windows.MessageBoxResult.OK)
                 {
                     status($"「{name}」の全部保存を取りやめました。");
                     return;
                 }
                 store.MarkReviewed(source, todo.Select(i => (i.Id, (string?)i.Url, i.Title)));
-                var queued = todo.Count(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb) == EnqueueResult.Added);
-                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は右の「ダウンロード」の欄で確認できます。");
+                var results = todo.Select(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb, evenIfStopped: stop is not null)).CountBy(r => r).ToDictionary();
+                var skipped = results.GetValueOrDefault(EnqueueResult.Stopped);
+                status($"「{name}」の作品 {results.GetValueOrDefault(EnqueueResult.Added)}件の保存を予約しました" + (skipped > 0 ? $"（整理でよく消す作者の {skipped}件は止めました）" : "")
+                    + "。進み具合は右の「ダウンロード」の欄で確認できます。");
                 PushStates(list.Select(i => i.Id));
                 review?.Reload();
             }
@@ -797,6 +806,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 q = job?.State is DownloadState.Waiting or DownloadState.Preparing,
                 p = job?.State == DownloadState.Downloading ? (int?)Math.Max(-1, (int)job.Progress) : null,
                 f = job?.State == DownloadState.Failed,
+                x = job?.State == DownloadState.Stopped ? job.Error : null,
             };
         }
         Post(new { type = "state", hide = Hides, items });
@@ -892,7 +902,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             if (!ids.Contains(id)) ids.Add(id);
         }
         if (ids.Count == 0) return false;
-        foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id), null));
+        foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id), null), single: false);
         if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
         else status($"{ids.Count}件の保存を予約しました。進み具合は右の「ダウンロード」の欄で確認できます。");
         return true;

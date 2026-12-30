@@ -71,14 +71,14 @@ public sealed class OperationJournal(string path)
         ReadLines(_ => true).Select(l => JsonSerializer.Deserialize<JournalEntry>(l, Options)!).ToList();
 
     /// <summary>
-    /// operation の done の行だけを読む（2026-11-22。重複のごみ箱で移したのに DB に残った分を、記録から直すため）。
+    /// operations のどれかの、done の行だけを読む（2026-11-22。重複のごみ箱で移したのに DB に残った分を、記録から直すため）。
     /// 記録は数十 MB になるので、行を全部は解析しない。読めない行（書いている途中で落ちた行など）は飛ばす。
     /// </summary>
-    public IReadOnlyList<JournalEntry> ReadDone(string operation)
+    public IReadOnlyList<JournalEntry> ReadDone(params string[] operations)
     {
-        var operationText = "\"Operation\":" + JsonSerializer.Serialize(operation, Options);
+        var texts = operations.Select(o => "\"Operation\":" + JsonSerializer.Serialize(o, Options)).ToList();
         var entries = new List<JournalEntry>();
-        foreach (var line in ReadLines(l => l.Contains(operationText, StringComparison.Ordinal) && l.Contains("\"State\":\"done\"", StringComparison.Ordinal)))
+        foreach (var line in ReadLines(l => l.Contains("\"State\":\"done\"", StringComparison.Ordinal) && texts.Exists(t => l.Contains(t, StringComparison.Ordinal))))
         {
             JournalEntry? entry;
             try
@@ -89,7 +89,7 @@ public sealed class OperationJournal(string path)
             {
                 continue;
             }
-            if (entry is { Moves: not null } && entry.Operation == operation && entry.State == "done")
+            if (entry is { Moves: not null, State: "done" } && operations.Contains(entry.Operation))
                 entries.Add(entry);
         }
         return entries;

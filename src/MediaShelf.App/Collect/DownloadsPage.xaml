@@ -124,7 +124,7 @@
                         ToolTip="この一覧から消します（もう一度保存したいときは、サイトから選び直します）"/>
                 <Button x:Name="RetryProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="全部もう一度" Click="OnRetryAll"
                         ToolTip="途中で止まったものを、全部もう一度保存します（サイトから取れないものは除く）"/>
-                <TextBlock FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Text="取れなかったもの" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ProblemsHeading" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Text="取れなかったもの" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <ItemsControl x:Name="ProblemList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                           ScrollViewer.CanContentScroll="True">
@@ -154,13 +154,17 @@
                                         <collect:SiteDot Source="{Binding Source}" Width="20" Height="20" Margin="5" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                                     </Grid>
                                 </Border>
-                                <StackPanel DockPanel.Dock="{DynamicResource ProblemDock}" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="14,4,0,0">
-                                    <Button Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="もう一度" Click="OnRetryOne" ToolTip="もう一度保存します"/>
+                                <!-- 幅が足りなければ、ボタンを折り返す -->
+                                <WrapPanel DockPanel.Dock="{DynamicResource ProblemDock}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,4,0,0">
+                                    <Button Style="{StaticResource GhostButton}" Padding="14,7" Margin="6,0,0,0" FontSize="14" Content="{Binding RetryLabel, Mode=OneWay}" Click="OnRetryOne" ToolTip="この作品を保存します"/>
+                                    <!-- 2026-12-30: 新着の整理でよく消す作者なので止めたもの -->
+                                    <Button Style="{StaticResource GhostButton}" Padding="14,7" Margin="6,0,0,0" FontSize="14" Content="この作者は止めない" Click="OnAllowAuthor"
+                                            Visibility="{Binding IsStopped, Mode=OneWay, Converter={StaticResource Bool}}" ToolTip="この作者の作品を、これから止めずに保存します（止めていたものも保存します）"/>
                                     <Button Style="{StaticResource NavButton}" Width="34" Height="34" Margin="6,0,0,0" FontSize="15" Content="&#xE774;" Click="OnOpenPage"
                                             ToolTip="作品のページを開く" AutomationProperties.Name="作品のページを開く"/>
                                     <Button Style="{StaticResource NavButton}" Width="34" Height="34" Margin="2,0,0,0" FontSize="13" Content="&#xE711;" Click="OnForget"
                                             ToolTip="この一覧から消す" AutomationProperties.Name="この一覧から消す"/>
-                                </StackPanel>
+                                </WrapPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding ProblemText, Mode=OneWay}" ToolTip="{Binding ProblemText, Mode=OneWay}" FontSize="13" Margin="0,4,0,0" LineHeight="18" MaxHeight="36" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"

@@ -186,6 +186,11 @@ public sealed class SitePreviewTests : IDisposable
         var file = $"{{\"hash\":\"{hash}\",\"width\":1000,\"height\":2000}}";
         var both = HitomiPages.ParseGallery($"var galleryinfo = {{\"artists\":[{{\"artist\":\"aaa\"}},{{\"artist\":\"bbb\"}}],\"groups\":[{{\"group\":\"g\"}}],\"files\":[{file},{file}]}}")!;
         Assert.Equal((2, "aaa・bbb", 0.5), (both.Pages.Count, both.Author, both.Aspect!.Value));
+        Assert.Empty(both.Accounts!);
+        // 作家とサークルのアカウント（作者のページのアドレスから。よく消す作者なら、作品のページを開かずに止める）
+        var known = HitomiPages.ParseGallery("var galleryinfo = {\"artists\":[{\"artist\":\"sample artist\",\"url\":\"/artist/sample%20artist-all.html\"},{\"artist\":\"x\",\"url\":\"https://example.com/\"}],"
+            + "\"groups\":[{\"group\":\"sample\",\"url\":\"/group/sample-all.html\"}],\"files\":[]}")!;
+        Assert.Equal([CreatorAccounts.Parse("https://hitomi.la/artist/sample%20artist-japanese.html")!.AccountId, "group/sample"], known.Accounts!);
         var group = HitomiPages.ParseGallery($"var galleryinfo = {{\"artists\":null,\"groups\":[{{\"group\":\"g\"}}],\"files\":[{{\"hash\":\"{hash}\"}}]}}")!;
         Assert.Equal("g", group.Author);
         Assert.Null(group.Aspect);

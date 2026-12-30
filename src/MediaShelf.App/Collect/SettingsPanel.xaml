@@ -30,6 +30,17 @@
             </views:SettingsRows>
         </views:SettingsGroup>
 
+        <!-- 2026-12-30 ユーザー希望「整理でよく削除される作者を紐づけてDLを阻害するとかの仕組みが欲しい」 -->
+        <views:SettingsGroup Header="整理でよく消す作者" Words="削除 止める 保存しない ブロック"
+                             Help="新着の整理で 3 件以上、その 7 割以上を消した作者の作品は、保存を始める前に止めて、理由を出します。止めた作品は、もう一度押せば保存できます。作者別に登録した作者は止めません。作者ごとの止める・止めないは、サイトの絵の右クリックからも変えられます。">
+            <views:SettingsRows>
+                <views:SettingsSwitch x:Name="StopToggle" Content="よく消す作者の作品は保存しない" Note="3 件以上、その 7 割以上を消した作者" Checked="OnStopChanged" Unchecked="OnStopChanged"/>
+                <views:SettingsRow x:Name="StopRow" Header="作者の一覧">
+                    <ui:Button x:Name="StopButton" Content="一覧を見る" Icon="{ui:SymbolIcon TextBulletListLtr24}" Click="OnShowStopped" ToolTip="保存しない作者の一覧を開き、作者ごとに止める・止めないを変えます"/>
+                </views:SettingsRow>
+            </views:SettingsRows>
+        </views:SettingsGroup>
+
         <views:SettingsGroup Header="YouTube" Words="yt-dlp 動画 再生リスト">
             <views:SettingsRows>
                 <views:SettingsRow Header="ファイル名" IsField="True" Help="yt-dlp の出力テンプレートから選べます。直接入力して自分で書くこともできます（例：%(title)s [%(id)s].%(ext)s）。">

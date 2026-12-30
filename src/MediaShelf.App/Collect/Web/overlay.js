@@ -13,7 +13,7 @@
 
   const itemRe = new RegExp(cfg.pattern);
   const send = (m) => { try { window.chrome.webview.postMessage(JSON.stringify(m)); } catch { /* ホスト外 */ } };
-  const state = Object.create(null);   // id -> { r: 確認済み, s: 保存済み, q: 待機, p: 進捗%, f: 失敗 }
+  const state = Object.create(null);   // id -> { r: 確認済み, s: 保存済み, q: 待機, p: 進捗%, f: 失敗, x: 止めた理由 }
   const known = Object.create(null);   // id -> { id, url, title }
 
   const idOf = (href) => {
@@ -119,6 +119,7 @@
   .dl.busy.armed:hover .x { display: inline; }
   .dl.saved, .dl.saved:hover { background: rgba(28,28,30,.92) !important; border-color: #30D158; color: #30D158; cursor: default; }
   .ov .dl.fail { background: #D70015 !important; }
+  .ov .dl.stop { background: #8A5300 !important; }
   .dl.just .ck { stroke-dasharray: 20; stroke-dashoffset: 20; animation: md-draw .3s ease-out .05s forwards; }
   @keyframes md-draw { to { stroke-dashoffset: 0; } }
   .ub { top: 0; left: 0; height: 24px; padding: 0 10px 0 8px; gap: 5px; border-radius: 12px; font-size: 12px; background: #0071E3; }
@@ -249,8 +250,8 @@
     // 保存済みは、設定に関係なく、この画面で保存したものもすぐ灰色にする（2026-12-19 ユーザー「全てのサイトで保存済みは出さないか、灰色に」）
     a.classList.toggle('md-dim', !busy && (!!st.s || (!kept.has(id) && (seen.has(id) || done.has(id)) && (cfg.canHide || hide))));
     ov.classList.toggle('busy', busy);
-    ov.querySelector('.badge').classList.toggle('show', (seen.has(id) || done.has(id)) && !!st.r && !st.s && !busy && !st.f);
-    const [text, cls] = st.s ? ['保存済み', 'saved'] : st.f ? ['もう一度', 'fail']
+    ov.querySelector('.badge').classList.toggle('show', (seen.has(id) || done.has(id)) && !!st.r && !st.s && !busy && !st.f && !st.x);
+    const [text, cls] = st.s ? ['保存済み', 'saved'] : st.x ? ['それでも保存', 'stop'] : st.f ? ['もう一度', 'fail']
       : st.p != null ? [st.p >= 0 ? `${st.p}%` : '保存中', 'busy'] : st.q ? ['待機中', 'busy'] : [DL_LABEL, ''];
     const dl = ov.querySelector('.dl');
     // この画面で保存中→保存済みに変わった瞬間だけ ✓ を描く動きを付ける
@@ -262,7 +263,7 @@
       dl.dataset.key = key;
       dl.className = 'btn dl' + (cls ? ` named ${cls}` : '') + (just ? ' just' : '') + (dl.classList.contains('armed') ? ' armed' : '');
       dl.innerHTML = (st.s ? ICON.saved : ICON.dl) + `<span class="t">${text}</span>` + (busy ? '<span class="x">取りやめる</span>' : '');
-      dl.title = st.s ? 'この作品は保存済みです' : busy ? 'もう一度押すと、保存を取りやめます' : st.f ? '保存できませんでした。押すと、もう一度保存します' : DL_HINT;
+      dl.title = st.s ? 'この作品は保存済みです' : busy ? 'もう一度押すと、保存を取りやめます' : st.x ? `${st.x}。押すと、それでも保存します` : st.f ? '保存できませんでした。押すと、もう一度保存します' : DL_HINT;
     }
     ov.querySelector('.prog i').style.width = st.p > 0 ? `${st.p}%` : '0';
   }
@@ -596,7 +597,7 @@
       shown: ids.length,
       fresh: ids.filter((id) => !(state[id] && (state[id].r || state[id].s))).length,
       seen: ids.filter((id) => seen.has(id) && !kept.has(id)).length,
-      item: !own ? '' : own.s ? 'saved' : own.f ? 'failed' : own.p != null ? 'busy' : own.q ? 'queued' : 'none',
+      item: !own ? '' : own.s ? 'saved' : own.x ? 'stopped' : own.f ? 'failed' : own.p != null ? 'busy' : own.q ? 'queued' : 'none',
       percent: own && own.p != null ? own.p : -1,
       bulk: pageUser ? 'このユーザー' : pageUserLink ? (pageUserLink.name || 'このユーザー').slice(0, 40) : '',
       next: nextNumber,

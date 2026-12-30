@@ -65,8 +65,10 @@ public sealed partial class CollectView
                 var items = Asked(source, args["ids"]);
                 if (items.Count == 0)
                     return DeskChannel.Refuse("作品が見つかりません。一覧を開き直してください");
-                var results = items.Select(i => Save(source, i.Id, i.Url, i.Title, i.Thumb)).ToList();
-                return results.Count == 1 ? Say(SaveText(results[0])) : Say($"{results.Count(r => r == EnqueueResult.Added)} 件の保存を頼みました");
+                var results = items.Select(i => Save(source, i.Id, i.Url, i.Title, i.Thumb, single: items.Count == 1)).ToList();
+                var stopped = results.Count(r => r == EnqueueResult.Stopped);
+                return results.Count == 1 ? Ok(new JsonObject { ["message"] = SaveText(results[0]), ["job"] = JobText(downloads.Find(source, items[0].Id)) })
+                    : Say($"{results.Count(r => r == EnqueueResult.Added)} 件の保存を頼みました" + (stopped > 0 ? $"（整理でよく消す作者の {stopped} 件は止めました）" : ""));
             }
             case "jobs":
                 return Ok(await PhoneJobsAsync(args["offset"]?.GetValue<int>() ?? 0, request.HideR18));
@@ -161,6 +163,7 @@ public sealed partial class CollectView
         DownloadState.Downloading => "saving",
         DownloadState.Failed or DownloadState.Canceled => "failed",
         DownloadState.Unavailable => "unavailable",
+        DownloadState.Stopped => "stopped",
         _ => null,
     };
 
@@ -169,11 +172,11 @@ public sealed partial class CollectView
 
     // ───────────── 保存 ─────────────
 
-    EnqueueResult Save(string source, string id, string url, string? title, string? thumb)
+    EnqueueResult Save(string source, string id, string url, string? title, string? thumb, bool single)
     {
         store!.MarkReviewed(source, id, url, title);
         downloads!.FromPhone.Add((source, id));
-        return downloads.Enqueue(source, id, url, title, thumbnailUrl: thumb);
+        return downloads.Enqueue(source, id, url, title, thumbnailUrl: thumb, evenIfStopped: single ? null : false);
     }
 
     static string SaveText(EnqueueResult result) => result switch
@@ -181,6 +184,7 @@ public sealed partial class CollectView
         EnqueueResult.Added => "PC に保存を頼みました",
         EnqueueResult.AlreadyQueued => "もう保存を待っています",
         EnqueueResult.AlreadySaved => "もう保存してあります",
+        EnqueueResult.Stopped => "整理でよく消す作者なので、止めました。もう一度押すと、それでも保存します",
         _ => "前に「取れない」と分かった作品です。下の「取れなかったもの」から、もう一度保存できます",
     };
 

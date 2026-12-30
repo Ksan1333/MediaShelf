@@ -43,9 +43,11 @@ export async function showCollect() {
   const jobHtml = (j, bad) => `<div class="item job" role="button" tabindex="0" data-source="${esc(j.source)}" data-id="${esc(j.id)}" data-bad="${bad ? 1 : ''}"><span class="fthumb">${icon.download(20)}<img src="${esc(pic(j.source, j.id))}" alt="" loading="lazy"></span>
     <span class="grow"><span class="fr-name">${esc(j.title)}</span><span class="note ellipsis" style="display:block">${esc(`${j.site}　${j.text ?? ''}`)}</span>${!bad && j.state === 'saving' && j.percent >= 0 ? `<span class="prog" style="display:block"><i style="width:${j.percent}%"></i></span>` : ''}</span></div>`;
   function draw() {
+    const held = jobs.problems.filter((j) => j.state === 'stopped'), failed = jobs.problems.filter((j) => j.state !== 'stopped');
     const html = `${jobs.paused.map((p) => `<div class="banner light" style="margin:16px 0 0">${icon.pause(20)}<div class="grow">${esc(p.name)} の保存を止めています${p.reason ? `（${esc(p.reason)}）` : ''}</div><button class="act" data-resume="${esc(p.source)}">再開</button></div>`).join('')}
       ${jobs.active.length ? `<h2 class="section-title">保存しています（${jobs.active.length}）</h2><div class="list">${jobs.active.map((j) => jobHtml(j, false)).join('')}</div>` : ''}
-      ${jobs.problems.length ? `<div class="files-head"><h2 class="section-title" style="margin:0;flex:1">取れなかったもの（${jobs.problems.length}）</h2><button class="link" data-act="retry-all">全部もう一度</button></div><div class="list">${jobs.problems.map((j) => jobHtml(j, true)).join('')}</div>` : ''}`;
+      ${failed.length ? `<div class="files-head"><h2 class="section-title" style="margin:0;flex:1">取れなかったもの（${failed.length}）</h2><button class="link" data-act="retry-all">全部もう一度</button></div><div class="list">${failed.map((j) => jobHtml(j, true)).join('')}</div>` : ''}
+      ${held.length ? `<h2 class="section-title">整理でよく消す作者なので、止めたもの（${held.length}）</h2><div class="list">${held.map((j) => jobHtml(j, true)).join('')}</div>` : ''}`;
     if (html !== jobsHtml) jobsBox.innerHTML = jobsHtml = html;
     const left = C.total - C.arrived.length;
     const got = C.arrived.length ? `<h2 class="section-title">届いたもの</h2><div class="dgrid">${C.arrived.map((a, i) => `<div class="dwork" role="button" tabindex="0" data-i="${i}" aria-label="${esc(a.title)}"><span class="dpic"><span class="ph">${icon.image(26)}</span><img src="${esc(pic(a.source, a.id ?? ''))}" alt="" loading="lazy" decoding="async"></span>
@@ -78,7 +80,7 @@ export async function showCollect() {
     if (!j) return;
     const args = { source, id };
     actionSheet({ title: j.title, sub: `${j.site}　${j.text ?? ''}` }, bad ? [
-      { icon: icon.reload(20), label: 'もう一度保存する', run: () => tell('retry', args, refresh) },
+      { icon: icon.reload(20), label: j.state === 'stopped' ? 'それでも保存する' : 'もう一度保存する', run: () => tell('retry', args, refresh) },
       { icon: icon.close(20), label: '一覧から外す', run: () => tell('forget', args, refresh) },
     ] : [
       { icon: icon.close(20), label: '保存を取りやめる', danger: true, run: () => { unwant(source, id); tell('cancel', args, refresh); } },
@@ -130,7 +132,7 @@ export async function showSite(params) {
 
   const waits = (i) => i.job === 'waiting' || i.job === 'saving';
   const shown = () => site.items.filter((i) => !hide || site.touched.has(i.id) || !(i.seen || i.saved));
-  const stateOf = (i) => (i.saved ? ['done', '保存済み'] : waits(i) ? ['wait', '保存します'] : i.job ? ['bad', '取れません'] : i.seen ? ['seen', '確認済み'] : null);
+  const stateOf = (i) => (i.saved ? ['done', '保存済み'] : waits(i) ? ['wait', '保存します'] : i.job === 'stopped' ? ['bad', '止めました'] : i.job ? ['bad', '取れません'] : i.seen ? ['seen', '確認済み'] : null);
   const tile = (i) => {
     const s = stateOf(i);
     return `<div class="dwork${s ? ` s-${s[0]}` : ''}" role="button" tabindex="0" data-id="${esc(i.id)}" aria-label="${esc(i.title ?? i.id)}${s ? `（${s[1]}）` : ''}"><span class="dpic tall"><span class="ph">${icon.image(26)}</span>${i.picture ? `<img src="${esc(pic(source, i.id))}" alt="" loading="lazy" decoding="async" draggable="false">` : ''}
@@ -167,7 +169,12 @@ export async function showSite(params) {
   const save = once(async (i) => {
     site?.touched.add(i.id);
     i.job = 'waiting'; redraw(i);
-    try { say((await desk('save', { source, ids: [i.id] })).message); i.seen = true; want({ type: 'collect', source, id: i.id }); } catch (e) { i.job = null; say(e.message); }
+    try {
+      const r = await desk('save', { source, ids: [i.id] });
+      say(r.message);
+      i.seen = true;
+      if (r.job === 'stopped') i.job = 'stopped'; else want({ type: 'collect', source, id: i.id });   // 止めたもの：もう一度押すと、それでも保存する
+    } catch (e) { i.job = null; say(e.message); }
     redraw(i);
   });
   const cancel = once(async (i) => {
@@ -187,7 +194,7 @@ export async function showSite(params) {
   function menu(x) {
     const i = itemOf(x);
     actionSheet({ title: i.title ?? `ID ${i.id}`, sub: stateOf(i)?.[1] ?? '' }, [
-      waits(i) ? { icon: icon.close(20), label: '保存を取りやめる', run: () => cancel(i) } : { icon: icon.download(20), label: 'PC に保存する', run: () => save(i) },
+      waits(i) ? { icon: icon.close(20), label: '保存を取りやめる', run: () => cancel(i) } : { icon: icon.download(20), label: i.job === 'stopped' ? 'それでも PC に保存する' : 'PC に保存する', run: () => save(i) },
       ...(i.seen ? [] : [{ icon: icon.check(20), label: '確認済みにする', run: async () => { if (await tell('site-seen', { source, ids: [i.id] })) { i.seen = true; if (isTurn(t)) draw(); } } }]),
     ]);
   }

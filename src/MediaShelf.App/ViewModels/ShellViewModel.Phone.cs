@@ -64,7 +64,8 @@ public sealed partial class ShellViewModel
                     var targets = works.Where(w => (w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview) && w.ReviewedAt is null == done).ToList();
                     if (targets.Count == 0)
                         return Failed(done ? "新着の整理にある作品ではありません" : "新着の整理に戻せる作品ではありません");
-                    await Task.Run(() => _library.SetReviewed(targets, done ? _library.UtcNow() : null));
+                    var roots = _roots;
+                    await Task.Run(() => _library.SetReviewed(targets, done ? _library.UtcNow() : null, roots));
                     await MergeWorksAsync(Ids(targets));
                     return Done(done ? $"{Named(targets)}を確認済みにしました" : $"{Named(targets)}を新着の整理に戻しました");
                 });

@@ -169,6 +169,10 @@ public static class SettingKeys
     public const string ArrivalPanel = "arrival_panel", ArrivalPanelWidth = "arrival_panel_width";
     /// <summary>作者別のカードの大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string CreatorCardSize = "creator_card_size";
+    /// <summary>新着の整理でよく消す作者の作品を、保存しないか。"false" 以外（既定）は保存しない。</summary>
+    public const string StopOftenDeleted = "stop_often_deleted";
+    /// <summary>これまでの整理を、操作の記録から数えた印（1 度だけ数える）。</summary>
+    public const string PastSortingCounted = "past_sorting_counted";
     /// <summary>「何度も保存しているのに、まだ登録していない」の知らせを閉じたときに出ていた人（作者のキーを改行で区切る）。新しい人が増えたら、また知らせる。</summary>
     public const string CreatorFoundClosed = "creator_found_closed";
 }
@@ -197,6 +201,8 @@ public enum DownloadOptions
     Redownload = 1,
     /// <summary>YouTube の音声だけを、YouTube が出している最高音質のまま（再エンコードせずに）保存する。</summary>
     AudioOnly = 2,
+    /// <summary>整理でよく消す作者の作品でも、止めずに保存する（止めたあとで、それでも保存すると決めたもの）。</summary>
+    EvenIfStopped = 4,
 }
 
 /// <summary>再生リストの表示用の情報（YouTube Data API playlists.list）。</summary>

@@ -106,7 +106,20 @@ internal static class DemoArrivals
             downloads.Jobs.Insert(0, job);
         if (scene == Paused)
             downloads.SetPaused(Sources.Rule34Video, true);
+        if (scene == Problems)
+        {
+            // 整理でよく消す作者なので止めたもの（2026-12-30）
+            foreach (var (id, title) in new[] { ("patreon.1.1", "架空の投稿 春の道"), ("patreon.1.2", "架空の投稿 とても長い題名のときに、どこで切れるかを見るための見本") })
+            {
+                var stopped = new DownloadJob(Sources.Pawchive, id, "https://example.invalid/" + id, title);
+                stopped.StopFor(Often(Sources.Pawchive));
+                stopped.CompletedAt = Now;
+                downloads.Jobs.Insert(0, stopped);
+            }
+        }
     }
+
+    private static AuthorVerdict Often(string source) => new(source, "sample", "架空の作者", 7, 1);
 
     /// <summary>ダウンロードの画面を、見本の様子にする。</summary>
     public static async Task PoseAsync(DownloadsPage page, DownloadService downloads, string? scene)
@@ -164,11 +177,13 @@ internal static class DemoArrivals
             SavePicture(downloads.Thumbs.Browsing, source, id, 6000 + i * 13);
         }
         store.MarkReviewed(source, items.Skip(25 - seen).Select(i => (i.Id, (string?)i.Url, i.Title)));
-        foreach (var (at, state, percent) in new[] { (1, DownloadState.Downloading, 64.0), (2, DownloadState.Waiting, -1), (6, DownloadState.Failed, -1) })
+        foreach (var (at, state, percent) in new[] { (1, DownloadState.Downloading, 64.0), (2, DownloadState.Waiting, -1), (6, DownloadState.Failed, -1), (8, DownloadState.Stopped, -1) })
         {
             var job = new DownloadJob(source, items[at].Id, items[at].Url, items[at].Title) { AddedAt = Now, State = state };
             if (percent > 0)
                 job.SetBytes((long)(percent * 1_000_000), 100_000_000);
+            if (state == DownloadState.Stopped)
+                job.StopFor(Often(source));
             downloads.Jobs.Add(job);
         }
         return items;

@@ -29,7 +29,9 @@ let works = [...Array.from({ length: 74 }, (_, i) => work(media[i % 5 % 4][0], t
 const svg = (i, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${palette[i % palette.length]}"/><circle cx="${w * 0.3}" cy="${h * 0.4}" r="${h * 0.22}" fill="#fff" opacity=".35"/><path d="M0 ${h} L${w * 0.45} ${h * 0.55} L${w * 0.7} ${h * 0.75} L${w} ${h * 0.5} V${h}Z" fill="#000" opacity=".25"/></svg>`;
 const sites = [['rule34video', '動画のサイト'], ['hitomi', '漫画のサイト'], ['pawchive', '投稿のサイト'], ['x', 'X'], ['pixiv', 'pixiv'], ['dlsite', 'DLsite'], ['asmrone', '音声のサイト']];
 let jobs = [{ source: 'pixiv', site: 'pixiv', id: 'j1', title: '灯台の朝', state: 'saving', percent: 42, text: '42%（12 MB / 28 MB）', paused: false }, { source: 'x', site: 'X', id: 'j2', title: '海辺の自販機', state: 'waiting', percent: -1, text: '待っています', paused: false }];
-let problems = [{ source: 'hitomi', site: '漫画のサイト', id: 'j3', title: '夜行列車', state: 'failed', percent: 0, text: '12月17日 9:12　ページを開けませんでした', paused: false }];
+let problems = [{ source: 'hitomi', site: '漫画のサイト', id: 'j3', title: '夜行列車', state: 'failed', percent: 0, text: '12月17日 9:12　ページを開けませんでした', paused: false },
+  { source: 'pawchive', site: '投稿のサイト', id: 'j4', title: '雨の便り', state: 'stopped', percent: 0, text: '12月17日 9:20　「架空の作者」は、新着の整理で 8 件中 7 件を消した作者です', paused: false }];
+const held = new Set(['s3']);   // 整理でよく消す作者の作品（はじめに頼んだときは止め、もう一度頼むと保存する）
 let paused = [{ source: 'dlsite', name: 'DLsite', reason: null }];
 const arrived = Array.from({ length: 80 }, (_, i) => ({ source: 'pixiv', id: `a${i}`, at: new Date(Date.parse('2026-12-17T08:00:00+09:00') - i * 5.4e6).toISOString(), site: 'pixiv', title: names[i % names.length], seconds: null, pages: null, work: i % 4 === 3 ? null : `w${i % 70}` }));
 let collections = [{ id: 'c1', name: '架空の海辺の旅', rule: false, works: ['w3', 'w1', 'w2'] }, { id: 'c2', name: '星空の作品', rule: true, works: ['w5', 'w6'] }];
@@ -142,11 +144,11 @@ function answer(op, a) {
     // falls through
     case 'site-more': { const n = page++; return [200, { session: 1, source: a.source, url: '', more: page < 3, items: Array.from({ length: 24 }, (_, i) => { const k = n * 24 + i; return { id: `s${k}`, title: names[k % names.length], picture: true, seen: k % 9 === 5, saved: k % 9 === 7, job: null }; }) }]; }
     case 'site-seen': return say(`${a.ids.length} 件を確認済みにしました`);
-    case 'save': return say('PC に保存を頼みました');
+    case 'save': return held.delete(a.ids[0]) ? [200, { message: '「架空の作者」は、新着の整理で 8 件中 7 件を消した作者です。保存を止めました（もう一度押すと保存します）', job: 'stopped' }] : [200, { message: 'PC に保存を頼みました', job: 'waiting' }];
     case 'jobs': { const off = a.offset ?? 0; return [200, { active: jobs, problems, paused, arrived: arrived.slice(off, off + 60), total: arrived.length, offset: off }]; }
     case 'cancel': jobs = jobs.filter((j) => j.id !== a.id); return say('保存を取りやめました');
     case 'forget': problems = problems.filter((j) => j.id !== a.id); return say('一覧から外しました');
-    case 'retry': case 'retry-all': jobs.push(...problems.map((j) => ({ ...j, state: 'waiting', percent: -1, text: '待っています' }))); problems = []; return say('もう一度保存します');
+    case 'retry': case 'retry-all': { const again = problems.filter((j) => (a.id ? j.id === a.id : j.state !== 'stopped')); jobs.push(...again.map((j) => ({ ...j, state: 'waiting', percent: -1, text: '待っています' }))); problems = problems.filter((j) => !again.includes(j)); return say('もう一度保存します'); }
     case 'pause': paused = paused.filter((x) => x.source !== a.source); if (a.on) paused.push({ source: a.source, name: sites.find((s) => s[0] === a.source)?.[1] ?? a.source, reason: null }); return say(a.on ? '保存を止めました' : '保存を再開しました');
     default: return [404, { error: 'not_found', message: 'その操作はありません' }];
   }

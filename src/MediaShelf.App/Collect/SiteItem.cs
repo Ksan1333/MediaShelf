@@ -83,6 +83,12 @@ internal sealed class SiteItem(SiteFound found)
 
     public bool IsFailed => !IsSaved && Job is DownloadState.Failed or DownloadState.Unavailable;
 
+    /// <summary>整理でよく消す作者の作品なので、保存を止めた。</summary>
+    public bool IsStopped => !IsSaved && Job == DownloadState.Stopped;
+
+    /// <summary>止めた理由（止めていなければ null）。</summary>
+    public string? StopReason { get; private set; }
+
     /// <summary>まだ確認も保存もしていない（帯の「未確認」の数）。</summary>
     public bool IsFresh => !IsReviewed && !IsSaved;
 
@@ -99,6 +105,7 @@ internal sealed class SiteItem(SiteFound found)
         var percent = job is { State: DownloadState.Downloading, Progress: >= 0 } ? (int)job.Progress : -1;
         var before = (IsReviewed, IsSaved, Job, Percent);
         (IsReviewed, IsSaved, Job, Percent) = (reviewed, saved && job is not { IsActive: true }, job?.State, percent);
+        StopReason = IsStopped ? job!.Error : null;
         if (!_judged)
         {
             _judged = true;
@@ -137,6 +144,7 @@ internal sealed class SiteItem(SiteFound found)
         DownloadState.Preparing => "準備中",
         DownloadState.Downloading => Percent >= 0 ? $"保存中 {Percent}%" : "保存中",
         DownloadState.Failed or DownloadState.Unavailable => "取れません",
+        DownloadState.Stopped => "止めました",
         _ => IsDimmed && IsReviewed ? "確認済み" : "",
     };
 }

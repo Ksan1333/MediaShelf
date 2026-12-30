@@ -616,6 +616,18 @@ try {
   await moveTo('home');
   await check('家に戻ると、元の画面に戻る', await until(`document.querySelectorAll('.mcard').length === 6 && !document.querySelector('.screen').textContent.includes('外出先です')`));
 
+  // ---------- 整理でよく消す作者なので、止めたもの ----------
+  await go('#/desk/collect'); await until(`document.querySelector('.job')`);
+  const sections = () => js(`[...document.querySelectorAll('[data-jobs] .section-title')].map((h) => h.textContent).join()`);
+  await check('止めたものは、取れなかったものと分けて出す', (await sections()) === '保存しています（2）,取れなかったもの（1）,整理でよく消す作者なので、止めたもの（1）');
+  await press('.job[data-id="j4"]'); await until(`document.querySelector('.ask .item')`); await item('それでも保存する');
+  await check('「それでも保存する」で、保存に回る', await until(`document.querySelectorAll('[data-jobs] .section-title').length === 2`) && (await sections()) === '保存しています（3）,取れなかったもの（1）');
+  const tileOf = (id) => js(`document.querySelector('.dwork[data-id="${id}"]')?.getAttribute('aria-label') ?? ''`);
+  await go('#/desk/site?s=pawchive'); await until(`document.querySelector('.dwork[data-id="s3"]')`); await press('.dwork[data-id="s3"]');
+  await check('サイトの一覧でも、止めたと分かる', await until(`document.querySelector('.dwork[data-id="s3"]').getAttribute('aria-label').includes('止めました')`) && await js(`document.body.textContent.includes('もう一度押すと保存します')`));
+  await sleep(700); await press('.dwork[data-id="s3"]'); await sleep(300);
+  await check('もう一度押すと保存する', (await tileOf('s3')).includes('保存します') && !(await tileOf('s3')).includes('止めました'));
+
   // ---------- PC で切った機能 ----------
   const features = async (keys) => { await js(`fetch('/api/mock/off?keys=${keys}')`); await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav') && (document.querySelector('.nav [aria-disabled]') !== null) === ${keys !== ''}`); };
   await features('collect,create');

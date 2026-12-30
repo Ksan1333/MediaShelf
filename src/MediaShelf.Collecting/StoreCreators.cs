@@ -572,6 +572,7 @@ public sealed partial class Store
         foreach (var (id, account, title, url, thumb) in items)
             if (id.Length > 0 && account.Length > 0) InsertItemAccount(c, source, id, account, title, url, thumb, now);
         tx.Commit();
+        ForgetTallies();
     }
 
     /// <summary>保存した場所から、その作品の投稿者のアカウントを引く（記録がなければ空）。</summary>

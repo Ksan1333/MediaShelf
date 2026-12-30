@@ -4,8 +4,11 @@ using System.Runtime.CompilerServices;
 
 namespace MediaShelf.App.Collect.Downloads;
 
-/// <summary>Unavailable は「何度やっても取れない」と分かった失敗。完了扱いにして、一覧では別に表示する。</summary>
-public enum DownloadState { Waiting, Preparing, Downloading, Completed, Failed, Canceled, Unavailable }
+/// <summary>
+/// Unavailable は「何度やっても取れない」と分かった失敗。完了扱いにして、一覧では別に表示する。Stopped は、整理でよく消す作者の作品なので止めたもの
+/// （取れなかったのではないので、件数には入れない。起動し直したら一覧から消える）。
+/// </summary>
+public enum DownloadState { Waiting, Preparing, Downloading, Completed, Failed, Canceled, Unavailable, Stopped }
 
 /// <summary>ダウンロード 1 件の表示用の状態。</summary>
 public sealed class DownloadJob(string source, string id, string url, string? title) : INotifyPropertyChanged
@@ -76,6 +79,20 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     public DownloadOptions Options { get; init; }
     public bool AudioOnly => Options.HasFlag(DownloadOptions.AudioOnly);
     public bool Redownload => Options.HasFlag(DownloadOptions.Redownload);
+    /// <summary>整理でよく消す作者の作品でも、止めない。</summary>
+    public bool EvenIfStopped => Options.HasFlag(DownloadOptions.EvenIfStopped);
+
+    /// <summary>整理でよく消す作者の作品なので、止めた。</summary>
+    public bool IsStopped => State == DownloadState.Stopped;
+
+    /// <summary>整理でよく消す作者の作品なので、止める。</summary>
+    internal void StopFor(AuthorVerdict author)
+    {
+        Error = author.Reason;
+        Detail = null;
+        CompletedAt = DateTimeOffset.Now;
+        State = DownloadState.Stopped;
+    }
 
     System.Windows.Media.ImageSource? thumbnail;
     /// <summary>一覧に出すサムネイル（なければ提供元のアイコン）。</summary>
@@ -136,7 +153,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
             if (value == DownloadState.Preparing) StartedAt = DateTimeOffset.Now;
             // 2026-11-20 フリーズ対策の見張り: ダウンロードの段階が変わったら印を付ける（完了のあとはファイルの移動・collect.db への書き込みが続く）
             MediaShelf.App.Services.UiActivity.Mark(StageMarks[(int)value]);
-            Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry));
+            Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry), nameof(RetryLabel), nameof(IsStopped));
         }
     }
 
@@ -160,13 +177,17 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     }
 
     public bool IsActive => State is DownloadState.Waiting or DownloadState.Preparing or DownloadState.Downloading;
-    public bool CanRetry => State is DownloadState.Failed or DownloadState.Canceled or DownloadState.Unavailable;
+    public bool CanRetry => State is DownloadState.Failed or DownloadState.Canceled or DownloadState.Unavailable or DownloadState.Stopped;
+
+    /// <summary>もう一度保存するボタンの字。</summary>
+    public string RetryLabel => State == DownloadState.Stopped ? "それでも保存" : "もう一度";
 
     /// <summary>取れなかった時刻と理由（ダウンロードの画面の「取れなかったもの」の一覧）。</summary>
     public string ProblemText => $"{(CompletedAt ?? AddedAt).ToLocalTime():M月d日 H:mm}　" + State switch
     {
         DownloadState.Unavailable => "サイトから取れません：" + Error,
         DownloadState.Canceled => "取りやめました",
+        DownloadState.Stopped => Error + "。保存を止めました",
         _ => Error,
     };
 
@@ -185,6 +206,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         DownloadState.Failed => "エラー：" + Error,
         DownloadState.Unavailable => (CompletedAt is { } f ? $"{f.ToLocalTime():yyyy/MM/dd HH:mm}　" : "") + Error,
         DownloadState.Canceled => "キャンセルしました",
+        DownloadState.Stopped => Error + "。保存を止めました",
         _ => "",
     };
 

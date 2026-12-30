@@ -83,6 +83,8 @@ public sealed partial class LibraryService
             return kept;
         if (WorkFileOperations.ExecuteDelete(plan, recycleBin, journal) is { } error)
             return error;
+        if (work.IsInInbox)
+            Sorting?.Add([.. plan.Paths.Select(p => Path.Combine(plan.RootPath, p))], kept: false);
         try
         {
             RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: true));
@@ -106,6 +108,7 @@ public sealed partial class LibraryService
         var error = recycleBin.Restore(paths, deletedAfterUtc);
         if (paths.Any(p => File.Exists(p) || Directory.Exists(p)))
         {
+            Sorting?.Add(paths, kept: null);
             try
             {
                 RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: false));
@@ -149,6 +152,7 @@ public sealed partial class LibraryService
         var (done, error) = recycleBin.Restore(items);
         var paths = done.Select(i => i.OriginalPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var works = hidden.Where(w => paths.Contains(w.FullPath)).Select(w => w.Id).Distinct().ToList();
+        Sorting?.Add([.. paths], kept: null);
         try
         {
             RetryWhileBusy(() => store.SetWorksMissing(works, missing: false));
@@ -245,6 +249,8 @@ public sealed partial class LibraryService
         var moved = MoveKeeping(full, folder);
         if (moved.Target is null)
             return moved;
+        if (work.IsInInbox)
+            Sorting?.Add([full], kept: true);
         try
         {
             RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: true));
@@ -262,6 +268,8 @@ public sealed partial class LibraryService
         var (error, _) = MoveKeeping(movedTo, Path.GetDirectoryName(original)!);
         if (error is not null)
             return error;
+        if (work.IsInInbox)
+            Sorting?.Add([original], kept: null);
         try
         {
             RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: false));

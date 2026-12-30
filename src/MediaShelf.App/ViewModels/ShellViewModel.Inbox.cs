@@ -18,7 +18,8 @@ public sealed partial class ShellViewModel
         if (targets.Count == 0)
             return;
         var works = targets.Select(t => t.Work).ToList();
-        await Task.Run(() => _library.SetReviewed(works, null));
+        var roots = _roots;
+        await Task.Run(() => _library.SetReviewed(works, null, roots));
         StatusText = targets.Count > 1 ? $"{targets.Count:N0} 件を新着の整理に戻しました" : $"「{targets[0].Title}」を新着の整理に戻しました";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
@@ -37,7 +38,8 @@ public sealed partial class ShellViewModel
         var works = targets.Select(t => t.Work).ToList();
         var ids = works.Select(w => w.Id).ToHashSet();
         var next = FirstIndexOf(ids);
-        await Task.Run(() => _library.SetReviewed(works, _library.UtcNow()));
+        var roots = _roots;
+        await Task.Run(() => _library.SetReviewed(works, _library.UtcNow(), roots));
         StatusText = targets.Count > 1
             ? $"{targets.Count:N0} 件を確認済みにしました（新着の整理から外しました）"
             : $"「{targets[0].Title}」を確認済みにしました（新着の整理から外しました）";

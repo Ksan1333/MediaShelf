@@ -9,7 +9,8 @@ namespace MediaShelf.Collecting;
 /// <param name="Author">作家（いなければサークル）。何人かいれば「・」でつなぐ。</param>
 /// <param name="Aspect">表紙の幅 ÷ 高さ。</param>
 /// <param name="Posted">サイトに投稿した日時（分からなければ null）。</param>
-public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null);
+/// <param name="Accounts">作家とサークルのアカウント（「artist/名前」「group/名前」）。</param>
+public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null, IReadOnlyList<string>? Accounts = null);
 
 /// <summary>
 /// hitomi.la の作品の、ページごとの小さい絵の場所。作品の記録（galleries/ID.js）にある絵の番号（hash）から、サイトと同じ決まりで URL を作る。
@@ -46,7 +47,8 @@ public static partial class HitomiPages
                 .Where(h => Hash().IsMatch(h))];
             var cover = files.EnumerateArray().FirstOrDefault();
             double? aspect = Side(cover, "width") is { } width && Side(cover, "height") is { } height ? width / height : null;
-            return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect, PostedAt(json.RootElement));
+            return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect, PostedAt(json.RootElement),
+                [.. AccountsIn(json.RootElement, "artists"), .. AccountsIn(json.RootElement, "groups")]);
         }
         catch (JsonException)
         {
@@ -61,6 +63,12 @@ public static partial class HitomiPages
     private static DateTimeOffset? PostedAt(JsonElement root) =>
         root.TryGetProperty("date", out var date) && date.ValueKind == JsonValueKind.String
         && DateTimeOffset.TryParseExact(date.GetString(), ["yyyy-MM-dd HH:mm:sszz", "yyyy-MM-dd HH:mm:ss.FFFFFFFzz"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
+
+    private static IEnumerable<string> AccountsIn(JsonElement root, string list) =>
+        !root.TryGetProperty(list, out var people) || people.ValueKind != JsonValueKind.Array ? []
+        : people.EnumerateArray()
+            .Select(p => p.ValueKind == JsonValueKind.Object && p.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String ? CreatorAccounts.Parse("https://hitomi.la" + url.GetString()) : null)
+            .OfType<AccountRef>().Where(a => a.Source == Sources.Hitomi).Select(a => a.AccountId);
 
     private static string? Names(JsonElement root, string list, string name)
     {
