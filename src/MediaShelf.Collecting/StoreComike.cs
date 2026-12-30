@@ -39,16 +39,16 @@ public sealed partial class Store
         return list.OrderByDescending(e => e.Length).ThenByDescending(e => e, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>回ごとの、まだ注文していない「あとで通販で買う」ものの数（ない回は入れない）。</summary>
-    public Dictionary<string, int> CountComikeMail()
+    /// <summary>回ごとの、買えなかったまま、まだ手に入れていないサークルの数（ない回は入れない）。</summary>
+    public Dictionary<string, int> CountComikeMissing()
     {
         using var c = Open();
-        using var cmd = Cmd(c, "SELECT event, buys FROM comike_circle WHERE buys LIKE '%〒%'");
+        using var cmd = Cmd(c, "SELECT event, buys FROM comike_circle WHERE buys LIKE '%〒%' OR buys LIKE '%✕%'");
         using var r = cmd.ExecuteReader();
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         while (r.Read())
-            if (ComikeBuys.MailLeft(r.GetString(1)) is > 0 and var left)
-                counts[r.GetString(0)] = counts.GetValueOrDefault(r.GetString(0)) + left;
+            if (ComikeResult.Of(r.GetString(1)).IsMissing)
+                counts[r.GetString(0)] = counts.GetValueOrDefault(r.GetString(0)) + 1;
         return counts;
     }
 
@@ -121,7 +121,7 @@ public sealed partial class Store
     /// <summary>メモを書く。<paramref name="seen"/>（書き始めたときに見ていた文）と今の文が違えば、行ごとに合わせる（<see cref="ComikeTextMerge"/>）。残した文を返す。</summary>
     public string EditComikeMemo(string eventId, long circleId, string? seen, string? memo) => EditComikeText("memo", eventId, circleId, seen ?? "", memo);
 
-    /// <summary>買うものを書く。合わせ方は <see cref="EditComikeMemo"/> と同じ。</summary>
+    /// <summary>「買えた・買えなかった」（<see cref="ComikeResult"/>）を書く。合わせ方は <see cref="EditComikeMemo"/> と同じ。</summary>
     public string EditComikeBuys(string eventId, long circleId, string? seen, string? buys) => EditComikeText("buys", eventId, circleId, seen ?? "", buys);
 
     /// <param name="seen">null なら、今の文を見ずに置き換える。</param>
@@ -130,6 +130,8 @@ public sealed partial class Store
         using var c = Open();
         using var tx = c.BeginTransaction(); // 読んでから書くまでに、もう片方（本体とサーバー）が書かないように
         var next = seen is null ? text ?? "" : ComikeTextMerge.Of(Scalar(c, $"SELECT {column} FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId)) as string, seen, text);
+        if (column == "buys")
+            next = ComikeResult.Settle(next, text);
         Exec(c, $"UPDATE comike_circle SET {column}=$t WHERE event=$e AND circle_id=$i", ("$t", Blank(next)), ("$e", eventId), ("$i", circleId));
         tx.Commit();
         return next;

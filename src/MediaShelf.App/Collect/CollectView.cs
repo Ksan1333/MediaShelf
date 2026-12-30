@@ -251,7 +251,7 @@ public sealed partial class CollectView : UserControl
         createComike = () =>
         {
             var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
-                url => OpenFrom(shell, url, ShellViewModel.ComikeLabel, () => shell.ShowNavPage(ShellViewModel.ComikeLabel)), shell.OpenAuthorByName, ComikeThumbnailsForSnapshot);
+                url => OpenFrom(shell, url, ShellViewModel.ComikeLabel, () => shell.ShowNavPage(ShellViewModel.ComikeLabel)), shell.OpenAuthorByName, ComikeThumbnailsForSnapshot, loadFace: avatars.Apply);
             page.Registered += ids =>
             {
                 foreach (var id in ids)

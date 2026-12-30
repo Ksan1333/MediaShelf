@@ -58,38 +58,49 @@ public sealed class Skin
             return Rgb(light ? accent.Light : accent.Dark);
         return name switch
         {
-            "AccentSoft" => Hue(color, light ? 0.75 : 0.5),
-            "Chrome" or "Panel" or "Surface" or "Surface2" or "Surface3" or "Popup" or "Track" => Hue(color, light ? 0.35 : 0.14),
-            "Bg" when light => Hue(color, 0.35),
-            "VeilTop" or "VeilBottom" => Hue(color, light ? 0.35 : 0.14),
+            "AccentSoft" => Hue(color, _hue, light ? 0.75 : 0.5),
+            "Chrome" or "Panel" or "Surface" or "Surface2" or "Surface3" or "Popup" or "Track" => Hue(color, _hue, light ? 0.35 : 0.14),
+            "Bg" when light => Hue(color, _hue, 0.35),
+            "VeilTop" or "VeilBottom" => Hue(color, _hue, light ? 0.35 : 0.14),
             _ => color,
         };
     }
 
-    /// <summary>見た目の明るさ（輝度）を変えずに、色みだけをこの組の色にする。</summary>
-    private Color Hue(Color color, double saturation)
+    /// <summary>画面のさし色（<see cref="PageAccent"/>）。強調の色を、その画面のアイコンの色みにする。灰色のアイコンならそのまま。</summary>
+    internal static Color PageTint(string name, Color color, Color icon, bool light)
+    {
+        double r = icon.R / 255.0, g = icon.G / 255.0, b = icon.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), range = max - min;
+        if (range < 0.1)
+            return color;
+        var hue = 60 * (max == r ? (g - b) / range : max == g ? (b - r) / range + 2 : (r - g) / range + 4);
+        return Hue(color, (hue + 360) % 360, name == "AccentSoft" ? 0.5 : range / (1 - Math.Abs(max + min - 1)));
+    }
+
+    /// <summary>見た目の明るさ（輝度）を変えずに、色みだけを替える。</summary>
+    private static Color Hue(Color color, double hue, double saturation)
     {
         var target = Luminance(color.R, color.G, color.B);
         double low = 0, high = 1;
         for (var i = 0; i < 20; i++)
         {
             var middle = (low + high) / 2;
-            var (r, g, b) = FromHsl(middle, saturation);
+            var (r, g, b) = FromHsl(hue, middle, saturation);
             if (Luminance(r, g, b) < target)
                 low = middle;
             else
                 high = middle;
         }
-        var made = FromHsl(high, saturation);
+        var made = FromHsl(hue, high, saturation);
         return Color.FromArgb(color.A, made.R, made.G, made.B);
     }
 
-    private (byte R, byte G, byte B) FromHsl(double lightness, double saturation)
+    private static (byte R, byte G, byte B) FromHsl(double hue, double lightness, double saturation)
     {
         var chroma = saturation * Math.Min(lightness, 1 - lightness);
         byte Channel(double n)
         {
-            var k = (n + _hue / 30) % 12;
+            var k = (n + hue / 30) % 12;
             return (byte)Math.Round(255 * (lightness - chroma * Math.Max(-1, Math.Min(Math.Min(k - 3, 9 - k), 1))));
         }
         return (Channel(0), Channel(8), Channel(4));

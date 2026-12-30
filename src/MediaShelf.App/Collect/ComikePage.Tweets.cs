@@ -94,12 +94,7 @@ public partial class ComikePage
     int tweetAt, tweetLooks, tweetCalm, tweetStill, tweetHidden, tweetMost = FirstPages, tweetTotal, tweetComing;
     bool tweetSaving, tweetLooking, tweetChosen, tweetSeen, tweetBrowsing, tweetFound, tweetUnreadable, tweetChecked;
     string tweetWhy = "", tweetSaid = "";
-    string? tweetUser, tweetAwaiting, tweetLeaving, tweetText;
-
-    /// <summary>投稿の文から見つけた値段（選んだものだけを買うものに入れる）。</summary>
-    internal IReadOnlyList<ComikeMenuPick> TweetPickList { get; private set; } = [];
-
-    IReadOnlyList<string> TweetLines => [.. TweetPickList.Select(p => p.Line).OfType<string>()];
+    string? tweetUser, tweetAwaiting, tweetLeaving;
 
     /// <summary>絵を入れるサークルと、始めたときに選んでいたサークル（投稿した人から分からないときに使う）。</summary>
     ComikeEntry? tweetEntry, tweetFallback;
@@ -289,7 +284,6 @@ public partial class ComikePage
         tweetTimer.Stop();
         tweetShots.Clear();
         (tweetEntry, tweetFallback, tweetAwaiting, tweetLeaving, tweetSaid) = (null, null, null, null, "");
-        ReadPrices(null);
     }
 
     void OpenTweet(int index)
@@ -319,7 +313,6 @@ public partial class ComikePage
         if (Tweet is { } tweet && tweetInto.TryGetValue(tweet.Key, out var into))
             (tweetEntry, tweetChosen, tweetWhy) = (into, true, "「登録」を押したサークルです");
         TweetFinder.Visibility = Visibility.Collapsed;
-        ReadPrices(null);
         ShowTweet();
         CheckSeen();
     }
@@ -397,26 +390,6 @@ public partial class ComikePage
         finally { tweetLooking = false; }
     }
 
-    /// <summary>投稿の文の値段を並べる。「さらに表示」で文が伸びても、直した名前や印は残す。</summary>
-    void ReadPrices(string? text)
-    {
-        if (text == tweetText)
-            return;
-        tweetText = text;
-        var old = TweetPickList.ToList();
-        ShowPicks([.. ComikeMenuText.ReadPost(text).Select(i =>
-        {
-            if (old.Find(p => p.Read == (i.Name, i.Price)) is { } same)
-            {
-                old.Remove(same);
-                return same;
-            }
-            var pick = new ComikeMenuPick(i.Name, i.Price);
-            pick.PropertyChanged += (_, _) => ShowTweet();
-            return pick;
-        })]);
-    }
-
     /// <summary>スマホで登録した投稿なら、PC で開けたので、待ちから外す。</summary>
     static async void PhonePostOpened(ComikeFiles from, string key)
     {
@@ -431,12 +404,6 @@ public partial class ComikePage
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 書けなければ、待ちのまま（もう一度開ける）
     }
 
-    void ShowPicks(IReadOnlyList<ComikeMenuPick> picks)
-    {
-        TweetPicks.ItemsSource = TweetPickList = picks;
-        TweetPrices.Visibility = picks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     /// <summary>読めた投稿（まだ出ていなければ null）を、右の欄に出す。</summary>
     internal void TakeTweet(ComikeTweet? found)
     {
@@ -446,8 +413,6 @@ public partial class ComikePage
             if (!tweetFound && Tweet is { } opened)
                 PhonePostOpened(files, opened.Key);
             tweetFound = true;
-            if (found.Text.Length > 0 || tweetText is null) // 描き直している間の空の文で、選んだものを消さない
-                ReadPrices(found.Text);
             if (found.User is { } user && user != tweetUser)
             {
                 tweetUser = user;
@@ -577,12 +542,11 @@ public partial class ComikePage
             : tweetUnreadable ? "絵を受け取れませんでした。左の画面で絵を右クリックして「この画像をお品書きにする」などを選んでください。"
             : !stuck ? pixiv ? "作品を読んでいます…" : "投稿を読んでいます…"
             : tweetFound && pixiv ? "この作品の絵を受け取れません。左の画面で pixiv にログインして、「開き直す」を押してください。"
-            : tweetFound ? "この投稿の絵がまだ見えません。左の画面に「表示」が出ていたら押してください。" + (TweetPickList.Count > 0 ? "値段だけを保存することもできます。" : "絵のない投稿なら、保存するものはありません。")
+            : tweetFound ? "この投稿の絵がまだ見えません。左の画面に「表示」が出ていたら押してください。" + "絵のない投稿なら、保存するものはありません。"
             : $"{(pixiv ? "作品" : "投稿")}がまだ見えません。左の画面で {(pixiv ? "pixiv" : "X")} にログインするか、「開き直す」を押してください。";
         if (tweetHidden > 0)
             TweetNote.Text += $"まだ見えない絵が {tweetHidden} 枚あります。左の画面で「表示」を押すと、ここに出ます。";
-        var buys = TweetLines.Count;
-        var what = string.Join("・", new[] { left.Count > 0 ? $"{left.Count} 枚" : "", buys > 0 ? $"買うもの {buys} つ" : "" }.Where(t => t.Length > 0));
+        var what = left.Count > 0 ? $"{left.Count} 枚" : "";
         TweetSave.Content = tweetSaving ? "保存しています…" : what.Length > 0 ? $"{what}を保存{(next ? "して次へ" : "")}" : TweetDone ? "✓ 保存しました" : "保存";
         TweetSave.IsEnabled = what.Length > 0 && tweetEntry is not null && !tweetSaving;
         TweetSkip.Visibility = tweets.Count > 1 || TweetDone ? Visibility.Visible : Visibility.Collapsed;
@@ -595,8 +559,7 @@ public partial class ComikePage
     internal async Task SaveTweetAsync(bool auto = false)
     {
         var shots = tweetShots.Where(s => s.Kind is not null && !s.IsSaved).Select(s => (Shot: s, Kind: s.Kind!.Value)).ToList();
-        var lines = TweetLines;
-        if (tweetSaving || shots.Count == 0 && lines.Count == 0 || tweetEntry is not { } entry || Tweet is not { } tweet)
+        if (tweetSaving || shots.Count == 0 || tweetEntry is not { } entry || Tweet is not { } tweet)
             return;
         tweetSaving = true; // 続けて 2 回押しても、1 回だけ保存する
         ShowTweet();
@@ -606,7 +569,7 @@ public partial class ComikePage
             var chosen = new List<(ComikePictureKind, BitmapSource)>();
             foreach (var (shot, kind) in shots) // お品書きは小さい字を読むので、元の大きさで（受け取れなければ、出ている絵）
                 chosen.Add((kind, kind == ComikePictureKind.Menu && shot.Large is not null ? await browser.ReadLargeAsync(shot.Large) ?? shot.Image : shot.Image));
-            if (ReferenceEquals(from, files) && await SaveTweetAsync(entry, tweet, chosen, lines) is { } paths)
+            if (ReferenceEquals(from, files) && await SaveTweetAsync(entry, tweet, chosen) is { } paths)
             {
                 foreach (var ((shot, kind), path) in shots.Zip(paths))
                 {
@@ -626,33 +589,21 @@ public partial class ComikePage
     }
 
     /// <summary>保存したら、絵のファイルを返す（できなければ null）。</summary>
-    async Task<IReadOnlyList<string>?> SaveTweetAsync(ComikeEntry entry, PostLink tweet, IReadOnlyList<(ComikePictureKind Kind, BitmapSource Image)> chosen, IReadOnlyList<string> lines)
+    async Task<IReadOnlyList<string>?> SaveTweetAsync(ComikeEntry entry, PostLink tweet, IReadOnlyList<(ComikePictureKind Kind, BitmapSource Image)> chosen)
     {
         var (from, before, paths) = (files, entry.Priority, new List<string>());
-        if (chosen.Count > 0 && !await AddPicturesAsync(entry, chosen, (tweet with { User = tweetUser ?? tweet.User }).Url, quiet: true, paths))
+        if (!await AddPicturesAsync(entry, chosen, (tweet with { User = tweetUser ?? tweet.User }).Url, quiet: true, paths))
             return null;
         if (!ReferenceEquals(from, files))
             return null; // 保存している間に、別の回へ切り替えた
-        if (lines.Count > 0)
-        {
-            MarkWanted(entry); // 買うものは、お気に入りに付ける
-            SaveMemo(); // 書いている途中の文のあとに足す
-            lines = NewBuys(entry, lines);
-            if (lines.Count > 0)
-                AddBuys(entry, lines);
-        }
-        if (chosen.Count == 0 && lines.Count == 0)
-            status($"「{entry.Name}」の買うものに、もう入っています。");
-        else
-            SayAdded(entry, chosen.Select(c => c.Kind), lines.Count, entry.Priority != before);
+        SayAdded(entry, chosen.Select(c => c.Kind), entry.Priority != before);
         return paths;
     }
 
-    /// <summary>保存したあと：次の投稿があれば開く。なければ、その投稿を出したままにする。自動の保存で値段が残っていれば、次があっても選ぶのを待つ。</summary>
+    /// <summary>保存したあと：次の投稿があれば開く。なければ、その投稿を出したままにする。自動の保存で、まだ見えない絵が残っていれば、次があっても待つ。</summary>
     void AfterSave(ComikeEntry saved, bool auto)
     {
-        ShowPicks([.. TweetPickList.Where(p => !p.IsChecked)]);
-        if (HasNextTweet && !(auto && TweetPickList.Count > 0))
+        if (HasNextTweet && !(auto && tweetHidden > 0))
         {
             OpenTweet(tweetAt + 1);
             return;

@@ -15,15 +15,10 @@ using MenuItem = System.Windows.Controls.MenuItem;
 namespace MediaShelf.App.Collect;
 
 /// <summary>入れた絵 1 枚（詳しい欄と、大きく見る画面）。</summary>
-public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, string Path, ImageSource? Image, double BlurRadius)
+/// <param name="Label">「お品書き」（何枚もあれば「お品書き 2 / 3」）。</param>
+public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, string Path, ImageSource? Image, double BlurRadius, string Label)
 {
     public bool IsBlurred => BlurRadius > 0;
-}
-
-/// <summary>詳しい欄の、種類ごとの絵（1 枚なら大きく、何枚もあれば most 列に）。</summary>
-public sealed record ComikeShotGroup(string Title, IReadOnlyList<ComikeShot> Shots, int Most)
-{
-    public int Columns => Math.Min(Shots.Count, Most);
 }
 
 /// <summary>サークルの絵（カット・お品書き・新刊・サンプル）を出す・入れる・大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。</summary>
@@ -120,14 +115,7 @@ public partial class ComikePage
         }
     }
 
-    async void LoadTile(ComikeWorkTile tile) => tile.Image = (await thumbnails.GetAsync(tile.Work)).Image;
-
-    async void LoadOwn(ComikeOwnTile tile) => tile.Image = await shell.OwnPictureAsync(tile.Work);
-
-    // ───────────── 作者の手元の作品 ─────────────
-
-    /// <summary>詳しい欄に出す、手元の作品の数。</summary>
-    const int MostOwn = 12;
+    // ───────────── 作者の手元の作品（サンプルの枠の代わり） ─────────────
 
     /// <summary>ライブラリの作品が替わったら、少し待って出し直す（走査の間は続けて替わる）。</summary>
     readonly DispatcherTimer ownTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
@@ -145,53 +133,9 @@ public partial class ComikePage
         ownTimer.Stop();
         foreach (var slot in entries.Values.Where(e => e.Creator is not null && e.Circle.Works.Count == 0).SelectMany(e => e.MadeSlots).Where(s => s is { Kind: ComikePictureKind.Sample, HasImage: false }))
             slot.Forget();
-        if (selected is { Creator: not null } entry)
-            ShowOwn(entry);
     }
 
-    Task<AuthorHoldings> OwnOf(CreatorSummary creator) => shell.OwnWorksOfAsync(creator.Name, MostOwn);
-
-    /// <summary>作者別に登録している人の、手元の作品を出す。</summary>
-    async void ShowOwn(ComikeEntry entry)
-    {
-        if (OwnWorks.Tag != entry)
-            ShowOwnTiles(entry, AuthorHoldings.None);
-        if (entry.Creator is not { } creator)
-            return;
-        var found = await OwnOf(creator);
-        if (ReferenceEquals(entry, selected) && ReferenceEquals(entry.Creator, creator))
-            ShowOwnTiles(entry, found);
-    }
-
-    void ShowOwnTiles(ComikeEntry entry, AuthorHoldings found)
-    {
-        OwnWorks.Tag = entry;
-        var tiles = found.Newest.Select(w => new ComikeOwnTile(w, shell.OwnBlurOf(w), LoadOwn)).ToList();
-        if (OwnWorks.ItemsSource is not List<ComikeOwnTile> now || !now.Select(t => (t.Work, t.BlurRadius)).SequenceEqual(tiles.Select(t => (t.Work, t.BlurRadius))))
-            OwnWorks.ItemsSource = tiles; // 同じなら、絵を読み直さない
-        OwnTitle.Text = $"手元の作品　{found.Count:N0}";
-        OwnHeader.Visibility = OwnWorks.Visibility = found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var none = entry.Circle.Works.Count == 0 && found.Count == 0 && !ComikeCompanies.IsCompany(entry.Circle) && comike.IsComike;
-        NoWorks.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    void OnOwnWorkClick(object sender, MouseButtonEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is ComikeOwnTile tile)
-            shell.OpenOwnWork(tile.Work);
-        e.Handled = true;
-    }
-
-    void OnOwnAll(object sender, RoutedEventArgs e)
-    {
-        if (selected?.Creator is { } creator)
-            openArtist(creator.Name);
-    }
-
-    /// <summary>一覧の行に出す絵：お品書き・新刊・カットの順に入れたもの、なければ通販の表紙か、作品の絵。</summary>
-    ComikePictureKind FaceOf(ComikeEntry entry) =>
-        Has(entry, ComikePictureKind.Menu) ? ComikePictureKind.Menu : Has(entry, ComikePictureKind.New) ? ComikePictureKind.New : Has(entry, ComikePictureKind.Cut) ? ComikePictureKind.Cut
-        : entry.Circle.Works.Any(w => Comike.IsShop(w.Site)) ? ComikePictureKind.New : ComikePictureKind.Sample;
+    Task<AuthorHoldings> OwnOf(CreatorSummary creator) => shell.OwnWorksOfAsync(creator.Name, 1);
 
     // ───────────── 入れる・移す・消す ─────────────
 
@@ -231,12 +175,8 @@ public partial class ComikePage
                 pictureCounts.Remove((kind, entry.Circle.Id));
         foreach (var slot in entry.MadeSlots)
             slot.Forget();
-        entry.RefreshFace();
         if (ReferenceEquals(entry, selected))
-        {
-            ShowCut(entry);
             ShowShots(entry);
-        }
         Map.ForgetTip();
         ShowTotals();
         ShowCount();
@@ -275,7 +215,7 @@ public partial class ComikePage
         });
         var marked = saved && ReferenceEquals(from, files) && PostLink.KeyOf(source) is not null && MarkWanted(entry);
         if (saved && !quiet)
-            SayAdded(entry, pictures.Select(p => p.Kind), 0, marked);
+            SayAdded(entry, pictures.Select(p => p.Kind), marked);
         return saved;
     }
 
@@ -288,8 +228,8 @@ public partial class ComikePage
         return true;
     }
 
-    void SayAdded(ComikeEntry entry, IEnumerable<ComikePictureKind> kinds, int buys, bool marked) =>
-        status($"「{entry.Name}」に、{string.Join("・", kinds.GroupBy(k => k).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚").Concat(buys > 0 ? [$"買うもの {buys} つ"] : []))}を保存し"
+    void SayAdded(ComikeEntry entry, IEnumerable<ComikePictureKind> kinds, bool marked) =>
+        status($"「{entry.Name}」に、{string.Join("・", kinds.GroupBy(k => k).OrderBy(g => g.Key).Select(g => $"{ComikeFiles.NameOf(g.Key)} {g.Count()} 枚"))}を保存し"
             + (marked ? $"、{Comike.MarkOf(ComikePriority.Want)} {Comike.NameOf(ComikePriority.Want)} にしました。" : "ました。"));
 
     internal void AddPicture(ComikeEntry entry, ComikePictureKind kind, BitmapSource image, string? source = null) => _ = AddPicturesAsync(entry, [(kind, image)], source);
@@ -435,33 +375,14 @@ public partial class ComikePage
 
     // ───────────── 詳しい欄の絵 ─────────────
 
-    void ShowCut(ComikeEntry entry)
-    {
-        var image = Has(entry, ComikePictureKind.Cut) ? ComikeCuts.Load(files.CutPath(entry.Circle.Id), 400) : null;
-        CutImage.Source = image;
-        NoCut.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
-        CutFrame.Visibility = entry.HasCuts ? Visibility.Visible : Visibility.Collapsed;
-        LayHead(entry);
-    }
-
-    void OnCutClick(object sender, MouseButtonEventArgs e)
-    {
-        if (selected is { } entry && Has(entry, ComikePictureKind.Cut))
-            ShowLarge(entry, kind: ComikePictureKind.Cut);
-        else
-            OpenCutMenu();
-    }
-
-    void OnCutRightClick(object sender, MouseButtonEventArgs e) => OpenCutMenu();
-
-    void OpenCutMenu()
+    /// <summary>「カットを入れる」：公式カタログを開く・画像を選ぶ・貼り付ける。</summary>
+    void OnCutButton(object sender, RoutedEventArgs e)
     {
         if (selected is not { } entry)
             return;
-        var menu = MenuAt(CutFrame);
+        var menu = MenuAt(CutButton);
+        menu.Placement = PlacementMode.Bottom;
         AddKindItems(menu, entry, ComikePictureKind.Cut);
-        if (Has(entry, ComikePictureKind.Cut))
-            AddRemove(menu, entry, ComikePictureKind.Cut);
         menu.IsOpen = true;
     }
 
@@ -471,27 +392,27 @@ public partial class ComikePage
     async void ShowShots(ComikeEntry entry)
     {
         var (version, from) = (++shotsVersion, files);
-        var some = Kinds.Any(k => k != ComikePictureKind.Cut && Has(entry, k));
+        var some = Kinds.Any(k => Has(entry, k));
+        CutButton.Visibility = entry.HasCuts && !Has(entry, ComikePictureKind.Cut) ? Visibility.Visible : Visibility.Collapsed;
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = "名前の下の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
+        MenuHint.Text = "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
         if (!some || MenuShots.Tag != entry)
             MenuShots.ItemsSource = null;
         MenuShots.Tag = entry;
         if (!some)
             return;
         var blur = BlurOf(entry.Circle, ComikePictureKind.New, null);
-        var (width, most) = isWide ? (560, 3) : (340, 2);
-        var groups = await Run(() => ShotsOf(from, entry, blur, width).GroupBy(s => s.Kind).Where(g => g.Key != ComikePictureKind.Cut)
-            .Select(g => new ComikeShotGroup(ComikeFiles.NameOf(g.Key) + (g.Count() > 1 ? $"　{g.Count()} 枚" : ""), [.. g], most)).ToList());
+        var shots = await Run(() => ShotsOf(from, entry, blur, 560));
         if (version == shotsVersion)
-            MenuShots.ItemsSource = groups;
+            MenuShots.ItemsSource = shots;
     }
 
     /// <summary>そのサークルに入れた絵の全部（<paramref name="width"/> が 0 なら、絵は読まない）。</summary>
     static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width) =>
-        [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id).Select(p => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0)))];
+        [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id) is var paths ? paths.Select((p, i) => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0,
+            ComikeFiles.NameOf(k) + (paths.Count > 1 ? $" {i + 1} / {paths.Count}" : ""))) : [])];
 
     void FindPosts(ComikeEntry entry, string kind, string url)
     {
@@ -574,7 +495,7 @@ public partial class ComikePage
         var shots = entry is null ? [] : await Run(() => ShotsOf(from, entry, 0, 0));
         if (version != largeVersion)
             return;
-        SaveMemo(); // ほかのサークルへ移る前に、下の段に書いた買うものを入れる
+        SaveMemo(); // ほかのサークルへ移る前に、下の段に入れている金額を入れる
         if (entry is null || shots.Count == 0)
         {
             (largeEntry, largeShots, LargeImage.Source) = (null, [], null);
@@ -601,15 +522,14 @@ public partial class ComikePage
             return;
         var (version, from, shot) = (++largeVersion, files, largeShots[index]);
         largeAt = index;
-        var same = largeShots.Where(s => s.Kind == shot.Kind).ToList();
-        LargeText.Text = $"{shot.Entry.PlaceText}　{shot.Entry.Name}　—　{ComikeFiles.NameOf(shot.Kind)}{(same.Count > 1 ? $" {same.IndexOf(shot) + 1} / {same.Count}" : "")}";
+        LargeText.Text = $"{shot.Entry.PlaceText}　{shot.Entry.Name}　—　{shot.Label}";
         LargeBack.IsEnabled = index > 0;
         LargeForward.IsEnabled = index < largeShots.Count - 1;
         swapped |= LargePane.Visibility != Visibility.Visible;
         LargePane.Visibility = Visibility.Visible;
         BrowserHost.Visibility = Visibility.Hidden; // ブラウザーは、いつもいちばん手前に出る
         ShowInside();
-        if (!LargeBuys.IsKeyboardFocusWithin) // 書いている途中で絵が替わっても（消した・足した）、続けて書けるように
+        if (!LargeResult.IsKeyboardFocusWithin) // 金額を入れている途中で絵が替わっても（消した・足した）、続けて書けるように
             LargePane.Focus();
         var (image, source) = await Run(() => (ComikeCuts.Load(shot.Path, 0), from.SourceOf(shot.Path)));
         if (version != largeVersion)
@@ -626,15 +546,14 @@ public partial class ComikePage
             LargeText.Text += "　（この絵は開けませんでした）";
     }
 
-    /// <summary>下の段：見ているサークルの印・回った・買うもの。</summary>
+    /// <summary>下の段：見ているサークルの印と、買えたか。</summary>
     void ShowLargeBar()
     {
         if (largeEntry is not { } entry)
             return;
         ShowMarks(entry, LargeMust, LargeWant, LargeMaybe);
         LargeMarkText.Visibility = entry.AddVisibility;
-        LargeVisited.Visibility = LargeBuys.Visibility = LargeTotal.Visibility = entry.FavoriteVisibility;
-        (LargeVisited.IsChecked, LargeVisited.Content) = (entry.IsVisited, entry.VisitedText);
+        LargeResult.Visibility = entry.FavoriteVisibility;
         ShowTexts(entry);
     }
 
@@ -647,31 +566,42 @@ public partial class ComikePage
         LargePane.Focus(); // 続けて ↓ や Space を押したとき、印が変わらないように
     }
 
-    void OnLargeVisited(object sender, RoutedEventArgs e)
+    /// <summary>ホイールをためて、1 目盛りで 1 枚（目盛りの細かいホイールやタッチパッドで、飛ばしすぎないように）。</summary>
+    int wheel;
+
+    /// <summary>ホイール：前後の絵（Ctrl を押していれば拡大。<see cref="Views.PictureZoom"/> が先に受ける）。</summary>
+    void OnLargeWheel(object sender, MouseWheelEventArgs e)
     {
-        if (largeEntry is { } entry)
-            SetVisited(entry, !entry.IsVisited);
-        LargePane.Focus();
+        e.Handled = true;
+        TurnLarge(e.Delta);
     }
 
-    void OnLargeBuysChanged(object sender, TextChangedEventArgs e) => LargeTotal.Text = TotalText(LargeBuys.Text);
-
-    /// <summary>書いている間は欄を上へ伸ばし、離れたら入れる。</summary>
-    void OnLargeBuysFocus(object sender, KeyboardFocusChangedEventArgs e)
+    internal void TurnLarge(int delta)
     {
-        var writing = e.RoutedEvent == Keyboard.GotKeyboardFocusEvent;
-        LargeBuys.MaxHeight = writing ? 230 : LargeBuys.MinHeight;
-        if (!writing)
-            SaveMemo();
+        wheel = Math.Sign(wheel) == -Math.Sign(delta) ? delta : wheel + delta;
+        if (Math.Abs(wheel) < Mouse.MouseWheelDeltaForOneLine)
+            return;
+        var step = wheel > 0 ? -1 : 1;
+        wheel = 0;
+        _ = ShowLargeAtAsync(largeAt + step); // 最初と最後では止まる
     }
 
-    /// <summary>絵を動かさずに押した：買うものを書いていれば、書くのを終える。そうでなければ閉じる。</summary>
-    void OnLargePressed(bool onPicture)
+    bool pressedOutside;
+
+    void OnLargeDown(object sender, MouseButtonEventArgs e)
     {
-        if (LargeBuys.IsKeyboardFocusWithin)
-            LargePane.Focus();
-        else if (onPicture)
+        pressedOutside = ReferenceEquals(e.OriginalSource, LargePane);
+        if (!pressedOutside && LargeResult.IsKeyboardFocusWithin && e.OriginalSource is DependencyObject at && !LargeResult.IsAncestorOf(at))
+            LargePane.Focus(); // 金額を入れ終えた
+    }
+
+    /// <summary>枠の外側を押したら閉じる。</summary>
+    void OnLargeUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (pressedOutside && ReferenceEquals(e.OriginalSource, LargePane))
             ShowLarge(null);
+        pressedOutside = false;
     }
 
     /// <summary>前（-1）・次（+1）の、絵を入れてあるサークルへ。同じ種類の絵から見せる。</summary>
@@ -726,7 +656,7 @@ public partial class ComikePage
         {
             switch (e.Key)
             {
-                case Key.Escape when LargeBuys.IsKeyboardFocusWithin: LargePane.Focus(); break; // 書くのを終える。もう一度で閉じる
+                case Key.Escape when typing: LargePane.Focus(); break; // 書くのを終える。もう一度で閉じる
                 case Key.Escape: ShowLarge(null); break;
                 case Key.Left when !typing: _ = ShowLargeAtAsync(largeAt - 1); break;
                 case Key.Right when !typing: _ = ShowLargeAtAsync(largeAt + 1); break;
@@ -741,7 +671,7 @@ public partial class ComikePage
             CloseOver();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && CloseSide(typing))
+        else if (e.Key == Key.Escape && (CloseSide(typing) || !typing && LeaveMap()))
             e.Handled = true;
         else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && !typing)
             e.Handled = Paste();
@@ -760,6 +690,16 @@ public partial class ComikePage
             return false; // 一覧の右の欄は、いつも出しておく
         else if (!typing)
             OnDetailClose(this, new RoutedEventArgs());
+        FocusInside();
+        return true;
+    }
+
+    /// <summary>大きい地図から一覧へ戻る（Esc と「戻る」）。</summary>
+    internal bool LeaveMap()
+    {
+        if (Mode != View.Map)
+            return false;
+        GoTo(View.Cuts);
         FocusInside();
         return true;
     }
@@ -829,7 +769,7 @@ public partial class ComikePage
         ComikeSlot slot => (slot.Entry, slot.Kind),
         ComikeShot shot => (shot.Entry, shot.Kind),
         ComikeEntry entry => (entry, ComikePictureKind.Menu),
-        _ => (selected, CutFrame.IsVisible && e.OriginalSource is DependencyObject at && CutFrame.IsAncestorOf(at) ? ComikePictureKind.Cut : ComikePictureKind.Menu),
+        _ => (selected, CutButton.IsVisible && e.OriginalSource is DependencyObject at && CutButton.IsAncestorOf(at) ? ComikePictureKind.Cut : ComikePictureKind.Menu),
     };
 
     static string[]? Dropped(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files ? files : null;

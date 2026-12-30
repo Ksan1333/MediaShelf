@@ -11,6 +11,13 @@ public static partial class ComikePlan
 {
     public const string Items = "items", MustFirst = "must";
 
+    /// <summary>お気に入りから自分で外した、ほかの日の場所（サークルの番号を空白で区切る。端末からは変えられない）。</summary>
+    public const string Declined = "declined";
+
+    /// <summary><see cref="Declined"/> の中身（サークルの番号を、空白で区切ったもの）。</summary>
+    public static SortedSet<long> IdsOf(string? text) =>
+        [.. (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0).Where(id => id != 0)];
+
     /// <summary>はじめに入れておく持ち物。</summary>
     public const string DefaultItems = "リストバンド・チケット\n身分証\n現金（千円札と 500 円玉を多めに）\n交通系 IC カード\nスマホ\nモバイルバッテリーとケーブル\n飲み物\n軽い食べ物\n大きめのバッグ\nクリアファイル・本を守る袋\n防寒着・カイロ\nウェットティッシュ\n常備薬・ばんそうこう\n雨具（折りたたみでない傘は混む所で危ない）";
 

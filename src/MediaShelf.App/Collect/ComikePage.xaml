@@ -4,6 +4,8 @@
              xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:local="clr-namespace:MediaShelf.App.Collect"
+             xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators"
+             xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
     <!--
         即売会（イベント › 即売会。2026-12-23 に、コミケのほかの催しも見られるようにした。左上の回の名前で切り替える）。
@@ -18,6 +20,7 @@
         <ResourceDictionary>
         <ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="../Themes/Theme.xaml"/>
+            <ResourceDictionary Source="Creators/BannerParts.xaml"/>
         </ResourceDictionary.MergedDictionaries>
         <Style x:Key="Sub" TargetType="TextBlock">
             <Setter Property="FontSize" Value="13"/>
@@ -69,7 +72,7 @@
             <Setter Property="Template" Value="{StaticResource ChipTemplate}"/>
         </Style>
         <!-- 真ん中の切り替え（一覧・地図） -->
-        <Style x:Key="ModeButton" TargetType="RadioButton">
+        <Style x:Key="ModeButton" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Height" Value="28"/>
@@ -78,7 +81,7 @@
             <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
+                    <ControlTemplate TargetType="ToggleButton">
                         <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="{TemplateBinding Tag}" FontSize="14" Margin="0,0,7,0" VerticalAlignment="Center"/>
@@ -90,7 +93,7 @@
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                             </Trigger>
-                            <!-- サイトやジャンルの表を重ねている間は、どちらも出ていないので、選んだ色にしない（押すと戻る） -->
+                            <!-- サイトやジャンルの表を重ねている間は、地図は出ていないので、選んだ色にしない（押すと地図を出す） -->
                             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
                                 <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
@@ -234,7 +237,7 @@
         <DataTemplate x:Key="AddMarks" DataType="{x:Type local:ComikeEntry}">
             <StackPanel Orientation="Horizontal">
                 <ToggleButton Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnAddMark" ToolTip="本命で、お気に入りに入れる"/>
-                <ToggleButton Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnAddMark" ToolTip="行きたいで、お気に入りに入れる"/>
+                <ToggleButton Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource WantMarkBrush}" Click="OnAddMark" ToolTip="行きたいで、お気に入りに入れる"/>
                 <ToggleButton Style="{StaticResource MarkChip}" Content="△" Click="OnAddMark" ToolTip="余裕があればで、お気に入りに入れる"/>
             </StackPanel>
         </DataTemplate>
@@ -242,90 +245,53 @@
         <DataTemplate x:Key="Jump" DataType="{x:Type local:ComikeJump}">
             <Button Style="{StaticResource FilterButton}" Margin="0,0,8,8" Click="OnJump" Content="{Binding Text}" ToolTip="{Binding Hint}"/>
         </DataTemplate>
-        <!-- 左の一覧の 1 行：絵・場所・サークル・作者。買うもの・メモは、右の詳しい欄で -->
+        <!-- 左の一覧の 1 行：作者のアイコン・場所・サークル・作者と、買えたか・メモ -->
         <DataTemplate DataType="{x:Type local:ComikeEntry}">
             <Border x:Name="Card" Margin="0,0,6,6" Padding="8,7,10,7" CornerRadius="9" BorderThickness="2" BorderBrush="Transparent" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
                     MouseLeftButtonDown="OnCardClick" MouseRightButtonUp="OnCardRightClick">
                 <DockPanel x:Name="Line">
-                    <Border DockPanel.Dock="Left" Width="60" Height="84" Margin="0,0,12,0" CornerRadius="5" Background="{DynamicResource Surface2Brush}" ClipToBounds="True">
-                        <Grid DataContext="{Binding Face}" ClipToBounds="True">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="20" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding EmptyVisibility}"/>
-                            <Image Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                        </Grid>
-                    </Border>
+                    <creators:FaceMark DockPanel.Dock="Left" Face="{Binding Avatar}" Width="52" Height="52" Margin="2,0,12,0" VerticalAlignment="Center"/>
                     <StackPanel VerticalAlignment="Center">
                         <DockPanel>
                             <ContentPresenter DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             <ContentPresenter x:Name="Adds" DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource AddMarks}" Visibility="{Binding AddVisibility}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             <TextBlock x:Name="Done" DockPanel.Dock="Right" Text="✓ 回った" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"/>
-                            <TextBlock Text="{Binding PlaceText}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}"/>
+                            <TextBlock Text="{Binding PlaceText}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}"/>
+                            <TextBlock Text="{Binding OtherDays}" Style="{StaticResource SubLine}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="同じ人が、ほかの日にも出ます"/>
                         </DockPanel>
                         <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding Circle.Author}" Style="{StaticResource SubLine}" Foreground="{DynamicResource TextBrush}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding NoteText}" Style="{StaticResource SubLine}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        <DockPanel Margin="0,1,0,0">
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding ResultText}" Style="{StaticResource SubLine}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,9,0"/>
+                            <TextBlock Text="{Binding NoteText}" Style="{StaticResource SubLine}" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
                     </StackPanel>
                 </DockPanel>
             </Border>
             <DataTemplate.Triggers>
                 <Trigger SourceName="Card" Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="Background" Value="{DynamicResource Surface2Brush}"/></Trigger>
                 <DataTrigger Binding="{Binding HasRowMarks, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Value="False"><Setter TargetName="Adds" Property="Visibility" Value="Collapsed"/></DataTrigger>
-                <DataTrigger Binding="{Binding IsVisited}" Value="True">
-                    <Setter TargetName="Line" Property="Opacity" Value="0.5"/>
-                    <Setter TargetName="Done" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsVisited}" Value="True"/>
+                        <Condition Binding="{Binding DimsVisited, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Line" Property="Opacity" Value="0.55"/>
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding IsOnlyVisited}" Value="True"><Setter TargetName="Done" Property="Visibility" Value="Visible"/></DataTrigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                     <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 品物・持ち物の 1 行（押すと ✓） -->
+        <!-- 持ち物の 1 行（押すと ✓） -->
         <DataTemplate x:Key="CheckRow" DataType="{x:Type local:ComikeCheck}">
-            <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnCheck" Margin="0,0,0,7" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Price}" FontSize="14" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
-                    <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                </DockPanel>
+            <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnItemCheck" Margin="0,0,0,7" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
             </CheckBox>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-        <!-- 買うものの 1 行：左を押すと「買えた」、右は「完売」。買えなかったものには「通販」と、下の段に「入手できた」・委託先も出す -->
-        <DataTemplate x:Key="BuyRow" DataType="{x:Type local:ComikeCheck}">
-            <DockPanel Margin="0,0,0,5">
-                <WrapPanel x:Name="After" DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="24,4,0,3" Visibility="Collapsed">
-                    <Button x:Name="Consigned" Style="{StaticResource FilterButton}" Padding="10,3" FontSize="12" Content="委託先を開く" Click="OnBuyUrl" ToolTip="{Binding Url}" Visibility="Collapsed"/>
-                    <ToggleButton x:Name="GotIt" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" Content="入手できた" IsChecked="{Binding Got, Mode=OneWay}" Click="OnGot" Visibility="Collapsed"
-                                  ToolTip="会場では買えなかったが、委託や通販で手に入った（会場の合計には数えない）。もう一度押すと外す"/>
-                </WrapPanel>
-                <ToggleButton DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="完売" IsChecked="{Binding SoldOut, Mode=OneWay}" Click="OnSoldOut"
-                              ToolTip="完売で買えなかった（合計と、これから買うものに数えない）。もう一度押すと外す"/>
-                <ToggleButton x:Name="Post" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="通販" IsChecked="{Binding Mail, Mode=OneWay}" Click="OnMail" Visibility="Collapsed"
-                              ToolTip="あとで通販で買う（「通販で買う」でまとめて見られる）。注文したら、左のチェックを付ける。もう一度押すと外す"/>
-                <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnCheck" VerticalAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
-                    <DockPanel>
-                        <TextBlock x:Name="Cost" DockPanel.Dock="Right" Text="{Binding Price}" FontSize="14" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
-                        <TextBlock x:Name="Item" Text="{Binding Name}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                    </DockPanel>
-                </CheckBox>
-            </DockPanel>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
-                <DataTrigger Binding="{Binding Missed}" Value="True">
-                    <Setter TargetName="Post" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="After" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="GotIt" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding HasUrl}" Value="True">
-                    <Setter TargetName="After" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="Consigned" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding SoldOut}" Value="True">
-                    <Setter TargetName="Check" Property="Opacity" Value="0.55"/>
-                    <Setter TargetName="Item" Property="TextDecorations" Value="Strikethrough"/>
-                    <Setter TargetName="Cost" Property="TextDecorations" Value="Strikethrough"/>
-                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <DataTemplate x:Key="MapOpened" DataType="{x:Type local:ComikeEntry}">
@@ -334,7 +300,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 </ItemsControl>
                 <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
-                    <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,0,8,0" Click="OnMapDetail" ToolTip="買うもの・メモ・リンク・作品を見る"/>
+                    <Button Style="{StaticResource FilterButton}" Content="詳しく" Padding="11,4" Margin="0,0,8,0" Click="OnMapDetail" ToolTip="買えたか・出した金額を付ける。絵・リンク・メモを見る"/>
                     <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AddMarks}" Visibility="{Binding AddVisibility}"/>
                     <ToggleButton Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Visibility="{Binding FavoriteVisibility}" IsChecked="{Binding IsVisited, Mode=OneWay}" Content="{Binding VisitedText}" Click="OnVisited"/>
                     <Button Style="{StaticResource FilterButton}" Content="次はここへ" Padding="11,4" Margin="5,0,0,0" Visibility="{Binding FirstVisibility}" Click="OnRouteFirst" ToolTip="ここから先を、近い順に並べ直す"/>
@@ -347,9 +313,7 @@
                 <StackPanel>
                     <DockPanel x:Name="Line">
                         <ContentPresenter DockPanel.Dock="Right" Content="{Binding}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Top" Margin="8,2,0,0"/>
-                        <Border x:Name="Face" DockPanel.Dock="Left" Width="40" Height="56" Margin="0,0,11,0" CornerRadius="4" Background="{DynamicResource Surface3Brush}" ClipToBounds="True">
-                            <Image DataContext="{Binding Face}" Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" VerticalAlignment="Top"/>
-                        </Border>
+                        <creators:FaceMark DockPanel.Dock="Left" Face="{Binding Avatar}" Width="40" Height="40" Margin="0,0,11,0" VerticalAlignment="Center"/>
                         <StackPanel VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <Border MinWidth="22" Height="22" CornerRadius="11" Padding="5,0" Margin="0,0,7,0" Background="{DynamicResource AccentBrush}" Visibility="{Binding RouteVisibility}">
@@ -359,13 +323,20 @@
                                 <TextBlock Text="{Binding LegText}" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="9,1,0,0"/>
                             </StackPanel>
                             <TextBlock Text="{Binding Name}" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding ResultText}" Style="{StaticResource SubLine}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </DockPanel>
                     <ContentControl x:Name="Opened" Focusable="False"/>
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsVisited}" Value="True"><Setter TargetName="Line" Property="Opacity" Value="0.45"/></DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsVisited}" Value="True"/>
+                        <Condition Binding="{Binding DimsVisited, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Line" Property="Opacity" Value="0.45"/>
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                     <Setter TargetName="Opened" Property="Content" Value="{Binding}"/>
@@ -401,10 +372,7 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE712;" FontSize="16"/>
             </Button>
             <Border x:Name="ModeButtons" DockPanel.Dock="Right" Margin="10,0,0,0" Padding="2" CornerRadius="8" Background="{DynamicResource Surface2Brush}" VerticalAlignment="Top">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="CutsMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE8FD;" Content="一覧" IsChecked="True" Click="OnModeClick" ToolTip="左にサークルと作者の一覧、右に選んだサークルの絵と作品"/>
-                    <RadioButton x:Name="MapMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE707;" Content="地図" Click="OnModeClick" ToolTip="ホールの地図で場所を見る"/>
-                </StackPanel>
+                <ToggleButton x:Name="MapMode" Style="{StaticResource ModeButton}" Tag="&#xE707;" Content="大きい地図" Click="OnModeClick" ToolTip="ホール全体の地図と、回る順を見る（もう一度押すと戻る）"/>
             </Border>
             <WrapPanel>
                 <!-- 今の回。押すと、ほかの催しへ -->
@@ -464,11 +432,11 @@
                     </StackPanel>
                 </Button>
                 <ToggleButton x:Name="OnlyMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnMarkFilter" ToolTip="本命だけ"/>
-                <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
+                <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource WantMarkBrush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
                 <ToggleButton x:Name="OnlyMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnMarkFilter" ToolTip="余裕があればだけ"/>
                 <ToggleButton x:Name="OnlyNoMenu" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="7,0,0,0" Content="お品書きなしだけ" Click="OnMarkFilter" ToolTip="お品書きをまだ入れていないサークルだけ"/>
                 <ToggleButton x:Name="OnlyNotVisited" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="まだ回っていないだけ" Click="OnMarkFilter" ToolTip="「回った」を押していないサークルだけを出す"/>
-                <ToggleButton x:Name="OnlyMail" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="通販で買う" Click="OnMailFilter" ToolTip="「あとで通販で買う」にしたものがあるサークルを、どの日のものもまとめて出す"/>
+                <ToggleButton x:Name="OnlyMissing" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="買えなかった" Click="OnMissingFilter" ToolTip="買えなかったサークル（入手できたものは除く）を、どの日のものもまとめて出す"/>
                 <Popup x:Name="ScopePopup" PlacementTarget="{Binding ElementName=ScopeButton}" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True">
                     <Border MinWidth="190" Padding="5" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource Surface2Brush}">
                         <StackPanel>
@@ -496,8 +464,19 @@
             </WrapPanel>
         </DockPanel>
 
+        <StackPanel Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2">
+        <!-- お気に入りの人の、ほかの日の場所が入っていないとき -->
+        <Border x:Name="OthersBar" Margin="0,0,0,10" Padding="14,7,7,7" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnHideOthersBar" ToolTip="閉じる" AutomationProperties.Name="閉じる">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11"/>
+                </Button>
+                <ui:Button x:Name="OthersButton" DockPanel.Dock="Right" Appearance="Primary" Padding="12,4" Margin="12,0,6,0" Click="OnAddOthers" ToolTip="その人と同じ印（◎○△）で、ほかの日の場所もお気に入りに入れる"/>
+                <TextBlock x:Name="OthersText" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
         <!-- 作者別にまだ登録していないお気に入りがあるとき -->
-        <Border x:Name="RegisterBar" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="14,7,7,7" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
+        <Border x:Name="RegisterBar" Margin="0,0,0,10" Padding="14,7,7,7" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnHideRegisterBar" ToolTip="閉じる" AutomationProperties.Name="閉じる">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11"/>
@@ -507,6 +486,7 @@
                 <TextBlock x:Name="RegisterText" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
         </Border>
+        </StackPanel>
 
         <!-- ───── 真ん中 ───── -->
         <Grid x:Name="Center" Grid.Row="3" Grid.Column="2">
@@ -704,7 +684,7 @@
                 <DockPanel x:Name="BulkFooter" DockPanel.Dock="Bottom" Margin="0,10,0,0" Visibility="Collapsed">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                         <RadioButton x:Name="BulkMust" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnBulkMark" ToolTip="本命で入れる"/>
-                        <RadioButton x:Name="BulkWant" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" IsChecked="True" Click="OnBulkMark" ToolTip="行きたいで入れる"/>
+                        <RadioButton x:Name="BulkWant" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource WantMarkBrush}" IsChecked="True" Click="OnBulkMark" ToolTip="行きたいで入れる"/>
                         <RadioButton x:Name="BulkMaybe" GroupName="BulkMark" Style="{StaticResource MarkChip}" Content="△" Click="OnBulkMark" ToolTip="余裕があればで入れる"/>
                     </StackPanel>
                     <Button x:Name="BulkSave" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Click="OnBulkSave"/>
@@ -777,24 +757,6 @@
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,10,0,0">
                     <StackPanel>
-                    <!-- 文にあった値段 -->
-                    <Border x:Name="TweetPrices" Margin="0,0,4,8" Padding="11,9" CornerRadius="10" Background="{DynamicResource Surface2Brush}" Visibility="Collapsed">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Text="文にあった値段です。選ぶと、買うものにも保存します。"/>
-                            <ItemsControl x:Name="TweetPicks" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:ComikeMenuPick}">
-                                        <DockPanel Margin="0,7,0,0">
-                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
-                                            <TextBlock DockPanel.Dock="Right" Text="円" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                                            <ui:TextBox DockPanel.Dock="Right" Text="{Binding Price, UpdateSourceTrigger=PropertyChanged}" Width="70" Padding="6,5" Margin="6,0,0,0" ClearButtonEnabled="False" AutomationProperties.Name="値段"/>
-                                            <ui:TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="6,5" ClearButtonEnabled="False" AutomationProperties.Name="名前"/>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
                     <ItemsControl x:Name="TweetShots" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:TweetShot}">
@@ -829,252 +791,186 @@
                 <Button x:Name="DetailClose" Style="{StaticResource ToolButton}" Panel.ZIndex="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,16,0" Click="OnDetailClose" ToolTip="閉じる（Esc）" AutomationProperties.Name="閉じる">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11"/>
                 </Button>
-                <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" Text="サークルを選ぶと、場所と作品を出します。" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"/>
+                <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" Text="サークルを選ぶと、場所と絵を出します。" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"/>
                 <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Visibility="Collapsed" SizeChanged="OnDetailSizeChanged">
                     <StackPanel Margin="14,14,12,16">
                         <!-- X・pixiv を開いているとき：保存のしかた -->
                         <Border x:Name="SaveHint" Margin="0,0,0,14" Padding="12,10" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
                             <TextBlock x:Name="SaveHintText" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
                         </Border>
-                        <!-- 広いときは、絵と作品を左に大きく、買うもの・リンク・メモを右に。狭いときは縦に 1 列（LayDetail） -->
-                        <Grid x:Name="DetailGrid">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="SideColumn" Width="0"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Grid x:Name="HeadPane" Grid.ColumnSpan="2">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                <!-- カット。画像のファイルを落とす・右クリックで貼り付けもできる -->
-                                <Border x:Name="CutFrame" Width="132" Height="188" CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" VerticalAlignment="Top"
-                                        MouseLeftButtonUp="OnCutClick" MouseRightButtonUp="OnCutRightClick" ToolTip="押すと、カットを保存する方法を選べます（画像のファイルを落としてもよい）">
-                                    <Grid>
-                                        <StackPanel x:Name="NoCut" VerticalAlignment="Center" Margin="8">
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="18" HorizontalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
-                                            <TextBlock Text="サークルカットを&#10;保存" FontSize="13" Margin="0,8,0,0" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
-                                        </StackPanel>
-                                        <Image x:Name="CutImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    </Grid>
-                                </Border>
-                                <StackPanel x:Name="HeadText" Grid.Column="1">
-                                    <StackPanel x:Name="PlacePane" Margin="14,0,0,0">
-                                        <TextBlock x:Name="DayText" Style="{StaticResource Sub}"/>
-                                        <TextBlock x:Name="PlaceText" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,1,0,0"/>
-                                        <Button x:Name="HallButton" Style="{StaticResource CrumbButton}" Margin="-6,0,0,0" HorizontalAlignment="Left" Click="OnShowOnMap" ToolTip="配置図でこの場所を見る"/>
-                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                            <ToggleButton x:Name="MarkMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnSetMark" ToolTip="本命"/>
-                                            <ToggleButton x:Name="MarkWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnSetMark" ToolTip="行きたい"/>
-                                            <ToggleButton x:Name="MarkMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnSetMark" ToolTip="余裕があれば"/>
-                                        </StackPanel>
-                                        <TextBlock x:Name="MarkText" Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        <!-- 上から 1 列：だれ・どこ → 印 → 買えたか → リンク → 絵 → 告知・メモ（2026-12-30 ユーザー希望「作者詳細で２カラムみたいになってるので、１カラムにしたい」） -->
+                        <!-- 作者別のページの見出し（AuthorHeader）と同じ形（2026-12-30 ユーザー希望「作者別と即売会の作者のレイアウトを同じにしよう」） -->
+                        <Grid x:Name="Banner" TextElement.Foreground="White">
+                            <Grid.Resources>
+                                <ResourceDictionary>
+                                    <ResourceDictionary.MergedDictionaries>
+                                        <!-- 暗くした絵の上なので、ライトでもダークの色 -->
+                                        <themes:DarkTheme/>
+                                    </ResourceDictionary.MergedDictionaries>
+                                </ResourceDictionary>
+                            </Grid.Resources>
+                            <Border CornerRadius="14" Background="{DynamicResource Surface2Brush}"/>
+                            <Border x:Name="Backdrop" CornerRadius="14" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <Border x:Name="Shade" CornerRadius="14" Background="#B8141417" Visibility="Collapsed"/>
+                            <StackPanel Margin="20,18,20,12">
+                                <DockPanel>
+                                    <creators:FaceMark x:Name="DetailFace" DockPanel.Dock="Left" Width="88" Height="88" Ring="3" Margin="0,0,20,0" VerticalAlignment="Top"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <Grid HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="NameText" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" MaxHeight="68" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <Border x:Name="AdultBadge" Grid.Column="1" Margin="8,2,0,0" Padding="7,1" CornerRadius="9" VerticalAlignment="Center" Background="#C42B1C">
+                                                <TextBlock Text="R-18" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="#FFE4E4E8"/>
+                                        <WrapPanel Margin="0,9,0,-6">
+                                            <Button x:Name="HallButton" Style="{StaticResource TagPill}" Click="OnShowOnMap" ToolTip="大きい地図でこの場所を見る">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE819;" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="PlaceText" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="HallName" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <TextBlock x:Name="DayText" FontSize="13" Margin="4,4,0,0"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="KindText" FontSize="13" TextWrapping="Wrap" Margin="0,9,0,0" Foreground="#FFE4E4E8"/>
                                     </StackPanel>
-                                </StackPanel>
-                                <StackPanel x:Name="NamePane" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,14,0,0">
-                                    <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                                    <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
-                                    <TextBlock x:Name="KindText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                            <StackPanel x:Name="ActPane" Grid.Row="1">
-                                <!-- X の投稿か pixiv の作品の URL から、このサークルに入れる（2026-12-28。前は上の段のボタン）。アカウントの URL なら、このサークルの X・pixiv にする -->
+                                </DockPanel>
                                 <DockPanel Margin="0,14,0,0">
-                                    <Button x:Name="PostButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" FontSize="13" Margin="8,0,0,0" Content="登録" IsEnabled="False" Click="OnRegisterPosts"
-                                            ToolTip="投稿・作品なら絵をこのサークルに保存し、アカウントのページならこのサークルの X・pixiv にする" ToolTipService.ShowOnDisabled="True"/>
-                                    <ui:TextBox x:Name="PostBox" PlaceholderText="X・pixiv の URL を貼る" VerticalContentAlignment="Center" TextChanged="OnPostBoxChanged" KeyDown="OnPostBoxKey" DataObject.Pasting="OnPostPaste"
-                                                ToolTip="X の投稿・pixiv の作品（何件でも）か、X・pixiv のアカウントのページの URL" AutomationProperties.Name="X・pixiv の URL"/>
-                                </DockPanel>
-
-                                <StackPanel x:Name="BuyPane" Margin="0,14,0,2">
-                                    <DockPanel Margin="0,0,0,8">
-                                        <ToggleButton x:Name="VisitedButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0" Click="OnVisited"/>
-                                        <TextBlock Style="{StaticResource Section}" Margin="0" Text="買うもの" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <ItemsControl x:Name="BuyChecks" Focusable="False" ItemTemplate="{StaticResource BuyRow}" Margin="0,0,0,6"/>
-                                    <ui:TextBox x:Name="BuysBox" PlaceholderText="新刊セット 1500（1 行に 1 つ）" MinHeight="56" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                                VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus" TextChanged="OnBuysChanged" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」。委託先の URL も、行の終わりに貼れます"/>
-                                    <WrapPanel Margin="0,6,0,0">
-                                        <Button x:Name="ReadMenuButton" Style="{StaticResource FilterButton}" Content="お品書きから読む" Padding="11,4" Margin="0,0,6,0" Click="OnReadMenu"
-                                                ToolTip="入れたお品書きの絵から、名前と値段を読みます" ToolTipService.ShowOnDisabled="True"/>
-                                        <Button x:Name="AllBought" Style="{StaticResource FilterButton}" Content="全部買えた" Padding="11,4" Margin="0,0,6,0" Click="OnAllBought" ToolTip="完売と通販のほかの全部に ✓ を付けて、回ったことにする"/>
-                                        <Button x:Name="RestSoldOut" Style="{StaticResource FilterButton}" Content="全部完売" Padding="11,4" Margin="0,0,6,0" Click="OnRestSoldOut" ToolTip="まだ買えていないものを完売にして、回ったことにする"/>
-                                        <Button x:Name="RestMail" Style="{StaticResource FilterButton}" Content="あとで通販で買う" Padding="11,4" Click="OnRestMail" ToolTip="買えていないもの（完売も）を、後日通販で買うものにして、回ったことにする"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" Margin="0,2,0,0" HorizontalAlignment="Right" TextWrapping="Wrap"/>
-                                    <StackPanel x:Name="MailPane" Margin="0,8,0,0" Visibility="Collapsed">
-                                        <TextBlock Style="{StaticResource Sub}" Text="委託先・通販" ToolTip="買うものの行の終わりに URL を貼ると、その品の「委託先を開く」が出ます" Margin="0,0,0,6"/>
-                                        <ItemsControl x:Name="MailButtons" Focusable="False" ItemTemplate="{Binding ItemTemplate, ElementName=SiteButtons}">
-                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                    <Border x:Name="MenuTextPane" Margin="0,10,0,0" Padding="11,9" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Visibility="Collapsed">
-                                        <StackPanel>
-                                            <TextBlock x:Name="MenuTextNote" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
-                                            <ItemsControl x:Name="MenuPicks" Focusable="False" Margin="0,4,0,0">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate DataType="{x:Type local:ComikeMenuPick}">
-                                                        <DockPanel Margin="0,8,0,0">
-                                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
-                                                            <Border DockPanel.Dock="Top" CornerRadius="5" ClipToBounds="True" HorizontalAlignment="Left" Margin="0,0,0,5">
-                                                                <Image Source="{Binding Picture}" Style="{StaticResource Picture}" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="56"/>
-                                                            </Border>
-                                                            <ui:TextBox DockPanel.Dock="Right" Text="{Binding Price, UpdateSourceTrigger=PropertyChanged}" Width="70" Padding="6,5" Margin="6,0,0,0" ClearButtonEnabled="False" AutomationProperties.Name="値段"/>
-                                                            <ui:TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="6,5" ClearButtonEnabled="False" AutomationProperties.Name="名前"/>
-                                                        </DockPanel>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                                <Button x:Name="MenuPicksAdd" Style="{StaticResource FilterButton}" Padding="11,4" Margin="0,0,6,0" Click="OnAddMenuPicks"/>
-                                                <Button Style="{StaticResource FilterButton}" Content="閉じる" Padding="11,4" Margin="0" Click="OnCloseMenuText"/>
-                                            </StackPanel>
+                                    <Button x:Name="ArtistButton" DockPanel.Dock="Right" Style="{StaticResource GlassButton}" Margin="10,2,0,8" VerticalAlignment="Top" Click="OnArtist">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="ArtistText" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                    </Border>
-                                    <DockPanel x:Name="ChangePane" Margin="0,8,0,0">
-                                        <ui:TextBox x:Name="PaidBox" Width="120" PlaceholderText="出した金額" ClearButtonEnabled="False" TextChanged="OnPaidChanged" ToolTip="出した金額を入れると、おつりを出します"/>
-                                        <TextBlock x:Name="ChangeText" FontSize="14" Margin="11,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                                    </DockPanel>
-                                </StackPanel>
-
-                                <ItemsControl x:Name="SiteButtons" Focusable="False" Margin="0,12,0,0">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:ComikeSite}">
-                                            <Button Style="{StaticResource FilterButton}" Padding="11,5" Margin="0,0,6,6" Click="OnSiteButton" ToolTip="{Binding Url}" Content="{Binding Label}"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <Button x:Name="ArtistButton" Style="{StaticResource FilterButton}" HorizontalAlignment="Left" Padding="11,5" Margin="0,2,0,0" Click="OnArtist">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="ArtistText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                            <StackPanel x:Name="PicturesPane" Grid.Row="2" Margin="0,16,0,0">
-                                <!-- お品書き・新刊・サンプル（2026-12-26 に 3 つに分けた）。X の投稿か pixiv の作品から選ぶか、画像を入れる -->
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Section}" Text="絵" Margin="0,5,8,0" VerticalAlignment="Top"/>
-                                    <!-- 狭い窓では、ボタンを次の段へ -->
-                                    <WrapPanel HorizontalAlignment="Right">
-                                        <Button x:Name="FindMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="X で探す" Click="OnFindMenu" ToolTip="この人のお品書き・新刊の投稿を X で探す（投稿を押すと、右の欄で保存できます）"/>
-                                        <Button x:Name="FindWorkButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="pixiv で探す" Click="OnFindWork" ToolTip="この人の pixiv の作品を開く（作品を押すと、右の欄で保存できます）"/>
-                                        <Button x:Name="PickMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・サンプルの画像を選ぶ・貼り付ける"/>
-                                    </WrapPanel>
+                                    </Button>
+                                    <WrapPanel x:Name="Links" Margin="-8,0,0,0"/>
                                 </DockPanel>
-                                <ItemsControl x:Name="MenuShots" Focusable="False">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:ComikeShotGroup}">
-                                            <StackPanel Margin="0,0,0,8">
-                                                <TextBlock Text="{Binding Title}" Style="{StaticResource Sub}" Margin="0,0,0,5"/>
-                                                <ItemsControl ItemsSource="{Binding Shots}" Focusable="False">
-                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding Columns}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate DataType="{x:Type local:ComikeShot}">
-                                                            <Border Margin="0,0,6,6" CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="押すと大きく見ます（右クリックで、移す・消すなど）"
-                                                                    MouseLeftButtonUp="OnShot" MouseRightButtonUp="OnShot">
-                                                                <Image Source="{Binding Image}" Style="{StaticResource Picture}" Stretch="Uniform" MaxHeight="420"/>
-                                                            </Border>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock x:Name="MenuHint" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
-
-                                <TextBlock x:Name="WorksHeader" Style="{StaticResource Section}" Margin="0,18,0,8" Text="作品"/>
-                                <ItemsControl x:Name="Works" Focusable="False">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Columns="{Binding WorkColumns, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:ComikeWorkTile}">
-                                            <Border Margin="0,0,6,6" Height="{Binding WorkHeight, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" CornerRadius="7" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="{Binding Hint}" MouseLeftButtonUp="OnWorkClick">
-                                                <Grid ClipToBounds="True">
-                                                    <TextBlock Text="{Binding Site}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
-                                                    <Image Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <!-- 作者別に登録している作者の、手元のライブラリの作品（2026-12-29。新しいものから） -->
-                                <DockPanel x:Name="OwnHeader" Margin="0,18,0,8">
-                                    <Button x:Name="OwnAll" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Padding="11,4" Margin="8,0,0,0" Content="全部見る" Click="OnOwnAll" ToolTip="作者別で、この作者の作品を全部見る"/>
-                                    <TextBlock x:Name="OwnTitle" Style="{StaticResource Section}" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <ItemsControl x:Name="OwnWorks" Focusable="False">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate><UniformGrid Columns="{Binding WorkColumns, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/></ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:ComikeOwnTile}">
-                                            <Border Margin="0,0,6,6" Height="{Binding WorkHeight, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" CornerRadius="7" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="{Binding Hint}" MouseLeftButtonUp="OnOwnWorkClick">
-                                                <Grid ClipToBounds="True">
-                                                    <TextBlock Text="{Binding Title}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
-                                                    <Image Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock x:Name="NoWorks" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,14,0,0" Text="コミケラボの一覧に、この作者の作品はありません。X か pixiv の投稿から、お品書き・新刊・サンプルの絵を入れられます。"/>
-                            </StackPanel>
-                            <StackPanel x:Name="NotePane" Grid.Row="3">
-                                <StackPanel x:Name="MenuPane">
-                                    <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="告知のページ"/>
-                                    <ItemsControl x:Name="Menus" Focusable="False">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type local:ComikeSite}">
-                                                <Button Style="{StaticResource FilterButton}" Padding="11,5" Margin="0,0,6,6" HorizontalAlignment="Left" Click="OnSiteButton" ToolTip="{Binding Url}" Content="{Binding Label}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-
-                                <StackPanel x:Name="MemoPane">
-                                    <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="メモ"/>
-                                    <ui:TextBox x:Name="MemoBox" PlaceholderText="待ち合わせ・部数の制限など" MinHeight="64" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                                VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus"/>
-                                </StackPanel>
                             </StackPanel>
                         </Grid>
+                        <StackPanel x:Name="OthersPane" Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Sub}" Text="この人のほかの場所" Margin="0,0,0,5"/>
+                            <ItemsControl x:Name="OtherPlaces" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ComikeOther}">
+                                        <WrapPanel Margin="0,0,0,5">
+                                            <Button Style="{StaticResource FilterButton}" Padding="11,5" Margin="0,0,9,0" Content="{Binding Text}" Click="OnOther" ToolTip="このサークルを見る"/>
+                                            <ContentPresenter Content="{Binding Entry}" ContentTemplate="{StaticResource MarkDot}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                            <ContentPresenter Content="{Binding Entry}" ContentTemplate="{StaticResource AddMarks}" Visibility="{Binding Entry.AddVisibility}" VerticalAlignment="Center"/>
+                                        </WrapPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <ToggleButton x:Name="MarkMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnSetMark" ToolTip="本命"/>
+                            <ToggleButton x:Name="MarkWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource WantMarkBrush}" Click="OnSetMark" ToolTip="行きたい"/>
+                            <ToggleButton x:Name="MarkMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnSetMark" ToolTip="余裕があれば"/>
+                            <TextBlock x:Name="MarkText" Style="{StaticResource Sub}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <local:ComikeResultBox x:Name="ResultBox" Margin="0,12,0,0"/>
+
+                        <!-- その人の机と周り（2026-12-30 ユーザー希望「地図を作者詳細に配置しておきたい」） -->
+                        <StackPanel x:Name="PlacePane" Margin="0,18,0,0" Visibility="Collapsed">
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource ToolButton}" Click="OnPlaceZoomOut" ToolTip="小さく（Ctrl＋ホイール）" AutomationProperties.Name="地図を小さく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE738;"/></Button>
+                                    <Button Style="{StaticResource ToolButton}" Click="OnPlaceZoomIn" ToolTip="大きく（Ctrl＋ホイール）" AutomationProperties.Name="地図を大きく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;"/></Button>
+                                    <Button Style="{StaticResource ToolButton}" Click="OnPlaceFit" ToolTip="ホール全体を見せる"><TextBlock Text="全体" FontSize="13"/></Button>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Section}" Text="地図" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Border CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Padding="4">
+                                <local:ComikeMapView x:Name="PlaceMap" Height="280" ZoomsByWheel="False"/>
+                            </Border>
+                            <TextBlock x:Name="PlaceNote" Style="{StaticResource Sub}" Margin="2,6,0,0" TextWrapping="Wrap" Text="場所の番号から描いた図です。会場の本当の並びとは違います。"/>
+                        </StackPanel>
+
+                        <!-- 絵：カット・お品書き・新刊・サンプル。X の投稿か pixiv の作品から選ぶか、画像を入れる -->
+                        <DockPanel Margin="0,18,0,8">
+                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Section}" Text="絵" Margin="0,5,8,0" VerticalAlignment="Top"/>
+                            <!-- 狭い窓では、ボタンを次の段へ -->
+                            <WrapPanel HorizontalAlignment="Right">
+                                <Button x:Name="FindMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="X で探す" Click="OnFindMenu" ToolTip="この人のお品書き・新刊の投稿を X で探す（投稿を押すと、右の欄で保存できます）"/>
+                                <Button x:Name="FindWorkButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="pixiv で探す" Click="OnFindWork" ToolTip="この人の pixiv の作品を開く（作品を押すと、右の欄で保存できます）"/>
+                                <Button x:Name="CutButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="カットを入れる" Click="OnCutButton" ToolTip="サークルカットを保存する方法を選ぶ（画像のファイルをここへ落としてもよい）"/>
+                                <Button x:Name="PickMenuButton" Style="{StaticResource FilterButton}" Padding="9,4" Margin="5,2,0,2" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・サンプルの画像を選ぶ・貼り付ける"/>
+                            </WrapPanel>
+                        </DockPanel>
+                        <!-- X の投稿か pixiv の作品の URL から、このサークルに入れる（2026-12-28）。アカウントの URL なら、このサークルの X・pixiv にする -->
+                        <DockPanel Margin="0,0,0,10">
+                            <Button x:Name="PostButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" FontSize="13" Margin="8,0,0,0" Content="登録" IsEnabled="False" Click="OnRegisterPosts"
+                                    ToolTip="投稿・作品なら絵をこのサークルに保存し、アカウントのページならこのサークルの X・pixiv にする" ToolTipService.ShowOnDisabled="True"/>
+                            <ui:TextBox x:Name="PostBox" PlaceholderText="X・pixiv の URL を貼る" VerticalContentAlignment="Center" TextChanged="OnPostBoxChanged" KeyDown="OnPostBoxKey" DataObject.Pasting="OnPostPaste"
+                                        ToolTip="X の投稿・pixiv の作品（何件でも）か、X・pixiv のアカウントのページの URL" AutomationProperties.Name="X・pixiv の URL"/>
+                        </DockPanel>
+                        <ItemsControl x:Name="MenuShots" Focusable="False">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:ComikeShot}">
+                                    <StackPanel Margin="0,0,10,12">
+                                        <TextBlock Text="{Binding Label}" Style="{StaticResource Sub}" Margin="0,0,0,4"/>
+                                        <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" HorizontalAlignment="Left" ToolTip="押すと大きく見ます（右クリックで、移す・消すなど）"
+                                                MouseLeftButtonUp="OnShot" MouseRightButtonUp="OnShot">
+                                            <Image Source="{Binding Image}" Style="{StaticResource Picture}" Stretch="Uniform" MaxHeight="{Binding ShotHeight, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="MenuHint" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
+
+                        <StackPanel x:Name="MenuPane">
+                            <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="告知のページ"/>
+                            <ItemsControl x:Name="Menus" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ComikeSite}">
+                                        <Button Style="{StaticResource FilterButton}" Padding="11,5" Margin="0,0,6,6" HorizontalAlignment="Left" Click="OnSiteButton" ToolTip="{Binding Url}" Content="{Binding Label}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="MemoPane">
+                            <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="メモ"/>
+                            <ui:TextBox x:Name="MemoBox" PlaceholderText="待ち合わせ・部数の制限など" MinHeight="64" MaxHeight="200" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                        VerticalContentAlignment="Top" LostKeyboardFocus="OnMemoLostFocus"/>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
         </Border>
 
-        <!-- 絵を大きく見る。← → でそのサークルの絵、↑ ↓ で次のサークル。ホイールで拡大、ドラッグで動かす。下の段で、見ながら印と買うものを付ける -->
-        <Grid x:Name="LargePane" Grid.RowSpan="4" Grid.ColumnSpan="4" Background="#F2101012" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}">
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="78"/></Grid.RowDefinitions>
-            <DockPanel Margin="16,10,12,6">
-                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnLargeClose" ToolTip="閉じる（Esc）" AutomationProperties.Name="閉じる"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" Foreground="White"/></Button>
-                <Button x:Name="LargeNextCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,8,0" Click="OnLargeNextCircle" Content="次のサークル" ToolTip="次のサークルの絵（↓）"/>
-                <Button x:Name="LargePost" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePost" Content="元の投稿を開く"/>
-                <Button x:Name="LargePreviousCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePreviousCircle" Content="前のサークル" ToolTip="前のサークルの絵（↑）"/>
-                <TextBlock x:Name="LargeText" FontSize="15" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-            </DockPanel>
-            <Border x:Name="LargeArea" Grid.Row="1" Background="Transparent" ClipToBounds="True">
-                <Image x:Name="LargeImage" Margin="56,0,56,6" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Cursor="Hand" MouseRightButtonUp="OnLargeRightClick" ToolTipService.ShowDuration="4000"
-                       ToolTip="ホイールで拡大・ドラッグで動かす・押すと閉じる（Esc でも）。右クリックで、移す・消すなど"/>
+        <!-- 絵を大きく見る（モーダル。2026-12-30 ユーザー希望「モーダル表示に」「スクロールで送り戻り」「つかみで移動しないように」）。
+             ホイールと ← → でそのサークルの絵、↑ ↓ で次のサークル、Ctrl+ホイールで拡大。外側を押すと閉じる。下の段で、見ながら印と買えたかを付ける -->
+        <Grid x:Name="LargePane" Grid.RowSpan="4" Grid.ColumnSpan="4" Background="#B8000000" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}" MouseWheel="OnLargeWheel" MouseLeftButtonDown="OnLargeDown" MouseLeftButtonUp="OnLargeUp">
+            <Border x:Name="LargeCard" Margin="34,18" CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <DockPanel Margin="18,10,10,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnLargeClose" ToolTip="閉じる（Esc・外側を押しても）" AutomationProperties.Name="閉じる"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="12"/></Button>
+                        <Button x:Name="LargeNextCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,8,0" Click="OnLargeNextCircle" Content="次のサークル" ToolTip="次のサークルの絵（↓）"/>
+                        <Button x:Name="LargePreviousCircle" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePreviousCircle" Content="前のサークル" ToolTip="前のサークルの絵（↑）"/>
+                        <Button x:Name="LargePost" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Click="OnLargePost" Content="元の投稿を開く"/>
+                        <TextBlock x:Name="LargeText" FontSize="15" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <Border x:Name="LargeArea" Grid.Row="1" Background="Transparent" ClipToBounds="True">
+                        <Image x:Name="LargeImage" Margin="56,0,56,4" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" MouseRightButtonUp="OnLargeRightClick" ToolTipService.ShowDuration="4000"
+                               ToolTip="ホイールで前後の絵、Ctrl+ホイールで拡大。右クリックで、移す・消すなど"/>
+                    </Border>
+                    <Button x:Name="LargeBack" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" Click="OnLargeBack" ToolTip="前の絵（←・ホイール）" AutomationProperties.Name="前の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;" FontSize="18"/></Button>
+                    <Button x:Name="LargeForward" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Click="OnLargeForward" ToolTip="次の絵（→・ホイール）" AutomationProperties.Name="次の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="18"/></Button>
+                    <WrapPanel Grid.Row="2" MinHeight="36" Margin="18,8,18,12">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,3,14,3">
+                            <ToggleButton x:Name="LargeMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnLargeMark" ToolTip="本命"/>
+                            <ToggleButton x:Name="LargeWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource WantMarkBrush}" Click="OnLargeMark" ToolTip="行きたい"/>
+                            <ToggleButton x:Name="LargeMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnLargeMark" ToolTip="余裕があれば"/>
+                            <TextBlock x:Name="LargeMarkText" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="9,0,0,0" Text="押すとお気に入りに入れます"/>
+                        </StackPanel>
+                        <local:ComikeResultBox x:Name="LargeResult" IsBeside="True" VerticalAlignment="Center" Margin="0,3"/>
+                    </WrapPanel>
+                </Grid>
             </Border>
-            <Button x:Name="LargeBack" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" Click="OnLargeBack" ToolTip="前の絵（←）" AutomationProperties.Name="前の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;" FontSize="18" Foreground="White"/></Button>
-            <Button x:Name="LargeForward" Grid.Row="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Click="OnLargeForward" ToolTip="次の絵（→）" AutomationProperties.Name="次の絵"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="18" Foreground="White"/></Button>
-            <!-- 買うものの欄は、書いている間だけ上へ伸びる（絵の大きさは変えない） -->
-            <Grid Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Bottom" Margin="16,0,16,12">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MaxWidth="560"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,15">
-                    <ToggleButton x:Name="LargeMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnLargeMark" ToolTip="本命"/>
-                    <ToggleButton x:Name="LargeWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnLargeMark" ToolTip="行きたい"/>
-                    <ToggleButton x:Name="LargeMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnLargeMark" ToolTip="余裕があれば"/>
-                    <ToggleButton x:Name="LargeVisited" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="9,0,0,0" Click="OnLargeVisited"/>
-                    <TextBlock x:Name="LargeMarkText" FontSize="13" Foreground="#C8FFFFFF" VerticalAlignment="Center" Margin="9,0,0,0" Text="押すとお気に入りに入れます"/>
-                </StackPanel>
-                <ui:TextBox x:Name="LargeBuys" Grid.Column="1" Margin="14,0,0,0" MinHeight="58" MaxHeight="58" PlaceholderText="買うもの：新刊セット 1500（1 行に 1 つ）" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                            VerticalContentAlignment="Top" TextChanged="OnLargeBuysChanged" GotKeyboardFocus="OnLargeBuysFocus" LostKeyboardFocus="OnLargeBuysFocus" ToolTip="行の終わりの数を値段と読みます。2 つ買うなら「既刊 500×2」。委託先の URL も、行の終わりに貼れます" AutomationProperties.Name="買うもの"/>
-                <TextBlock x:Name="LargeTotal" Grid.Column="2" FontSize="13" Foreground="#C8FFFFFF" MaxWidth="190" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="12,0,0,20"/>
-            </Grid>
         </Grid>
     </Grid>
 </UserControl>

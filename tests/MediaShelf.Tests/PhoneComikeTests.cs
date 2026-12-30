@@ -184,6 +184,50 @@ public sealed class PhoneComikeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>作者のアイコンと、同じ人のほかの日も、PC の画面と同じものを渡す（2026-12-30 ユーザー希望）。</summary>
+    [Fact]
+    public void Circles_HaveTheFaceAndTheOtherDays() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var (creator, circle) = ComikeCreators.Attending(store.GetCreators(), Files.LoadCircles())[0];
+        var file = Path.Combine(CollectView.CollectFolder(Data), CollectImport.AvatarFolder, $"{creator.Id}.img");
+        Assert.Equal((null, null), (phone.Circle(Event, circle.Id)!.Face, phone.FaceFile(creator.Id))); // まだ取っていない
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, [1, 2, 3]);
+        var face = phone.Circle(Event, circle.Id)!.Face!;
+        Assert.StartsWith($"{creator.Id}-", face);
+        Assert.Equal((face, file), (phone.Board(Event).Circles.Single(c => c.Id == circle.Id).Face, phone.FaceFile(creator.Id)));
+        File.SetLastWriteTimeUtc(file, new(2026, 12, 1));
+        Assert.NotEqual(face, phone.Circle(Event, circle.Id)!.Face); // 取り直したら、端末も読み直す
+
+        var people = new ComikeSamePeople(Files.LoadCircles());
+        var twice = people.Circles.First(c => people.OthersOf(c).Any(o => o.Day != c.Day));
+        Assert.Equal(people.OthersOf(twice).Select(o => (o.Id, o.Day, o.Place)), phone.Circle(Event, twice.Id)!.Others.Select(o => (o.Id, o.Day, o.Place)));
+        // スマホで外した場所は、PC の「ほかの日の場所を足す」でもう勧めない。入れ直したら忘れる
+        bool Declined() => ComikePlan.IdsOf(store.GetComikePlan(Event).GetValueOrDefault(ComikePlan.Declined)).Contains(twice.Id);
+        phone.Save(Event, twice.Id, new(ComikeMark.Want, null, null));
+        phone.Save(Event, twice.Id, new(ComikeMark.None, null, "") { SeenBuys = "" });
+        Assert.True(Declined());
+        phone.Save(Event, twice.Id, new(ComikeMark.Want, null, null));
+        Assert.False(Declined());
+        return Task.CompletedTask;
+    });
+
+    /// <summary>前に誤って結び付いた作者（2 つ目の X だけが同じ、別の人）は、スマホにも出さない（2026-12-30 ユーザー指摘）。</summary>
+    [Fact]
+    public void ACircleOfSomeoneElse_IsNotShownAsTheAuthor() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var circle = Files.LoadCircles().First(c => c.X is not null && ComikeCreators.Find(store.GetCreators(), c) is null);
+        var id = store.SaveCreator(null, new("架空の一人", null, false, [], [CreatorAccounts.Parse("https://x.com/fic_main")!, CreatorAccounts.Parse($"https://x.com/{circle.X}")!], false));
+        store.SaveComikeFavorites(Event, [(circle, ComikePriority.Want)]);
+        store.SetComikeCreator(Event, circle.Id, id);
+        Assert.Equal((null, null), (phone.Circle(Event, circle.Id)!.Creator, phone.Board(Event).Circles.Single(c => c.Id == circle.Id).Creator));
+        return Task.CompletedTask;
+    });
+
     /// <summary>PC で「この人ではない」としたサークルに印を付けても、その作者に結び付け直さない。</summary>
     [Fact]
     public void Save_DoesNotLinkAPersonMarkedAsWrong() => UiThread.Run(() =>

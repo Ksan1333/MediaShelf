@@ -28,7 +28,7 @@ export async function namesIn(name) {
 function placeOf(src) {
   const u = new URL(src, location.href), p = u.pathname;
   if (u.origin !== location.origin) return null;
-  if (p.startsWith('/api/comike/circles/')) return ['msgo-comike', p + u.search];
+  if (/^\/api\/comike\/(circles|faces)\//.test(p)) return ['msgo-comike', p + u.search];
   if (p.startsWith('/api/guide/pictures/')) return ['msgo-guide', p];
   if (p === '/api/desk/thumb') return ['msgo-saved', `/saved/${encodeURIComponent(u.searchParams.get('id') ?? '')}/thumb`];
   if (/^\/saved\/[^/]+\/(thumb|f\/\d+)$/.test(p)) return ['msgo-saved', p.endsWith('/thumb') ? p : `${p}/0`];   // 8 MB までの絵は、かけら 1 つ

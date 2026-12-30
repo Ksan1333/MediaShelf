@@ -20,7 +20,7 @@ public partial class ComikePage
     /// <summary>日・ホールで分ける前の、絞り込みに合うサークル。</summary>
     IReadOnlyList<ComikeEntry> matches = [];
 
-    ToggleButton[] Marks => [OnlyMust, OnlyWant, OnlyMaybe, OnlyNoMenu, OnlyNotVisited, OnlyMail];
+    ToggleButton[] Marks => [OnlyMust, OnlyWant, OnlyMaybe, OnlyNoMenu, OnlyNotVisited, OnlyMissing];
 
     Seen Now() => new(ShowEverything.IsChecked == true ? ShowEverything : ShowKnown.IsChecked == true ? ShowKnown : ShowFavorites,
         backToAllDays ? 0 : Day, backToAllHalls ? "" : Hall, Marks.Select((m, i) => m.IsChecked == true ? 1 << i : 0).Sum());

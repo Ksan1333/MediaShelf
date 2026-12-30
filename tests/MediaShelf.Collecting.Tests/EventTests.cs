@@ -129,6 +129,49 @@ public class EventTests
         Assert.DoesNotContain(EventMatcher.Match(db.Store.GetCreators(), circles), m => m.CreatorId == other.Id);
     }
 
+    /// <summary>作者の 2 つ目からの X は、自己紹介に書いてあったほかの人のことがある。名前も合うときだけ結び付ける（2026-12-30 ユーザー指摘）。</summary>
+    [Fact]
+    public void TheSecondXAccount_LinksOnlyWhenTheNamesAgree()
+    {
+        using var db = new TestDb();
+        CreatorSummary Two(string name, params string[] x) =>
+            db.Store.SaveCreator(null, new(name, null, false, [], [.. x.Select(a => CreatorAccounts.Parse("https://x.com/" + a)!)], false)) is var id ? db.Store.GetCreators().Single(c => c.Id == id) : null!;
+        var wrong = Two("架空の一人", "fic_main", "fic_friend");
+        var right = Two("架空またたび(架空出版)", "fic_new", "fic_old");
+        ComikeCircle[] circles = [Circle("ほかの人の店", "ほかの人", x: "fic_friend"), Circle("架空出版", "架空またたび", x: "fic_old"), Circle("別の名前の店", "だれか", x: "fic_main")];
+        var matches = EventMatcher.Match(db.Store.GetCreators(), circles);
+        Assert.Equal([(right.Id, "架空出版"), (wrong.Id, "別の名前の店")], matches.Select(m => (m.CreatorId, m.Circle.Name))); // 1 つ目の X なら、名前が違っても本人
+        Assert.Null(ComikeCreators.Find(db.Store.GetCreators(), circles[0]));
+        Assert.Equal(wrong.Id, ComikeCreators.Find(db.Store.GetCreators(), circles[2])!.Id);
+    }
+
+    /// <summary>2 日とも出る人には、両方の日のタグを付ける。あとで外したタグは、付け直さない（2026-12-30）。</summary>
+    [Fact]
+    public void ACreatorOnTwoDays_GetsTheTagsOfBoth()
+    {
+        using var db = new TestDb();
+        var creator = Saved(db.Store, "架空七郎", "https://x.com/fic_seven");
+        ComikeCircle[] circles = [Circle("七番館", x: "fic_seven"), Circle("七番館プラス", x: "fic_seven") with { Id = 78, Day = 3 }];
+        void Link() => db.Store.SaveEventLinks("C109", EventMatcher.Match(db.Store.GetCreators(), circles), c => ComikeCreators.EventTags("C109", c));
+        IReadOnlyList<string> Tags() => [.. db.Store.GetCreators().Single(c => c.Id == creator.Id).Tags.Order(StringComparer.Ordinal)];
+        Link();
+        Assert.Equal(["C109", "C109-1日目", "C109-3日目"], Tags());
+        db.Store.SaveCreator(creator.Id, new(creator.Name, null, false, ["C109"], creator.Accounts, false));
+        Link();
+        Assert.Equal(["C109"], Tags());
+    }
+
+    /// <summary>同じサークルが 2 日とも出ているのは、同じ名前の別の人ではない。</summary>
+    [Fact]
+    public void ACircleOnTwoDays_IsLinkedByTheName()
+    {
+        using var db = new TestDb();
+        var creator = Saved(db.Store, "架空六郎");
+        ComikeCircle[] circles = [Circle("六番館", "架空六郎"), Circle("六番館", "架空六郎") with { Id = 77, Day = 2 }];
+        Assert.Equal([creator.Id, creator.Id], EventMatcher.Match(db.Store.GetCreators(), circles).Select(m => m.CreatorId));
+        Assert.Empty(EventMatcher.Match(db.Store.GetCreators(), [circles[0], circles[1] with { Name = "べつの店" }]));
+    }
+
     [Fact]
     public void 結び付けると回のタグが付き_外したタグは付け直さず_違う人は覚えておく()
     {

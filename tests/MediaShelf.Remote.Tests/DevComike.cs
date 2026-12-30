@@ -22,6 +22,7 @@ public sealed class DevComike : IComike
     private static readonly string[] Heads = ["星図", "灯台", "砂糖", "汽車", "夜間", "鉛筆", "海辺", "月面", "綿雲", "氷点", "木曜", "歯車", "水槽", "方眼"];
     private static readonly string[] Tails = ["工房", "書房", "製作所", "倶楽部", "出版局", "通信", "文庫", "観測所", "研究会", "便り"];
     private static readonly string[] Genres = ["創作(少年)", "創作(少女)", "ゲーム(その他)", "アニメ(その他)", "同人ソフト", "評論・情報", "オリジナル雑貨", "鉄道・旅行・メカミリ"];
+    private static readonly string[] Results = ["✓ 買えた 1500円", "✕ 買えなかった", "〒 委託あり", "✓ 買えた", "✕ 委託なし", "✓✕〒 委託あり", "新刊セット 1500\n既刊 500×2"];
     private static readonly string[] OriginalNames = ["架空の作品い", "架空の作品ろ", "架空の作品は"];
 
     private readonly List<ComikeBoardCircle> _circles = [], _others = [];
@@ -33,6 +34,8 @@ public sealed class DevComike : IComike
     private readonly Dictionary<long, string> _cuts = [];
     private readonly Dictionary<long, (Dictionary<string, string> Links, List<string> Posts)> _links = [];
     private readonly List<(string Key, long Id, ComikeShotKind? Kind, string File)> _added = [];
+    /// <summary>作者のアイコンのある人（サークルの番号を、そのまま作者の番号に使う）。</summary>
+    private readonly HashSet<long> _faces = [];
     private readonly string _dir;
     private readonly string[] _pictures;
     private readonly Lock _lock = new();
@@ -92,16 +95,17 @@ public sealed class DevComike : IComike
         // 2 日目の西を多めに（本物のお気に入りも、日とホールでかたよる）
         var i = 0;
         foreach (var c in _circles.Where(c => c.Hall == "company" && c.Id % 5 == 1))
-            (_marks[c.Id], _buys[c.Id]) = ((ComikeMark.Want, null), "架空の缶バッジ 800");
+            (_marks[c.Id], _buys[c.Id]) = ((ComikeMark.Want, null), "✓ 買えた 800円");
         foreach (var c in _circles.Where(c => c.Hall != "company").Where((c, k) => (k * 7919L + c.Day * 31) % (c is { Hall: "west12", Day: 2 } ? 13 : 89) == 0))
         {
             i++;
             var mark = i % 9 == 0 ? ComikeMark.Must : i % 6 == 1 ? ComikeMark.Maybe : ComikeMark.Want;
             _marks[c.Id] = (mark, i % 8 == 2 ? "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る" : null);
-            if (i % 4 != 3) _buys[c.Id] = i % 4 == 0 ? "新刊セット 1500\n既刊 500×2" : "新刊 1000";
+            if (i % 5 != 3) _buys[c.Id] = Results[i % Results.Length];
             if (i % 10 == 4) _visited[c.Id] = DateTimeOffset.UnixEpoch.AddDays(20_000).AddMinutes(i);
             if (i % 3 != 0) _cuts[c.Id] = cuts[i % cuts.Length];
             if (i % 4 != 0) _creators[c.Id] = c.Author;
+            if (i % 5 != 0) _faces.Add(c.Id);
         }
         foreach (var c in _circles.Where(c => c.Hall != "company").Where((c, k) => (k * 31L + c.Day) % 157 == 0 && !_marks.ContainsKey(c.Id)))
             _creators[c.Id] = c.Author;
@@ -139,8 +143,14 @@ public sealed class DevComike : IComike
         if (_links.TryGetValue(c.Id, out var mine))
             c = c with { Menus = [.. c.Menus, .. mine.Posts], Links = [.. c.Links.Where(l => !mine.Links.ContainsKey(l.Site)), .. mine.Links.Select(l => new ComikeBoardLink(l.Key, l.Key == "x" ? "X" : "pixiv", l.Value))] };
         c = c with { Shots = With(c.Shots, c.Id, ComikeShotKind.Menu), News = With(c.News, c.Id, ComikeShotKind.New), Samples = With(c.Samples, c.Id, ComikeShotKind.Sample) };
-        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Creator = _creators.GetValueOrDefault(c.Id), CreatorKey = _creators.GetValueOrDefault(c.Id), Cut = _cuts.TryGetValue(c.Id, out var cut) ? Path.GetFileNameWithoutExtension(cut) : null };
+        return c with { Mark = mark, Memo = memo, Buys = _buys.GetValueOrDefault(c.Id), Visited = _visited.TryGetValue(c.Id, out var at) ? at : null, Face = _faces.Contains(c.Id) ? $"{c.Id}-1" : null, Others = OthersOf(c), Creator = _creators.GetValueOrDefault(c.Id), CreatorKey = _creators.GetValueOrDefault(c.Id), Cut = _cuts.TryGetValue(c.Id, out var cut) ? Path.GetFileNameWithoutExtension(cut) : null };
     }
+
+    /// <summary>3 つに 1 つのサークルは、次の日の同じ場所にもいる。</summary>
+    private IReadOnlyList<ComikeBoardPlace> OthersOf(ComikeBoardCircle c) => c.Hall == "company" || c.Id % 3 != 0 ? []
+        : [.. _circles.Where(o => o.Day == c.Day + 1 && o.Hall == c.Hall && o.Place == c.Place).Select(o => new ComikeBoardPlace(o.Id, o.Day, o.Place))];
+
+    public string? FaceFile(long creatorId) => _faces.Contains(creatorId) ? _pictures[creatorId % _pictures.Length] : null;
 
     private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];
 

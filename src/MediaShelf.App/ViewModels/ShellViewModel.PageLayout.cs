@@ -116,10 +116,16 @@ public sealed partial class ShellViewModel
         : IsSettingsPage ? IsSearchingSettings || SettingsSection != SettingsSections[0]
         : PlainCrumbs.Count > 1;
 
-    /// <summary>戻れるか（画面の中の 1 段・フォルダーの履歴・前に見た画面の順。前に見た画面がなければ、上へと同じ）。</summary>
-    public bool CanPageBack => _inside is not null || (ShowSiteAddress ? SiteBrowser!.CanGoBack || HasPageBack : HasPageBack || (IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp));
+    /// <summary>
+    /// 戻る・進むを、その画面の中だけにする画面（2026-12-30 ユーザー希望「サイトだったら、サイトまでしか。即売会だったら即売までしか」）。
+    /// サイトは開いているページの履歴、即売会は重ねて出しているもの（<see cref="SetInside"/>）だけを戻る。
+    /// </summary>
+    private bool StaysOnPage => IsComikePage || CollectPageName is SitesLabel or CreateSitesLabel;
 
-    public bool CanPageForward => ShowSiteAddress ? SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward || HasPageForward;
+    /// <summary>戻れるか（画面の中の 1 段・フォルダーの履歴・前に見た画面の順。前に見た画面がなければ、上へと同じ）。</summary>
+    public bool CanPageBack => _inside is not null || (StaysOnPage ? ShowSiteAddress && SiteBrowser!.CanGoBack : HasPageBack || (IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp));
+
+    public bool CanPageForward => StaysOnPage ? ShowSiteAddress && SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward || HasPageForward;
 
     public bool CanPageReload => ShowSiteAddress ? SiteBrowser!.CanReload : IsFolderMode;
 
@@ -170,10 +176,11 @@ public sealed partial class ShellViewModel
     {
         if (_inside is { } inside)
             inside.Close();
-        else if (ShowSiteAddress && SiteBrowser!.CanGoBack)
-            SiteBrowser.GoBack();
-        else if (ShowSiteAddress)
-            MoveToPage(_activeTab.PagesBack, _activeTab.PagesForward); // 履歴の初めまで戻ったら、来る前の画面へ
+        else if (StaysOnPage)
+        {
+            if (ShowSiteAddress && SiteBrowser!.CanGoBack)
+                SiteBrowser.GoBack();
+        }
         else if (IsFolderMode && !ShowGroupBar && CanGoBack)
             GoBack();
         else if (IsInsidePage)
@@ -186,8 +193,11 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void PageForward()
     {
-        if (ShowSiteAddress)
-            SiteBrowser!.GoForward();
+        if (StaysOnPage)
+        {
+            if (ShowSiteAddress)
+                SiteBrowser!.GoForward();
+        }
         else if (IsFolderMode && CanGoForward)
             GoForward();
         else

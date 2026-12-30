@@ -22,7 +22,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     static Brush BuildingFill => Themes.Palette.Pick(0xFF6B6B77, 0xFF9A9AA6);
     static Brush StructureFill => Themes.Palette.Pick(0xFF2D2D32, 0xFFEFEFF3);
     static Brush NumberBrush => Themes.Palette.Pick(0xFFC9C9D0, 0xFF45454D);
-    static Brush BlockBrush => Themes.Palette.Brush("Accent2");
+    Brush BlockBrush => Themes.PageAccent.Brush(this, "Accent2");
     static Brush ToiletBrush => Themes.Palette.Brush("Muted");
     static readonly Brush LabelGround = Frozen("#F0101012");
     static Pen DeskPen => FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2);
@@ -135,16 +135,27 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         DrawMarks();
     }
 
-    /// <summary>そのサークルの場所を、番号が読める大きさで真ん中に出す。</summary>
-    public void ZoomTo(ComikeEntry entry)
+    /// <summary>そのサークルの場所を、番号が読める大きさで真ん中に出す。まだ画面に置かれていなければ、大きさが決まってから寄る。</summary>
+    /// <param name="desk">机の奥行きの、画面での大きさ（今がこれより大きければ、そのまま）。</param>
+    public void ZoomTo(ComikeEntry entry, double desk = 30)
     {
-        if (map is null || PartOf(entry) is not { } part)
+        waiting = ActualWidth > 0 ? null : (entry, desk);
+        if (waiting is not null || map is null || PartOf(entry) is not { } part)
             return;
-        SetZoom(Math.Max(zoom, 30 / map.DeskSize));
+        SetZoom(Math.Clamp(desk / map.DeskSize, zoom, Math.Max(zoom, LargestZoom)));
         fitted = false;
         CenterOn(part.Center);
         DrawMarks();
     }
+
+    /// <summary>そのサークルの机の、画面での位置（この図にいなければ null。テスト用）。</summary>
+    internal Point? PositionOf(ComikeEntry entry) => PartOf(entry) is { } part ? ToScreen(part.Center) : null;
+
+    /// <summary>大きさが決まったら寄るサークル。</summary>
+    (ComikeEntry Entry, double Desk)? waiting;
+
+    /// <summary>ホイールだけで大きさを変えるか。詳しい欄の中の地図では、欄を送れるように Ctrl を押している間だけにする。</summary>
+    public bool ZoomsByWheel { get; set; } = true;
 
     MapRect? PartOf(ComikeEntry entry) =>
         map is not null && entry.Circle.Day == day && ReferenceEquals(byPlace.GetValueOrDefault(entry.Circle.Place), entry) && ComikePlace.Parse(entry.Circle.Place) is { } place
@@ -226,7 +237,13 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         if (fitted || zoom < FitZoom)
             FitAll();
         else
+        {
+            // 真ん中に見えていた所を、広さが変わっても真ん中に
+            origin -= new Vector(info.NewSize.Width - info.PreviousSize.Width, info.NewSize.Height - info.PreviousSize.Height) / 2 / zoom;
             Place();
+        }
+        if (waiting is var (entry, desk))
+            ZoomTo(entry, desk);
     }
 
     protected override int VisualChildrenCount => visuals.Count;
@@ -530,6 +547,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         HideTip();
+        if (!ZoomsByWheel && (Keyboard.Modifiers & ModifierKeys.Control) == 0)
+            return;
         ZoomAt(e.GetPosition(this), e.Delta > 0 ? 1.25 : 0.8);
         e.Handled = true;
     }

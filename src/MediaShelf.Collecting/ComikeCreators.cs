@@ -32,6 +32,23 @@ public static class ComikeCreators
         ? $"{eventId} {ComikeEvent.DayName(circle.Day)} {circle.Place} {circle.Name}" : string.Join(' ', new[] { eventId, circle.Place, circle.Name }.Where(t => t.Length > 0));
 
     /// <summary>
+    /// アカウントの重なり方から、このサークルが作者本人のものといえるか。作者の 2 つ目からの X は、X の自己紹介の「@ほかの人」を自動で足したものがあり、
+    /// 別の人のサークルが結び付いた（2026-12-30 ユーザー指摘「絶望!まくらちゃんとももももがなぜか紐づいてる」）。そこだけが同じなら、名前も合うときだけ本人とみなす。
+    /// </summary>
+    public static bool IsOwn(CreatorSummary creator, ComikeCircle circle)
+    {
+        var mainX = creator.Accounts.FirstOrDefault(a => a.Source == Sources.X)?.AccountId;
+        var shared = Accounts(circle).Where(a => a.Source != Sources.Web && creator.Accounts.Any(b => b.Source == a.Source && b.AccountId == a.AccountId)).ToList();
+        return shared.Count == 0 || shared.Exists(a => a.Source != Sources.X || a.AccountId == mainX) || SharesName(creator, circle);
+    }
+
+    private static bool SharesName(CreatorSummary creator, ComikeCircle circle)
+    {
+        var names = creator.Circles.Concat(creator.Aliases).Append(NameOnly(creator.Name)).Append(CircleIn(creator.Name) ?? "").Select(Key).Where(k => k.Length >= 2).ToList();
+        return Authors(circle).Append(circle.Name).Select(Key).Where(k => k.Length >= 2).Any(k => names.Exists(n => n.Contains(k, StringComparison.Ordinal) || k.Contains(n, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// 登録してある作者の中から、このサークルの作者を探す。pixiv・X・DLsite のアカウントが同じ作者を先に、
     /// なければサークル名を登録してあるか「作者名 (サークル名)」と登録してあって、サークル名が同じ作者（4 文字以上。ありふれた短い名前は別の人のことがある）。
     /// </summary>
@@ -39,7 +56,7 @@ public static class ComikeCreators
     {
         var accounts = Accounts(circle).Where(a => a.Source != Sources.Web).ToList();
         foreach (var account in accounts)
-            if (creators.FirstOrDefault(c => c.Accounts.Any(a => a.Source == account.Source && a.AccountId == account.AccountId)) is { } same)
+            if (creators.FirstOrDefault(c => c.Accounts.Any(a => a.Source == account.Source && a.AccountId == account.AccountId) && IsOwn(c, circle)) is { } same)
                 return same;
         var name = Key(circle.Name);
         return name.Length < 4 ? null : creators.FirstOrDefault(c => c.Circles.Any(n => Key(n) == name) || CircleIn(c.Name) is { } inner && Key(inner) == name);
@@ -57,7 +74,7 @@ public static class ComikeCreators
     public static string NameOnly(string name) => CircleIn(name) is null ? name : name[..name.IndexOfAny(['(', '（'])].Trim();
 
     /// <summary>一覧の作者の欄の、1 人ずつ（「A, B」「A・B」）。</summary>
-    internal static IEnumerable<string> Authors(ComikeCircle circle) => circle.Author.Split([',', '，', '、', '/', '／'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    public static IEnumerable<string> Authors(ComikeCircle circle) => circle.Author.Split([',', '，', '、', '/', '／'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>名前を比べるときの形（全角・半角、大文字・小文字、空白・記号の違いを見ない）。</summary>
     public static string Key(string name) =>
@@ -85,7 +102,7 @@ public static class ComikeCreators
         {
             var circle = item.Circle;
             var tags = Tags(eventId, circle);
-            var existing = creators.FirstOrDefault(c => c.Id == item.CreatorId) ?? Find(creators, circle);
+            var existing = creators.FirstOrDefault(c => c.Id == item.CreatorId && IsOwn(c, circle)) ?? Find(creators, circle);
             long id;
             if (existing is not null)
             {

@@ -13,60 +13,8 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="../../Themes/Theme.xaml"/>
+                <ResourceDictionary Source="BannerParts.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <!-- 絵の上に置くボタン（半透明の白い地） -->
-            <Style x:Key="GlassButton" TargetType="Button">
-                <Setter Property="Foreground" Value="White"/>
-                <Setter Property="FontSize" Value="13"/>
-                <Setter Property="Height" Value="34"/>
-                <Setter Property="Padding" Value="14,0"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Background" Value="#2EFFFFFF"/>
-                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#4DFFFFFF"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-            <Style x:Key="TagPill" TargetType="Button" BasedOn="{StaticResource GlassButton}">
-                <Setter Property="Height" Value="24"/>
-                <Setter Property="Padding" Value="10,0"/>
-                <Setter Property="Margin" Value="0,0,7,6"/>
-            </Style>
-            <!-- サイトの丸い印 -->
-            <Style x:Key="AccountButton" TargetType="Button">
-                <Setter Property="Width" Value="38"/>
-                <Setter Property="Height" Value="38"/>
-                <Setter Property="Margin" Value="8,0,0,8"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Foreground" Value="White"/>
-                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Grid>
-                                <ContentPresenter/>
-                                <Ellipse x:Name="Ring" Stroke="White" StrokeThickness="2" Visibility="Collapsed"/>
-                            </Grid>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <StackPanel TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.FontSize="13">

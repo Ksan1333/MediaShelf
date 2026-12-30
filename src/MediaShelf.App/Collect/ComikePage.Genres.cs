@@ -102,7 +102,7 @@ public partial class ComikePage
         backToAllDays = false;
         DayTabs.SelectedIndex = picked.PerDay.Count(n => n > 0) > 1 ? 0 : Math.Clamp(picked.MainDay, 1, comike.DayCount);
         HallTabs.SelectedIndex = 0;
-        CutsMode.IsChecked = true;
+        MapMode.IsChecked = false;
         over = null;
         loading = false;
         Select(null);

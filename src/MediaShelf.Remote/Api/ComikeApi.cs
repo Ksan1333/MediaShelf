@@ -17,7 +17,7 @@ namespace MediaShelf.Remote.Api;
 internal static class ComikeApi
 {
     /// <summary>絵を縮める大きさ（一覧と詳しい画面で同じものを使う。端末にも残すので小さくする）。</summary>
-    private const int CutPx = 640, WorkPx = 480, ShotPx = 1600;
+    private const int CutPx = 640, WorkPx = 480, ShotPx = 1600, FacePx = 192;
 
     /// <summary>端末から受け取る絵の大きさ（端末は 1 MB ほどに縮めて送る）。</summary>
     private const long MaxPicture = 20 << 20;
@@ -54,6 +54,7 @@ internal static class ComikeApi
         foreach (var (kind, path) in new[] { (ComikeShotKind.Menu, "menus"), (ComikeShotKind.New, "new"), (ComikeShotKind.Sample, "samples") })
             Route("GET", $"/api/comike/circles/{{id:long}}/{path}/{{number:int}}", (ctx, c, e) => Shot(st, ctx, c, e, kind));
         Route("GET", "/api/comike/circles/{id:long}/works/{key}", (ctx, c, e) => Work(st, ctx, c, e));
+        Route("GET", "/api/comike/faces/{id:long}", (ctx, c, _) => Face(st, ctx, c));
     }
 
     // 503 にしない：端末の画面は 503 を「PC の MediaShelf が閉じている」と読む
@@ -98,7 +99,7 @@ internal static class ComikeApi
         {
             ["event"] = b.Event,
             ["title"] = b.Title,
-            ["events"] = new JsonArray([.. comike.Events().Select(e => (JsonNode)new JsonObject { ["id"] = e.Id, ["title"] = e.Title, ["days"] = e.Days, ["mail"] = e.Mail })]),
+            ["events"] = new JsonArray([.. comike.Events().Select(e => (JsonNode)new JsonObject { ["id"] = e.Id, ["title"] = e.Title, ["days"] = e.Days, ["missing"] = e.Missing })]),
             ["days"] = new JsonArray([.. b.Days.Select(d => (JsonNode)new JsonObject { ["day"] = d.Day, ["date"] = d.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })]),
             ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)(h.HasMap ? new JsonObject { ["id"] = h.Id, ["name"] = h.Name } : new JsonObject { ["id"] = h.Id, ["name"] = h.Name, ["map"] = false }))]),
             ["allCount"] = b.AllCount,
@@ -142,6 +143,8 @@ internal static class ComikeApi
         if (c.Visited is { } visited) o["visited"] = visited.ToUnixTimeMilliseconds();
         if (c.Creator is not null) o["creator"] = c.Creator;
         if (c.CreatorKey is not null) o["creatorKey"] = c.CreatorKey;
+        if (c.Face is not null) o["face"] = c.Face;
+        if (c.Others.Count > 0) o["others"] = new JsonArray([.. c.Others.Select(p => (JsonNode)new JsonArray(p.Id, p.Day, p.Place))]);
         return o;
     }
 
@@ -206,8 +209,8 @@ internal static class ComikeApi
     // ---- 印とメモ ----
 
     /// <summary>
-    /// 印（mark：must・want・maybe・none）・メモ（memo）・買うもの（buys）・回った（visited）を変え、X・pixiv の URL（links）を登録する。送られたものだけを変え、変えたあとのサークルを返す。
-    /// 端末が見ていたメモと買うもの（seenMemo・seenBuys）も送る。その間に PC で書いた分とは行ごとに合わせ、外す（none）ときは、PC のものが違えば外さない（返ってきたサークルに印が残る）。
+    /// 印（mark：must・want・maybe・none）・メモ（memo）・買えたかの記録（buys）・回った（visited）を変え、X・pixiv の URL（links）を登録する。送られたものだけを変え、変えたあとのサークルを返す。
+    /// 端末が見ていたメモと記録（seenMemo・seenBuys）も送る。その間に PC で書いた分とは行ごとに合わせ、外す（none）ときは、PC のものが違えば外さない（返ってきたサークルに印が残る）。
     /// </summary>
     private static JsonObject PlanJson(IReadOnlyDictionary<string, string> plan) => new(plan.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
 
@@ -219,7 +222,7 @@ internal static class ComikeApi
         var req = await Req.JsonAsync(ctx);
         var (mark, memo, buys, visited, links) = (Req.Str(req, "mark"), Req.Str(req, "memo"), Req.Str(req, "buys"), Req.Bool(req, "visited"), Req.Str(req, "links"));
         if (mark is null && memo is null && buys is null && visited is null && links is null) throw ApiError.BadRequest("mark・memo・buys・visited・links のどれかを付けてください");
-        if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 } || links is { Length: > 10_000 }) throw ApiError.BadRequest("メモ・買うもの・URL のどれかが長すぎます（1 万文字まで）");
+        if (memo is { Length: > 10_000 } || buys is { Length: > 10_000 } || links is { Length: > 10_000 }) throw ApiError.BadRequest("メモ・買えたかの記録・URL のどれかが長すぎます（1 万文字まで）");
         var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo")) { Buys = buys, SeenBuys = Req.Str(req, "seenBuys"), Visited = visited, VisitedAt = TimeOf(Req.Long(req, "visitedAt")), Links = links }) ?? throw NotFound();
         return Endpoints.Json(CircleJson(saved));
     }
@@ -262,8 +265,17 @@ internal static class ComikeApi
     private static async Task<IResult> Work(RemoteState st, HttpContext ctx, IComike comike, string eventId)
     {
         var file = await comike.WorkImageAsync(eventId, Id(ctx), (string)ctx.Request.RouteValues["key"]!, ctx.RequestAborted) ?? throw ApiError.NotFound("作品の絵がありません");
-        // 取ってきたままのファイルは名前から種類が分からない（.img）ので、中身に合う名前で置いてから縮める
+        return await Raw(st, ctx, file, WorkPx, "private, max-age=2592000");
+    }
+
+    /// <summary>作者のアイコン（一覧・地図・詳しい画面で同じもの）。</summary>
+    private static async Task<IResult> Face(RemoteState st, HttpContext ctx, IComike comike) =>
+        await Raw(st, ctx, comike.FaceFile(Id(ctx)) ?? throw ApiError.NotFound("アイコンがありません"), FacePx, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
+
+    /// <summary>取ってきたままのファイルは名前から種類が分からない（.img）ので、中身に合う名前で置いてから縮める。</summary>
+    private static async Task<IResult> Raw(RemoteState st, HttpContext ctx, string file, int px, string cache)
+    {
         var src = ShelfApi.Materialize(st, $"comike|{file}|{File.GetLastWriteTimeUtc(file).Ticks}", await File.ReadAllBytesAsync(file, ctx.RequestAborted));
-        return await ShelfApi.Resized(st, ctx, src, WorkPx, Media.Thumbs.DefaultQuality, "private, max-age=2592000");
+        return await ShelfApi.Resized(st, ctx, src, px, Media.Thumbs.DefaultQuality, cache);
     }
 }

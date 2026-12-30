@@ -37,7 +37,11 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     /// <summary>「R18 を出さない」（サーバーの設定）。R-18 の作品の絵とリンクを渡さない。</summary>
     public Func<bool> HideR18 { get; set; } = () => false;
 
-    sealed record AllCircles(string EventId, string Version, IReadOnlyList<ComikeCircle> Circles, IReadOnlyDictionary<long, ComikeCircle> ById);
+    sealed record AllCircles(string EventId, string Version, IReadOnlyList<ComikeCircle> Circles, IReadOnlyDictionary<long, ComikeCircle> ById)
+    {
+        /// <summary>同じ人のほかの場所（約 3 万サークルで 0.5 秒ほどかかるので、要るときに 1 度だけ作る）。</summary>
+        public Lazy<ComikeSamePeople> People { get; } = new(() => new(Circles));
+    }
 
     /// <summary>集めるのデータ。MediaPick から引き継ぐ前（collect.db を MediaShelf が持っていない）は null で、あとで引き継げば使えるようになる。</summary>
     Store? OpenStore()
@@ -60,8 +64,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             var today = DateOnly.FromDateTime(DateTime.Today);
             var events = ComikeFiles.EventsIn(_root, today).Where(e => Files(e.Id).HasData).ToList();
             events.AddRange(store.GetComikeEvents().Where(id => !events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(id => Files(id).Info));
-            var mail = store.CountComikeMail();
-            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan) { Mail = mail.GetValueOrDefault(e.Id) })];
+            var missing = store.CountComikeMissing();
+            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan) { Missing = missing.GetValueOrDefault(e.Id) })];
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -105,10 +109,9 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         var all = Load(eventId);
         var context = new Pictures(this, eventId);
         var (favorites, creators) = OpenStore() is { } store ? (store.GetComikeFavorites(eventId), store.GetCreators()) : ([], []);
-        var names = creators.ToDictionary(c => c.Id, c => c.Name);
-        var known = new Dictionary<long, string>();
+        var known = new Dictionary<long, CreatorSummary>();
         foreach (var (creator, circle) in ComikeCreators.Attending(creators, all.Circles.Count > 0 ? all.Circles : favorites.Select(f => f.Circle), OpenStore()?.GetWrongEventLinks(eventId)))
-            known.TryAdd(circle.Id, creator.Name);
+            known.TryAdd(circle.Id, creator);
         var circles = favorites.Select(f => (Circle: all.ById.GetValueOrDefault(f.Circle.Id) ?? f.Circle, Favorite: (ComikeFavorite?)f)).ToList();
         var marked = favorites.Select(f => f.Circle.Id).ToHashSet();
         circles.AddRange(known.Keys.Where(id => !marked.Contains(id)).Select(id => all.ById.GetValueOrDefault(id)).OfType<ComikeCircle>().Select(c => (c, (ComikeFavorite?)null)));
@@ -116,7 +119,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         return new(eventId, [.. Enumerable.Range(1, info.DayCount).Select(d => new ComikeBoardDay(d, d <= info.Days.Count ? info.Days[d - 1] : null))],
             [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name, h.Key != Comike.Company.Key))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
-                c.Favorite?.CreatorId is { } id && names.GetValueOrDefault(id) is { } name ? name : known.GetValueOrDefault(c.Circle.Id), context))],
+                SavedCreator(creators, c.Circle, c.Favorite) ?? known.GetValueOrDefault(c.Circle.Id), context))],
             all.Circles.Count, VersionOf(Files(eventId).ListChangedAt), view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? PlanOf(plans, eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
     }
 
@@ -137,11 +140,15 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         if (Find(eventId, circleId) is not var (circle, favorite))
             return null;
         var creators = OpenStore()?.GetCreators() ?? [];
-        var creator = favorite?.CreatorId is { } id ? creators.FirstOrDefault(c => c.Id == id) : null;
-        return ToBoard(eventId, circle, favorite, (creator ?? ComikeCreators.Attending(creators, [circle], OpenStore()?.GetWrongEventLinks(eventId)).Select(a => a.Creator).FirstOrDefault())?.Name, new Pictures(this, eventId));
+        return ToBoard(eventId, circle, favorite, SavedCreator(creators, circle, favorite)
+            ?? ComikeCreators.Attending(creators, [circle], OpenStore()?.GetWrongEventLinks(eventId)).Select(a => a.Creator).FirstOrDefault(), new Pictures(this, eventId));
     }
 
-    ComikeBoardCircle ToBoard(string eventId, ComikeCircle c, ComikeFavorite? favorite, string? creator, Pictures pictures) =>
+    /// <summary>お気に入りと結び付けてある作者（前に誤って結び付いたものは除く。PC の画面と同じ）。</summary>
+    static CreatorSummary? SavedCreator(IReadOnlyList<CreatorSummary> creators, ComikeCircle circle, ComikeFavorite? favorite) =>
+        favorite?.CreatorId is { } id && creators.FirstOrDefault(c => c.Id == id) is { } linked && ComikeCreators.IsOwn(linked, circle) ? linked : null;
+
+    ComikeBoardCircle ToBoard(string eventId, ComikeCircle c, ComikeFavorite? favorite, CreatorSummary? creator, Pictures pictures) =>
         new(c.Id, c.Day, c.Hall, c.Place, c.Name, c.Author, c.Genre)
         {
             Adult = c.Adult,
@@ -158,8 +165,10 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Memo = favorite?.Memo,
             Buys = favorite?.Buys,
             Visited = favorite?.VisitedAt,
-            Creator = creator,
-            CreatorKey = creator is null ? null : AuthorFolders.Key(CreatorFolders.Name(creator)),
+            Creator = creator?.Name,
+            CreatorKey = creator is null ? null : AuthorFolders.Key(CreatorFolders.Name(creator.Name)),
+            Face = creator is not null && pictures.FaceVersion(creator.Id) is { } version ? $"{creator.Id}-{version}" : null,
+            Others = [.. Load(eventId).People.Value.OthersOf(c).Select(o => new ComikeBoardPlace(o.Id, o.Day, o.Place))],
         };
 
     /// <summary>中身の絵（新刊・サンプル）を渡さないサークル（「R18 を出さない」のときの、R-18 のサークル）。</summary>
@@ -170,7 +179,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     /// <summary>PC がもう持っている絵（カット・作品のサムネイル）。数百のサークルぶんを 1 つずつ確かめると遅いので、フォルダーごとに 1 回で調べる。</summary>
     sealed class Pictures
     {
-        readonly Dictionary<string, string> cuts = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> cuts = new(StringComparer.OrdinalIgnoreCase), faces = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> thumbs = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<ComikePictureKind, ILookup<string, string>> shots = [];
         readonly ThumbnailCache cache;
@@ -191,7 +200,12 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             if (Directory.Exists(files.ThumbFolder))
                 foreach (var file in new DirectoryInfo(files.ThumbFolder).EnumerateFiles("*.img"))
                     thumbs.Add(file.Name);
+            if (Directory.Exists(owner.FaceFolder))
+                foreach (var file in new DirectoryInfo(owner.FaceFolder).EnumerateFiles("*.img"))
+                    faces[Path.GetFileNameWithoutExtension(file.Name)] = $"{file.LastWriteTimeUtc.Ticks:x}";
         }
+
+        public string? FaceVersion(long creatorId) => faces.GetValueOrDefault(creatorId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         public string? CutVersion(long circleId) => cuts.GetValueOrDefault(circleId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -199,6 +213,11 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
         public bool HasWork(ComikeWork work) => thumbs.Contains(Path.GetFileName(cache.PathFor(work.Site, ComikeThumbnails.IdOf(work))));
     }
+
+    /// <summary>作者のアイコン（作者別の画面と同じもの）。</summary>
+    string FaceFolder => Path.Combine(CollectView.CollectFolder(dataFolder), CollectImport.AvatarFolder);
+
+    public string? FaceFile(long creatorId) => Path.Combine(FaceFolder, $"{creatorId}.img") is var path && File.Exists(path) ? path : null;
 
     public string? CutFile(string eventId, long circleId) => Files(eventId) is var files && files.HasCut(circleId) ? files.CutPath(circleId) : null;
 
@@ -284,18 +303,23 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             circle = Register(store, eventId, circle, links);
         if (change.Mark is ComikeMark.None)
         {
-            // 端末が見ていないメモ・買うものが PC にあれば、外さない（外すと一緒に消えるため）
+            // 端末が見ていないメモ・買えたかの記録が PC にあれば、外さない（外すと一緒に消えるため）
             if (favorite is not null && Same(favorite.Memo, change.SeenMemo) && Same(favorite.Buys, change.SeenBuys))
+            {
                 store.DeleteComikeFavorite(eventId, circleId);
+                Decline(store, eventId, circle, true);
+            }
         }
         else
         {
-            // 端末で書いている間に PC でお気に入りから外していたら、メモ・買うもの・回った印をなくさないよう ○ で入れ直す
+            // 端末で書いている間に PC でお気に入りから外していたら、メモ・買えたかの記録・回った印をなくさないよう ○ で入れ直す
             var writes = !string.IsNullOrWhiteSpace(change.Memo) || !string.IsNullOrWhiteSpace(change.Buys) || change.Visited == true;
             var mark = change.Mark ?? (favorite is null && writes ? ComikeMark.Want : null);
             if (mark is { } m)
             {
                 store.SaveComikeFavorites(eventId, [(circle, (ComikePriority)(int)m)]);
+                if (favorite is null)
+                    Decline(store, eventId, circle, false);
                 if (favorite is null && ComikeCreators.Attending(store.GetCreators(), [circle], store.GetWrongEventLinks(eventId)) is [var (creator, _), ..])
                     store.SetComikeCreator(eventId, circleId, creator.Id);
             }
@@ -321,6 +345,14 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
         static bool Same(string? saved, string? seen) => Lines(saved) == Lines(seen);
         static string Lines(string? text) => (text ?? "").Trim().ReplaceLineEndings("\n");
+    }
+
+    /// <summary>自分で外した場所を覚える（PC の「ほかの日の場所を足す」で、また勧めないように。入れ直したら忘れる）。</summary>
+    void Decline(Store store, string eventId, ComikeCircle circle, bool declined)
+    {
+        var list = ComikePlan.IdsOf(store.GetComikePlan(eventId).GetValueOrDefault(ComikePlan.Declined));
+        if (declined ? Load(eventId).People.Value.OthersOf(circle).Any(c => c.Day != circle.Day) && list.Add(circle.Id) : list.Remove(circle.Id))
+            store.SetComikePlan(eventId, ComikePlan.Declined, string.Join(' ', list));
     }
 
     /// <summary>X・pixiv を登録する（PC の「登録」と同じ所に入る）。アカウントはそのサークルのものにし、投稿と作品は、PC で開くのを待つ。</summary>

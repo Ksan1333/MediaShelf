@@ -42,6 +42,7 @@ public sealed class Palette : LiveColors
         ("AccentDeep", 0xFF0060C0, 0xFF0060C0),
         ("Accent2", 0xFF64B5FF, 0xFF0060C0), // 強調の文字・リンク・選んだ枠
         ("AccentSoft", 0xFF18334E, 0xFFD3E6FB), // 選んだ行の地
+        ("WantMark", 0xFF64B5FF, 0xFF0060C0), // 即売会の ○（行きたい）。一覧と地図の丸と同じ青で、さし色では変えない
         ("Usage", 0xFFFF8A3D, 0xFFE86A17), // ドライブの使用量の棒
         ("Warning", 0xFFFFD60A, 0xFF855300), // 注意の文字・印
         ("WarningFill", 0xFFFFD60A, 0xFFF7BE00), // 黒い文字を載せる注意の札
@@ -93,6 +94,7 @@ public sealed class Palette : LiveColors
     {
         private readonly bool _named;
         public readonly bool IsLight;
+        public readonly bool IsStandard;
         public readonly Dictionary<string, Color> Colors = [];
         public readonly Dictionary<string, Brush> Brushes = [];
         public readonly ConcurrentDictionary<(uint, uint), Brush> Picks = new();
@@ -101,7 +103,7 @@ public sealed class Palette : LiveColors
         /// <param name="named">画面を替えるときに、このブラシを今の色のものへ取り替えてよいか（いつも黒い地の画面のものは替えない）。</param>
         public Set(bool light, Skin skin, ImageSource? picture, PictureStrength strength, bool named)
         {
-            (IsLight, _named) = (light, named);
+            (IsLight, IsStandard, _named) = (light, skin == Skin.Standard, named);
             foreach (var (name, dark, lit) in Table)
                 Add(name, skin.Tint(name, From(light ? lit : dark), light));
             foreach (var (name, of) in Aliases)
@@ -173,6 +175,22 @@ public sealed class Palette : LiveColors
             made[name + "Color"] = color;
         foreach (var (name, brush) in set.Brushes)
             made[name + "Brush"] = brush;
+        return made;
+    }
+
+    /// <summary>強調の色の名前（<see cref="PageAccent"/> で、画面のアイコンの色みに替える）。</summary>
+    private static readonly string[] Accents = ["Accent", "AccentButton", "AccentDeep", "Accent2", "AccentSoft", "SystemAccentColorPrimary"];
+
+    /// <summary>画面のさし色。色の組を選んでいるときは、その色のままにするので空。</summary>
+    internal static ResourceDictionary PageColors(Color icon)
+    {
+        var (set, made) = (_now, new ResourceDictionary());
+        foreach (var name in set.IsStandard ? Accents : [])
+        {
+            var brush = new SolidColorBrush(Skin.PageTint(name, set.Colors[name], icon, set.IsLight));
+            brush.Freeze();
+            (made[name + "Color"], made[name + "Brush"]) = (brush.Color, brush);
+        }
         return made;
     }
 

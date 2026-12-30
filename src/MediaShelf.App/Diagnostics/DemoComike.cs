@@ -60,8 +60,8 @@ public static class DemoComike
         foreach (var (circle, i) in picked.GroupBy(c => c.Day).SelectMany(day => day.Take(6).Select((c, i) => (c, i))))
         {
             if (i != 2)
-                store.SetComikeBuys(Event, circle.Id, i == 0 ? "✓ 新刊セット 1500\n既刊 ¥700" : i == 4 ? "✓ 新刊セット 1500\n✕ 既刊総集編（架空） 2,000円\n〒 アクリルスタンド 1,800円 https://example.com/item/1\n✓〒 しおり 300\n✓✕ 缶バッジ 400\n色紙 500×2" : i == 3 ? "新刊 500×2\n既刊 A 700\n既刊 B 700\nアクリルスタンド 1,800円" : "新刊 1000");
-            if (i == 1)
+                store.SetComikeBuys(Event, circle.Id, i switch { 0 => "✓ 買えた 1500円", 1 => "✕ 買えなかった", 3 => "〒 委託あり", 4 => "✓ 買えた", _ => "✓✕〒 委託あり" });
+            if (i != 2)
                 store.SetComikeVisited(Event, circle.Id, true);
         }
         store.SaveComikeFavorites(Event, all.Where(ComikeCompanies.IsCompany).Where((c, i) => c.Day == 1 && i % 9 == 1).Select((c, i) => (c, i == 0 ? ComikePriority.Must : ComikePriority.Want)));
@@ -156,10 +156,11 @@ public static class DemoComike
                 foreach (var side in n % 11 == 0 ? new[] { "ab" } : ["a", "b"])
                 {
                     var id = first + rows.Count;
+                    var who = day == 3 && rows.Count % 40 == 6 ? id - 10_000 : id; // 2 日目にも出ている人
                     var works = Enumerable.Range(0, (int)(id % 7)).Select(w => new object[] { "p", $"img/2026/01/02/03/04/05/{id * 10 + w}_p0", id % 5 == 0 ? 1 : 0, "" }).ToArray();
-                    rows.Add([id, $"架空サークル{id % 100_000}", id % 9 == 0 ? "" : $"架空の作者{id % 100_000}", $"{area}{block}{n:00}{side}", GenreOf(id, day), id % 5 == 0 ? 2 : 0,
+                    rows.Add([id, $"架空サークル{who % 100_000}", who % 9 == 0 ? "" : $"架空の作者{who % 100_000}", $"{area}{block}{n:00}{side}", GenreOf(id, day), id % 5 == 0 ? 2 : 0,
                         id % 4 == 0 ? 0 : id.ToString(CultureInfo.InvariantCulture), works, id % 6 == 0 ? new object[] { new object[] { $"{id}001", $"fic_{id}" } } : Array.Empty<object>(),
-                        $"fic_{id}", id % 3 == 0 ? new object[] { $"RG{id % 1_000_000:000000}", 0 } : Array.Empty<object>(), 0, 0, Array.Empty<object>(), 0, 0,
+                        $"fic_{who}", id % 3 == 0 ? new object[] { $"RG{id % 1_000_000:000000}", 0 } : Array.Empty<object>(), 0, 0, Array.Empty<object>(), 0, 0,
                         id % 4 == 1 ? new[] { id % 7 % Originals.Length, id % 11 % Originals.Length }.Distinct().ToArray() : Array.Empty<object>()]);
                 }
         return JsonSerializer.Serialize(new { genres = Genres, origins = Originals, rows });

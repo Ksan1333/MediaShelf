@@ -1,13 +1,13 @@
 // 即売会の準備（2026-12-27 ユーザー希望。とれはんっ！の軍資金・持ち物を参考に）：日ごとの軍資金と、持ち物のチェック。
 // PC の即売会の「準備」と同じもの（Collecting/ComikePlan.cs）。つながらない間に変えた分は、ためておいて後で送る（comike-data.js）。
-import { comike, isBought, linesOf, planOf, setPlan, spentOf, totalOf, unsent, untick, yen, yenOf } from './comike-data.js';
+import { comike, isBought, linesOf, planOf, resultOf, setPlan, unsent, untick, yen, yenOf } from './comike-data.js';
 import { dayText } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, setScreen } from './main.js';
 import { net } from './api.js';
 
-/** 押すと ✓ が付く行（買うものと持ち物） */
-export const checkHtml = (i, name, price, done) => `<button class="item ccheck" role="checkbox" aria-checked="${!!done}" data-check="${i}"><span class="cbox">${icon.check(16)}</span><span class="grow">${esc(name)}</span>${price ? `<span class="val">${price}</span>` : ''}</button>`;
+/** 押すと ✓ が付く行（持ち物） */
+const checkHtml = (i, name, done) => `<button class="item ccheck" role="checkbox" aria-checked="${!!done}" data-check="${i}"><span class="cbox">${icon.check(16)}</span><span class="grow">${esc(name)}</span></button>`;
 
 export function showPlan() {
   const root = setScreen(`<div class="circle"><div class="top"><button class="back" data-act="back" aria-label="戻る">${icon.back()}</button><h1>準備</h1></div>
@@ -23,18 +23,17 @@ export function showPlan() {
   const save = (key, value) => { if (planOf(key) !== value.trim()) { setPlan(key, value); state(); } };
 
   const budgets = () => root.querySelectorAll('.cbudget').forEach((el) => {
-    const day = Number(el.dataset.day), favs = comike.board.circles.filter((c) => c.mark && c.day === day), sum = (of) => favs.reduce((n, c) => n + of(c), 0);
-    const budget = yenOf(el.querySelector('input').value), spent = sum((c) => spentOf(c.buys));
-    // 回ったのに買えなかったものは、もう要らない
-    const left = sum((c) => (c.visited ? 0 : totalOf(c.buys) - spentOf(c.buys))), rest = budget - spent - left, out = el.querySelector('[data-rest]');
-    el.querySelector('[data-sum]').textContent = `これから買うもの ${yen(left)}　使った ${yen(spent)}`;
-    out.textContent = budget === null ? '' : rest < 0 ? `${yen(-rest)} 足りません` : `全部買っても ${yen(rest)} 残ります`;
+    const day = Number(el.dataset.day), bought = comike.board.circles.filter((c) => c.mark && c.day === day).map((c) => resultOf(c.buys)).filter((r) => r.outcome === 'bought');
+    const budget = yenOf(el.querySelector('input').value), spent = bought.reduce((n, r) => n + (r.paid ?? 0), 0), unknown = bought.filter((r) => r.paid === null).length;
+    const rest = budget - spent, out = el.querySelector('[data-rest]');
+    el.querySelector('[data-sum]').textContent = `使った ${yen(spent)}${unknown ? `（金額を入れていないもの ${unknown}）` : ''}`;
+    out.textContent = budget === null ? '' : rest < 0 ? `${yen(-rest)} 多く使いました` : `あと ${yen(rest)}`;
     out.classList.toggle('short', rest < 0);
   });
   const draw = () => {
     const lines = linesOf(planOf('items')), editing = edit.getAttribute('aria-pressed') === 'true';
     root.querySelector('[data-count]').textContent = `持ち物　${lines.filter(isBought).length} / ${lines.length}`;
-    items.innerHTML = lines.map((l, i) => checkHtml(i, untick(l), '', isBought(l))).join('');
+    items.innerHTML = lines.map((l, i) => checkHtml(i, untick(l), isBought(l))).join('');
     items.hidden = editing || !lines.length;
     text.hidden = !editing;
   };

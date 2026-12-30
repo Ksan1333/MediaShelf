@@ -1,7 +1,9 @@
 using System.IO;
+using System.Windows.Controls;
 using System.Windows.Media;
 using MediaShelf.App.Services;
 using MediaShelf.App.Themes;
+using MediaShelf.App.Views;
 using Xunit;
 
 namespace MediaShelf.Tests;
@@ -95,6 +97,49 @@ public sealed class PaletteTests
             Assert.True(ratio >= 1.12, $"{chosen} / {ground}: {ratio:F2}");
         }
     }
+
+    /// <summary>画面のさし色（アイコンの色み。2026-12-30 ユーザー希望）にしても明るさは変わらないので、文字とボタンは同じように読める。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PageAccents_KeepTheBrightness(bool light)
+    {
+        var palette = new Palette(light);
+        foreach (var screen in new[] { "即売会", "撮影会", "お役立ち情報", "生成", "プロンプト", "AIのサイト", "サイト", "新着の整理", "お手入れ", "バックアップ", "記録" })
+        {
+            foreach (var name in new[] { "Accent", "AccentButton", "AccentDeep", "Accent2", "AccentSoft" })
+            {
+                var standard = (Color)palette[name + "Color"];
+                var tinted = Skin.PageTint(name, standard, NavTiles.DefaultColorOfScreen(screen), light);
+                Assert.NotEqual(standard, tinted);
+                Assert.True(Math.Abs(Luminance(tinted) - Luminance(standard)) < 0.01, $"{screen} {name}: {tinted}");
+            }
+        }
+        var blue = (Color)palette["AccentColor"];
+        Assert.Equal(blue, Skin.PageTint("Accent", blue, NavTiles.DefaultColorOfScreen("設定"), light)); // 灰色のアイコンの画面は、標準の青
+    }
+
+    /// <summary>さし色は、自分で Theme.xaml を取り込む画面の中にも届き、外すと戻る。</summary>
+    [Fact]
+    public void PageAccent_ReachesThePagesInside() => UiThread.Run(() =>
+    {
+        var text = new TextBlock();
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
+        var page = new UserControl { Content = text };
+        page.Resources.MergedDictionaries.Add(new Palette());
+        var host = new ContentControl { Content = page };
+        Color Now() => ((SolidColorBrush)text.Foreground).Color;
+        var standard = Now();
+        PageAccent.SetOf(host, "即売会");
+        var green = Now();
+        Assert.True(green.G > green.R && green.G > green.B, green.ToString());
+        Assert.Equal(green, ((SolidColorBrush)PageAccent.Brush(text, "Accent2")).Color);
+        PageAccent.SetOf(host, "生成");
+        Assert.True(Now().R > Now().B);
+        PageAccent.SetOf(host, null);
+        Assert.Equal(standard, Now());
+        return Task.CompletedTask;
+    });
 
     /// <summary>選んだテーマは設定に残る。前の設定ファイル（テーマがない）はダークのまま。</summary>
     [Fact]

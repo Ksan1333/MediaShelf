@@ -20,7 +20,7 @@ public sealed partial class Store
 
     /// <summary>
     /// その回に出る作者を覚え直す。一覧から消えたサークル（取りやめ）は外し、「この人ではない」としたものはそのまま残す。
-    /// 新しく見つけた作者には回のタグを付ける（あとで外したタグを、付け直すことはない）。新しく見つけたものを返す。
+    /// 新しく見つけた作者には回のタグを付ける（2 日とも出る人には、両方の日。あとで外したタグを、付け直すことはない）。新しく見つけたものを返す。
     /// </summary>
     public List<EventLink> SaveEventLinks(string eventId, IReadOnlyList<EventMatch> matches, Func<ComikeCircle, IEnumerable<string>> tagsOf)
     {
@@ -31,7 +31,7 @@ public sealed partial class Store
         using (var cmd = Cmd(c, "SELECT id FROM creator"))
         using (var r = cmd.ExecuteReader())
             while (r.Read()) alive.Add(r.GetInt64(0));
-        var known = before.Values.Select(l => l.CreatorId).ToHashSet();
+        var tagged = before.Values.GroupBy(l => l.CreatorId).ToDictionary(g => g.Key, g => g.SelectMany(l => tagsOf(l.Circle)).ToHashSet(StringComparer.OrdinalIgnoreCase));
         var fresh = new List<EventLink>();
         var keep = new HashSet<(long, long)>();
         foreach (var match in matches.Where(m => alive.Contains(m.CreatorId)))
@@ -47,7 +47,8 @@ public sealed partial class Store
             }
             Exec(c, "INSERT INTO event_circle(event, circle_id, creator_id, how, linked_at, data) VALUES($e, $i, $c, $h, $now, $d)",
                 ("$e", eventId), ("$i", match.Circle.Id), ("$c", match.CreatorId), ("$h", (int)match.How), ("$now", Iso(Now)), ("$d", data));
-            if (known.Add(match.CreatorId)) AddTags(c, match.CreatorId, tagsOf(match.Circle));
+            var had = tagged.TryGetValue(match.CreatorId, out var tags) ? tags : tagged[match.CreatorId] = new(StringComparer.OrdinalIgnoreCase);
+            AddTags(c, match.CreatorId, tagsOf(match.Circle).Where(had.Add).ToList());
             fresh.Add(new(eventId, match.CreatorId, match.Circle, match.How, Now));
         }
         foreach (var gone in before.Values.Where(l => !l.IsWrong && !keep.Contains((l.Circle.Id, l.CreatorId))))

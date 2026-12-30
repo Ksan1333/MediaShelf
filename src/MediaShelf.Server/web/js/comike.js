@@ -1,13 +1,13 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { buysOf, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, mailOf, mailTotal, matches, photosOf, savedInfo, saveForVenue, sendChanges, shotUrls, smallOf, todayText, spentOf, totalOf, undelivered, unsaved, unsent, withBought, withGot, withMail, withSoldOut, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
-import { closeComikeMap, openComikeMap } from './comike-map.js';
-import { checkHtml, showPlan } from './comike-plan.js';
+import { NO_RESULT, canShow, changeCircle, chooseEvent, comike, cutUrl, isMissing, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, matches, oldItems, photosOf, resultOf, resultText, savedInfo, saveForVenue, sendChanges, setResult, shotUrls, smallOf, todayText, undelivered, unsaved, unsent, wordsOf, workUrl, yen } from './comike-data.js';
+import { closeComikeMap, drawPlace, openComikeMap } from './comike-map.js';
+import { showPlan } from './comike-plan.js';
 import { bindRegister, registerHtml } from './comike-register.js';
+import { faceHtml, openResult } from './comike-result.js';
 import { openComikeView } from './comike-view.js';
-import { desk, dropBroken, kindIcon, thumb } from './desk.js';
-import { canOpenWork, openWork, toast } from './files.js';
+import { toast } from './files.js';
 import { saveGuide } from './guide.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
@@ -18,12 +18,13 @@ export { closeComikeMap };
 /** 絵の種類（PC の一覧と同じ並び） */
 export const KINDS = [['cut', 'カット'], ['menu', 'お品書き'], ['new', '新刊'], ['sample', 'サンプル']];
 export const MARKS = { must: ['◎', '本命'], want: ['○', '行きたい'], maybe: ['△', '余裕があれば'] };
-const SHOWS = [['fav', 'お気に入り'], ['todo', 'まだ回っていない'], ['mail', '通販で買う'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
-const PASS = { fav: (c) => !!c.mark, todo: (c) => !!c.mark && !c.visited, mail: (c) => !!c.mark && mailOf(c.buys).length > 0, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
+const SHOWS = [['fav', 'お気に入り'], ['todo', 'まだ回っていない'], ['missed', '買えなかった'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
+const PASS = { fav: (c) => !!c.mark, todo: (c) => !!c.mark && !c.visited, missed: (c) => !!c.mark && isMissing(c), must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
 
 /** 見ているもの（日・出すもの・ホール・絵を並べるかは、この端末が覚える）。genre・original は、ジャンルの一覧で選んだもの（どちらか片方だけ）。before は、寄り道の前の { day, show, hall } */
 export const ALL_DAYS = -1;
 export const V = { day: 0, show: 'fav', hall: '', pics: true, route: false, ...store.get('comike.view', {}), q: '', searching: false, genre: '', original: '', before: null };
+if (!PASS[V.show]) V.show = 'fav';   // 前の版にだけあった絞り込み
 const inGenre = (c) => (!V.genre || c.genre === V.genre) && (!V.original || !!c.originals?.includes(V.original));
 export const remember = () => { const { day, show, hall } = V.before ?? V; store.set('comike.view', { day, show, hall, pics: V.pics, route: V.route }); };
 /** 寄り道：ジャンルを選んだとき・すべてのサークルから探すときは、いっとき「すべてのサークル」を出す */
@@ -36,11 +37,11 @@ function lookBack() {
   if (!V.before || V.genre || V.original || (V.searching && V.q.trim())) return;
   Object.assign(V, V.before, { before: null });
 }
-/** 出すものを替える。「通販で買う」は、どの日・ホールのものもまとめて出し、やめたら前の日・ホールへ戻す */
-let beforeMail = null;
+/** 出すものを替える。「買えなかった」は、どの日・ホールのものもまとめて出し、やめたら前の日・ホールへ戻す */
+let beforeMissed = null;
 function showOnly(show) {
-  if (show === 'mail') { beforeMail = { day: V.day, hall: V.hall }; Object.assign(V, { day: oneDay() ? V.day : ALL_DAYS, hall: '' }); }
-  else if (V.show === 'mail' && V.day === ALL_DAYS && !V.hall) Object.assign(V, beforeMail ?? { day: dayNow() ?? 1 });
+  if (show === 'missed') { beforeMissed = { day: V.day, hall: V.hall }; Object.assign(V, { day: oneDay() ? V.day : ALL_DAYS, hall: '' }); }
+  else if (V.show === 'missed' && V.day === ALL_DAYS && !V.hall) Object.assign(V, beforeMissed ?? { day: dayNow() ?? 1 });
   V.show = show;
 }
 let dayFor = '', toTop = false;   // dayFor：日を選んだ日付
@@ -67,7 +68,7 @@ export const isPast = (day) => { const today = todayText(), days = comike.board.
 function chooseDay() {
   if (dayFor) return;
   dayFor = todayText();
-  if (V.show === 'mail') V.day = oneDay() ? 1 : ALL_DAYS;   // 通販のものは、どの日のものもまとめて出す
+  if (V.show === 'missed') V.day = oneDay() ? 1 : ALL_DAYS;   // 買えなかったものは、どの日のものもまとめて出す
   else if (!goToday()) V.day ||= (comike.board.circles.find((c) => c.mark) ?? comike.board.circles[0])?.day || 1;
   if (!comike.board.days.some((d) => d.day === V.day) && (V.day !== ALL_DAYS || oneDay())) V.day = 1;
 }
@@ -82,7 +83,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !comike.board || !dayFor || dayFor === todayText()) return;
   dayFor = todayText();
   const day = V.day;
-  if (V.show !== 'mail') goToday();
+  if (V.show !== 'missed') goToday();
   if (V.day === day && dayNow() === undefined) return;
   if (onList()) drawList(); else if (/^#\/comike\/map/.test(location.hash)) openComikeMap(new URLSearchParams());
 });
@@ -110,20 +111,22 @@ export function picturesOf(c, kind) {
   const w = works.find((x) => x.saved) ?? works[0];   // PC がもう持っているものを先に
   return w ? [{ kind, name, src: workUrl(c, w), adult: w.adult, badge: kind === 'new' ? '通販' : '作品', url: w.url, site: w.name }] : [];
 }
-/** 1 枚だけ出すときの絵：カット、なければお品書き・新刊・サンプルの順 */
-export const pictureOf = (c) => KINDS.map(([kind]) => picturesOf(c, kind)[0]).find(Boolean) ?? null;
 export const picHtml = (pic, extra = '') => `<img src="${esc(pic.small ?? pic.src)}" alt="" decoding="async" ${extra}${comike.board.blur && pic.adult ? ' class="blur"' : ''}>`;
 /** 取れなかった絵は外す（下に置いた文字が見える） */
 export const bindPics = (root) => root.addEventListener('error', (e) => { if (!e.target.matches?.('img')) return; lostPicture(e.target.getAttribute('src')); e.target.remove(); }, true);
 
+/** 同じ人がほかの日にも出るときの「3日目も」 */
+export const daysHtml = (c) => { const days = [...new Set((c.others ?? []).map(([, day]) => day).filter((day) => day !== c.day))]; return days.length ? `<span class="cday">${days.join('・')}日目も</span>` : ''; };
+
 // ---------- 一覧 ----------
-/** 買うものを 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
-export const buysText = (c) => buysOf(c.buys).map((b) => [b.bought ? '✓' : b.got ? '入手済み' : b.soldOut ? '完売' : b.ordered ? '通販（注文済み）' : b.mail ? '通販' : '', b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
-/** 行の 3 行目：買うものとメモ。なければ、作者とジャンル */
-export const noteHtml = (c) => { const mine = [buysText(c), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
-/** 「回った」のボタン（もう一度押すと外す）。お気に入りでないサークルには、同じ所に「○ で入れる」ボタン */
-export const doneHtml = (c) => (c.mark ? `<button class="cdone" aria-pressed="${!!c.visited}" aria-label="回った" title="回った">${icon.check(20)}</button>`
-  : `<button class="cdone cadd" aria-label="${MARKS.want.join(' ')}で、お気に入りに入れる" title="${MARKS.want.join(' ')}で、お気に入りに入れる">${icon.plus(20)}</button>`);
+/** 行の 3 行目：買えた・買えなかったとメモ。なければ、作者とジャンル */
+export const noteHtml = (c) => { const mine = [resultText(resultOf(c.buys)), c.memo].filter(Boolean).join('　'); return mine ? `<span class="cmemo ellipsis">${esc(mine)}</span>` : `<span class="csub ellipsis">${esc([c.author, c.genre].filter(Boolean).join('　'))}</span>`; };
+/** 右の丸いボタン：買えた・買えなかったを付けるシートを開く（付けてあれば、その印）。お気に入りでないサークルには、同じ所に「○ で入れる」ボタン */
+export function doneHtml(c) {
+  if (!c.mark) return `<button class="cdone cadd" aria-label="${MARKS.want.join(' ')}で、お気に入りに入れる" title="${MARKS.want.join(' ')}で、お気に入りに入れる">${icon.plus(20)}</button>`;
+  const r = resultOf(c.buys), name = resultText(r) || (c.visited ? '回った' : '買えたかを付ける');
+  return `<button class="cdone${isMissing(c) ? ' lost' : ''}" aria-pressed="${!!c.visited || !!r.outcome}" aria-haspopup="dialog" aria-label="${name}" title="${name}">${!isMissing(c) ? icon.check(20) : r.consigned ? '〒' : icon.close(20)}</button>`;
+}
 /** 「○ で入れる」。again は、変えたあとの描き直し */
 export function addCircle(c, again) {
   changeCircle(c, { mark: 'want' });
@@ -131,7 +134,7 @@ export function addCircle(c, again) {
   sayUndo(`${c.place} を ${MARKS.want[0]} に入れました`, c.id, () => { const now = comike.byId.get(c.id); return now?.mark && setMark(now, now.mark); });
 }
 let swappedAt = -1e9, closeUndo = null;
-/** 押した所に別の「回った」が来る操作（行がなくなる・次の所へ移る・○ で入れる）の知らせ。8 秒の間、元に戻せる。戻したら msgo:comike-undo で、開いている画面を描き直す */
+/** 押した所に別のボタンが来る操作（行がなくなる・次の所へ移る・○ で入れる）の知らせ。8 秒の間、元に戻せる。戻したら msgo:comike-undo で、開いている画面を描き直す */
 export function sayUndo(text, id, undo) {
   const { event } = comike.board;
   swappedAt = performance.now();
@@ -152,11 +155,11 @@ const slotsHtml = (c) => `<span class="cslots">${KINDS.filter(([kind]) => kind !
   return list.length ? `<button class="cslot" data-kind="${kind}" aria-label="${name}を大きく見る">${name}${picHtml(list[0], 'loading="lazy"')}${badge ? `<b>${badge}</b>` : ''}</button>` : `<span class="cslot none">${name}</span>`;
 }).join('')}</span>`;
 function rowHtml(c) {
-  const wide = pictured(), pic = wide ? null : pictureOf(c);
-  return `<div class="crow${wide ? ' pics' : ''}${c.visited ? ' done' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
-    <span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
+  const wide = pictured();
+  return `<div class="crow${wide ? ' pics' : ''}${c.visited && V.show !== 'missed' ? ' done' : ''}" role="button" tabindex="0" data-id="${c.id}" data-name="${esc(c.place)}">
+    ${faceHtml(c)}<span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}${daysHtml(c)}</span><span class="cname ellipsis">${esc(c.name)}</span>
       ${noteHtml(c)}</span>
-    ${wide ? slotsHtml(c) : pic ? `<span class="cpic">${picHtml(pic, 'loading="lazy"')}</span>` : ''}${doneHtml(c)}</div>`;
+    ${wide ? slotsHtml(c) : ''}${doneHtml(c)}</div>`;
 }
 
 async function showList() {
@@ -272,7 +275,7 @@ function drawList(keepScroll = false) {
   root.querySelector('[data-act="pics"]').addEventListener('click', () => { V.pics = !V.pics; remember(); fill(root); });
   root.querySelector('[data-act="nogenre"]')?.addEventListener('click', () => { V.genre = V.original = ''; lookBack(); drawList(); });
   root.querySelector('[data-act="event"]')?.addEventListener('click', () => actionSheet({ title: '即売会', sub: '見る回を選ぶ' }, comike.board.events.map((e) => ({
-    icon: e.id === comike.board.event ? icon.check(20) : '<span style="width:20px"></span>', label: [e.title, e.days, e.mail ? `通販で買う ${e.mail}` : ''].filter(Boolean).join('　'), run: () => switchEvent(e.id),
+    icon: e.id === comike.board.event ? icon.check(20) : '<span style="width:20px"></span>', label: [e.title, e.days, e.missing ? `買えなかった ${e.missing}` : ''].filter(Boolean).join('　'), run: () => switchEvent(e.id),
   }))));
   const input = root.querySelector('.search input');
   let timer = null;
@@ -290,12 +293,12 @@ function drawList(keepScroll = false) {
     const row = b.closest('.crow'), id = Number(row.dataset.id), c = nowOf(listed.find((x) => x.id === id));
     if (b.matches('.cadd')) { addCircle(c, () => { const el = body.querySelector(`.crow[data-id="${id}"]`); if (el) el.outerHTML = rowHtml(nowOf(c)); showTotal(root); }); return; }
     if (b.matches('.cdone')) {
-      if (justSwapped()) return;
-      if (V.show === 'todo') { changeCircle(c, { visited: true }); fill(root); sayUndo(`${c.place} を回りました`, id, () => changeCircle(c, { visited: false })); return; }
-      const { visited } = changeCircle(c, { visited: !c.visited });
-      row.classList.toggle('done', !!visited);
-      b.setAttribute('aria-pressed', String(!!visited));
-      showTotal(root);
+      if (!justSwapped()) openResult(c, (undo) => {
+        const now = nowOf(c), el = body.querySelector(`.crow[data-id="${id}"]`);
+        if (PASS[V.show](now)) { if (el) el.outerHTML = rowHtml(now); showTotal(root); return; }
+        fill(root);   // 「まだ回っていない」「買えなかった」の一覧からは消える
+        sayUndo(`${c.place}　${resultText(resultOf(now.buys)) || (now.visited ? '回りました' : '付けたものを消しました')}`, id, undo);
+      });
       return;
     }
     openComikeView(listed, c, b.dataset.kind, 0, (marked) => { if (marked) refresh(); });
@@ -326,18 +329,17 @@ function pickEvent(id) {
   chooseEvent(id);
   Object.assign(V, { show: (V.before ?? V).show, day: 0, hall: '', genre: '', original: '', before: null });
   dayFor = '';
-  beforeMail = null;
+  beforeMissed = null;
   remember();
 }
 function goDay(root, day) { V.day = day; remember(); fill(root); }
 
-/** 買うものの合計と、回った数（今並べているお気に入りの分） */
+/** 買えた数と使った金額・買えなかった数・回った数（今並べているお気に入りの分） */
 function showTotal(root) {
-  const favs = listed.map(nowOf).filter((c) => c.mark), sum = (list) => list.reduce((n, c) => n + totalOf(c.buys), 0);
-  const all = sum(favs), rest = favs.filter((c) => !c.visited).reduce((n, c) => n + totalOf(c.buys) - spentOf(c.buys), 0), done = favs.filter((c) => c.visited).length, el = root.querySelector('.ctotal');
-  // 狭い画面では、「回った」の前で折り返す
-  const mail = favs.reduce((n, c) => n + mailTotal(c.buys), 0);
-  el.innerHTML = [all ? `買うもの ${yen(all)}${rest < all ? `（あと ${yen(rest)}）` : ''}` : '', mail ? `通販 ${yen(mail)}` : '', done ? `回った ${done}/${favs.length}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('　');
+  const favs = listed.map(nowOf).filter((c) => c.mark), results = favs.map((c) => resultOf(c.buys)), bought = results.filter((r) => r.outcome === 'bought');
+  const spent = bought.reduce((n, r) => n + (r.paid ?? 0), 0), missed = favs.filter(isMissing).length, done = favs.filter((c) => c.visited).length;
+  // 狭い画面では、区切りの前で折り返す
+  root.querySelector('.ctotal').innerHTML = [done ? `回った ${done}/${favs.length}` : '', bought.length ? `買えた ${bought.length}${spent ? `（${yen(spent)}）` : ''}` : '', missed ? `買えなかった ${missed}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('　');
 }
 /** いま並べているサークル（大きく見るとき、この順にたどる） */
 let listed = [];
@@ -439,14 +441,14 @@ function showState() {
   if (box && html !== drawnSave) box.innerHTML = drawnSave = html;
 }
 window.addEventListener('msgo:comike', showState);
-window.addEventListener('msgo:comike-kept', (e) => toast(`「${e.detail.name}」は、PC でメモか買うものが書き換えられていたので、お気に入りに残しました。`, 6000));
+window.addEventListener('msgo:comike-kept', (e) => toast(`「${e.detail.name}」は、PC でメモか買えたかの記録が書き換えられていたので、お気に入りに残しました。`, 6000));
 
 // ---------- 印を変える ----------
-/** 印を変える（同じ印をもう一度なら外す）。メモがあるときは、外す前に確かめる。変えたら true */
+/** 印を変える（同じ印をもう一度なら外す）。メモや記録があるときは、外す前に確かめる。変えたら true */
 export async function setMark(c, mark) {
   const now = comike.byId.get(c.id) ?? c;
   const next = now.mark === mark ? null : mark;
-  const lost = [now.memo && 'メモ', now.buys && '買うもの'].filter(Boolean).join('と');
+  const lost = [now.memo && 'メモ', now.buys && '買えたかの記録'].filter(Boolean).join('と');
   if (!next && lost && (await ask({ title: 'お気に入りから外しますか？', body: `「${now.name}」の${lost}も消えます。`, ok: '外す' })) !== 'ok') return false;
   changeCircle(now, { mark: next });
   return true;
@@ -456,7 +458,7 @@ async function circleMenu(id, done) {
   const c = await loadCircle(id).catch(() => null);
   if (!c) { toast('サークルを読めませんでした。PC につながるか確かめてください。'); return; }
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
-  if (c.mark) actions.unshift({ icon: icon.check(20), label: c.visited ? '「回った」を外す' : '回った', run: () => { changeCircle(c, { visited: !c.visited }); done(); } });
+  if (c.mark) actions.unshift({ icon: icon.check(20), label: '買えた・買えなかった', val: resultText(resultOf(c.buys)) || (c.visited ? '回った' : ''), run: () => openResult(c, done) });
   if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
   if (hasMap(c.hall)) actions.push({ icon: icon.map(20), label: '地図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
@@ -549,165 +551,115 @@ async function showCircle(id) {
   if (location.hash !== `#/comike/${id}`) return;
   if (!c) { page('<div class="empty"><h2>サークルが見つかりません</h2><p>PC の一覧が新しくなったのかもしれません。</p></div>'); return; }
   const kinds = KINDS.filter(([kind]) => kind !== 'cut' || hasMap(c.hall));
-  // PC に入れた絵（通販・作品の代わりの絵は、下の「作品」に出るので並べない）。お品書きは字を読むので幅いっぱい、ほかは 2 列
+  // 入れた絵（一覧の枠に代わりに出す、通販・作品の絵は並べない）。お品書きは字を読むので幅いっぱい、ほかは 2 列
   const shots = (kind, name) => {
     const list = picturesOf(c, kind).filter((p) => !p.badge);
     return list.length ? `<h2 class="section-title">${name}</h2><div class="cshots ${kind}">${list.map((p, n) => `<button class="cshot" data-kind="${kind}" data-n="${n}" aria-label="${name}を大きく見る">${picHtml({ ...p, small: null }, 'loading="lazy"')}</button>`).join('')}</div>` : '';
   };
-  const work = (w) => `<a class="cwork" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer"><span class="cw"><span class="note">${esc(w.name)}</span>${canShow(workUrl(c, w)) ? picHtml({ src: workUrl(c, w), adult: w.adult }, 'loading="lazy"') : ''}</span><span class="a">${esc(w.name)}</span></a>`;
   const out = (url, text) => `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+  const toggle = (what, on, text) => `<button class="chip" ${what} aria-pressed="${on}">${text}</button>`;
   const root = page(`
-    <div class="chero"><div data-part="cut" style="display:contents"></div>
-      <div class="info"><div class="meta">${esc(dayText(c.day))}</div><div class="cplace">${esc(c.place)}</div>
-        <div class="meta">${esc(hallName(c.hall))}</div>
-        ${hasMap(c.hall) ? `<a class="btn primary cmapgo" href="#/comike/map?c=${c.id}">${icon.map(20)}地図で見る</a>` : ''}</div></div>
+    <div class="chero">${faceHtml(c)}
+      <div class="info"><div class="meta">${esc([dayText(c.day), hallName(c.hall)].filter(Boolean).join('　'))}</div><div class="cplace">${esc(c.place)}</div></div></div>
     <h2 class="cname">${esc(c.name)}</h2>
     <div class="sub">${esc([c.author, c.genre].filter(Boolean).join('　'))}${c.adult ? '　R-18' : ''}</div>
     ${c.originals?.length ? `<div class="sub">原作：${esc(c.originals.join('、'))}</div>` : ''}
-    ${c.creator ? `<div class="sub">作者別に登録：${esc(c.creator)}</div>` : ''}
     <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}"><span class="cmark ${k}">${sign}</span>${name}</button>`).join('')}</div>
-    <button class="btn cvisit" data-act="visit"></button>
-    <div class="chead"><h2 class="section-title">買うもの</h2><button class="chip" data-act="rewrite" aria-pressed="false">書き直す</button></div>
-    <div class="list cbuys"></div>
-    <label><span class="sr">買うもの</span><textarea class="cmemo-box" data-text="buys" rows="2" maxlength="10000" placeholder="新刊セット 1500（1 行に 1 つ。委託先の URL も貼れます）">${esc(c.buys ?? '')}</textarea></label>
-    <p class="note cbuys-total" role="status"></p>
-    <div class="cpay"><div class="cpay-in"><input type="text" inputmode="numeric" maxlength="12" placeholder="出した金額" aria-label="出した金額"><b role="status"></b></div>
-      <div class="chips tight" role="group" aria-label="出したお金を足す">${[500, 1000, 5000, 10000].map((n) => `<button class="chip" data-pay="${n}">＋${n.toLocaleString()}</button>`).join('')}<button class="chip" data-pay="0">消す</button></div>
-      <button class="btn" data-act="all-bought">${icon.check(20)}全部買えた</button>
-      <button class="btn" data-act="rest-sold"></button></div>
-    <div class="cmail"><button class="btn" data-act="rest-mail"></button><div data-mail-links><p class="note">委託先・通販</p><div class="chips wrap">${mailLinks(c).map(([name, url]) => out(url, name)).join('')}</div></div></div>
-    <label><span class="section-title">メモ</span><textarea class="cmemo-box" data-text="memo" rows="2" maxlength="10000" placeholder="待ち合わせ・部数の制限など">${esc(c.memo ?? '')}</textarea></label>
+    <div class="cres" data-part="result"></div>
+    <div data-part="others"></div>
+    ${hasMap(c.hall) ? `<a class="cwhere" href="#/comike/map?c=${c.id}" aria-label="配置図を開く"><canvas></canvas><span class="btn">${icon.map(20)}配置図を開く</span></a>` : ''}
+    <label><span class="section-title">メモ</span><textarea class="cmemo-box" rows="2" maxlength="10000" placeholder="待ち合わせ・部数の制限など">${esc(c.memo ?? '')}</textarea></label>
     <p class="note" data-sent role="status"></p>
+    <div data-part="shots"></div>
     <div data-part="links"></div>
     ${registerHtml(kinds)}
-    <div data-part="shots"></div>
-    ${c.works?.length ? `<h2 class="section-title">作品</h2><div class="cworks">${c.works.map(work).join('')}</div>` : c.links ? '' : '<p class="note">つながるときに開くと、作品とリンクも出ます。</p>'}
-    <section data-own hidden></section>
-    <div data-part="menus"></div>`);
-  /** 登録すると変わる所。同じなら描き直さない（絵がちらつくため） */
+    ${c.links ? '' : '<p class="note">つながるときに開くと、この人のリンクも出ます。</p>'}`);
+  let cur = c, timer = null;
+  /** 変わる所。同じなら描き直さない（絵がちらつくため） */
   const parts = {
-    cut: () => { const pic = picturesOf(c, 'cut')[0]; return pic ? `<button class="cover" data-kind="cut" aria-label="カットを大きく見る">${picHtml(pic)}</button>` : ''; },
-    links: () => (c.links?.length ? `<div class="chips wrap">${c.links.map((l) => out(l.url, l.name)).join('')}</div>` : ''),
-    shots: () => `${shots('menu', 'お品書き')}${shots('new', '新刊')}${shots('sample', 'サンプル')}`,
-    menus: () => (c.menus?.length ? `<h2 class="section-title">告知のページ</h2><div class="chips wrap">${c.menus.map((u, i) => out(u, c.menus.length > 1 ? `投稿 ${i + 1}` : '投稿を開く')).join('')}</div>` : ''),
+    // 買えた・買えなかった・回った。買えたら金額、買えなかったら委託の有無と店
+    result: () => {
+      const r = resultOf(cur.buys), missed = r.outcome === 'missed', seek = missed && !r.got && r.consigned !== false, old = oldItems(cur.buys);
+      return `<div class="cres-top" role="group" aria-label="買えたか"><button data-act="bought" aria-pressed="${r.outcome === 'bought'}">${icon.check(20)}買えた</button><button data-act="missed" aria-pressed="${missed}">${icon.close(20)}買えなかった</button><button data-act="visit" aria-pressed="${!!cur.visited}">回った</button></div>
+        ${r.outcome === 'bought' ? `<button class="cres-row" data-act="paid"><span class="grow">出した金額</span><b>${r.paid === null ? '入れる' : yen(r.paid)}</b>${icon.chevron(16)}</button>` : ''}
+        ${missed ? `<div class="cres-row"><span class="grow">委託は</span>${toggle('data-consigned="yes"', r.consigned === true, 'ある')}${toggle('data-consigned="no"', r.consigned === false, 'ない')}${toggle('data-act="got"', r.got, '入手できた')}</div>` : ''}
+        ${seek ? `<p class="note">${(c.works ?? []).some((w) => w.shop) ? '店に、このサークルの商品が載っています（新刊かどうかは、開いて確かめてください）。' : '一覧には、店の商品が載っていません。店で探せます。'}</p><div class="chips wrap">${mailLinks(c).map(([name, url]) => out(url, name)).join('')}</div>` : ''}
+        ${old ? `<p class="note">前に書いた買うもの：${esc(old)}</p>` : ''}`;
+    },
+    // 同じ人の、ほかの日・ほかの場所。まだ入れていなければ、この人と同じ印で入れられる
+    others: () => (c.others?.length ? `<h2 class="section-title">この人のほかの場所</h2><div class="list">${c.others.map(([other, day, place]) => {
+      const o = comike.byId.get(other);
+      return `<div class="cother"><a class="item" href="#/comike/${other}"><span class="grow">${esc([dayText(day), place].filter(Boolean).join('　'))}</span>${o?.mark ? markHtml(o) : ''}${icon.chevron(16)}</a>${o?.mark ? '' : `<button class="chip" data-other="${other}">${MARKS[cur.mark ?? 'want'][0]} で入れる</button>`}</div>`;
+    }).join('')}</div>` : ''),
+    shots: () => `${shots('menu', 'お品書き')}${shots('new', '新刊')}${shots('sample', 'サンプル')}${shots('cut', 'サークルカット')}`,
+    links: () => { const all = [...(c.creatorKey ? [`<a class="chip" href="#/authors?${esc(new URLSearchParams({ a: c.creatorKey, n: c.creator }))}">作者別で見る</a>`] : []), ...(c.links ?? []).map((l) => out(l.url, l.name)), ...(c.menus ?? []).map((u, i, list) => out(u, list.length > 1 ? `告知の投稿 ${i + 1}` : '告知の投稿'))];
+      return all.length ? `<h2 class="section-title">この人のページ</h2><div class="chips wrap">${all.join('')}</div>` : ''; },
   }, drawn = {};
   const drawParts = () => {
     c = comike.byId.get(id) ?? c;
     for (const [name, html] of Object.entries(parts)) { const now = html(); if (now !== drawn[name]) root.querySelector(`[data-part="${name}"]`).innerHTML = drawn[name] = now; }
   };
-  drawParts();
-  bindPics(root);
-  root.addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) openComikeView([c], c, b.dataset.kind, Number(b.dataset.n ?? 0), (marked) => { if (marked && root.isConnected) { renew(); state(); } }); });
-  const texts = [...root.querySelectorAll('[data-text]')], sent = root.querySelector('[data-sent]'), visit = root.querySelector('[data-act="visit"]');
-  let cur = c, timer = null;
+  const memo = root.querySelector('textarea'), sent = root.querySelector('[data-sent]');
   const plain = (text) => (text ?? '').replaceAll('\r\n', '\n').trim();   // PC で書いた文の改行
-  const seen = { buys: plain(c.buys), memo: plain(c.memo) };   // 欄に出した文（PC の答えで c の中身が変わっても、書いた分だけを見分ける）
-  const change = (what) => { cur = changeCircle(cur, what, { ...seen }); for (const t of texts) if (t.dataset.text in what) seen[t.dataset.text] = t.value.trim(); };
-  const marks = () => {
-    root.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === cur.mark)));
-    visit.setAttribute('aria-pressed', String(!!cur.visited));
-    visit.innerHTML = `${icon.check(20)}${cur.visited ? '回った' : '回ったら押す'}`;
-  };
-  const buys = root.querySelector('[data-text="buys"]'), rewrite = root.querySelector('[data-act="rewrite"]'), paid = root.querySelector('.cpay input');
-  /** 品物の 2 段目：書いてある委託先のページと、買えなかったものの「入手できた」 */
-  const moreOf = (b, i) => { const missed = b.soldOut || b.mail || b.got; return !missed && !b.url ? '' : `<div class="cbuy-more">${b.url ? `<a class="chip" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">委託先を開く</a>` : ''}${missed ? `<button class="chip" data-got="${i}" aria-pressed="${b.got}" aria-label="${esc(b.name)}は入手できた">入手できた</button>` : ''}</div>`; };
-  /** 買うもののチェックと、おつり（まだ買っていない分を払うとき。全部買えていれば、全部の合計） */
-  const checks = () => {
-    const list = buysOf(buys.value), total = totalOf(buys.value), left = total - spentOf(buys.value), cost = left > 0 ? left : total, money = yenOf(paid.value);
-    root.querySelector('.cbuys').hidden = !list.length;
-    root.querySelector('.cbuys').innerHTML = list.map((b, i) => `<div class="cbuy${b.soldOut ? ' sold' : ''}">${checkHtml(i, b.count > 1 ? `${b.name} ×${b.count}` : b.name, b.price === null ? '' : yen(b.price * b.count), b.bought || b.ordered || b.got)}${b.soldOut || b.mail || b.got ? `<button class="chip" data-post="${i}" aria-pressed="${b.mail}" aria-label="${esc(b.name)}はあとで通販で買う">通販</button>` : ''}<button class="chip" data-sold="${i}" aria-pressed="${b.soldOut}" aria-label="${esc(b.name)}は完売">完売</button>${moreOf(b, i)}</div>`).join('');
-    rewrite.hidden = !list.length;
-    root.querySelector('.cpay').hidden = !list.length;
-    root.querySelector('.cpay-in').hidden = root.querySelector('.cpay .chips').hidden = !total;
-    const open = (b) => !b.bought && !b.soldOut && !b.mail && !b.got, restMail = root.querySelector('[data-act="rest-mail"]');
-    restMail.hidden = list.length > 0 && !list.some((b) => open(b) || b.soldOut);
-    restMail.textContent = list.some((b) => !open(b) && !b.soldOut) ? '残りは通販で買う' : 'あとで通販で買う';
-    root.querySelector('[data-mail-links]').hidden = !list.some((b) => (b.soldOut || b.mail) && !b.got);
-    const restSold = root.querySelector('[data-act="rest-sold"]');
-    root.querySelector('[data-act="all-bought"]').hidden = restSold.hidden = !list.some(open);
-    restSold.textContent = list.some((b) => !open(b)) ? '残りは完売' : '全部完売';
-    root.querySelector('.cpay b').textContent = money === null ? `代金 ${yen(cost)}` : money >= cost ? `おつり ${yen(money - cost)}` : `あと ${yen(cost - money)}`;
-  };
-  const fit = () => {
-    checks();
-    for (const t of texts) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
-    const all = buysOf(texts[0].value), list = all.filter((b) => !b.mail), mail = all.filter((b) => b.mail), mailYen = mailTotal(texts[0].value), ordered = mail.filter((b) => b.ordered && !b.got).length, got = all.filter((b) => b.got).length, total = totalOf(texts[0].value), free = list.filter((b) => b.price === null && !b.soldOut && !b.got).length, sold = list.filter((b) => b.soldOut).length;
-    const notes = [free ? `値段なし ${free}` : '', sold ? `完売 ${sold}` : ''].filter(Boolean).join('・');
-    const post = mail.length ? `通販 ${mail.length} つ${mailYen ? ` ${yen(mailYen)}` : ''}${ordered ? `（注文済み ${ordered}）` : ''}` : '';
-    root.querySelector('.cbuys-total').textContent = [!list.length ? '' : list.some((b) => b.price !== null) ? `合計 ${yen(total)}${notes ? `（${notes}）` : ''}` : '行の終わりに値段を書くと、合計を出します', post, got ? `入手できた ${got}` : ''].filter(Boolean).join('　');
-  };
-  // 買うものが書いてあれば、書く欄はしまっておく（会場では、チェックだけを使う）
-  buys.hidden = !!buysOf(buys.value).length;
-  rewrite.addEventListener('click', () => { buys.hidden = !buys.hidden; rewrite.setAttribute('aria-pressed', String(!buys.hidden)); fit(); if (!buys.hidden) buys.focus(); });
-  const tick = (how, at, on) => { saveMemo(); buys.value = how(buys.value, at, on); change({ buys: buys.value }); fit(); marks(); state(); };
-  root.querySelector('.cbuys').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-check]'), p = e.target.closest('[data-post]'), g = e.target.closest('[data-got]'), s = e.target.closest('[data-sold]');
-    if (b) tick(withBought, Number(b.dataset.check), b.getAttribute('aria-checked') !== 'true');
-    if (p) tick(withMail, Number(p.dataset.post), p.getAttribute('aria-pressed') !== 'true');
-    if (g) tick(withGot, Number(g.dataset.got), g.getAttribute('aria-pressed') !== 'true');
-    if (s) tick(withSoldOut, Number(s.dataset.sold), s.getAttribute('aria-pressed') !== 'true');
-  });
-  // 全部買えたか、残りが完売か、あとで通販で買うなら、そのサークルは回ったことにする
-  for (const [act, how] of [['all-bought', withBought], ['rest-sold', withSoldOut], ['rest-mail', withMail]]) root.querySelector(`[data-act="${act}"]`).addEventListener('click', () => { tick(how, null, true); cur = changeCircle(cur, { visited: true }); marks(); state(); });
-  root.querySelector('.cpay .chips').addEventListener('click', (e) => { const b = e.target.closest('[data-pay]'); if (!b) return; const n = Number(b.dataset.pay); paid.value = n ? String((yenOf(paid.value) ?? 0) + n) : ''; checks(); });
-  paid.addEventListener('input', checks);
-  visit.addEventListener('click', () => { cur = changeCircle(cur, { visited: !cur.visited }); marks(); state(); });
+  let seen = plain(c.memo);   // 欄に出した文（PC の答えで c の中身が変わっても、書いた分だけを見分ける）
+  const fit = () => { memo.style.height = 'auto'; memo.style.height = `${memo.scrollHeight + 2}px`; };
   const state = () => { sent.textContent = unsent() ? (net.online ? 'PC に送っています…' : 'この端末に入れました。PC にはつながったら送ります。') : 'PC に保存しました。'; };
-  root.querySelector('.cmarks').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-mark]');
-    if (!b || !(await setMark(cur, b.dataset.mark))) return;
-    cur = comike.byId.get(id);
-    if (!cur.mark) { for (const t of texts) t.value = seen[t.dataset.text] = ''; fit(); }
-    marks(); state();
-  });
+  /** 今の中身を出す（PC で書き足したメモも。書いている途中の欄は、そのまま） */
+  const renew = () => {
+    cur = comike.byId.get(id) ?? cur;
+    const now = plain(cur.memo);
+    if (now !== seen && memo.value.trim() === seen) { memo.value = seen = now; fit(); }
+    root.querySelectorAll('[data-mark]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mark === cur.mark)));
+    drawParts();
+  };
+  const show = () => { if (root.isConnected) { renew(); state(); } };
   const saveMemo = () => {
     clearTimeout(timer);
-    const wrote = Object.fromEntries(texts.filter((t) => t.value.trim() !== seen[t.dataset.text]).map((t) => [t.dataset.text, t.value]));
-    if (!Object.keys(wrote).length) return;
-    change(wrote);
-    marks(); state();
+    if (memo.value.trim() === seen) return;
+    const was = seen;
+    seen = memo.value.trim();
+    changeCircle(cur, { memo: memo.value }, { memo: was });
+    show();
   };
-  for (const t of texts) {
-    t.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(saveMemo, 900); });
-    t.addEventListener('blur', saveMemo);
+  root.addEventListener('click', async (e) => {
+    const pic = e.target.closest('[data-kind]'), b = e.target.closest('.cres button, .cmarks button, [data-other]');
+    if (pic) { openComikeView([c], c, pic.dataset.kind, Number(pic.dataset.n ?? 0), show); return; }
+    if (!b) return;
+    saveMemo();
+    const r = resultOf(cur.buys), { act, mark, consigned, other } = b.dataset;
+    if (mark) { if (!(await setMark(cur, mark))) return; }
+    else if (other) { await addOther(Number(other), b); return; }
+    else if (act === 'bought') { if (r.outcome !== 'bought') { setResult(cur, { ...NO_RESULT, outcome: 'bought' }); show(); } openResult(cur, show, { paid: r.outcome !== 'bought' }); return; }
+    else if (act === 'paid') { openResult(cur, show, { paid: true }); return; }
+    else if (act === 'missed') setResult(cur, r.outcome === 'missed' ? NO_RESULT : { ...NO_RESULT, outcome: 'missed' });
+    else if (act === 'visit') changeCircle(cur, { visited: !cur.visited });
+    else if (act === 'got') setResult(cur, { ...r, got: !r.got });
+    else if (consigned) setResult(cur, { ...r, consigned: b.getAttribute('aria-pressed') === 'true' ? null : consigned === 'yes' });
+    show();
+  });
+  /** ほかの日の場所を、この人と同じ印で入れる */
+  async function addOther(other, button) {
+    button.disabled = true;
+    const o = comike.byId.get(other) ?? await loadCircle(other).catch(() => null);
+    if (!o) { button.disabled = false; toast('その場所を読めませんでした。PC につながるか確かめてください。'); return; }
+    changeCircle(o, { mark: cur.mark ?? 'want' });
+    show();
+    sayUndo(`${o.place} を ${MARKS[cur.mark ?? 'want'][0]} に入れました`, id, () => { const now = comike.byId.get(other); return now?.mark && setMark(now, now.mark); });
   }
+  memo.addEventListener('input', () => { fit(); clearTimeout(timer); timer = setTimeout(saveMemo, 900); });
+  memo.addEventListener('blur', saveMemo);
   // 書いてすぐ戻る・ほかのアプリへ移るときも、書いた分を残す（iOS は、欄から離れた知らせを出さないことがある）
   window.addEventListener('hashchange', saveMemo, { once: true });
   const onHide = () => { if (!root.isConnected) document.removeEventListener('visibilitychange', onHide); else saveMemo(); };
   document.addEventListener('visibilitychange', onHide);
-  /** PC で足された行や、大きく見る画面で書いた買うものも出す（書いている途中の欄は、そのまま） */
-  const renew = () => {
-    cur = comike.byId.get(id) ?? cur;
-    for (const t of texts) { const k = t.dataset.text, now = plain(cur[k]); if (now !== seen[k] && t.value.trim() === seen[k]) { t.value = seen[k] = now; fit(); } }
-    marks();
-    drawParts();
-  };
-  bindRegister(root, kinds, () => comike.byId.get(id) ?? cur, () => { if (root.isConnected) { renew(); state(); } });
-  const onSent = () => { if (!root.isConnected) { window.removeEventListener('msgo:comike', onSent); return; }
-    if (!sent.textContent) return;
-    renew(); state();
-  };
+  bindPics(root);
+  bindRegister(root, kinds, () => comike.byId.get(id) ?? cur, show);
+  const onSent = () => { if (!root.isConnected) window.removeEventListener('msgo:comike', onSent); else if (sent.textContent) show(); };
   window.addEventListener('msgo:comike', onSent);
-  const onUndo = (e) => { if (!root.isConnected) window.removeEventListener('msgo:comike-undo', onUndo); else if (e.detail === id) { renew(); state(); } };
+  const onUndo = (e) => { if (!root.isConnected) window.removeEventListener('msgo:comike-undo', onUndo); else if (e.detail === id) show(); };
   window.addEventListener('msgo:comike-undo', onUndo);
-  marks(); fit();
+  renew(); fit();
   applyPendingScroll();
-  showOwn(root.querySelector('[data-own]'), c);
-}
-
-/** 作者別に登録している作者の、手元の作品（新しい 6 つ）。後から読み、読めない・ないときは何も出さない */
-async function showOwn(box, c) {
-  if (!c.creatorKey || !net.online) return;
-  let r;
-  try { r = await desk('works', { place: 'author', author: c.creatorKey, sort: 'new', offset: 0 }, { alive: () => box.isConnected }); } catch { return; }
-  if (!box.isConnected || !r.items.length) return;
-  const page = `#/authors?${new URLSearchParams({ a: c.creatorKey, n: c.creator })}`, items = r.items.slice(0, 6);
-  box.innerHTML = `<div class="chead"><h2 class="section-title">手元の作品　${r.total.toLocaleString()}</h2><a class="chip" href="${esc(page)}">全部見る</a></div>
-    <div class="cworks">${items.map((w, i) => `<button class="cwork" data-own-work="${i}"><span class="cw"><span class="note">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async"></span><span class="a">${esc(w.title)}</span></button>`).join('')}</div>`;
-  dropBroken(box);
-  box.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-own-work]'), w = b && items[Number(b.dataset.ownWork)];
-    if (w) { if (w.kind !== 'game' && canOpenWork(w)) openWork(w, items); else location.hash = page; }
-  });
-  box.hidden = false;
+  const where = root.querySelector('.cwhere');
+  if (where) drawPlace(where, c);
 }

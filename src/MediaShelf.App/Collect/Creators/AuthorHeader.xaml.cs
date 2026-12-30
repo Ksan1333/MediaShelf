@@ -303,7 +303,7 @@ internal sealed partial class AuthorHeader : UserControl
     }
 
     /// <summary>小さくして一度だけぼかした絵（広げて見せるので、動かしながらぼかさなくてよい）。</summary>
-    private static RenderTargetBitmap Soften(ImageSource picture)
+    internal static RenderTargetBitmap Soften(ImageSource picture)
     {
         const int width = 240, height = 48, spread = 24;
         var visual = new DrawingVisual { Effect = new BlurEffect { Radius = 18, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality } };
@@ -465,11 +465,11 @@ internal sealed class AccountDot : FrameworkElement
     private readonly string source;
     private ImageSource? icon;
 
-    public AccountDot(AccountRef account, CreatorDesk desk)
+    public AccountDot(AccountRef account, CreatorDesk? desk)
     {
         source = account.Source;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
-        desk.LoadIcon(account, image =>
+        desk?.LoadIcon(account, image =>
         {
             icon = image;
             InvalidateVisual();

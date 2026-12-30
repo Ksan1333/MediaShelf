@@ -235,7 +235,7 @@ createServer(async (req, res) => {
       return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': 'ms_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
     }
     if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
-    if (/^\/api\/comike\/circles\/\d+\/(new|samples|menus|works)\//.test(p)) return send(res, 200, coverSvg([...works.values()][p.length % 7], 640), types['.svg']);   // 即売会の絵（一覧は check.mjs が作る）
+    if (/^\/api\/comike\/(faces\/\d+$|circles\/\d+\/(new|samples|menus|works)\/)/.test(p)) return send(res, 200, coverSvg([...works.values()][p.length % 7], 640), types['.svg']);   // 即売会の絵（一覧は check.mjs が作る）
     if (await handleFiles(req, res, p, url, send)) return;
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
     if (await handlePlay(req, res, p, url, send)) return;

@@ -15,14 +15,16 @@ public sealed partial class ComikeEntry : ObservableObject
     static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
 
     readonly Action<ComikeSlot>? loadImage;
-    readonly Func<ComikeEntry, ComikePictureKind>? pickFace;
+    readonly Func<ComikeEntry, CreatorFace>? makeFace;
+    readonly Func<ComikeEntry, string>? otherDays;
 
     /// <param name="loadImage">枠の絵を読みに行く。画面に出たときに 1 回だけ呼ぶ。</param>
-    /// <param name="pickFace">一覧の行に出す絵の種類。</param>
-    public ComikeEntry(ComikeCircle circle, Action<ComikeSlot>? loadImage = null, Func<ComikeEntry, ComikePictureKind>? pickFace = null)
+    /// <param name="makeFace">作者のアイコン。</param>
+    /// <param name="otherDays">同じ人がほかに出る日（「3日目も」）。</param>
+    public ComikeEntry(ComikeCircle circle, Action<ComikeSlot>? loadImage = null, Func<ComikeEntry, CreatorFace>? makeFace = null, Func<ComikeEntry, string>? otherDays = null)
     {
         Circle = circle;
-        (this.loadImage, this.pickFace) = (loadImage, pickFace);
+        (this.loadImage, this.makeFace, this.otherDays) = (loadImage, makeFace, otherDays);
     }
 
     public ComikeCircle Circle { get; private set; }
@@ -37,18 +39,50 @@ public sealed partial class ComikeEntry : ObservableObject
     [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
     public partial CreatorSummary? Creator { get; set; }
 
+    partial void OnCreatorChanged(CreatorSummary? value)
+    {
+        if (avatar is null)
+            return;
+        avatar = null;
+        OnPropertyChanged(nameof(Avatar));
+    }
+
+    CreatorFace? avatar;
+
+    /// <summary>作者のアイコン（画面に出て初めて作る）。</summary>
+    public CreatorFace Avatar => avatar ??= makeFace?.Invoke(this) ?? new CreatorFace(new CreatorSummary(0, Circle.Name, null, false, [], [], 0, 0, default));
+
+    /// <summary>同じ人がほかに出る日（「3日目も」。なければ空）。</summary>
+    public string OtherDays => otherDays?.Invoke(this) ?? "";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NoteText))]
     public partial string? Memo { get; set; }
 
-    /// <summary>買うもの（1 行に 1 つ。読み方は <see cref="ComikeBuys"/>）。</summary>
+    /// <summary>「買えた・買えなかった」を覚えている文（読み方は <see cref="ComikeResult"/>）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NoteText))]
+    [NotifyPropertyChangedFor(nameof(Result), nameof(ResultText), nameof(IsOnlyVisited))]
     public partial string? Buys { get; set; }
+
+    partial void OnBuysChanged(string? value) => result = null;
+
+    ComikeResult? result;
+
+    /// <summary>買えたか・出した金額・委託の有無。</summary>
+    public ComikeResult Result => result ??= ComikeResult.Of(Buys);
+
+    /// <summary>一覧に、メロンブックス・とらのあなの商品が載っている。</summary>
+    public bool HasShopWork => Circle.Works.Any(w => Comike.IsShop(w.Site));
+
+    /// <summary>行に出す、買えたか（「買えた　1,500 円」「買えなかった　委託あり」。まだなら空）。委託をまだ調べていなければ、店に商品が載っているかを出す。</summary>
+    public string ResultText => Result.Text + (Result is { IsMissing: true, Consigned: null } && HasShopWork ? "　店に商品あり" : "");
+
+    /// <summary>「回った」だけを付けた（買えたかを付けていない）。</summary>
+    public bool IsOnlyVisited => IsVisited && Result.Outcome == ComikeOutcome.None;
 
     /// <summary>もう回った（一覧では淡く、地図では薄く出す）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisitedText), nameof(FirstVisibility))]
+    [NotifyPropertyChangedFor(nameof(VisitedText), nameof(FirstVisibility), nameof(IsOnlyVisited))]
     public partial bool IsVisited { get; set; }
 
     /// <summary>「回った」を押した日時（最後に回った所から、次の道を出す）。</summary>
@@ -68,25 +102,12 @@ public sealed partial class ComikeEntry : ObservableObject
     /// <summary>「次はここへ」（もう次の所なら要らない）。</summary>
     public Visibility FirstVisibility => RouteNumber > 1 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>一覧の行の 4 行目：買うものと合計、書いていなければメモ、それもなければジャンル。</summary>
-    public string NoteText
-    {
-        get
-        {
-            if (ComikeBuys.Parse(Buys) is not [_, ..] items)
-                return string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
-            // 完売のものは、ほかにあれば出さない。会場で買うものがなければ、通販のもの、完売のもの、あとで手に入ったものの順
-            var (left, mail, sold) = (items.Where(b => b.AtVenue).ToList(), items.Where(b => b.Mail && !b.Got).ToList(), items.Where(b => b.SoldOut).ToList());
-            IReadOnlyList<ComikeBuy> all = left.Count > 0 ? left : mail.Count > 0 ? mail : sold.Count > 0 ? sold : items;
-            var (first, total) = (all[0], left.Count > 0 || mail.Count > 0 ? all.Sum(b => b.Total ?? 0) : 0);
-            var head = left.Count > 0 ? "" : mail.Count > 0 ? mail.All(b => b.Ordered) ? "通販（注文済み）　" : "通販　" : sold.Count > 0 ? "完売　" : "入手済み　";
-            return $"{head}{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(total > 0 ? $"　{ComikeBuys.Yen(total)}" : "")}{(left.Count > 0 && mail.Count > 0 ? $"　通販 {mail.Count}" : "")}";
-        }
-    }
+    /// <summary>一覧の行の 4 行目：メモ、書いていなければジャンル。</summary>
+    public string NoteText => string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
 
     public string VisitedText => IsVisited ? "✓ 回った" : "回ったら押す";
 
-    /// <summary>買うもの・回った印は、お気に入りに付ける。</summary>
+    /// <summary>買えたか・回った印は、お気に入りに付ける。</summary>
     public Visibility FavoriteVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>まだお気に入りに入れていないサークルの、入れるボタン。</summary>
@@ -124,7 +145,7 @@ public sealed partial class ComikeEntry : ObservableObject
     internal void Update(ComikeCircle circle)
     {
         Circle = circle;
-        searchKey = null;
+        (searchKey, avatar) = (null, null);
         OnPropertyChanged(string.Empty);
     }
 
@@ -143,20 +164,6 @@ public sealed partial class ComikeEntry : ObservableObject
 
     /// <summary>もう作った枠（作りには行かない）。</summary>
     internal IReadOnlyList<ComikeSlot> MadeSlots => slots ?? [];
-
-    ComikeSlot? face;
-
-    /// <summary>一覧と、地図の右の一覧の行に出す絵の枠（画面に出て初めて作る）。</summary>
-    public ComikeSlot? Face => face ??= SlotOf(pickFace?.Invoke(this) ?? ComikePictureKind.Menu);
-
-    /// <summary>絵を入れた・消した・一覧を読み直した：行に出す絵を選び直す。</summary>
-    internal void RefreshFace()
-    {
-        if (face is null || pickFace?.Invoke(this) is not { } kind || kind == face.Kind)
-            return;
-        face = SlotOf(kind);
-        OnPropertyChanged(nameof(Face));
-    }
 
     // ───────────── 探す ─────────────
 
@@ -267,59 +274,5 @@ public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind
         Version++;
         (asked, image, Count, Work, Own, BlurRadius) = (false, null, 0, null, null, 0);
         OnPropertyChanged(string.Empty);
-    }
-}
-
-/// <summary>詳しい欄の作品 1 つ（サムネイル。押すとそのページ）。</summary>
-public sealed partial class ComikeWorkTile(ComikeWork work, double blur, Action<ComikeWorkTile>? loadImage = null) : ObservableObject
-{
-    public ComikeWork Work { get; } = work;
-    public string Site { get; } = Comike.SiteName(work.Site);
-    public string Hint => $"{Site}{(Work.Adult ? "（R-18）" : "")}\n{Work.Url}";
-    public double BlurRadius { get; } = work.Adult ? blur : 0;
-    public bool IsBlurred => BlurRadius > 0;
-
-    bool asked;
-    ImageSource? image;
-
-    public ImageSource? Image
-    {
-        get
-        {
-            if (!asked)
-            {
-                asked = true;
-                loadImage?.Invoke(this);
-            }
-            return image;
-        }
-        set => SetProperty(ref image, value);
-    }
-}
-
-/// <summary>詳しい欄の、作者の手元の作品 1 つ（押すと開く）。</summary>
-internal sealed partial class ComikeOwnTile(WorkSummary work, double blur, Action<ComikeOwnTile>? loadImage = null) : ObservableObject
-{
-    public WorkSummary Work { get; } = work;
-    public string Title => Work.Title;
-    public string Hint => Work.Title;
-    public double BlurRadius { get; } = blur;
-    public bool IsBlurred => BlurRadius > 0;
-
-    bool asked;
-    ImageSource? image;
-
-    public ImageSource? Image
-    {
-        get
-        {
-            if (!asked)
-            {
-                asked = true;
-                loadImage?.Invoke(this);
-            }
-            return image;
-        }
-        set => SetProperty(ref image, value);
     }
 }

@@ -2,9 +2,10 @@
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { after, net, store } from './api.js';
-import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
+import { comike, loadAll, loadMap, placeKey, placeOf, planOf, resultOf, resultText, setPlan } from './comike-data.js';
 import { routeOf } from './comike-route.js';
-import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, picHtml, pictureOf, remember, sayUndo } from './comike.js';
+import { closeResult, faceHtml, openResult } from './comike-result.js';
+import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, remember, sayUndo } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -68,17 +69,198 @@ function partOf(desk, side) {
 }
 const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-class MapScreen {
+/** 図を描く所（画面いっぱいの配置図と、詳しい画面の小さい地図で同じ） */
+class MapDrawing {
+  constructor(el, day, hall) {
+    Object.assign(this, { hall, z: 1, x: 0, y: 0, map: null, sel: null, route: [], canvas: el.querySelector('canvas') });
+    if (day) this.day = day;
+    this.ctx = this.canvas.getContext('2d');
+    this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper'],
+      ['structure', '--map-structure'], ['building', '--map-building'], ['line', '--map-line'], ['desk', '--map-desk'], ['wall', '--map-wall'], ['edge', '--map-edge'], ['wallEdge', '--map-wall-edge']].map(([k, v]) => [k, cssColor(v)]));
+  }
+  /** 描く広さを、置いた所に合わせる */
+  measure(box) {
+    this.W = box.clientWidth; this.H = box.clientHeight;
+    this.dpr = Math.min(3, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(this.W * this.dpr); this.canvas.height = Math.round(this.H * this.dpr);
+  }
+  /** その日・そのホールの、場所ごとのサークル */
+  index() {
+    this.at = new Map();
+    const add = (c) => { if (c.day === this.day && c.hall === this.hall && !this.at.has(placeKey(c.place))) this.at.set(placeKey(c.place), c); };
+    comike.board.circles.forEach(add);
+    comike.all?.rows.forEach(add);
+    this.marked = [...this.at.values()].filter((c) => c.mark || c.creator).sort((a, b) => (RANK[a.mark] ?? 0) - (RANK[b.mark] ?? 0));
+    this.shapes = null;
+  }
+  /** その人の机を真ん中に、大きさを z にする。図にいなければ false */
+  center(c, z) {
+    const part = this.part(c);
+    if (!part) return false;
+    this.z = z; this.fitted = false;
+    this.x = part[0] + part[2] / 2 - this.W / 2 / z; this.y = part[1] + part[3] / 2 - this.H / 2 / z;
+    return true;
+  }
+  deskOf(place) {
+    const p = placeOf(place);
+    if (!p || !this.map) return [];
+    const block = this.map.area ? p.area + p.block : p.block;
+    return [this.map.desks.find((d) => d[5] === p.number && d[4] === block && !String(d[9]).includes(this.day)), p.side];
+  }
+  part(c) { const [desk, side] = this.deskOf(c.place); return desk ? partOf(desk, side) : null; }
+
+  /** 机・柱などの形（日かホールが変わるまで使い回す） */
+  build() {
+    const { map } = this;
+    const rings = (shapes) => { const p = new Path2D(); for (const s of shapes) for (const r of s) { if (r.length < 3) continue; r.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); } return p; };
+    const desks = map.desks.filter((d) => !String(d[9]).includes(this.day));
+    const boxes = (list) => { const p = new Path2D(); for (const d of list) p.rect(d[0], d[1], d[2], d[3]); return p; };
+    const blocks = new Set(desks.map((d) => d[4]));
+    this.shapes = { desks, plain: boxes(desks.filter((d) => !d[8])), wall: boxes(desks.filter((d) => d[8])), buildings: rings(map.buildings), structures: rings(map.structures), labels: map.labels.filter((l) => blocks.has(l[3])) };
+  }
+  numberSize([, , w, hh, , , , , wall]) {
+    const size = NUMBER * this.map.desk, short = Math.min(w, hh), long = Math.max(w, hh);
+    return wall ? Math.min(size, 0.72 * short, 0.45 * long) : size;
+  }
+  draw() {
+    const { ctx, map, dpr, W, H, z, color } = this;
+    if (!W) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = color.white;
+    ctx.fillRect(0, 0, W, H);
+    if (!map) return;
+    if (!this.shapes) this.build();
+    const { desks, plain, wall, buildings, structures, labels } = this.shapes;
+    const X = (x) => (x - this.x) * z, Y = (y) => (y - this.y) * z;
+    const seen = (x, y, w, hh, pad = 0) => X(x + w) > -pad && Y(y + hh) > -pad && X(x) < W + pad && Y(y) < H + pad;
+    // 形（図の大きさのまま）
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, -this.x * z * dpr, -this.y * z * dpr);
+    ctx.fillStyle = color.structure; ctx.fill(structures, 'evenodd');
+    ctx.fillStyle = color.building; ctx.fill(buildings, 'evenodd');
+    ctx.strokeStyle = color.line;
+    for (const [w, points] of map.lines) { ctx.lineWidth = w; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    ctx.fillStyle = color.desk; ctx.fill(plain);
+    ctx.fillStyle = color.wall; ctx.fill(wall);
+    ctx.strokeStyle = color.edge; ctx.lineWidth = 1.2; ctx.stroke(plain);
+    ctx.strokeStyle = color.wallEdge; ctx.lineWidth = 2.4; ctx.stroke(wall);
+    // 文字と印（画面の大きさで）
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const numbers = NUMBER * map.desk * z >= READABLE;
+    if (numbers) {
+      ctx.fillStyle = color.ink2;
+      for (const d of desks) if (seen(d[0], d[1], d[2], d[3])) { ctx.font = FONT(this.numberSize(d) * z, 600); ctx.fillText(String(d[5]).padStart(2, '0'), X(d[0] + d[2] / 2), Y(d[1] + d[3] / 2) + 0.5); }
+    }
+    const taken = [], hit = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    ctx.fillStyle = color.ink;
+    for (const [x, y, size, text] of labels) {
+      const px = Math.max(12, Math.min(48, Math.max(size, 0.9 * map.desk) * z)), box = [X(x) - px * 0.62, Y(y) - px * 0.62, px * 1.24, px * 1.24];
+      if (!seen(x, y, 0, 0, px) || taken.some((t) => hit(t, box))) continue;   // 全体を見ているときは、重ならない分だけ
+      ctx.font = FONT(px); ctx.fillText(text, X(x), Y(y));
+      taken.push(box);
+    }
+    ctx.fillStyle = color.ink3;
+    if (map.desk * z >= 5) for (const [x, y] of map.toilets) { ctx.font = FONT(Math.max(0.8 * map.desk * z, 10)); ctx.fillText('WC', X(x), Y(y)); }
+    const tags = [];
+    const named = [];
+    this.drawRoute(X, Y);
+    for (const c of this.marked) {
+      const part = this.part(c);
+      if (!part || !seen(...part, 12)) continue;
+      ctx.globalAlpha = c.visited ? 0.35 : 1;   // 回ったところは薄く
+      taken.push(this.mark(c, part, X, Y));
+      ctx.globalAlpha = 1;
+      if (!this.route.length && c !== this.sel && !numbers && (c.mark === 'must' || map.desk * z >= 9)) named.push([c, part]);
+    }
+    const part = this.sel && this.part(this.sel);
+    if (part) {
+      if (!this.sel.mark && !this.sel.creator) this.mark(this.sel, part, X, Y);
+      ctx.strokeStyle = color.ink; ctx.lineWidth = 3;
+      const r = Math.max(13, Math.hypot(part[2], part[3]) / 2 * z + 6);
+      ctx.beginPath(); ctx.arc(X(part[0] + part[2] / 2), Y(part[1] + part[3] / 2), r, 0, Math.PI * 2); ctx.stroke();
+      tags.push([X(part[0] + part[2] / 2) - r, Y(part[1] + part[3] / 2) - r, r * 2, r * 2]);
+    }
+    this.drawNumbers(X, Y);
+    for (const [c, p] of named.reverse()) this.tag(this.map.area ? c.place : c.place.slice(1), p, X, Y, tags, taken, hit);
+  }
+  /** お気に入り・作者別の人の机。塗った範囲を返す */
+  mark(c, part, X, Y) {
+    const { ctx, z, color } = this;
+    const kind = c.mark ?? (c.creator ? 'known' : 'plain');
+    const fill = color[kind] ?? color.white, text = kind === 'must' || kind === 'plain' ? color.ink : color.white;
+    const [x, y, w, hh] = [X(part[0]), Y(part[1]), part[2] * z, part[3] * z];
+    ctx.fillStyle = fill;
+    ctx.lineWidth = 1.5;
+    if (Math.min(w, hh) < 9) {
+      const r = kind === 'must' ? 7 : 5.5;
+      ctx.strokeStyle = kind === 'must' || kind === 'plain' ? color.ink : color.white;
+      ctx.beginPath(); ctx.arc(x + w / 2, y + hh / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return [x + w / 2 - r, y + hh / 2 - r, r * 2, r * 2];
+    }
+    // 机の半分だけのサークルは、真ん中の番号が切れて見えるので、半分ずつに番号と a・b を書く
+    const [desk, side] = this.deskOf(c.place);
+    const number = (p, s, col) => {
+      const size = Math.min(this.numberSize(desk) * z, p[2] * z / (s ? 2 : 1.4), p[3] * z * 0.8);
+      if (size < READABLE) return;
+      ctx.fillStyle = col; ctx.font = FONT(size);
+      ctx.fillText(`${String(desk[5]).padStart(2, '0')}${s}`, X(p[0] + p[2] / 2), Y(p[1] + p[3] / 2) + 0.5);
+    };
+    if (side === 'a' || side === 'b') {
+      const other = side === 'a' ? 'b' : 'a', o = this.at.get(placeKey(c.place).slice(0, -1) + other);
+      if (!o?.mark && !o?.creator) {
+        const p = partOf(desk, other);
+        ctx.fillStyle = desk[8] ? color.wall : color.desk;
+        ctx.fillRect(X(p[0]) + 0.5, Y(p[1]) + 0.5, p[2] * z - 1, p[3] * z - 1);
+        number(p, other, color.ink2);
+      }
+    }
+    ctx.fillStyle = fill; ctx.strokeStyle = color.ink;
+    ctx.fillRect(x, y, w, hh); ctx.strokeRect(x, y, w, hh);
+    number(part, side === 'ab' ? '' : side, text);
+    return [x, y, w, hh];
+  }
+  /** 場所の札。右・左・上・下の空いている所に出し、ほかの札と重なるなら出さない */
+  tag(text, part, X, Y, tags, taken, hit) {
+    const { ctx, W, H, z, color } = this;
+    ctx.font = FONT(13);
+    const w = ctx.measureText(text).width + 12, hh = 20, gap = 9;
+    const [l, t, r, b] = [X(part[0]), Y(part[1]), X(part[0] + part[2]), Y(part[1] + part[3])], [mx, my] = [(l + r) / 2, (t + b) / 2];
+    const free = [[r + gap, my - hh / 2, w, hh], [l - gap - w, my - hh / 2, w, hh], [mx - w / 2, t - gap - hh, w, hh], [mx - w / 2, b + gap, w, hh]]
+      .filter((p) => p[0] > 0 && p[1] > 0 && p[0] + w < W && p[1] + hh < H && !tags.some((x) => hit(x, p)))
+      .map((p) => [taken.filter((x) => hit(x, p)).length, p]).sort((p, q) => p[0] - q[0])[0]?.[1];
+    if (!free) return;
+    ctx.fillStyle = color.ink;
+    ctx.beginPath(); ctx.roundRect(...free, 5); ctx.fill();
+    ctx.fillStyle = color.white;
+    ctx.fillText(text, free[0] + w / 2, free[1] + hh / 2 + 0.5);
+    tags.push(free);
+  }
+  drawRoute() { /* 小さい地図では出さない */ }
+  drawNumbers() { /* 小さい地図では出さない */ }
+}
+
+/** 詳しい画面の地図：その人の机を真ん中に、まわりの机まで（動かさない。押すと配置図を開く）。図か場所がなければ、開くボタンだけにする */
+export async function drawPlace(box, c) {
+  const map = await loadMap(c.hall).catch(() => null);
+  if (!box.isConnected) return;
+  const d = Object.assign(new MapDrawing(box, c.day, c.hall), { map });
+  if (!map || !d.part(c)) { box.classList.add('none'); return; }
+  const draw = () => {
+    if (!box.isConnected) { resize.disconnect(); return; }
+    d.sel = comike.byId.get(c.id) ?? c;
+    d.measure(box);
+    d.index();
+    d.center(c, 15 / map.desk);
+    d.draw();
+  };
+  const resize = new ResizeObserver(draw);   // はじめの 1 回も、ここから来る
+  resize.observe(box);
+  if (!comike.all) loadAll().then((all) => { if (all) draw(); }).catch(() => { /* まわりの人が分からないだけ */ });
+}
+
+class MapScreen extends MapDrawing {
   constructor(hall, circle, zoomTo, goOn) {
-    this.hall = hall;
-    this.goOn = goOn;   // 詳しい画面で「回った」にして戻った：次の所を選ぶ
-    this.event = comike.board.event;
-    this.sel = circle;
-    this.zoomTo = zoomTo && circle;
-    this.z = 1; this.x = 0; this.y = 0;
-    this.map = null;
-    this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper']].map(([k, v]) => [k, cssColor(v)]));
-    this.el = h(`<div class="cmap" role="dialog" aria-label="配置図">
+    const el = h(`<div class="cmap" role="dialog" aria-label="配置図">
       <div class="cmap-top"><button class="icon-btn" data-act="close" aria-label="戻る">${icon.back()}</button>
         <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button${isPast(d.day) ? ' class="past"' : ''} data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div>
         <p class="note cmap-about" hidden>場所の番号から描いた図です。本当の並びとは違います。</p></div>
@@ -87,9 +269,13 @@ class MapScreen {
         <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div>
         <div class="cmap-route" hidden><button class="chip" data-act="route">回る順</button><button class="chip" data-act="must">◎を先に</button></div></div>
       <div class="cmap-card" hidden></div></div>`);
-    document.body.append(this.el);
-    this.canvas = this.el.querySelector('canvas');
-    this.ctx = this.canvas.getContext('2d');
+    super(el, 0, hall);
+    this.el = el;
+    this.goOn = goOn;   // 詳しい画面で「回った」にして戻った：次の所を選ぶ
+    this.event = comike.board.event;
+    this.sel = circle;
+    this.zoomTo = zoomTo && circle;
+    document.body.append(el);
     this.stage = this.el.querySelector('.cmap-stage');
     this.note = this.el.querySelector('.cmap-note');
     this.card = this.el.querySelector('.cmap-card');
@@ -101,11 +287,14 @@ class MapScreen {
       if (e.target.closest('[data-act="next"]')) { this.select(this.next); return; }
       if (e.target.closest('.cadd')) { const c = this.sel; addCircle(c, () => this.changed(c.id)); return; }
       if (!e.target.closest('.cdone')) return;
-      const c = comike.byId.get(this.sel.id);
-      changeCircle(c, { visited: !c.visited });
-      if (!this.routing || !comike.byId.get(c.id).visited) { this.changed(c.id); return; }
-      this.planRoute(true);   // 回ったら、次の所を選ぶ
-      sayUndo(`${c.place} を回りました`, c.id, () => changeCircle(c, { visited: false }));
+      const c = comike.byId.get(this.sel.id), was = !!c.visited;
+      openResult(c, (undo) => {
+        const now = comike.byId.get(c.id);
+        if (cur !== this) return;
+        if (!this.routing || !now.visited || was) { this.changed(c.id); return; }
+        this.planRoute(true);   // 回ったら、次の所を選ぶ
+        sayUndo(`${c.place}　${resultText(resultOf(now.buys)) || '回りました'}`, c.id, undo);
+      });
     });
     const on = (act, fn) => this.el.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);
     on('close', () => goBack('#/comike'));
@@ -125,6 +314,8 @@ class MapScreen {
     this.load();
   }
 
+  /** 出している日（一覧の日とそろえる） */
+  get day() { return shownDay; }
   toHall(hall) { this.keep(); this.hall = hall; this.sel = null; keepHall(hall); this.load(); }
   /** 印か「回った」を変えたサークルを選んで（この図にいれば）、図・数・回る順に出す */
   changed(id) {
@@ -134,6 +325,7 @@ class MapScreen {
     if (this.routing) this.planRoute(); else this.select(this.sel);
   }
   close() {
+    closeResult();
     this.keep();
     this.resize.disconnect();
     document.removeEventListener('keydown', this.onKey);
@@ -173,15 +365,6 @@ class MapScreen {
     if (!comike.all) loadAll().then((all) => { if (all && cur === this) { this.index(); this.heads(); this.draw(); } }).catch(() => { /* お気に入りと作者別の人だけ押せる */ });
   }
 
-  /** その日・そのホールの、場所ごとのサークル */
-  index() {
-    this.at = new Map();
-    const add = (c) => { if (c.day === shownDay && c.hall === this.hall && !this.at.has(placeKey(c.place))) this.at.set(placeKey(c.place), c); };
-    comike.board.circles.forEach(add);
-    comike.all?.rows.forEach(add);
-    this.marked = [...this.at.values()].filter((c) => c.mark || c.creator).sort((a, b) => (RANK[a.mark] ?? 0) - (RANK[b.mark] ?? 0));
-    this.shapes = null;
-  }
   heads() {
     this.el.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === shownDay)));
     const count = (id) => comike.board.circles.filter((c) => c.day === shownDay && c.hall === id && (c.mark || c.creator)).length;
@@ -264,10 +447,7 @@ class MapScreen {
 
   // ---------- 大きさと場所 ----------
   size() {
-    this.W = this.stage.clientWidth; this.H = this.stage.clientHeight;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    this.dpr = dpr;
-    this.canvas.width = Math.round(this.W * dpr); this.canvas.height = Math.round(this.H * dpr);
+    this.measure(this.stage);
     if (!this.map) return;
     if (this.fitted) this.fit(); else this.place();
     this.draw();
@@ -309,150 +489,10 @@ class MapScreen {
     }
     this.zoomAt(...to, this.z * f, (to[0] + this.W / 2) / 2, (to[1] + this.H / 2) / 2);
   }
-  showAt(c, z = this.z) {
-    const part = this.part(c);
-    if (!part) return;
-    this.z = z; this.fitted = false;
-    this.x = part[0] + part[2] / 2 - this.W / 2 / z; this.y = part[1] + part[3] / 2 - this.H / 2 / z;
-    this.place();
-  }
-  deskOf(place) {
-    const p = placeOf(place);
-    if (!p || !this.map) return [];
-    const block = this.map.area ? p.area + p.block : p.block;
-    return [this.map.desks.find((d) => d[5] === p.number && d[4] === block && !String(d[9]).includes(shownDay)), p.side];
-  }
-  part(c) { const [desk, side] = this.deskOf(c.place); return desk ? partOf(desk, side) : null; }
+  showAt(c, z) { if (this.center(c, z)) this.place(); }
 
   // ---------- 描く ----------
   ask() { if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; if (cur === this) this.draw(); }); }
-  /** 机・柱などの形（日かホールが変わるまで使い回す） */
-  build() {
-    const { map } = this;
-    const rings = (shapes) => { const p = new Path2D(); for (const s of shapes) for (const r of s) { if (r.length < 3) continue; r.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); } return p; };
-    const desks = map.desks.filter((d) => !String(d[9]).includes(shownDay));
-    const boxes = (list) => { const p = new Path2D(); for (const d of list) p.rect(d[0], d[1], d[2], d[3]); return p; };
-    const blocks = new Set(desks.map((d) => d[4]));
-    this.shapes = { desks, plain: boxes(desks.filter((d) => !d[8])), wall: boxes(desks.filter((d) => d[8])), buildings: rings(map.buildings), structures: rings(map.structures), labels: map.labels.filter((l) => blocks.has(l[3])) };
-  }
-  numberSize([, , w, hh, , , , , wall]) {
-    const size = NUMBER * this.map.desk, short = Math.min(w, hh), long = Math.max(w, hh);
-    return wall ? Math.min(size, 0.72 * short, 0.45 * long) : size;
-  }
-  draw() {
-    const { ctx, map, dpr, W, H, z, color } = this;
-    if (!W) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = color.white;
-    ctx.fillRect(0, 0, W, H);
-    if (!map) return;
-    if (!this.shapes) this.build();
-    const { desks, plain, wall, buildings, structures, labels } = this.shapes;
-    const X = (x) => (x - this.x) * z, Y = (y) => (y - this.y) * z;
-    const seen = (x, y, w, hh, pad = 0) => X(x + w) > -pad && Y(y + hh) > -pad && X(x) < W + pad && Y(y) < H + pad;
-    // 形（図の大きさのまま）
-    ctx.setTransform(dpr * z, 0, 0, dpr * z, -this.x * z * dpr, -this.y * z * dpr);
-    ctx.fillStyle = '#EEF0F3'; ctx.fill(structures, 'evenodd');
-    ctx.fillStyle = '#9BA2B0'; ctx.fill(buildings, 'evenodd');
-    ctx.strokeStyle = '#B4BAC6';
-    for (const [w, points] of map.lines) { ctx.lineWidth = w; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
-    ctx.fillStyle = '#E1E5EB'; ctx.fill(plain);
-    ctx.fillStyle = '#CDD3DD'; ctx.fill(wall);
-    ctx.strokeStyle = '#A3AAB8'; ctx.lineWidth = 1.2; ctx.stroke(plain);
-    ctx.strokeStyle = '#717A8C'; ctx.lineWidth = 2.4; ctx.stroke(wall);
-    // 文字と印（画面の大きさで）
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const numbers = NUMBER * map.desk * z >= READABLE;
-    if (numbers) {
-      ctx.fillStyle = color.ink2;
-      for (const d of desks) if (seen(d[0], d[1], d[2], d[3])) { ctx.font = FONT(this.numberSize(d) * z, 600); ctx.fillText(String(d[5]).padStart(2, '0'), X(d[0] + d[2] / 2), Y(d[1] + d[3] / 2) + 0.5); }
-    }
-    const taken = [], hit = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-    ctx.fillStyle = color.ink;
-    for (const [x, y, size, text] of labels) {
-      const px = Math.max(12, Math.min(48, Math.max(size, 0.9 * map.desk) * z)), box = [X(x) - px * 0.62, Y(y) - px * 0.62, px * 1.24, px * 1.24];
-      if (!seen(x, y, 0, 0, px) || taken.some((t) => hit(t, box))) continue;   // 全体を見ているときは、重ならない分だけ
-      ctx.font = FONT(px); ctx.fillText(text, X(x), Y(y));
-      taken.push(box);
-    }
-    ctx.fillStyle = color.ink3;
-    if (map.desk * z >= 5) for (const [x, y] of map.toilets) { ctx.font = FONT(Math.max(0.8 * map.desk * z, 10)); ctx.fillText('WC', X(x), Y(y)); }
-    const tags = [];
-    const named = [];
-    this.drawRoute(X, Y);
-    for (const c of this.marked) {
-      const part = this.part(c);
-      if (!part || !seen(...part, 12)) continue;
-      ctx.globalAlpha = c.visited ? 0.35 : 1;   // 回ったところは薄く
-      taken.push(this.mark(c, part, X, Y));
-      ctx.globalAlpha = 1;
-      if (!this.route.length && c !== this.sel && !numbers && (c.mark === 'must' || map.desk * z >= 9)) named.push([c, part]);
-    }
-    const part = this.sel && this.part(this.sel);
-    if (part) {
-      if (!this.sel.mark && !this.sel.creator) this.mark(this.sel, part, X, Y);
-      ctx.strokeStyle = color.ink; ctx.lineWidth = 3;
-      const r = Math.max(13, Math.hypot(part[2], part[3]) / 2 * z + 6);
-      ctx.beginPath(); ctx.arc(X(part[0] + part[2] / 2), Y(part[1] + part[3] / 2), r, 0, Math.PI * 2); ctx.stroke();
-      tags.push([X(part[0] + part[2] / 2) - r, Y(part[1] + part[3] / 2) - r, r * 2, r * 2]);
-    }
-    this.drawNumbers(X, Y);
-    for (const [c, p] of named.reverse()) this.tag(this.map.area ? c.place : c.place.slice(1), p, X, Y, tags, taken, hit);
-  }
-  /** お気に入り・作者別の人の机。塗った範囲を返す */
-  mark(c, part, X, Y) {
-    const { ctx, z, color } = this;
-    const kind = c.mark ?? (c.creator ? 'known' : 'plain');
-    const fill = color[kind] ?? color.white, text = kind === 'must' || kind === 'plain' ? color.ink : color.white;
-    const [x, y, w, hh] = [X(part[0]), Y(part[1]), part[2] * z, part[3] * z];
-    ctx.fillStyle = fill;
-    ctx.lineWidth = 1.5;
-    if (Math.min(w, hh) < 9) {
-      const r = kind === 'must' ? 7 : 5.5;
-      ctx.strokeStyle = kind === 'must' || kind === 'plain' ? color.ink : color.white;
-      ctx.beginPath(); ctx.arc(x + w / 2, y + hh / 2, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      return [x + w / 2 - r, y + hh / 2 - r, r * 2, r * 2];
-    }
-    // 机の半分だけのサークルは、真ん中の番号が切れて見えるので、半分ずつに番号と a・b を書く
-    const [desk, side] = this.deskOf(c.place);
-    const number = (p, s, col) => {
-      const size = Math.min(this.numberSize(desk) * z, p[2] * z / (s ? 2 : 1.4), p[3] * z * 0.8);
-      if (size < READABLE) return;
-      ctx.fillStyle = col; ctx.font = FONT(size);
-      ctx.fillText(`${String(desk[5]).padStart(2, '0')}${s}`, X(p[0] + p[2] / 2), Y(p[1] + p[3] / 2) + 0.5);
-    };
-    if (side === 'a' || side === 'b') {
-      const other = side === 'a' ? 'b' : 'a', o = this.at.get(placeKey(c.place).slice(0, -1) + other);
-      if (!o?.mark && !o?.creator) {
-        const p = partOf(desk, other);
-        ctx.fillStyle = desk[8] ? '#CDD3DD' : '#E1E5EB';
-        ctx.fillRect(X(p[0]) + 0.5, Y(p[1]) + 0.5, p[2] * z - 1, p[3] * z - 1);
-        number(p, other, color.ink2);
-      }
-    }
-    ctx.fillStyle = fill; ctx.strokeStyle = color.ink;
-    ctx.fillRect(x, y, w, hh); ctx.strokeRect(x, y, w, hh);
-    number(part, side === 'ab' ? '' : side, text);
-    return [x, y, w, hh];
-  }
-  /** 場所の札。右・左・上・下の空いている所に出し、ほかの札と重なるなら出さない */
-  tag(text, part, X, Y, tags, taken, hit) {
-    const { ctx, W, H, z, color } = this;
-    ctx.font = FONT(13);
-    const w = ctx.measureText(text).width + 12, hh = 20, gap = 9;
-    const [l, t, r, b] = [X(part[0]), Y(part[1]), X(part[0] + part[2]), Y(part[1] + part[3])], [mx, my] = [(l + r) / 2, (t + b) / 2];
-    const free = [[r + gap, my - hh / 2, w, hh], [l - gap - w, my - hh / 2, w, hh], [mx - w / 2, t - gap - hh, w, hh], [mx - w / 2, b + gap, w, hh]]
-      .filter((p) => p[0] > 0 && p[1] > 0 && p[0] + w < W && p[1] + hh < H && !tags.some((x) => hit(x, p)))
-      .map((p) => [taken.filter((x) => hit(x, p)).length, p]).sort((p, q) => p[0] - q[0])[0]?.[1];
-    if (!free) return;
-    ctx.fillStyle = color.ink;
-    ctx.beginPath(); ctx.roundRect(...free, 5); ctx.fill();
-    ctx.fillStyle = color.white;
-    ctx.fillText(text, free[0] + w / 2, free[1] + hh / 2 + 0.5);
-    tags.push(free);
-  }
-
   // ---------- 押した机 ----------
   circleAt(px, py) {
     const { map, z } = this;
@@ -498,9 +538,8 @@ class MapScreen {
       this.card.innerHTML = ended ? this.doneCard() : next ? `<button class="cstep cnext" data-act="next"><b>次は ${esc(next.place)}</b><span class="note ellipsis">${esc(next.name)}</span><span class="note left">${this.far(0)}</span></button>` : '';
       return;
     }
-    const pic = pictureOf(c);
-    this.card.innerHTML = `${this.stepHtml(c)}<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}"><span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
-      ${noteHtml(c)}</span>${pic ? `<span class="cpic">${picHtml(pic)}</span>` : ''}${icon.chevron(20)}</a>${doneHtml(c)}</div>`;
+    this.card.innerHTML = `${this.stepHtml(c)}<div class="ccard${c.visited ? ' done' : ''}"><a class="crow" href="#/comike/${c.id}">${faceHtml(c)}<span class="grow"><span class="cplace">${markHtml(c)}${esc(c.place)}</span><span class="cname ellipsis">${esc(c.name)}</span>
+      ${noteHtml(c)}</span>${icon.chevron(20)}</a>${doneHtml(c)}</div>`;
   }
 
   // ---------- 指とマウス ----------

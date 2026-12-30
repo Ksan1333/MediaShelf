@@ -1,6 +1,6 @@
 namespace MediaShelf.Collecting.Tests;
 
-/// <summary>即売会で買うものの読み方（Go の web/js/comike-data.js と同じ決まり。変えるときは tools/go-mock/check.mjs も直す）。</summary>
+/// <summary>前の版で「買うもの」に書いた品物の読み方（Go の web/js/comike-data.js と同じ決まり。変えるときは tools/go-mock/check.mjs も直す）。</summary>
 public class ComikeBuysTests
 {
     [Theory]
@@ -26,52 +26,32 @@ public class ComikeBuysTests
     {
         const string text = "✓ 新刊セット 1500\r\n既刊 500×2\n✔無料配布\n✓";
         Assert.Equal([new("新刊セット", 1500, 1) { Bought = true }, new("既刊", 500, 2), new("無料配布", null, 1) { Bought = true }], ComikeBuys.Parse(text));
-        Assert.Equal((2500, 1500), (ComikeBuys.Total(text), ComikeBuys.Spent(text)));
-        Assert.Equal("✓ 新刊セット 1500\n✓ 既刊 500×2\n✔無料配布", ComikeBuys.WithBought(text, 1, true));
-        Assert.Equal("新刊セット 1500\n既刊 500×2\n✔無料配布", ComikeBuys.WithBought(text, 0, false));
-        Assert.Equal("✓ 新刊セット 1500\n✓ 既刊 500×2\n✓ 無料配布", ComikeBuys.WithBought(text, null, true));
+        Assert.Equal(1500, ComikeBuys.Spent(text));
     }
 
     [Fact]
-    public void ACrossAtTheHead_MeansSoldOut_AndIsNotCounted()
+    public void ACrossAtTheHead_MeansSoldOut()
     {
         const string text = "✕ 新刊セット 1500\n既刊 500×2\n✓ しおり 300";
         Assert.Equal([new("新刊セット", 1500, 1) { SoldOut = true }, new("既刊", 500, 2), new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
-        Assert.Equal((1300, 300), (ComikeBuys.Total(text), ComikeBuys.Spent(text)));
-        Assert.Equal("新刊セット 1500\n既刊 500×2\n✓ しおり 300", ComikeBuys.WithSoldOut(text, 0, false));
-        Assert.Equal("✕ 新刊セット 1500\n既刊 500×2\n✕ しおり 300", ComikeBuys.WithSoldOut(text, 2, true));
-        Assert.Equal("✓ 新刊セット 1500\n既刊 500×2\n✓ しおり 300", ComikeBuys.WithBought(text, 0, true));
-        Assert.Equal("✕ 新刊セット 1500\n✕ 既刊 500×2\n✓ しおり 300", ComikeBuys.WithSoldOut(text, null, true)); // 残りは完売
-        Assert.Equal("✕ 新刊セット 1500\n✓ 既刊 500×2\n✓ しおり 300", ComikeBuys.WithBought(text, null, true));
+        Assert.Equal(300, ComikeBuys.Spent(text));
     }
 
     [Fact]
-    public void APostMarkAtTheHead_MeansBuyingByMailLater_AndIsNotPartOfTheVenueMoney()
+    public void APostMarkAtTheHead_MeansBuyingByMailLater()
     {
         const string text = "〒 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300";
         Assert.Equal([new("新刊セット", 1500, 1) { Mail = true }, new("既刊", 500, 2) { Mail = true, Ordered = true }, new("色紙", 3000, 1) { SoldOut = true }, new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
-        Assert.Equal((300, 300, 2500, 1), (ComikeBuys.Total(text), ComikeBuys.Spent(text), ComikeBuys.MailTotal(text), ComikeBuys.MailLeft(text)));
-        Assert.Equal("✓〒 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithBought(text, 0, true)); // 注文した
-        Assert.Equal("〒 新刊セット 1500\n〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithBought(text, 1, false));
-        Assert.Equal("✕ 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithMail(text, 0, false)); // 買えなかったことは残る
-        Assert.Equal("〒 新刊セット 1500\n✓〒 既刊 500×2\n〒 色紙 3000\n✓ しおり 300", ComikeBuys.WithMail(text, null, true));
-        Assert.Equal(text, ComikeBuys.WithBought(text, null, true)); // 「全部買えた」「残りは完売」は、通販のものを変えない
-        Assert.Equal(text, ComikeBuys.WithSoldOut(text, null, true));
-        Assert.Equal("〒 新刊", ComikeBuys.WithMail(null, null, true));
+        Assert.Equal(300, ComikeBuys.Spent(text));
     }
 
-    /// <summary>「✓✕」は、会場では買えなかったが、あとで手に入ったもの。会場のお金には数えず、外すと元の「完売」「通販」に戻る。</summary>
+    /// <summary>「✓✕」は、会場では買えなかったが、あとで手に入ったもの。会場のお金には数えない。</summary>
     [Fact]
     public void ATickAndACrossAtTheHead_MeansObtainedLater()
     {
         const string text = "✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2\n✕ 色紙 3000\n〒 缶バッジ 400\n✓ しおり 300";
         Assert.Equal([new("新刊セット", 1500, 1) { Got = true }, new("既刊", 500, 2) { Mail = true, Ordered = true, Got = true }, new("色紙", 3000, 1) { SoldOut = true }, new("缶バッジ", 400, 1) { Mail = true }, new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
-        Assert.Equal((300, 300, 1400, 1), (ComikeBuys.Total(text), ComikeBuys.Spent(text), ComikeBuys.MailTotal(text), ComikeBuys.MailLeft(text)));
-        Assert.Equal("✓✕ 色紙 3000\n✓✕〒 缶バッジ 400", ComikeBuys.WithGot(ComikeBuys.WithGot("✕ 色紙 3000\n✓〒 缶バッジ 400", 0, true), 1, true));
-        Assert.Equal("✕ 色紙 3000\n〒 缶バッジ 400", ComikeBuys.WithGot(ComikeBuys.WithGot("✓✕ 色紙 3000\n✓✕〒 缶バッジ 400", 0, false), 1, false));
-        Assert.Equal("✕ 色紙 3000", ComikeBuys.WithBought("✓✕ 色紙 3000", 0, false)); // 左のチェックを外しても、買えなかったことは残る
-        Assert.Equal("✕ 色紙 3000", ComikeBuys.WithSoldOut("✓✕ 色紙 3000", 0, true));
-        Assert.Equal("✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2", ComikeBuys.WithMail(ComikeBuys.WithSoldOut(ComikeBuys.WithBought("✓✕ 新刊セット 1500\n✓✕〒 既刊 500×2", null, true), null, true), null, true)); // 「全部」のボタンでは変わらない
+        Assert.Equal(300, ComikeBuys.Spent(text));
     }
 
     /// <summary>行に貼った URL は委託先で、名前と値段の読み取りをじゃましない。</summary>
@@ -85,20 +65,19 @@ public class ComikeBuysTests
     {
         var item = Assert.Single(ComikeBuys.Parse(line));
         Assert.Equal((name, price, count, url), (item.Name, item.Price, item.Count, item.Url));
-        Assert.EndsWith(ComikeBuys.Untick(line), ComikeBuys.WithGot(line, 0, true)); // 印を付けても、文は残る
     }
 
     [Fact]
-    public void Store_CountsWhatIsStillToBeOrderedByMail_PerEvent()
+    public void Store_CountsTheCirclesThatWereMissed_PerEvent()
     {
         using var db = new TestDb();
         ComikeCircle Circle(long id) => new(id, 1, "west12", $"西あ1{id}a", $"架空サークル{id}", "架空の作者", "創作");
         db.Store.SaveComikeFavorites("C109", [(Circle(1), ComikePriority.Want), (Circle(2), ComikePriority.Want)]);
         db.Store.SaveComikeFavorites("C110", [(Circle(3), ComikePriority.Want)]);
-        db.Store.SetComikeBuys("C109", 1, "〒 新刊 1000\n✓〒 既刊 500");
-        db.Store.SetComikeBuys("C109", 2, "〒 色紙");
-        db.Store.SetComikeBuys("C110", 3, "✓〒 新刊");
-        Assert.Equal([new("C109", 2)], db.Store.CountComikeMail());
+        db.Store.SetComikeBuys("C109", 1, "✕ 買えなかった");
+        db.Store.SetComikeBuys("C109", 2, "〒 委託あり");
+        db.Store.SetComikeBuys("C110", 3, "✓✕ 買えなかった"); // あとで手に入った
+        Assert.Equal([new("C109", 2)], db.Store.CountComikeMissing());
     }
 
     [Fact]
@@ -113,11 +92,9 @@ public class ComikeBuysTests
     }
 
     [Fact]
-    public void Total_AddsWhatHasAPrice_AndSkipsEmptyLines()
+    public void EmptyLines_AreSkipped()
     {
-        Assert.Equal(1500 + 1000, ComikeBuys.Total("新刊セット 1500\r\n\r\n既刊 500×2\n無料配布"));
         Assert.Equal(3, ComikeBuys.Parse("新刊セット 1500\r\n\r\n既刊 500×2\n無料配布").Count);
-        Assert.Equal(0, ComikeBuys.Total(null));
         Assert.Empty(ComikeBuys.Parse("  \n"));
     }
 

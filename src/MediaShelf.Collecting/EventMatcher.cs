@@ -8,8 +8,9 @@ public sealed record EventMatch(long CreatorId, ComikeCircle Circle, EventMatchK
 
 /// <summary>
 /// 即売会のサークルの一覧から、登録した作者を見つける（2026-12-23 ユーザー希望「他のイベントを自動で紐づけたり」）。
-/// X・pixiv などのアカウントが同じ → サークル名が同じ → ペンネームが同じ、の順に確か。名前だけのときは、ありふれた短い名前・同じ名前が 2 つ以上あるもの・
-/// アカウントが食い違うものを除く。
+/// X・pixiv などのアカウントが同じ → サークル名が同じ → ペンネームが同じ、の順に確か。名前だけのときは、ありふれた短い名前・同じ名前の別のサークルがあるもの・
+/// アカウントが食い違うものを除く（同じサークルが 2 日とも出ているのは、1 つと数える）。
+/// 2 つ目からの X は、自己紹介に書いてあったほかの人のことがあるので、名前も合うときだけ使う（<see cref="ComikeCreators.IsOwn"/>）。
 /// </summary>
 public static class EventMatcher
 {
@@ -24,12 +25,14 @@ public static class EventMatcher
                 byAccount.TryAdd((account.Source, account.AccountId), creator);
         var byCircle = Names(creators, c => c.Circles.Append(ComikeCreators.CircleIn(c.Name) ?? ""));
         var byName = Names(creators, c => c.Aliases.Append(ComikeCreators.NameOnly(c.Name)));
-        var sameName = circles.SelectMany(c => ComikeCreators.Authors(c).Select(ComikeCreators.Key).Distinct()).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var sameName = circles.SelectMany(c => ComikeCreators.Authors(c).Select(a => (Author: ComikeCreators.Key(a), Circle: ComikeCreators.Key(c.Name)))).Distinct()
+            .GroupBy(k => k.Author).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         var found = new List<EventMatch>();
         foreach (var circle in circles)
         {
             var accounts = AccountsOf(circle);
-            var sure = accounts.Select(a => byAccount.GetValueOrDefault((a.Source, a.AccountId))).OfType<CreatorSummary>().DistinctBy(c => c.Id).ToList();
+            var sure = accounts.Select(a => byAccount.GetValueOrDefault((a.Source, a.AccountId))).OfType<CreatorSummary>().DistinctBy(c => c.Id)
+                .Where(c => ComikeCreators.IsOwn(c, circle)).ToList();
             if (sure.Count > 0)
             {
                 found.AddRange(sure.Select(c => new EventMatch(c.Id, circle, EventMatchKind.Account)));

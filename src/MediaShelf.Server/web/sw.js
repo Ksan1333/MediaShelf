@@ -11,7 +11,7 @@ const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる�
 const MEDIA = 'msgo-media';   // メディア別の絵。起動したとき、PC の返事を待たずに出す（js/main.js の showMedia）
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/kept.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
   'js/theme.js', 'js/early.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
-  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-route.js', 'js/comike-plan.js', 'js/comike-register.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
+  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/comike-route.js', 'js/comike-plan.js', 'js/comike-register.js', 'js/comike-result.js', 'js/comike-view.js', 'js/photo.js', 'js/guide.js', 'js/listen.js', 'js/playbar.js', 'js/lightaudio.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -82,7 +82,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+|(menus|new|samples)\/\d+)$/.test(path)) {
+  if (/^\/api\/comike\/(faces\/\d+|circles\/\d+\/(cut|works\/[0-9a-f]+|(menus|new|samples)\/\d+))$/.test(path)) {
     e.respondWith((async () => (await find(COMIKE, path + url.search)) ?? fetch(req))());
     return;
   }

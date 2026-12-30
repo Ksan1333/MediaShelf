@@ -23,6 +23,7 @@
   --warn-bg: #FFF4E0; --warn-line: #EBCB8B;
   --danger: #B42335;
   --must: #FFC21A; --want: #2F6FDB; --maybe: #5F6574;   /* コミケモードの行きたさ（◎・○・△）。作者別の人は --green */
+  --map-structure: #EEF0F3; --map-building: #9BA2B0; --map-line: #B4BAC6; --map-desk: #E1E5EB; --map-wall: #CDD3DD; --map-edge: #A3AAB8; --map-wall-edge: #717A8C;   /* 即売会の配置図（机の番号は --ink2） */
   /* 丸み（役割で分ける） */
   --r-book: 3px; --r-btn: 12px; --r-list: 14px; --r-sheet: 20px; --r-pill: 999px;
   /* 影（表紙とシートだけ） */
@@ -47,6 +48,7 @@
   --bar: rgba(28, 31, 40, 0.97); --scrim: rgba(0, 0, 0, 0.6); --seg-on: #414757;
   --line: rgb(var(--ink-rgb) / 0.13); --wash: rgb(var(--ink-rgb) / 0.09);
   --maybe: #6C7384;
+  --map-structure: #252935; --map-building: #6B7183; --map-line: #565D6D; --map-desk: #343A48; --map-wall: #454C5D; --map-edge: #5E6677; --map-wall-edge: #9AA2B3;
   --shadow-book: 0 1px 2px rgba(0, 0, 0, 0.5); --shadow-sheet: 0 -8px 24px rgba(0, 0, 0, 0.5); --shadow-badge: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
@@ -536,61 +538,76 @@ a { color: inherit; text-decoration: none; }
 .crow .cname { font-size: 15px; }
 .csub { font-size: 13px; color: var(--ink3); }
 .cmemo { font-size: 13px; color: var(--ink2); padding-left: 8px; border-left: 3px solid var(--must); }
-.cpic { position: relative; flex: none; width: 50px; height: 70px; border-radius: var(--r-book); overflow: hidden; background: var(--wash); }
-.cpic img { width: 100%; height: 100%; object-fit: cover; }
-/* 「回った」（お気に入りだけ）。回った行は淡くする */
+/* 同じ人のほかの日（「3日目も」） */
+.cplace .cday { font-size: 13px; font-weight: 400; color: var(--ink2); white-space: nowrap; }
+/* 作者のアイコン（なければ、名前の頭文字。js/comike-result.js の faceHtml） */
+.cface { position: relative; flex: none; width: 44px; height: 44px; border-radius: var(--r-pill); overflow: hidden; display: inline-flex; align-items: center; justify-content: center; color: #FFFFFF; font-size: 19px; font-weight: 700; line-height: 1; }
+.cface img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--white); }
+/* 買えた・買えなかったを付けるボタン（お気に入りだけ）。回った行は淡くする */
 .cdone { position: relative; flex: none; width: 40px; height: 40px; border-radius: var(--r-pill); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; color: var(--ink3); background: var(--white); }
 .cdone::after { content: ''; position: absolute; inset: -8px; }   /* 見た目より広く押せる（外すと、行が開いてしまう） */
 .cdone[aria-pressed="true"] { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
-.crow.pics { position: relative; }
-.crow.pics .grow { padding-right: 48px; }
-.crow.pics .cdone { position: absolute; right: 12px; top: 10px; }
-.done .grow, .done .cslots, .done .cpic { opacity: 0.4; }
+.cdone.lost[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); font-size: 17px; font-weight: 700; line-height: 1; }
+.done .grow, .done .cslots, .done .cface { opacity: 0.45; }
 .chead { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
 .chead > :first-child { flex: 1; min-width: 0; margin: 0 0 0 4px; }
 .circle .chead { margin-top: 24px; }
-/* 押すと ✓ が付く行（買うもの・持ち物。js/comike-plan.js） */
+/* 押すと ✓ が付く行（持ち物。js/comike-plan.js） */
 .list .ccheck { width: 100%; text-align: left; font-size: 16px; }
 .cbox { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--ink3); display: inline-flex; align-items: center; justify-content: center; color: transparent; }
 .ccheck[aria-checked="true"] .cbox { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
-.ccheck[aria-checked="true"] .grow, .ccheck[aria-checked="true"] .val { opacity: 0.55; }
-.ccheck .val { font-variant-numeric: tabular-nums; }
-.cbuys { margin-bottom: 8px; }
-.cbuy { display: flex; flex-wrap: wrap; align-items: center; padding-right: 12px; }
-.cbuy + .cbuy { border-top: 1px solid var(--line); }
-.cbuy .ccheck { flex: 1; min-width: 0; }
-.cbuy .chip { flex: none; }
-.cbuy .chip + .chip { margin-left: 6px; }
-.cbuy-more { flex: 0 0 100%; display: flex; justify-content: flex-end; padding-bottom: 10px; }
-.cbuy.sold .ccheck .grow, .cbuy.sold .ccheck .val { opacity: 0.55; text-decoration: line-through; }
+.ccheck[aria-checked="true"] .grow { opacity: 0.55; }
 .list .cbudget { flex-direction: column; align-items: stretch; gap: 4px; }
 .cb-in { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .cb-in b { flex: 1; }
 .cmemo-box[hidden] { display: none; }
 .list .ccheck .cbox svg { color: inherit; }
 .ctotal span { display: inline-block; }
-.cbudget input, .cpay input { width: 116px; min-height: 44px; padding: 0 12px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-align: right; }
+.cbudget input, .cres-in input { width: 116px; min-height: 44px; padding: 0 12px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-align: right; }
 .cbudget .short { color: var(--danger); font-weight: 700; }
-.cpay { display: grid; gap: 10px; margin: 8px 0 20px; }
-.cpay-in { display: flex; align-items: center; gap: 12px; }
-.cpay-in input { flex: none; width: 132px; background: var(--white); }
-.cpay-in b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.cpay .chips { margin: 0; }
-.cmail { display: grid; gap: 10px; margin: 8px 0 4px; }
-.cmail [hidden], .cpay [hidden], .cbuys[hidden], .chead [hidden], .cpay[hidden] { display: none; }
+/* 買えた・買えなかったを付けるシート（js/comike-result.js） */
+.cres-head { display: flex; align-items: center; gap: 12px; }
+.cres-head b, .cres-head .note { display: block; }
+.cres-head .grow { flex: 1; min-width: 0; }
+.cres-sheet h3 { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; font-size: 16px; }
+.cres-sheet h3 .note { font-weight: 400; }
+.cres-yen, .cres-lost { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cres-sheet .btn { padding: 0 6px; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cres-in { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.cres-in input { flex: 1; width: 0; min-height: 48px; }
+.cres-in .btn { flex: none; min-width: 88px; margin-left: 8px; }
+.cres-foot { display: flex; gap: 8px; margin: 18px 0 4px; }
+.cres-foot .btn { flex: 1; }
+.cres-sheet .btn[aria-pressed="true"], .cres-top button[aria-pressed="true"] { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
+.cres-sheet [data-lost][aria-pressed="true"], .cres-top [data-act="missed"][aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+/* 詳しい画面の、買えた・買えなかった・回った */
+.cres { display: grid; gap: 8px; margin: 0 0 20px; }
+.cres > .note { margin: 0 4px; }
+.cres .chips { padding: 0; }
+.cres-top { display: grid; grid-template-columns: 1fr 1.4fr .8fr; gap: 8px; }
+.cres-top button { min-height: 52px; padding: 0 4px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.cres-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 12px 6px 16px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); text-align: left; }
+.cres-row .grow { flex: 1; }
+.cres-row b { font-variant-numeric: tabular-nums; }
+.cres-row svg { flex: none; color: var(--ink3); }
+/* この人のほかの日 */
+.cother { display: flex; align-items: center; padding-right: 12px; }
+.cother + .cother { border-top: 1px solid var(--line); }
+.cother .item { flex: 1; min-width: 0; }
+/* 詳しい画面の小さい地図（その人の机が真ん中。押すと配置図を開く。図は、暗い色のときも紙の色のまま） */
+.cwhere { position: relative; display: block; height: 200px; margin: 20px 0; border-radius: var(--r-list); border: 1px solid var(--line); overflow: hidden; background: #FFFFFF; }
+.cwhere canvas { display: block; width: 100%; height: 100%; }
+.cwhere .btn { position: absolute; right: 8px; bottom: 8px; min-height: 44px; padding: 0 14px; font-size: 14px; box-shadow: var(--shadow-badge); }
+.cwhere.none { height: auto; border: 0; background: none; }
+.cwhere.none canvas { display: none; }
+.cwhere.none .btn { position: static; width: 100%; box-shadow: none; }
 .ctotal { margin: 0 4px 8px; font-variant-numeric: tabular-nums; color: var(--ink2); }
 .ccard { display: flex; align-items: center; max-width: 720px; margin: 0 auto; padding-right: 12px; }
 .ccard .crow { flex: 1; min-width: 0; }
-.cmapgo { width: 100%; margin-top: 10px; gap: 8px; }
-.cvisit { width: 100%; margin: -8px 0 16px; justify-content: center; }
-.cvisit[aria-pressed="true"] { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
-.cbuys-total { margin: 4px 4px 0; min-height: 20px; text-align: right; }
-.cmarks button[data-act="visit"] { font-size: 13px; }
-.cmarks button[data-act="visit"][aria-pressed="true"] { background: #127A4A; border-color: #127A4A; color: #FFFFFF; box-shadow: none; }
 /* 4 種類の絵を並べた行（高さは js/comike.js の lazyList と合わせる） */
-.crow.pics { flex-direction: column; align-items: stretch; gap: 8px; height: 212px; padding: 10px 12px 12px 16px; }
-.crow.pics .grow { flex: none; }
-.cslots { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.crow.pics { display: grid; grid-template: auto minmax(0, 1fr) / 44px minmax(0, 1fr) 40px; gap: 8px 12px; height: 212px; padding: 10px 12px 12px 16px; }
+.crow.pics .cdone { grid-area: 1 / 3; }
+.cslots { grid-area: 2 / 1 / auto / -1; align-self: stretch; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .cslot { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-book); background: var(--wash); font-size: 13px; color: var(--ink3); text-align: center; }
 .cslot.none { background: none; border: 1px dashed var(--line); }
 .cslot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--white); }
@@ -605,31 +622,23 @@ a { color: inherit; text-decoration: none; }
 .cv-kinds small { margin-left: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .cv-from { margin: 8px 4px 0; }
 .cv-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-.cv-bar .cmarks { flex: 1; grid-template-columns: repeat(3, 1fr) 1.5fr; margin: 0; gap: 6px; }
-/* 買うもの：押すと、絵を見たまま書ける。書いている間は、ほかのボタンをしまう */
-.cv-buys { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 14px; border-radius: var(--r-btn); background: var(--wash); font-size: 15px; }
-.cv-buys .grow { flex: 1; min-width: 0; }
-.cv-buys b { flex: none; font-variant-numeric: tabular-nums; }
-.cv-write { display: flex; align-items: flex-end; gap: 8px; }
-.cv-write textarea { flex: 1; min-width: 0; max-height: 142px; overflow-y: auto; touch-action: pan-y; -webkit-user-select: text; user-select: text; }
-.cview.writing .cv-kinds, .cview.writing .cv-from, .cview.writing .cv-bar, .cview.keys .topbar { display: none; }
-.cview.writing .bottombar { transform: none; opacity: 1; pointer-events: auto; }
-.cview.keys { --bars: var(--safe-t) 0 var(--foot); }
-.cview.keys .bottombar { padding-bottom: 12px; }
-@media (max-height: 480px) {   /* 横にしたスマホ：種類と買うものを 1 段に並べ、絵に場所をゆずる */
-  .cview:not(.writing) .bottombar { display: flex; flex-wrap: wrap; gap: 8px 12px; }
-  .cview .cv-kinds, .cview .cv-buys { flex: 1 1 40%; margin: 0; }
+.cv-bar .cmarks { flex: 1; grid-template-columns: repeat(3, 1fr); margin: 0; gap: 6px; }
+/* 買えた・買えなかった：押すと、絵の上にシートを出す */
+.cv-res { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 14px; border-radius: var(--r-btn); background: var(--wash); font-size: 15px; }
+.cv-res .grow { flex: 1; min-width: 0; }
+.cv-res svg { flex: none; }
+@media (max-height: 480px) {   /* 横にしたスマホ：種類と結果を 1 段に並べ、絵に場所をゆずる */
+  .cview .bottombar { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .cview .cv-kinds, .cview .cv-res { flex: 1 1 40%; margin: 0; }
   .cview .cv-from, .cview .cv-bar { flex: 1 1 100%; margin: 0; }
 }
 img.blur { filter: blur(9px); }
 .circle { max-width: 720px; margin: 0 auto; }
-.chero { display: flex; gap: 16px; align-items: flex-end; margin-bottom: 12px; }
-.chero .cover { width: 128px; flex: none; }
-.chero .cover img { object-fit: contain; background: var(--white); }
+.chero { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.chero .cface { width: 72px; height: 72px; font-size: 30px; }
 .chero .info { flex: 1; min-width: 0; }
 .chero .meta { color: var(--ink2); font-size: 14px; }
 .chero .cplace { font-size: 28px; line-height: 1.3; }
-.chero .link { gap: 6px; }
 .circle > .cname { font-size: 20px; line-height: 1.4; margin: 0 0 4px; }
 .circle .sub { font-size: 14px; }
 .cmarks { display: grid; grid-template-columns: 1fr 1.15fr 1.45fr; gap: 8px; margin: 16px 0 20px; }
@@ -642,12 +651,6 @@ img.blur { filter: blur(9px); }
 .circle [data-sent] { min-height: 20px; margin: 4px 4px 8px; }
 .circle .chip { min-height: 40px; color: var(--ink); }
 .circle .chip[aria-pressed="true"] { color: var(--white); }
-.cworks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px; }
-.cwork .cw { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: var(--r-book); overflow: hidden; background: var(--wash); text-align: center; }
-.cwork img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-button.cwork { min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
-button.cwork .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cwork .a { display: block; margin-top: 4px; font-size: 13px; color: var(--ink2); }
 
 /* ---------- コミケモードの配置図（js/comike-map.js。画面いっぱい） ---------- */
 .cmap { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--paper); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -675,11 +678,11 @@ button.cwork .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap
 .cstep.over .chips { margin: 0; }
 .cmap-card { flex: none; background: var(--white); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
 .cmap-card .crow { height: auto; min-height: 88px; padding-top: 8px; padding-bottom: 8px; border-bottom: 0; max-width: 720px; margin: 0 auto; }
-.cmap-card .cmemo { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }   /* 買うものを、開かずに読めるように */
-/* 知らせは上に出す：下のカード（次に行く所）や、印と買うものを隠さない */
+.cmap-card .cmemo { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }   /* メモを、開かずに読めるように */
+/* 知らせは上に出す：下のカード（次に行く所）や、印と結果のボタンを隠さない */
 body:has(> .cmap) > .note-toast { top: calc(var(--safe-t) + 120px); bottom: auto; }
 body:has(> .cview) > .note-toast { top: calc(var(--safe-t) + 68px); bottom: auto; }
-@media (max-width: 760px) {   /* 一覧では、右の「回った」「＋」を隠さない（続けて付けられるように） */
+@media (max-width: 760px) {   /* 一覧では、右の丸いボタンを隠さない（続けて付けられるように） */
   body:not(:has(> .cmap, > .cview)):has(.crows) > .note-toast:has(button) { left: 16px; transform: none; width: calc(100% - 96px); }
 }
 .cmap-card .crow > svg { flex: none; color: var(--ink3); }
@@ -687,12 +690,13 @@ body:has(> .cview) > .note-toast { top: calc(var(--safe-t) + 68px); bottom: auto
   .cmarks { gap: 6px; }
   .cmarks button { font-size: 13px; gap: 4px; }
   .cmarks .cmark { width: 22px; height: 22px; font-size: 13px; }
+  .cres-top button { font-size: 13px; gap: 3px; }
+  .cres-sheet .btn { font-size: 14px; }
 }
 @media (min-width: 761px) {
   .cdays { max-width: 640px; }
   .cbar .sort { margin: 0; }
   .chall { margin: 0 -32px; padding-left: 36px; }
-  .cworks { grid-template-columns: repeat(5, 1fr); }
 }
 
 /* ---------- 整理・集める（2026-12-17。js/desk.js・js/desk-collect.js） ---------- */

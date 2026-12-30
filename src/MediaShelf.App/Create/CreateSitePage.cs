@@ -49,7 +49,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         FontFamily = (FontFamily)FindResource("UiFont");
         var frame = new BrowserFrame(_view);
         WebViewSleep.Attach(frame, _view);
-        _return = new ReturnPoint(() => _view.CoreWebView2);
+        _return = new ReturnPoint();
         _return.Changed += () => Changed?.Invoke();
 
         Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = TogglePanel };
@@ -195,7 +195,6 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
             _pushed = "";
             if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 _status("ページを読み込めませんでした：" + e.WebErrorStatus);
-            _return.OnNavigationCompleted();
             Changed?.Invoke();
         };
         core.FaviconChanged += async (_, _) =>
@@ -446,7 +445,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public string Address => _view.CoreWebView2?.Source is { } url && !url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ? url : "";
 
-    public bool CanGoBack => _view.CoreWebView2?.CanGoBack == true || _return.Armed;
+    public bool CanGoBack => _view.CoreWebView2?.CanGoBack == true;
 
     public bool CanGoForward => _view.CoreWebView2?.CanGoForward == true;
 
@@ -486,11 +485,9 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public string FolderText => _hub.IsReady ? _hub.Store.ModelsRoot ?? "" : "";
 
-    public async void GoBack()
+    public void GoBack()
     {
-        if (await _return.TryReturnAsync())
-            return;
-        if (_view.CoreWebView2?.CanGoBack == true)
+        if (CanGoBack)
             _view.CoreWebView2.GoBack();
     }
 

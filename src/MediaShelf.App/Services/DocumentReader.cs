@@ -33,10 +33,6 @@ public sealed class WindowsTextReader : IPictureTextReader
 
     public string Read(PageBitmap picture) => string.Join('\n', Recognize(picture).Lines.Select(l => l.Text));
 
-    /// <summary>行ごとの、語とその場所（絵の点の数）。</summary>
-    public IReadOnlyList<IReadOnlyList<TextWord>> ReadWords(PageBitmap picture) =>
-        [.. Recognize(picture).Lines.Select(l => l.Words.Select(w => new TextWord(w.Text, new(w.BoundingRect.X, w.BoundingRect.Y, w.BoundingRect.Width, w.BoundingRect.Height))).ToList())];
-
     private OcrResult Recognize(PageBitmap picture)
     {
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(picture.Bgra.AsBuffer(), BitmapPixelFormat.Bgra8, picture.Width, picture.Height, BitmapAlphaMode.Ignore);

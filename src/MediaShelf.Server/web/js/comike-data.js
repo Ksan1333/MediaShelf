@@ -33,6 +33,8 @@ const changed = () => window.dispatchEvent(new CustomEvent('msgo:comike'));
 /** 見ている回（道に付ける。端末に保存した分も、回ごとに分かれる） */
 const eventQuery = () => `event=${encodeURIComponent(comike.board.event)}`;
 export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURIComponent(c.cut)}&${eventQuery()}`;
+/** 作者のアイコン（作者別と同じもの。face は「作者の番号-版」） */
+export const faceUrl = (c) => `/api/comike/faces/${c.face.split('-')[0]}?v=${encodeURIComponent(c.face)}&${eventQuery()}`;
 export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}?${eventQuery()}`;
 /** PC に入れたお品書き・新刊・サンプルの画像（shot は「番号-版」） */
 const SHOTS = { menu: ['menus', 'shots'], new: ['new', 'news'], sample: ['samples', 'samples'] };
@@ -187,15 +189,16 @@ export async function loadCircle(id) {
 
 /**
  * 会場で見る分の道：一覧・配置図と、絵（小さい絵を先に。途中でやめても一覧は見られる）。
- * 作品の絵は PC がもう持っているものだけ。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
+ * 作品の絵は、新刊・サンプルの代わりに出す 1 枚だけを、PC がもう持っているものから。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
  */
 function wantedOf(b) {
   const lists = [boardPath(), boardOf(b.event)], pics = [], big = [];
   if (b.allCount) lists.push(allPath(b));
   if (b.dataVersion) for (const h of b.halls) if (h.map !== false) lists.push(mapPath(b, h.id));
   for (const c of b.circles) {
+    if (c.face) pics.push(faceUrl(c));
     if (c.cut) pics.push(cutUrl(c));
-    for (const w of c.works ?? []) if (w.saved) pics.push(workUrl(c, w));
+    for (const kind of ['new', 'sample']) { const w = c[SHOTS[kind][1]]?.length ? null : (c.works ?? []).find((x) => x.saved && !!x.shop === (kind === 'new')); if (w) pics.push(workUrl(c, w)); }
     for (const kind of Object.keys(SHOTS)) for (const url of shotUrls(c, kind)) { pics.push(smallOf(url)); big.push(url); }
   }
   return { lists, pics, big };
@@ -254,38 +257,55 @@ export async function saveForVenue(how = '') {
   if (comike.board && comike.board !== b) await saveForVenue(comike.board.event === b.event ? how : '');   // 保存している間に切り替えた回か、読み直して増えた絵
 }
 
-// ---------- 買うもの ----------
-// 1 行に 1 つ。行の終わりの数を値段と読む（PC の ComikeBuys と同じ決まり。「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から）
+// ---------- 買えた・買えなかった ----------
+// お気に入りの buys に、結果を 1 行で覚える（PC の ComikeResult と同じ決まり）：「✓ 買えた 1500円」「✕ 買えなかった」「〒 委託あり」「✕ 委託なし」。あとで手に入ったら、頭に「✓✕」を付ける。
+// 前の版で書いた「買うもの」の行も残っていることがある（1 行に 1 つ。PC の ComikeBuys と同じ決まり）。行の終わりの数が値段で、「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から
 const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
-// 行の頭の「✓」は、もう買えたもの（持ち物では、用意したもの）。「✕」は、完売で買えなかったもの。「〒」は、あとで通販で買うもの（「✓〒」は注文したもの）
-// 「✓✕」は、完売のあとで手に入ったもの（「✓✕〒」は通販で）。行の中の URL は、その品の委託先
+// 行の頭の「✓」は、買えたもの（持ち物では、用意したもの）。「✕」は買えなかったもの、「〒」は委託があるもの（買うものでは、通販で買うもの）、「✓✕」はあとで手に入ったもの
 export const untick = (line) => line.replace(/^[✓✔☑✕✖✗✘〒〶\uFE0F \u3000]+/, '');
 export const isBought = (line) => /^[✓✔☑]/.test(line);
 const isSoldOut = (line) => /^[✕✖✗✘]/.test(line) && !isMail(line);
 const headOf = (line) => line.slice(0, line.length - untick(line).length);
 const isMail = (line) => headOf(line).includes('〒');
 const isGot = (line) => isBought(line) && /[✕✖✗✘]/.test(headOf(line));
-const missed = (line) => `${isMail(line) ? '〒' : '✕'} ${untick(line)}`;
 export const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
-/** 「買えた」（通販の行なら「注文した」）の印を付ける・外す（at は buysOf の並び。null なら、まだ印のないものと買えたものの全部） */
-export const withBought = (text, at, bought) => linesOf(text).map((l, i) => ((at === null ? isSoldOut(l) || isMail(l) || isGot(l) : at !== i) ? l : isGot(l) && !bought ? missed(l) : `${bought ? '✓' : ''}${isMail(l) ? '〒' : ''} ${untick(l)}`.trimStart())).join('\n');
-/** 「完売」の印を付ける・外す（at が null なら、買えたものと通販のほかの全部） */
-export const withSoldOut = (text, at, sold) => linesOf(text).map((l, i) => ((at === null ? isBought(l) || isMail(l) : at !== i) ? l : sold ? `✕ ${untick(l)}` : untick(l))).join('\n');
-/** 「あとで通販で買う」の印を付ける・外す（外すと「完売」に戻る。at が null なら、買えたもののほかの全部。何も書いていなければ「新刊」を足す） */
-export const withMail = (text, at, mail) => (at === null && mail && !linesOf(text).length ? '〒 新刊'
-  : linesOf(text).map((l, i) => ((at === null ? isBought(l) || isMail(l) === mail : at !== i) ? l : `${mail ? '〒' : '✕'} ${untick(l)}`)).join('\n'));
-/** 完売か通販の行の「入手できた」を付ける・外す（外すと、完売か、まだ注文していない通販に戻る） */
-export const withGot = (text, at, got) => linesOf(text).map((l, i) => (at !== i ? l : got ? `✓✕${isMail(l) ? '〒' : ''} ${untick(l)}` : missed(l))).join('\n');
-/** 通販で買うもの（もう届いたもののほか） */
-export const mailOf = (text) => buysOf(text).filter((b) => b.mail && !b.got);
-export const mailTotal = (text) => buysOf(text).filter((b) => b.mail).reduce((sum, b) => sum + (b.price ?? 0) * b.count, 0);
-/** 委託先：一覧に載っている店の商品のページと、サークル名で探すページ（PC の MailSitesOf・Shops.MailSearches と同じ） */
+const RESULT = /^(?:(買えた)(?:[\s　]+(\d[\d,]{0,9})円)?|買えなかった|(委託あり)|(委託なし))$/;
+const isResult = (line) => (isBought(line) || /^[✕✖✗✘]/.test(line) || isMail(line)) && RESULT.test(untick(line));
+/** 結果。outcome：'bought'・'missed'・''（まだ）、paid：出した金額（入れていなければ null）、consigned：委託の有無（調べていなければ null）、got：あとで手に入った */
+const result = (outcome, paid = null, consigned = null, got = false) => ({ outcome, paid, consigned, got });
+export const NO_RESULT = result('');
+/** 結果の行を読む。なければ、前の版で書いた品物の印から読む */
+export function resultOf(text) {
+  const lines = linesOf(text), line = lines.filter(isResult).at(-1);
+  if (!line) {
+    const list = lines.map(itemOf), spent = list.reduce((sum, b) => sum + (b.bought ? (b.price ?? 0) * b.count : 0), 0);
+    return list.some((b) => b.bought) ? result('bought', spent || null)
+      : list.some((b) => b.mail) ? result('missed', null, true, list.every((b) => b.got || !b.mail))
+        : list.some((b) => b.soldOut || b.got) ? result('missed', null, null, list.every((b) => !b.soldOut)) : NO_RESULT;
+  }
+  const [, bought, yen, yes, no] = RESULT.exec(untick(line));
+  return bought ? result('bought', yen ? Number(yen.replaceAll(',', '')) : null) : result('missed', null, yes ? true : no ? false : null, isGot(line));
+}
+/** この結果にした文。前の版で書いた品物の行は残す（結果を外すときは、その行の印も外す） */
+export function withResult(text, { outcome, paid, consigned, got }) {
+  const line = outcome === 'bought' ? `✓ 買えた${paid === null ? '' : ` ${paid}円`}`
+    : outcome ? `${got ? '✓✕' : consigned ? '' : '✕'}${consigned ? '〒 委託あり' : consigned === null ? ' 買えなかった' : ' 委託なし'}` : '';
+  return [...linesOf(text).filter((l) => !isResult(l)).map((l) => (outcome ? l : untick(l))), line].filter(Boolean).join('\n');
+}
+/** 一覧の行に出す言葉（何も付けていなければ空） */
+export const resultText = ({ outcome, paid, consigned, got }) => (outcome === 'bought' ? `買えた　${paid === null ? '金額はまだ' : yen(paid)}`
+  : outcome ? `買えなかった${got ? '　入手できた' : consigned === null ? '' : consigned ? '　委託あり' : '　委託なし'}` : '');
+/** 買えなかったままの（まだ手に入れていない）サークルか */
+export const isMissing = (c) => { const r = resultOf(c.buys); return r.outcome === 'missed' && !r.got; };
+/** 前の版で書いた品物を 1 行で（「新刊セット 1,500 円・既刊 ×2 1,000 円」） */
+export const oldItems = (text) => linesOf(text).filter((l) => !isResult(l)).map(itemOf).map((b) => [b.name, b.count > 1 ? `×${b.count}` : '', b.price === null ? '' : yen(b.price * b.count)].filter(Boolean).join(' ')).join('・');
+/** 委託先：一覧に載っている店の商品のページと、サークル名で探すページ（PC の ComikeResultBox.ShopsOf と同じ） */
 export const mailLinks = (c) => [...(c.works ?? []).filter((w) => w.shop).map((w) => [`${w.name}の商品`, w.url]), ...shopSearches(c)];
 const shopSearches = (c) => { const q = encodeURIComponent(c.name.trim()); return !q ? [] : [
   ['BOOTH で探す', `https://booth.pm/ja/search/${q}${c.adult ? '?adult=include' : ''}`],
   ['メロンブックスで探す', `https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=circle&name=${q}`],
   ['とらのあなで探す', `https://ecs.toranoana.jp/${c.adult ? 'tora_r' : 'tora'}/ec/app/catalog/list/?searchWord=${q}`]]; };
-export const buysOf = (text) => linesOf(text).map((l) => ({ ...readBuys(untick(l))[0], bought: isBought(l) && !isMail(l) && !isGot(l), got: isGot(l), soldOut: isSoldOut(l), mail: isMail(l), ordered: isBought(l) && isMail(l) }));
+const itemOf = (l) => ({ ...readBuys(untick(l))[0], bought: isBought(l) && !isMail(l) && !isGot(l), got: isGot(l), soldOut: isSoldOut(l), mail: isMail(l) });
 function readBuys(text) {
   return [text].map((line) => {
     const link = /https?:\/\/[^\s　]+/i.exec(line);
@@ -301,9 +321,6 @@ function readBuys(text) {
     return { name, price, count: Math.max(1, Number(m[5] ?? 1)) };
   });
 }
-/** 会場で買うものの合計（完売で買えなかったものと、通販で買うもの、あとで手に入ったものは入れない） */
-export const totalOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.soldOut || b.mail || b.got ? 0 : (b.price ?? 0) * b.count), 0);
-export const spentOf = (text) => buysOf(text).reduce((sum, b) => sum + (b.bought ? (b.price ?? 0) * b.count : 0), 0);
 /** 金額の欄の中身（全角・「,」・「円」も読む。金額でなければ null） */
 export const yenOf = (text) => { const t = text.normalize('NFKC').replace(/[,円\s]/g, ''); return /^\d{1,8}$/.test(t) ? Number(t) : null; };
 export const yen = (n) => `${n.toLocaleString('ja-JP')} 円`;
@@ -337,8 +354,8 @@ function putLinks(c, { posts, x, pixiv }) {
   if (more.length) c.menus = [...(c.menus ?? []), ...more];
 }
 
-// ---------- 印・メモ・買うもの・回った・登録した URL ----------
-// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買うもの, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, visitedAt?: 押した時刻, links?: 登録した URL（空白区切り）, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
+// ---------- 印・メモ・買えたか・回った・登録した URL ----------
+// 1 件：{ event, id, base・baseBuys: PC が知っているメモと買えたかの記録, mark?: 'must'|'want'|'maybe'|'none', memo?, buys?, visited?, visitedAt?: 押した時刻, links?: 登録した URL（空白区切り）, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
 let pending = store.get('comike.pending', []);
 const persist = () => store.set('comike.pending', pending);
 // 端末で選んだ絵：{ event, id, kind, key }（key は絵ごとの名前。PC は、同じ名前のものを 2 度は入れない）
@@ -394,9 +411,9 @@ function putIn(c) {
 }
 
 /**
- * 印（mark：'must'・'want'・'maybe'、null で外す）・メモ（memo）・買うもの（buys）・回った（visited）を変える。すぐ画面に出し、PC へはあとで送る。
+ * 印（mark：'must'・'want'・'maybe'、null で外す）・メモ（memo）・買えたかの記録（buys）・回った（visited）を変える。すぐ画面に出し、PC へはあとで送る。
  * links は、足す X・pixiv の URL（空白区切り）。
- * お気に入りでない人にメモか買うものを書いたら（回ったを押しても、投稿を登録しても）、○ で入れる（PC の即売会と同じ）。
+ * お気に入りでない人にメモを書いたら（買えた・回ったを押しても、投稿を登録しても）、○ で入れる。
  * seen は、書き始めたときに欄に出ていた文。PC は、これとの違いだけを今の文に当てる（ComikeTextMerge）。
  */
 export function changeCircle(c, change, seen = {}) {
@@ -419,6 +436,18 @@ export function changeCircle(c, change, seen = {}) {
   clearTimeout(sendTimer);
   sendTimer = setTimeout(sendChanges, 400);
   return comike.byId.get(c.id);
+}
+/** 買えた・買えなかったを付ける。visited を渡さなければ、付けたら回ったことにし、外したら「回った」も外す（PC の SetResult と同じ） */
+export function setResult(c, next, visited = null) {
+  const now = comike.byId.get(c.id) ?? c, was = resultOf(now.buys).outcome;
+  return putBack(now, withResult(now.buys, next), visited ?? (was === next.outcome ? now.visited : next.outcome));
+}
+/** 記録と「回った」を、この形にする（変わる所だけを送る） */
+export function putBack(c, buys, visited) {
+  const now = comike.byId.get(c.id) ?? c, change = {};
+  if (buys !== linesOf(now.buys).join('\n')) change.buys = buys;
+  if (!!visited !== !!now.visited) change.visited = !!visited;
+  return Object.keys(change).length ? changeCircle(now, change) : now;
 }
 /** 端末で選んだ絵（JPEG の Blob）を入れる。すぐ画面に出し、PC へはあとで送る。お気に入りでなければ ○ で入れる。端末に置いておけないアドレスでは、その場で送る */
 export async function addPhoto(c, kind, blob) {

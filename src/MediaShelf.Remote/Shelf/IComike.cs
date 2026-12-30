@@ -33,6 +33,9 @@ public sealed record ComikeBoardWork(string Site, string SiteName, string Url, b
     public static string KeyOf(string url) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..10];
 }
 
+/// <summary>同じ人の、ほかの日・ほかの場所。</summary>
+public sealed record ComikeBoardPlace(long Id, int Day, string Place);
+
 /// <summary>サークル 1 つ（お気に入り・作者別の人と、1 つだけ聞かれたとき）。</summary>
 public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Place, string Name, string Author, string Genre)
 {
@@ -52,14 +55,18 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public string? Cut { get; init; }
     public ComikeMark Mark { get; init; }
     public string? Memo { get; init; }
-    /// <summary>買うもの（1 行に 1 つ。行の終わりの数が値段）。</summary>
+    /// <summary>買えた・買えなかった（出した金額・委託の有無）の行と、前の版で書いた買うもの（書き方は PC の ComikeResult と同じ）。</summary>
     public string? Buys { get; init; }
     /// <summary>「回った」を押した日時（まだなら null）。</summary>
     public DateTimeOffset? Visited { get; init; }
     /// <summary>作者別に登録してある作者の名前（いなければ null）。</summary>
     public string? Creator { get; init; }
-    /// <summary>その作者の、作者別の中のキー（手元の作品を聞くのに使う。いなければ null）。</summary>
+    /// <summary>その作者の、作者別の中のキー（作者別のページを開くのに使う。いなければ null）。</summary>
     public string? CreatorKey { get; init; }
+    /// <summary>作者のアイコン（「作者の番号-版」。作者別に登録していて、PC がアイコンを持っているとき）。</summary>
+    public string? Face { get; init; }
+    /// <summary>同じ人の、ほかの日・ほかの場所（一覧では日ごとに別のサークルなので、片方だけを入れていることがある）。</summary>
+    public IReadOnlyList<ComikeBoardPlace> Others { get; init; } = [];
 }
 
 /// <summary>すべてのサークルの一覧の 1 行（約 3 万行。作品とリンクは、開いたときに 1 つずつ聞く）。</summary>
@@ -83,8 +90,8 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
 /// <summary>選べる催し 1 つ。</summary>
 public sealed record ComikeBoardEvent(string Id, string Title, string Days)
 {
-    /// <summary>まだ注文していない、あとで通販で買うものの数。</summary>
-    public int Mail { get; init; }
+    /// <summary>買えなかったままの（まだ手に入れていない）サークルの数。</summary>
+    public int Missing { get; init; }
 }
 
 /// <summary>端末で変えたこと。変えていないものは null。</summary>
@@ -127,6 +134,9 @@ public interface IComike
 
     /// <summary>保存したサークルカットのファイル（なければ null）。</summary>
     string? CutFile(string eventId, long circleId);
+
+    /// <summary>作者のアイコンのファイル（作者別と同じもの。なければ null）。</summary>
+    string? FaceFile(long creatorId);
 
     /// <summary>お品書き・新刊・サンプルの画像のファイル（なければ null）。</summary>
     string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number);

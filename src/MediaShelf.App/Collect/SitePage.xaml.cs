@@ -52,7 +52,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         InitializeComponent();
         finishHold.Tick += (_, _) => { finishHold.Stop(); CanFinish = true; Changed?.Invoke(); };
-        returnPoint = new ReturnPoint(() => view.CoreWebView2);
+        returnPoint = new ReturnPoint();
         returnPoint.Changed += () => Changed?.Invoke();
         // ほかの画面に切り替えたら、戻り先は忘れる
         IsVisibleChanged += (_, e) => { if (e.NewValue is false) returnPoint.Clear(); };
@@ -160,7 +160,6 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         {
             SetLoading(false);
             if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
-            returnPoint.OnNavigationCompleted();
             // ログインの画面・エラーのページなど、overlay.js が動かないページでも、次のサイトへは進めるように
             var id = e.NavigationId;
             lastNavigation = id;
@@ -195,7 +194,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public string Address => view.CoreWebView2?.Source ?? "";
 
-    public bool CanGoBack => view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
+    public bool CanGoBack => view.CoreWebView2?.CanGoBack == true;
 
     public bool CanGoForward => view.CoreWebView2?.CanGoForward == true;
 
@@ -650,7 +649,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public void Open(string url) { returnPoint.Clear(); ShowSite(); Navigate(url); }
 
     /// <summary>
-    /// ほかの画面（作者の画面など）からページを開く。開いた最初のページで「戻る」を押すと、<paramref name="onReturn"/> で元の画面に戻る。
+    /// ほかの画面（作者の画面など）からページを開く。帯の「〇〇に戻る」を押すと、<paramref name="onReturn"/> で元の画面に戻る。
     /// </summary>
     /// <param name="label">戻り先の名前（「作者」なら「作者に戻る」）。</param>
     public void OpenFrom(string url, string label, Action onReturn)
@@ -731,11 +730,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── 帯と上の段から ─────────────
 
-    public async void GoBack()
-    {
-        if (await returnPoint.TryReturnAsync()) return;
-        if (view.CoreWebView2?.CanGoBack == true) view.CoreWebView2.GoBack();
-    }
+    public void GoBack() { if (CanGoBack) view.CoreWebView2.GoBack(); }
 
     public void GoForward() { if (CanGoForward) view.CoreWebView2.GoForward(); }
 

@@ -170,7 +170,7 @@
             <!-- 撮影会・コスプレイベント（2026-12-23）: 中身は Collect/ShootPage -->
             <ContentControl x:Name="EventGuideHost" Focusable="False" Visibility="{Binding IsEventGuidePage, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl x:Name="ShootHost" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
-            <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="ComikeHost" themes:PageAccent.Of="即売会" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- データの救出（2026-12-19）: 中身は RecoveryPage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="RecoveryHost" Focusable="False" Visibility="{Binding IsRecoveryPage, Converter={StaticResource BoolToVisibility}}" />

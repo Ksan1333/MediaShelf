@@ -81,6 +81,30 @@ async Task<string?> Made(string size) => (await e.Get(dev, $"/api/comike/circles
         Check.Eq((string)(await e.Send(dev, "PUT", $"{Put(id)}?event={other}", new JsonObject { ["mark"] = "must" })).Json()["mark"]!, "must");
     }
 
+    /// <summary>作者のアイコンと、同じ人のほかの日（2026-12-30 ユーザー希望）。</summary>
+    [Test]
+    public static async Task FacesAndOtherDays_ComeWithTheBoard()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var circles = (await e.Get(dev, "/api/comike")).Json()["circles"]!.AsArray();
+        var face = (string)circles.First(c => c!["face"] is not null)!["face"]!;
+        var url = $"/api/comike/faces/{face.Split('-')[0]}";
+        var got = await e.Get(dev, $"{url}?v={face}&event=C109");
+        Check.Eq((got.Status, got.Header("Content-Type")), (HttpStatusCode.OK, "image/jpeg"), got.Text);
+        Check.True(got.Header("Cache-Control")!.Contains("immutable"), "版が付いていれば、変わるまで読み直さない");
+        Check.False((await e.Get(dev, url)).Header("Cache-Control")!.Contains("immutable"));
+        Check.Eq((await e.Get(dev, "/api/comike/faces/1")).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Get("anon", url)).Status, HttpStatusCode.Unauthorized);
+        Check.True(circles.Any(c => c!["mark"] is not null && c["face"] is null), "アイコンのない人は、名前の頭文字を出す");
+
+        var twice = circles.First(c => c!["others"] is not null)!;
+        var (id, day, place) = twice["others"]![0]!.AsArray() is { Count: 3 } o ? ((long)o[0]!, (int)o[1]!, (string)o[2]!) : default;
+        var other = comike.Circle("C109", id)!;
+        Check.Eq((day, place), (other.Day, other.Place));
+        Check.True(day != (int)twice["day"]!);
+    }
+
     [Test]
     public static async Task AllCirclesComeAsOneSmallList()
     {
@@ -125,12 +149,12 @@ async Task<string?> Made(string size) => (await e.Get(dev, $"/api/comike/circles
         Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "架空のメモ" }))["mark"], null);
         Check.Eq((string)(await Save(new() { ["memo"] = "外したあとに届いたメモ" }))["mark"]!, "want", "メモをなくさない");
 
-        // 買うものと「回った」も、送ったものだけが変わる。見ていない買うものがあれば外さない
-        var buys = await Save(new() { ["buys"] = "新刊 1000", ["visited"] = true, ["visitedAt"] = 1_798_510_000_000 });
-        Check.Eq(((string)buys["buys"]!, (long)buys["visited"]!, (string)buys["memo"]!), ("新刊 1000", 1_798_510_000_000, "外したあとに届いたメモ"), "回った時刻も、端末のもの");
+        // 買えたかの記録と「回った」も、送ったものだけが変わる。見ていない記録があれば外さない
+        var buys = await Save(new() { ["buys"] = "✓ 買えた 1000円", ["visited"] = true, ["visitedAt"] = 1_798_510_000_000 });
+        Check.Eq(((string)buys["buys"]!, (long)buys["visited"]!, (string)buys["memo"]!), ("✓ 買えた 1000円", 1_798_510_000_000, "外したあとに届いたメモ"), "回った時刻も、端末のもの");
         Check.Eq((await Save(new() { ["visited"] = false }))["visited"], null);
-        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ" }))["mark"], "want", "見ていない買うものがあれば、外さない");
-        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ", ["seenBuys"] = "新刊 1000" }))["mark"], null);
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ" }))["mark"], "want", "見ていない記録があれば、外さない");
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ", ["seenBuys"] = "✓ 買えた 1000円" }))["mark"], null);
         Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["buys"] = new string('あ', 10_001) })).Status, HttpStatusCode.BadRequest);
 
         var plan = await e.Send(dev, "PUT", "/api/comike/plan", new JsonObject { ["key"] = "budget:2", ["value"] = "30000" });

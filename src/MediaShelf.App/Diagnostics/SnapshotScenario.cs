@@ -1102,9 +1102,8 @@ public static class SnapshotScenario
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "企業ブース" => "company", "企業ブースの地図" => "company-map", "お品書きを読む" => "menutext", "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "サークルの X" => "site-x", "準備" => "plan", "回る順" => "route", "まとめて入れる" => "bulk", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", "詳しい欄" => "detail", "大きく見る" => "large", "すべてのサークル" => "everything", "見つからない" => "none", "地図で見つからない" => "none-map", "ツイート" => "tweets", "ツイートを入れたあと" => "tweets-saved", "pixiv" => "pixiv", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "企業ブース" => "company", "企業ブースの地図" => "company-map", "買えた" => "bought", "買えなかった" => "missed", "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "サークルの X" => "site-x", "準備" => "plan", "回る順" => "route", "まとめて入れる" => "bulk", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", "詳しい欄" => "detail", "大きく見る" => "large", "すべてのサークル" => "everything", "見つからない" => "none", "地図で見つからない" => "none-map", "ツイート" => "tweets", "ツイートを入れたあと" => "tweets-saved", "pixiv" => "pixiv", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
-                Wait(comikePage.MenuTextTask);
                 Wait(comikePage.JumpsTask);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
@@ -1624,12 +1623,12 @@ public static class SnapshotScenario
         }
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)) ?? shell.Collections.Select(c => c.Row).OfType<WorkRow>().FirstOrDefault()
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
+
         static Task SelectAndMove(ShellViewModel shell, WorkRow row)
         {
             shell.SelectedItem = row;
             return shell.MoveToCommand.ExecuteAsync(shell.NewFolderDestination);
         }
-
 
         static Task SelectAllAndBulkRename(ShellViewModel shell)
         {
@@ -1641,8 +1640,8 @@ public static class SnapshotScenario
         var task = options.Dialog switch
         {
             "delete" => shell.DeleteCommand.ExecuteAsync(row),
-            "new-folder" => SelectAndMove(shell, row),
             "tags" => shell.EditTagsCommand.ExecuteAsync(row),
+            "new-folder" => SelectAndMove(shell, row),
             "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),

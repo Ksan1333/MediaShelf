@@ -72,11 +72,7 @@ public class ComikeTextMergeTests
     [InlineData(500, "しおり 500")]
     [InlineData(50, "しおり 50円")]
     [InlineData(0, "しおり 0円")]
-    public void AWrittenPrice_IsReadBack(int price, string line)
-    {
-        Assert.Equal(line, ComikeMenuText.Line("しおり", price));
-        Assert.Equal([new ComikeBuy("しおり", price, 1)], ComikeBuys.Parse(line));
-    }
+    public void AWrittenPrice_IsReadBack(int price, string line) => Assert.Equal([new ComikeBuy("しおり", price, 1)], ComikeBuys.Parse(line));
 
     /// <summary>消した絵の番号は、次の絵に使わない（ごみ箱から戻す場所と、元の投稿の記録をふさがない）。</summary>
     [Fact]

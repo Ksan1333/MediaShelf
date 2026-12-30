@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace MediaShelf.App.Views;
 
-/// <summary>大きく見ている絵を、ホイールで拡大し、ドラッグで動かす（お役立ち情報と即売会）。</summary>
+/// <summary>大きく見ている絵を拡大する。お役立ち情報（配置図）は、ホイールで拡大してドラッグで動かす。即売会は、Ctrl+ホイールで拡大するだけ（ホイールは前後の絵）。</summary>
 internal sealed class PictureZoom
 {
     /// <summary>画面に合わせた大きさの、何倍まで大きくするか。</summary>
@@ -14,6 +14,19 @@ internal sealed class PictureZoom
     private Point? _grabbed;
     private bool _dragged;
     private bool _onPicture;
+
+    /// <summary>Ctrl+ホイールで拡大するだけ（つかんで動かさない。Ctrl のないホイールは、受けずに流す）。</summary>
+    public PictureZoom(FrameworkElement area, FrameworkElement picture)
+    {
+        picture.RenderTransform = _view;
+        area.MouseWheel += (_, e) =>
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0)
+                return;
+            Zoom(Math.Pow(1.2, e.Delta / 120.0), e.GetPosition(picture));
+            e.Handled = true;
+        };
+    }
 
     /// <param name="area">ホイールとドラッグを受ける所（絵より広い）。</param>
     /// <param name="pressed">動かさずに押したとき。渡すのは、押したのが絵の上か。</param>

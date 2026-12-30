@@ -44,7 +44,7 @@ public sealed class EventPageTests : IDisposable
         UiThread.Layout(page, 1200, 800);
         // コミケの一覧がこの PC になければ、一覧のある催しから始める
         Assert.Equal((DemoComike.OtherEvent, "架空オンリー 3"), (page.EventId, Find<TextBlock>(page, "EventText").Text));
-        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, Find<Border>(page, "CutFrame").Visibility));
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, Find<Button>(page, "CutButton").Visibility));
         Assert.Equal(_library.Store.GetComikeFavorites(DemoComike.OtherEvent).Count, page.Shown.Count);
 
         page.ShowSample("map", "B07b");
@@ -71,8 +71,9 @@ public sealed class EventPageTests : IDisposable
         shell.OpenEvent(DemoComike.OtherEvent, circle.Id);
         Assert.Equal(ShellViewModel.ComikeLabel, shell.SelectedNav?.Label);
         await page.ReloadAsync();
+        await page.PlaceTask; // その人の机の地図は、一覧のあとに裏で読む
         UiThread.Layout(page, 1200, 800);
-        Assert.Equal((DemoComike.OtherEvent, circle.Id, Visibility.Visible), (page.EventId, page.Selected?.Circle.Id, Find<Border>(page, "MapPane").Visibility));
+        Assert.Equal((DemoComike.OtherEvent, circle.Id, Visibility.Visible), (page.EventId, page.Selected?.Circle.Id, Find<FrameworkElement>(page, "PlacePane").Visibility));
         Assert.Null(shell.WantedEvent);
     });
 
@@ -118,8 +119,8 @@ public sealed class EventPageTests : IDisposable
         Assert.True(pixel[0] > 250 && pixel[1] > 250 && pixel[2] > 250);
         for (var i = 0; i < 100 && Find<ItemsControl>(page, "MenuShots").Items.Count == 0; i++)
             await Task.Delay(20);
-        var group = Assert.IsType<ComikeShotGroup>(Assert.Single(Find<ItemsControl>(page, "MenuShots").Items));
-        Assert.Equal(("お品書き　2 枚", 2, Visibility.Collapsed), (group.Title, group.Shots.Count, Find<TextBlock>(page, "MenuHint").Visibility));
+        Assert.Equal(["お品書き 1 / 2", "お品書き 2 / 2"], Find<ItemsControl>(page, "MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label));
+        Assert.Equal(Visibility.Collapsed, Find<TextBlock>(page, "MenuHint").Visibility);
         Assert.EndsWith("-3.jpg", files.NextPicturePath(ComikePictureKind.Menu, entry.Circle.Id));
         Assert.Equal(["お品書き", "新刊", "サンプル"], entry.Slots.Select(s => s.Label)); // カットは、コミケだけ
     });
@@ -162,7 +163,7 @@ public sealed class EventPageTests : IDisposable
         var second = Tiles().First(t => t.Genre.MainDay == 2);
         page.OpenGenre(second.Genre, isOriginal: false);
         UiThread.Layout(page, 1300, 900);
-        Assert.True(Find<RadioButton>(page, "CutsMode").IsChecked);
+        Assert.False(Find<System.Windows.Controls.Primitives.ToggleButton>(page, "MapMode").IsChecked);
         Assert.Equal(second.Name, Find<TextBlock>(page, "GenreText").Text);
         // いくつもの日にいるジャンルは「すべての日」、1 日だけならその日を出す
         Assert.Equal((true, second.Genre.PerDay.Count(n => n > 0) > 1 ? 0 : 2), (Find<ListBox>(page, "DayTabs").IsHitTestVisible, Find<ListBox>(page, "DayTabs").SelectedIndex));

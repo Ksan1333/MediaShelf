@@ -95,9 +95,11 @@ public partial class ComikePage : UserControl
     /// <param name="openArtist">作者別でその名前の作者を出す。</param>
     /// <param name="thumbnails">作品のサムネイルの取り方（見本の画面・テストでは、外へ取りに行かないものに替える）。</param>
     /// <param name="today">今日の日付（テストでは、決めた日に替える）。</param>
+    /// <param name="loadFace">作者のアイコンを読む（作者別と同じもの）。</param>
     public ComikePage(ShellViewModel shell, Store store, string root, Action<string> status, Func<Task<CoreWebView2Environment?>> environment,
-        Action<string> openInCollect, Action<string> openArtist, Func<ComikeFiles, ComikeThumbnails>? thumbnails = null, Func<DateOnly>? today = null)
+        Action<string> openInCollect, Action<string> openArtist, Func<ComikeFiles, ComikeThumbnails>? thumbnails = null, Func<DateOnly>? today = null, Action<CreatorFace>? loadFace = null)
     {
+        this.loadFace = loadFace;
         this.shell = shell;
         this.store = store;
         this.root = root;
@@ -114,7 +116,15 @@ public partial class ComikePage : UserControl
         InitializeComponent();
         loading = false;
 
-        largeZoom = new Views.PictureZoom(LargeArea, LargeImage, OnLargePressed);
+        largeZoom = new Views.PictureZoom(LargeArea, LargeImage);
+        foreach (var box in new[] { ResultBox, LargeResult })
+        {
+            box.Changed += SetResult;
+            box.VisitedPressed += entry => SetVisited(entry, !entry.IsVisited);
+            box.ShopOpened += OpenPage;
+        }
+        ResultBox.Finished += FocusInside;
+        LargeResult.Finished += () => LargePane.Focus();
         browser = new ComikeBrowser(status, environment);
         BrowserHost.Child = browser;
         browser.PageChanged += () => { UpdateSiteBar(); FollowTweet(); };
@@ -138,6 +148,9 @@ public partial class ComikePage : UserControl
         PreviewKeyDown += OnPageKeyDown;
         PreviewMouseLeftButtonDown += OnPagePress;
         Map.CircleClicked += entry => Select(entry);
+        PlaceMap.PicturesOf = Map.PicturesOf;
+        PlaceMap.CircleClicked += entry => Select(entry);
+        PlaceMap.MouseRightButtonUp += (_, e) => { if (PlaceMap.EntryAt(e.GetPosition(PlaceMap)) is { } entry) { Select(entry); OpenMenu(entry, PlaceMap); e.Handled = true; } };
         Map.CircleOpened += entry => { Select(entry); Map.ZoomTo(entry); };
         Map.MouseRightButtonUp += (_, e) => { if (Map.EntryAt(e.GetPosition(Map)) is { } entry) { Select(entry); OpenMenu(entry, Map); e.Handled = true; } };
         searchTimer.Tick += (_, _) =>
@@ -260,7 +273,7 @@ public partial class ComikePage : UserControl
         EventText.Text = comike.Title;
         EventNote.Text = comike.DayCount == 1 ? string.Join("　", new[] { comike.DateText(1), comike.Venue }.Where(t => !string.IsNullOrEmpty(t))) : "";
         EventNote.Visibility = EventNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        MapNote.Visibility = OfficialMap.Visibility = comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
+        PlaceNote.Visibility = MapNote.Visibility = OfficialMap.Visibility = comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
         browser.OffersCut = comike.IsComike;
         SaveCutButton.Visibility = SaveNextButton.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -271,7 +284,7 @@ public partial class ComikePage : UserControl
         var menu = new ContextMenu { PlacementTarget = EventButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
         var today = clock();
         var (last, over) = (false, false);
-        var mail = store.CountComikeMail(); // 終わった回にも、買い忘れがないか分かるように
+        var mail = store.CountComikeMissing(); // 終わった回にも、まだ手に入れていないものがあるか分かるように
         foreach (var item in EventsNow())
         {
             over = item.IsOver(today);
@@ -282,7 +295,7 @@ public partial class ComikePage : UserControl
                 menu.Items.Add(new MenuItem { Header = "終わったイベント", IsEnabled = false });
             }
             last = over;
-            var note = (new ComikeFiles(root, item.Id).HasData ? "" : "（一覧はまだ）") + (mail.GetValueOrDefault(item.Id) is > 0 and var left ? $"　通販で買う {left}" : "");
+            var note = (new ComikeFiles(root, item.Id).HasData ? "" : "（一覧はまだ）") + (mail.GetValueOrDefault(item.Id) is > 0 and var left ? $"　買えなかった {left}" : "");
             menu.Items.Add(Item($"{item.Title}　{item.DateSpan}{note}".TrimEnd('　'), () => ChangeEvent(item.Id), isChecked: item.Id.Equals(comike.Id, StringComparison.OrdinalIgnoreCase)));
         }
         menu.Items.Add(new Separator());
@@ -396,78 +409,30 @@ public partial class ComikePage : UserControl
     /// <summary>一覧の行に ◎○△ を出す（左の列が細いと、場所の字が欠けるので出さない）。</summary>
     public bool HasRowMarks { get => (bool)GetValue(HasRowMarksProperty); private set => SetValue(HasRowMarksProperty, value); }
 
-    public static readonly DependencyProperty WorkColumnsProperty = DependencyProperty.Register(nameof(WorkColumns), typeof(int), typeof(ComikePage), new PropertyMetadata(3));
+    public static readonly DependencyProperty DimsVisitedProperty = DependencyProperty.Register(nameof(DimsVisited), typeof(bool), typeof(ComikePage), new PropertyMetadata(true));
 
-    /// <summary>詳しい欄の、作品の列の数。</summary>
-    public int WorkColumns { get => (int)GetValue(WorkColumnsProperty); private set => SetValue(WorkColumnsProperty, value); }
+    /// <summary>回ったサークルの行を淡くする（「買えなかった」だけの一覧は、どれも回ったものなので淡くしない）。</summary>
+    public bool DimsVisited { get => (bool)GetValue(DimsVisitedProperty); private set => SetValue(DimsVisitedProperty, value); }
 
-    public static readonly DependencyProperty WorkHeightProperty = DependencyProperty.Register(nameof(WorkHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(96d));
+    public static readonly DependencyProperty ShotHeightProperty = DependencyProperty.Register(nameof(ShotHeight), typeof(double), typeof(ComikePage), new PropertyMetadata(300d));
 
-    /// <summary>詳しい欄の、作品の絵の高さ。</summary>
-    public double WorkHeight { get => (double)GetValue(WorkHeightProperty); private set => SetValue(WorkHeightProperty, value); }
+    /// <summary>詳しい欄に並べる絵の高さ。</summary>
+    public double ShotHeight { get => (double)GetValue(ShotHeightProperty); private set => SetValue(ShotHeightProperty, value); }
 
     public static readonly DependencyProperty RevealOnHoverProperty = DependencyProperty.Register(nameof(RevealOnHover), typeof(bool), typeof(ComikePage), new PropertyMetadata(false));
 
     public bool RevealOnHover { get => (bool)GetValue(RevealOnHoverProperty); private set => SetValue(RevealOnHoverProperty, value); }
 
-    /// <summary>詳しい欄が広い（絵と作品を左に大きく、買うもの・リンク・メモを右に並べる）。</summary>
-    bool isWide;
-
-    internal bool IsWide => isWide;
-
+    /// <summary>詳しい欄は、上から 1 列。絵の高さと、顔の大きさだけを幅に合わせる。</summary>
     void OnDetailSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged)
-            LayDetail(e.NewSize.Width);
-    }
-
-    /// <summary>詳しい欄の並べ方を、幅に合わせる。</summary>
-    void LayDetail(double width)
-    {
-        const double wideFrom = 680, side = 300, gap = 22;
-        var (wide, was) = (width >= wideFrom, isWide);
-        isWide = wide;
-        SideColumn.Width = new GridLength(wide ? side : 0);
-        Put(ActPane, 1, wide ? 1 : 0, wide ? 1 : 2);
-        Put(PicturesPane, wide ? 1 : 2, 0, wide ? 1 : 2);
-        MoveTo(NotePane, wide ? ActPane : DetailGrid, wide);
-        PicturesPane.Margin = new Thickness(0, 16, wide ? gap : 0, 0);
-        var pictures = width - 44 - (wide ? side + gap : 0);
-        WorkColumns = wide ? Math.Max(3, (int)(pictures / 150)) : 3;
-        WorkHeight = wide ? Math.Round((pictures / WorkColumns - 6) * 1.3) : 96;
-        CutFrame.Width = wide ? 150 : ActualWidth < 900 ? 112 : 132;
-        CutFrame.Height = Math.Round(CutFrame.Width * CutRatio);
-        if (selected is not { } entry)
+        if (!e.WidthChanged)
             return;
-        LayHead(entry);
-        if (wide != was)
-            ShowShots(entry); // 絵の列の数と細かさ
-
-        static void Put(UIElement part, int row, int column, int columns)
-        {
-            Grid.SetRow(part, row);
-            Grid.SetColumn(part, column);
-            Grid.SetColumnSpan(part, columns);
-        }
-    }
-
-    /// <summary>部品を、ほかの並びの中へ移す（もう入っていれば何もしない）。</summary>
-    static void MoveTo(FrameworkElement part, Panel to, bool last)
-    {
-        if (part.Parent is not Panel from || ReferenceEquals(from, to))
-            return;
-        from.Children.Remove(part);
-        to.Children.Insert(last ? to.Children.Count : 0, part);
-    }
-
-    /// <summary>いちばん上：広いときは、カットの右に名前と場所。狭いときは、名前を下の段に。</summary>
-    void LayHead(ComikeEntry entry)
-    {
-        var beside = entry.HasCuts ? isWide ? 18 : 14 : 0;
-        MoveTo(NamePane, isWide ? HeadText : HeadPane, last: false);
-        PlacePane.Margin = new Thickness(beside, isWide ? 14 : 0, 0, 0);
-        NamePane.Margin = isWide ? new Thickness(beside, 0, 28, 0) : new Thickness(0, 14, 0, 0);
-        NameText.FontSize = isWide ? 22 : 18;
+        var wide = e.NewSize.Width >= 560;
+        ShotHeight = wide ? 340 : 280;
+        PlaceMap.Height = wide ? 280 : 220;
+        DetailFace.Width = DetailFace.Height = wide ? 88 : 64;
+        NameText.FontSize = wide ? 24 : 19;
     }
 
     /// <summary>日のタブが横に入らない幅では、下の段に出す。</summary>
@@ -525,6 +490,7 @@ public partial class ComikePage : UserControl
         PlanPane.Visibility = preparing ? Visibility.Visible : Visibility.Collapsed;
         ShowPlan();
         ShowSaveHint();
+        ShowPlaceMap();
         if (mode == View.Cuts && (detail || preparing || bulk))
         {
             var width = Math.Round(Math.Clamp(ActualWidth * 0.3, 270, 400));
@@ -584,12 +550,12 @@ public partial class ComikePage : UserControl
             SwitchTo(id);
         else if (files.IsInfoOld)
             SwitchTo(comike.Id); // 裏で調べて、日付かホールが決まった
-        var (current, have, haveAt) = (files, circles, circlesAt);
+        var (current, have, haveAt, havePeople) = (files, circles, circlesAt, people);
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
         Dictionary<string, string> prepared = [];
         var waiting = 0;
-        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending, Dictionary<(ComikePictureKind, long), int> Counts) data;
+        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending, Dictionary<(ComikePictureKind, long), int> Counts, ComikeSamePeople People) data;
         try
         {
             data = await Run(() =>
@@ -598,7 +564,8 @@ public partial class ComikePage : UserControl
                 prepared = store.GetComikePlan(current.EventId);
                 waiting = current.ReadPosts().Values.Sum(posts => posts.Values.Count(w => w));
                 var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), at is not null && (have.Count == 0 || at != haveAt) ? current.LoadCircles() : have);
-                return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)), current.CountPictures());
+                return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)), current.CountPictures(),
+                    ReferenceEquals(all, havePeople.Circles) ? havePeople : new ComikeSamePeople(all));
             });
             // 読んでいる間にこの画面で書いた文と押した印は、読んだものに入っていない
             while (version == reloadVersion && ReferenceEquals(current, files) && SaveTexts() is var now && now != written)
@@ -618,7 +585,7 @@ public partial class ComikePage : UserControl
         }
         if (version != reloadVersion || !ReferenceEquals(current, files))
             return;
-        plan = prepared;
+        (plan, people) = (prepared, data.People);
         if (wanted is not null)
             (ShowKnown.IsChecked, SearchBox.Text) = (true, "");
         circlesAt = data.At;
@@ -649,16 +616,11 @@ public partial class ComikePage : UserControl
     /// <summary>裏で読む（画面のスレッドでないテストでは、その場で）。</summary>
     static Task<T> Run<T>(Func<T> read) => SynchronizationContext.Current is DispatcherSynchronizationContext ? Task.Run(read) : Task.FromResult(read());
 
-    /// <summary>作者のページの札から来た: 場所が決まっていれば地図の机、まだなら一覧で見せる。</summary>
+    /// <summary>作者のページの札から来た：一覧の、その人の日で見せる（机は、詳しい欄の地図に出る）。</summary>
     void ShowPlace(ComikeEntry entry)
     {
-        if (files.HasData && ComikePlace.Parse(entry.Circle.Place) is not null)
-        {
-            ShowOnMap(entry);
-            return;
-        }
         GoTo(View.Cuts);
-        Select(entry);
+        GoToOther(entry);
     }
 
     void Apply(List<ComikeFavorite> saved, List<CreatorSummary> creators, IReadOnlyList<ComikeCircle> all, List<(CreatorSummary Creator, ComikeCircle Circle)> attending)
@@ -682,7 +644,7 @@ public partial class ComikePage : UserControl
         {
             var entry = EntryOf(byId.GetValueOrDefault(favorite.Circle.Id) ?? favorite.Circle); // お気に入りに入れたときより、今の一覧の中身が新しい
             (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (favorite.Priority, favorite.Memo, favorite.Buys, favorite.VisitedAt is not null, favorite.VisitedAt);
-            entry.Creator = favorite.CreatorId is { } id ? byCreator.GetValueOrDefault(id) : null;
+            entry.Creator = favorite.CreatorId is { } id && byCreator.GetValueOrDefault(id) is { } linked && ComikeCreators.IsOwn(linked, favorite.Circle) ? linked : null;
             favorites.Add(entry);
         }
         known = [];
@@ -692,8 +654,6 @@ public partial class ComikePage : UserControl
             entry.Creator ??= creator;
         }
         known = [.. entries.Values.Where(e => e.IsKnown).OrderBy(e => e.Circle, ComikeCircleOrder.Instance)];
-        foreach (var entry in entries.Values)
-            entry.RefreshFace();
         if (!loaded)
         {
             loaded = true;
@@ -722,7 +682,7 @@ public partial class ComikePage : UserControl
     ComikeEntry EntryOf(ComikeCircle circle)
     {
         if (!entries.TryGetValue(circle.Id, out var entry))
-            entries[circle.Id] = entry = new ComikeEntry(circle, LoadSlot, FaceOf);
+            entries[circle.Id] = entry = new ComikeEntry(circle, LoadSlot, FaceOf, OtherDaysOf);
         return entry;
     }
 
@@ -734,9 +694,9 @@ public partial class ComikePage : UserControl
     {
         dayFor = clock();
         ShowPastDays();
-        if (OnlyMail.IsChecked == true && comike.DayCount > 1)
+        if (OnlyMissing.IsChecked == true && comike.DayCount > 1)
         {
-            PickDay(0); // 通販のものは、どの日のものもまとめて出す
+            PickDay(0); // 買えなかったものは、どの日のものもまとめて出す
             return;
         }
         var first = comike.DayFor(dayFor) ?? favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min();
@@ -793,7 +753,7 @@ public partial class ComikePage : UserControl
     bool PassesMark(ComikeEntry entry, bool visitedToo = false)
     {
         if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo
-            || OnlyMail.IsChecked == true && !ComikeBuys.Parse(entry.Buys).Any(b => b.Mail && !b.Got))
+            || OnlyMissing.IsChecked == true && !entry.Result.IsMissing)
             return false;
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
         if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
@@ -805,6 +765,7 @@ public partial class ComikePage : UserControl
     void ShowCircles()
     {
         var words = ComikeEntry.WordsOf(SearchBox.Text);
+        DimsVisited = OnlyMissing.IsChecked != true;
         var matched = Source.Where(e => PassesMark(e) && e.Matches(words)).ToList();
         ScopeText.Text = ShowEverything.IsChecked == true ? "すべて" : ShowKnown.IsChecked == true ? "作者別の人" : "お気に入り";
         ShowFavorites.Content = $"お気に入り {favorites.Count:N0}";
@@ -845,13 +806,13 @@ public partial class ComikePage : UserControl
             Cards.ItemsSource = rows;
     }
 
-    /// <summary>右上の数：サークルとお品書き、書いてあれば買うものの合計と回った数（どれも、今出しているサークルの分）。</summary>
+    /// <summary>右上の数：サークルとお品書き、付けてあれば買えた数と出した金額・買えなかった数・回った数（どれも、今出しているサークルの分）。</summary>
     void ShowTotals()
     {
-        var (price, visited) = (shown.Sum(e => ComikeBuys.Total(e.Buys)), shown.Count(e => e.IsVisited));
+        var (bought, missed, visited, spent) = (shown.Count(e => e.Result.Outcome == ComikeOutcome.Bought), shown.Count(e => e.Result.IsMissing), shown.Count(e => e.IsVisited), MoneyOf(shown).Spent);
         ShowPlan();
         ShownText.Text = $"{shown.Count:N0} サークル　うち、お品書きあり {shown.Count(e => Has(e, ComikePictureKind.Menu)):N0}"
-            + (price > 0 ? $"　買うもの {ComikeBuys.Yen(price)}" : "") + (shown.Sum(e => ComikeBuys.MailTotal(e.Buys)) is > 0 and var mail ? $"　通販 {ComikeBuys.Yen(mail)}" : "") + (visited > 0 ? $"　回った {visited:N0}" : "");
+            + (visited > 0 ? $"　回った {visited:N0}" : "") + (bought > 0 ? $"　買えた {bought:N0}{(spent > 0 ? $"（{ComikeBuys.Yen(spent)}）" : "")}" : "") + (missed > 0 ? $"　買えなかった {missed:N0}" : "");
     }
 
     /// <summary>左下の数（お気に入りと、カットを保存した数）。</summary>
@@ -878,7 +839,7 @@ public partial class ComikePage : UserControl
         DayTabs.IsHitTestVisible = mode != View.Genres; // ListBox は、使えなくすると地が白くなる
         KeyboardNavigation.SetTabNavigation(DayTabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
         SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
-        SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
+        Links.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
         SiteCloseText.Text = LeaveText;
         ShowInside();
         ModeButtons.Tag = mode is View.Site or View.Genres;
@@ -888,7 +849,7 @@ public partial class ComikePage : UserControl
         DayTabs.Visibility = DaysBelow.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
         HallPick.Visibility = comike.Halls.Count > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
         ShowPane();
-        ShowRegisterBar();
+        ShowOthersBar();
         EmptyImport.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         EmptyFetch.Visibility = comike.IsComike && !nothing && needsMap && !companies ? Visibility.Visible : Visibility.Collapsed;
         EmptyLabo.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
@@ -964,7 +925,8 @@ public partial class ComikePage : UserControl
             Cards.ScrollIntoView(Cards.Items[0]);
     }
 
-    void OnModeClick(object sender, RoutedEventArgs e) => GoTo(MapMode.IsChecked == true ? View.Map : View.Cuts);
+    /// <summary>「大きい地図」：もう一度押すと一覧へ戻る。サイトやジャンルの表を重ねていたら、それを閉じて地図を出す。</summary>
+    void OnModeClick(object sender, RoutedEventArgs e) => GoTo(over is not null || MapMode.IsChecked == true ? View.Map : View.Cuts);
 
     /// <summary>サイト・ジャンルの表を閉じて、下の一覧か地図に戻る。</summary>
     void OnCloseOver(object sender, RoutedEventArgs e) => CloseOver();
@@ -973,8 +935,11 @@ public partial class ComikePage : UserControl
 
     string LeaveText => MapMode.IsChecked == true ? "地図へ戻る" : "一覧へ戻る";
 
-    /// <summary>重ねて出しているもの（サイト・ジャンルの表・大きい絵）があれば、アプリの「戻る」とマウスの戻るボタンで、まずそれを閉じる。</summary>
-    void ShowInside() => shell.SetInside(this, !IsVisible ? null : LargePane.Visibility == Visibility.Visible ? () => ShowLarge(null) : over is not null ? CloseOver : null);
+    /// <summary>重ねて出しているもの（サイト・ジャンルの表・大きい絵）と大きい地図は、アプリの「戻る」とマウスの戻るボタンで閉じる。</summary>
+    void ShowInside() => shell.SetInside(this, IsVisible ? CloseTop() : null);
+
+    /// <summary>「戻る」で閉じるもの（一覧だけなら null）。</summary>
+    internal Action? CloseTop() => LargePane.Visibility == Visibility.Visible ? () => ShowLarge(null) : over is not null ? CloseOver : Mode == View.Map ? () => LeaveMap() : null;
 
     /// <summary>開いた最初のページから、さらに戻った：一覧へ。貼った投稿の途中なら、残りをなくさないよう閉じない。</summary>
     void LeaveSite()
@@ -992,7 +957,7 @@ public partial class ComikePage : UserControl
     {
         over = mode is View.Site or View.Genres ? mode : null;
         if (over is null)
-            (mode == View.Map ? MapMode : CutsMode).IsChecked = true;
+            MapMode.IsChecked = mode == View.Map;
         if (mode != View.Site)
             EndTweets();
         if (MapMode.IsChecked != true && (backToAllDays || backToAllHalls))
@@ -1060,12 +1025,7 @@ public partial class ComikePage : UserControl
             FilterChanged(); // もう一度ここに来る
             return;
         }
-        var map = MapOf(hall);
-        var byPlace = new Dictionary<string, ComikeEntry>(StringComparer.Ordinal);
-        foreach (var circle in circles)
-            if (circle.Day == Day && circle.Hall == hall)
-                byPlace.TryAdd(circle.Place, EntryOf(circle));
-        Map.Show(map, Day, byPlace, selected);
+        Map.Show(MapOf(hall), Day, PlacesOf(Day, hall), selected);
         ShowRoute();
     }
 
@@ -1118,17 +1078,7 @@ public partial class ComikePage : UserControl
         loading = before;
     }
 
-    ComikeMap? MapOf(string hall)
-    {
-        if (maps.TryGetValue(hall, out var map))
-            return map;
-        try { map = comike.IsComike ? files.LoadMap(hall) : EventMap.Of(circles); }
-        catch (Exception ex) when (ex is IOException or FormatException or UnauthorizedAccessException)
-        {
-            status("配置図を読めません：" + ex.Message);
-        }
-        return maps[hall] = map;
-    }
+    ComikeMap? MapOf(string hall) => maps.TryGetValue(hall, out var map) ? map : maps[hall] = ReadMap(files, hall);
 
     void OnMapZoomIn(object sender, RoutedEventArgs e) => Map.ZoomBy(1.5);
 
@@ -1220,7 +1170,7 @@ public partial class ComikePage : UserControl
         return shown[Math.Clamp(at + key switch { Key.Up => -1, Key.Down => 1, Key.PageUp => -6, _ => 6 }, 0, shown.Count - 1)];
     }
 
-    /// <summary>今押した行。1 回目で右の欄が開くと行が動くので、2 回目がどこに当たっても、このサークルを開く。</summary>
+    /// <summary>今押した行。1 回目で右の欄が開くと行が動くので、ダブルクリックの 2 回目を、そこに来たものに効かせない。</summary>
     ComikeEntry? pressedCard;
 
     void OnCardClick(object sender, MouseButtonEventArgs e)
@@ -1241,21 +1191,16 @@ public partial class ComikePage : UserControl
     /// <summary>1 回目の押しで、指している所に別のものが来た（絵が開いた・行が消えた・次の所を選んだ）。</summary>
     bool swapped;
 
-    /// <summary>行のダブルクリックの 2 回目（一覧・右の欄のどこに当たっても）。1 回目で別のものが来ていたら、それには効かせない。</summary>
+    /// <summary>ダブルクリックの 2 回目：行では何もしない（2026-12-30 ユーザー希望「地図に飛ぶのもやめてほしい」）。1 回目で別のものが来ていたら、それにも効かせない。</summary>
     void OnPagePress(object sender, MouseButtonEventArgs e) => e.Handled = PressPage(e.ClickCount);
 
     internal bool PressPage(int clicks)
     {
-        var entry = pressedCard;
+        var onRow = pressedCard is not null;
         pressedCard = null;
         if (clicks == 1)
             swapped = false;
-        if (swapped)
-            return true;
-        if (clicks != 2 || entry is null || Mode != View.Cuts)
-            return false;
-        ShowOnMap(entry);
-        return true;
+        return swapped || clicks == 2 && onRow;
     }
 
     void OnCardRightClick(object sender, MouseButtonEventArgs e)
@@ -1267,15 +1212,10 @@ public partial class ComikePage : UserControl
         OpenMenu(entry, (FrameworkElement)sender);
     }
 
-    /// <summary>一覧のキー：↑ ↓ で選ぶサークルを動かし、Enter で地図の場所を見る。</summary>
+    /// <summary>一覧のキー：↑ ↓ で選ぶサークルを動かす。</summary>
     void OnCardsKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && selected is not null)
-        {
-            ShowOnMap(selected);
-            e.Handled = true;
-        }
-        else if (CardBeside(e.Key) is { } next)
+        if (CardBeside(e.Key) is { } next)
         {
             Select(next);
             e.Handled = true;
@@ -1292,7 +1232,7 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("お気に入りから外す", () => SetPriority(entry, null)));
         menu.Items.Add(new Separator());
         if (files.HasData && !ComikeCompanies.IsCompany(entry.Circle))
-            menu.Items.Add(Item("地図で場所を見る", () => ShowOnMap(entry)));
+            menu.Items.Add(Item("大きい地図で見る", () => ShowOnMap(entry)));
         foreach (var site in SitesOf(entry))
             menu.Items.Add(Item($"{site.Label} を開く", () => OpenPage(site)));
         if (files.ReadAccounts().ContainsKey(entry.Circle.Id) || files.ReadPosts().ContainsKey(entry.Circle.Id))
@@ -1324,50 +1264,36 @@ public partial class ComikePage : UserControl
         if (entry is null)
             return;
         var circle = entry.Circle;
-        DayText.Text = comike.DayText(circle.Day) is { Length: > 0 } day ? day : comike.Title;
-        PlaceText.Text = circle.Place.Length > 0 ? circle.Place : "場所は未定";
-        HallButton.Content = comike.IsComike ? comike.Halls.FirstOrDefault(h => h.Key == circle.Hall)?.Name ?? "" : circle.Place.Length > 0 ? "地図で見る" : "";
-        NameText.Text = circle.Name;
-        AuthorText.Text = circle.Author;
-        AuthorText.Visibility = circle.Author.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        KindText.Text = string.Join("　", new[] { circle.Genre, string.Join("・", circle.Originals.Where(o => o != circle.Genre)), circle.Adult ? "R-18" : "" }.Where(t => t.Length > 0));
-        KindText.Visibility = KindText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowBanner(entry);
+        ShowOthers(entry);
         ShowMark(entry);
-        ShowCut(entry);
-        SiteButtons.ItemsSource = SitesOf(entry).Where(s => s.Kind != MenuSearch).ToList(); // お品書きは、下の欄のボタンから
-        ArtistText.Text = entry.Creator is { } creator ? $"作者別で「{creator.Name}」を開く" : "作者別に登録";
-        var blur = WorkBlur;
-        Works.ItemsSource = circle.Works.Select(w => new ComikeWorkTile(w, blur, LoadTile)).ToList();
-        ShowOwn(entry);
-        WorksHeader.Visibility = Works.Visibility = circle.Works.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        HallButton.IsEnabled = !ComikeCompanies.IsCompany(circle); // 場所のデータがない
-        ArtistButton.Visibility = entry.IsKnown || CanRegister(entry) ? Visibility.Visible : Visibility.Collapsed;
         MenuPane.Visibility = circle.Menus.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Menus.ItemsSource = circle.Menus.Select((url, i) => (Url: url, Name: PostLink.Find(url) is [{ IsPixiv: true }] ? "pixiv の作品" : "X の投稿", Number: i + 1))
             .Select(m => new ComikeSite("x", circle.Menus.Count > 1 ? $"{m.Name} {m.Number}" : $"{m.Name}を開く", m.Url)).ToList();
         ShowShots(entry);
-        if (MenuPicks.Tag != entry) // 絵を足しただけのときは、読んだものを残す
-            CloseMenuText();
-        else
-            ReadMenuButton.IsEnabled = Has(entry, ComikePictureKind.Menu);
         ShowTexts(entry);
-        if (MenuPicks.Tag == entry)
+        ShowPlaceMap();
+        if (ReferenceEquals(DetailScroll.Tag, entry))
             return;
-        MenuPicks.Tag = entry;
-        PaidBox.Clear(); // 前のサークルで出した金額
+        DetailScroll.Tag = entry;
         DetailScroll.ScrollToTop();
     }
 
-    /// <summary>メモと買うものを、右の欄と大きい絵の下に出す（同じ文なら、書いている位置を動かさない）。</summary>
+    /// <summary>メモ（同じ文なら、書いている位置を動かさない）と、買えたかを出す（右の欄と、大きい絵の下）。</summary>
     void ShowTexts(ComikeEntry entry)
     {
         if (ReferenceEquals(entry, selected))
-        {
             Fill(MemoBox, entry, entry.Memo);
-            Fill(BuysBox, entry, entry.Buys);
-        }
+        ShowResult(entry);
+    }
+
+    /// <summary>買えたかを出す（書いている途中のメモには触れない）。</summary>
+    void ShowResult(ComikeEntry entry)
+    {
+        if (ReferenceEquals(entry, selected))
+            ResultBox.Show(entry);
         if (ReferenceEquals(entry, largeEntry))
-            Fill(LargeBuys, entry, entry.Buys);
+            LargeResult.Show(entry);
     }
 
     static void Fill(Ui.TextBox box, ComikeEntry entry, string? text)
@@ -1404,8 +1330,8 @@ public partial class ComikePage : UserControl
     {
         ShowMarks(entry, MarkMust, MarkWant, MarkMaybe);
         MarkText.Text = entry.Priority is { } p ? Comike.NameOf(p) : "押すとお気に入りに入れます";
-        MemoPane.Visibility = BuyPane.Visibility = entry.FavoriteVisibility; // メモと買うものは、お気に入りに付ける
-        (VisitedButton.IsChecked, VisitedButton.Content) = (entry.IsVisited, entry.VisitedText);
+        MemoPane.Visibility = ResultBox.Visibility = entry.FavoriteVisibility; // メモと、買えたかは、お気に入りに付ける
+        ResultBox.Show(entry);
     }
 
     void OnSetMark(object sender, RoutedEventArgs e)
@@ -1445,64 +1371,49 @@ public partial class ComikePage : UserControl
             entry.Priority = p;
             if (isNew)
                 favorites = [.. favorites.Append(entry).OrderBy(e => e.Circle, ComikeCircleOrder.Instance)];
-            status($"「{entry.Name}」を {Comike.MarkOf(p)} {Comike.NameOf(p)} にしました。");
+            var others = "";
+            if (isNew)
+            {
+                Decline(entry, false);
+                others = AddOtherDays(entry, p);
+            }
+            status($"「{entry.Name}」を {Comike.MarkOf(p)} {Comike.NameOf(p)} にしました。{others}");
         }
         else
         {
-            var lost = string.Join("と", new[] { string.IsNullOrWhiteSpace(entry.Memo) ? "" : "メモ", string.IsNullOrWhiteSpace(entry.Buys) ? "" : "買うもの" }.Where(t => t.Length > 0));
+            var lost = string.Join("と", new[] { string.IsNullOrWhiteSpace(entry.Memo) ? "" : "メモ", string.IsNullOrWhiteSpace(entry.Buys) ? "" : "買えたかの記録" }.Where(t => t.Length > 0));
             if (lost.Length > 0 && MessageBox.Show(Window.GetWindow(this), $"「{entry.Name}」をお気に入りから外すと、{lost}も消えます。外しますか？",
                     "即売会", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
                 return;
             store.DeleteComikeFavorite(comike.Id, entry.Circle.Id);
             (entry.Priority, entry.Memo, entry.Buys, entry.IsVisited, entry.VisitedAt) = (null, null, null, false, null);
             favorites.Remove(entry);
+            Decline(entry, true);
             status($"「{entry.Name}」をお気に入りから外しました。");
         }
         if (ReferenceEquals(entry, selected))
             ShowMark(entry);
+        if (selected is not null)
+            ShowOthers(selected);
         ShowTexts(entry);
         if (ReferenceEquals(entry, largeEntry))
             ShowLargeBar();
         ShowCircles();
-        Map.Refresh();
+        RefreshMaps();
     }
 
     void OnMemoLostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveMemo();
 
-    /// <summary>右の欄と、大きい絵の下に書いたメモと買うものを入れる。その間にスマホで書いた分とは、行ごとに合わせる。</summary>
+    /// <summary>書いている途中のメモと、入れている途中の金額を入れる。その間にスマホで書いた分とは、行ごとに合わせる。</summary>
     void SaveMemo()
     {
-        if (largeEntry is { IsFavorite: true } large && Differs(LargeBuys.Text, large.Buys))
-        {
-            large.Buys = store.EditComikeBuys(comike.Id, large.Circle.Id, large.Buys, LargeBuys.Text);
-            writes++;
-            ShowTexts(large);
-            ShowTotals();
-        }
-        if (selected is not { IsFavorite: true } entry)
+        LargeResult.Commit();
+        ResultBox.Commit();
+        if (selected is not { IsFavorite: true } entry || !Differs(MemoBox.Text, entry.Memo))
             return;
-        var (memo, buys) = (Differs(MemoBox.Text, entry.Memo), Differs(BuysBox.Text, entry.Buys));
-        if (memo)
-            entry.Memo = store.EditComikeMemo(comike.Id, entry.Circle.Id, entry.Memo, MemoBox.Text);
-        if (buys)
-            entry.Buys = store.EditComikeBuys(comike.Id, entry.Circle.Id, entry.Buys, BuysBox.Text);
-        if (memo || buys)
-        {
-            writes++;
-            ShowTexts(entry);
-        }
-        if (buys)
-            ShowTotals();
-    }
-
-    void OnBuysChanged(object sender, TextChangedEventArgs e) => ShowBuys();
-
-    void OnCheck(object sender, RoutedEventArgs e)
-    {
-        if (ItemsControl.ItemsControlFromItemContainer(VisualTreeHelper.GetParent((DependencyObject)sender)) == ItemChecks)
-            OnItemCheck(sender, e);
-        else
-            OnBuyCheck(sender, e);
+        entry.Memo = store.EditComikeMemo(comike.Id, entry.Circle.Id, entry.Memo, MemoBox.Text);
+        writes++;
+        ShowTexts(entry);
     }
 
     /// <summary>「回った」（地図の右の一覧・右の欄）。もう一度押すと外す。</summary>
@@ -1541,13 +1452,7 @@ public partial class ComikePage : UserControl
             if (Routing && Mode == View.Map)
                 ShowRoute();
         }
-        Map.Refresh();
-    }
-
-    void OnWorkClick(object sender, MouseButtonEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is ComikeWorkTile { Work: var work })
-            OpenPage(new(work.Site, Comike.SiteName(work.Site), work.Url));
+        RefreshMaps();
     }
 
     void OnArtist(object sender, RoutedEventArgs e)
@@ -1891,7 +1796,10 @@ public partial class ComikePage : UserControl
         ShowJumps(false);
         selected = null;
         detailOpen = bulkOpen = planOpen = false;
-        beforeMail = null;
+        beforeMissing = null;
+        places = null;
+        othersBarHidden = false;
+        people = new([]);
         pictureCounts = [];
         phonePosts = 0;
         registerBarHidden = false;
@@ -1956,7 +1864,7 @@ public partial class ComikePage : UserControl
     void ShowRegisterBar()
     {
         var count = favorites.Count(CanRegister);
-        RegisterBar.Visibility = count > 0 && !registerBarHidden && Mode is (View.Cuts or View.Map) ? Visibility.Visible : Visibility.Collapsed;
+        RegisterBar.Visibility = count > 0 && !registerBarHidden && OthersBar.Visibility != Visibility.Visible && Mode is (View.Cuts or View.Map) ? Visibility.Visible : Visibility.Collapsed;
         RegisterText.Text = $"お気に入りのうち {count:N0} サークルの作者は、まだ作者別に登録していません。";
     }
 
@@ -2043,10 +1951,10 @@ public partial class ComikePage : UserControl
             else if (shown.Count > 0)
                 OpenDetail(shown[0]);
         }
-        if (mode == "menutext" && favorites.FirstOrDefault(f => Has(f, ComikePictureKind.Menu)) is { } menu)
+        if (mode is "bought" or "missed" && selected is { } done)
         {
-            OpenDetail(menu);
-            OnReadMenu(this, new RoutedEventArgs());
+            OpenDetail(done);
+            SetResult(done, mode == "bought" ? new(ComikeOutcome.Bought, 1500) : new(ComikeOutcome.Missed));
         }
         if (mode == "route")
         {
