@@ -10,14 +10,13 @@ namespace MediaShelf.App.Views;
 /// <summary>
 /// 読み込み中の印（回る弧と、あれば文）。2026-11-12 ユーザー希望「読み込み中はローディングインジケーターを入れるような処理をすべての画面を対象に入れて」。
 /// IsActive が true になってから <see cref="ShowDelay"/> 経っても続いているときだけ出す（すぐ終わる読み込みでちらつかない）。
-/// 押せない（下の画面の操作の邪魔をしない）。色はアクセントの青、文はまわりの文字の色を引き継ぐ。
+/// 押せない（下の画面の操作の邪魔をしない）。色は画面のさし色、文はまわりの文字の色を引き継ぐ。
 /// </summary>
 public sealed class LoadingIndicator : Control
 {
     /// <summary>出すまで待つ時間。</summary>
     public static readonly TimeSpan ShowDelay = TimeSpan.FromMilliseconds(300);
 
-    static readonly Brush Accent = Frozen(Color.FromRgb(0x0A, 0x84, 0xFF));
     static readonly Brush Track = Frozen(Color.FromArgb(0x40, 0x8E, 0x8E, 0x93));
     static Brush PillBackground => Themes.Palette.Pick(0xE62C2C2E, 0xF2FFFFFF);
     static Brush PillBorder => Themes.Palette.Pick(0x33FFFFFF, 0x33000000);
@@ -51,7 +50,7 @@ public sealed class LoadingIndicator : Control
 
     readonly Grid ring = new();
     readonly Ellipse track = new() { StrokeThickness = 2.5, Stroke = Track };
-    readonly Path arc = new() { StrokeThickness = 2.5, Stroke = Accent, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+    readonly Path arc = new() { StrokeThickness = 2.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
     readonly RotateTransform spin = new();
     readonly TextBlock label = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Border pill = new() { CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1) };
@@ -133,6 +132,7 @@ public sealed class LoadingIndicator : Control
 
     void Show()
     {
+        arc.Stroke = Themes.PageAccent.Brush(this, "Accent");
         Visibility = Visibility.Visible;
         StartSpin();
     }

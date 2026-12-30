@@ -125,7 +125,15 @@ public sealed class GuidePage : UserControl, ICreatePage
         (block.Margin, block.Visibility) = (margin, Visibility.Visible); // 「Sub」は Text が空だと隠れる（ここは Inlines に入れるので、いつも空）
         var parts = text.Split('`');
         for (var i = 0; i < parts.Length; i++)
-            block.Inlines.Add(i % 2 == 0 ? new Run(parts[i]) : new Run(parts[i]) { FontFamily = Mono, Foreground = (Brush)FindResource("Accent2Brush") });
+        {
+            var run = new Run(parts[i]);
+            if (i % 2 != 0)
+            {
+                run.FontFamily = Mono;
+                run.SetResourceReference(TextElement.ForegroundProperty, "Accent2Brush");
+            }
+            block.Inlines.Add(run);
+        }
         return block;
     }
 }

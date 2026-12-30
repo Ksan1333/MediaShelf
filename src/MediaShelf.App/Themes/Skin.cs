@@ -73,8 +73,12 @@ public sealed class Skin
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), range = max - min;
         if (range < 0.1)
             return color;
-        var hue = 60 * (max == r ? (g - b) / range : max == g ? (b - r) / range + 2 : (r - g) / range + 4);
-        return Hue(color, (hue + 360) % 360, name == "AccentSoft" ? 0.5 : range / (1 - Math.Abs(max + min - 1)));
+        var hue = (60 * (max == r ? (g - b) / range : max == g ? (b - r) / range + 2 : (r - g) / range + 4) + 360) % 360;
+        var saturation = range / (1 - Math.Abs(max + min - 1));
+        // 赤いアイコン（集める）は、落ち着いたばら色にする。そのままでは、主のボタンが「消す」のボタンと同じ赤になる
+        if (hue is > 340 or < 15)
+            (hue, saturation) = (338, 0.55);
+        return Hue(color, hue, name == "AccentSoft" ? 0.5 : saturation);
     }
 
     /// <summary>見た目の明るさ（輝度）を変えずに、色みだけを替える。</summary>

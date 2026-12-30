@@ -65,11 +65,13 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
     public void Step(Panel to, int number, string text, double bottom = 12)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, bottom) };
-        line.Children.Add(new Border
+        var mark = new Border
         {
-            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0), Background = Brush("AccentBrush"),
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0),
             Child = new TextBlock { Text = number.ToString(CultureInfo.InvariantCulture), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-        });
+        };
+        mark.SetResourceReference(Border.BackgroundProperty, "AccentBrush"); // 画面のさし色（置いたあとに決まる）
+        line.Children.Add(mark);
         Text(line, "Section", text);
         to.Children.Add(line);
     }

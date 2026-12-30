@@ -21,7 +21,6 @@ internal sealed class RemotePage : UserControl
     private readonly Brush _ink = B("TextBrush");
     private readonly Brush _sub = B("SubtleTextBrush");
     private readonly Brush _line = B("BorderBrush");
-    private readonly Brush _accent = B("Accent2Brush");
     private readonly Brush _danger = B("DangerTextBrush");
     private readonly Brush _good = B("SuccessBrush");
 
@@ -283,7 +282,9 @@ internal sealed class RemotePage : UserControl
         {
             var code = Str(pair, "code");
             var expires = DateTimeOffset.FromUnixTimeMilliseconds(pair["expiresAt"] is JsonValue v && v.TryGetValue<long>(out var ms) ? ms : 0).ToLocalTime();
-            _pairPanel.Children.Add(Text(code.Length == 6 ? $"{code[..3]} {code[3..]}" : code, 40, _accent, FontWeights.Bold));
+            var digits = Text(code.Length == 6 ? $"{code[..3]} {code[3..]}" : code, 40, B("TextBrush"), FontWeights.Bold);
+            digits.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
+            _pairPanel.Children.Add(digits);
             _pairPanel.Children.Add(Wrap($"{expires:HH:mm} まで使えます。つなぎ終わると消えます。", _sub));
             var cancel = MakeButton("やめる");
             cancel.HorizontalAlignment = HorizontalAlignment.Left;

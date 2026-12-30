@@ -17,7 +17,7 @@ internal sealed class DayRail : FrameworkElement
     private const double RowHeight = 27, MonthHeight = 33, TopSpace = 4, DayWidth = 34, LongestBar = 47;
 
     private static Brush Bar => Themes.Palette.Brush("Track");
-    private static Brush Accent => Themes.Palette.Brush("Accent");
+    private Brush Accent => Themes.PageAccent.Brush(this, "Accent");
     private static Brush Muted => Themes.Palette.Brush("SubtleText");
     private static Brush HoverBrush => Themes.Palette.Brush("Hover");
 

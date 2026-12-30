@@ -31,13 +31,13 @@
         <TreeView x:Name="TagTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
                   Visibility="{Binding PaneShowsTagTree, Converter={StaticResource BoolToVisibility}}">
             <TreeView.Resources>
-                <themes:RowColors />
+                <themes:RowColors Page="タグの一覧" />
             </TreeView.Resources>
         </TreeView>
         <TreeView Style="{DynamicResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
                   Visibility="{Binding PaneShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}">
             <TreeView.Resources>
-                <themes:RowColors />
+                <themes:RowColors Page="重複" />
             </TreeView.Resources>
         </TreeView>
         <TreeView x:Name="SettingsSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節"
@@ -49,13 +49,13 @@
         <TreeView x:Name="BackupSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節"
                   Visibility="{Binding PaneShowsBackupTree, Converter={StaticResource BoolToVisibility}}">
             <TreeView.Resources>
-                <themes:RowColors />
+                <themes:RowColors Page="バックアップ" />
             </TreeView.Resources>
         </TreeView>
         <TreeView x:Name="RecoverySideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding Recovery.Tree}" AutomationProperties.Name="ディスク"
                   Visibility="{Binding PaneShowsRecoveryTree, Converter={StaticResource BoolToVisibility}}">
             <TreeView.Resources>
-                <themes:RowColors />
+                <themes:RowColors Page="データの救出" />
             </TreeView.Resources>
         </TreeView>
     </Grid>

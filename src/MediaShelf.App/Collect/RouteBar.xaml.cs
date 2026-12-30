@@ -89,11 +89,8 @@ internal sealed record RouteBarView
 /// <summary>サイトの画面の上の帯。<see cref="Show"/> で描き、押されたら知らせるだけ（何をするかは <see cref="CollectView"/>）。</summary>
 internal sealed partial class RouteBar : UserControl
 {
-    static Brush CountBrush => Themes.Palette.Pick(0xFFB9DCFF, 0xFF0060C0);
     static readonly Brush TileBrush = Frozen(0x43, 0x43, 0x49);
     static Brush BarBrush => Themes.Palette.Brush("Surface"); // 帯の地（Theme.xaml の SurfaceBrush）。✓ や絵の輪に使う
-    static Brush LineBrush => Themes.Palette.Brush("Surface3");
-    static Brush DoneBrush => Themes.Palette.Brush("Accent");
 
     /// <summary>サイトのアイコンを押した（画面の名前）。</summary>
     public event Action<string>? SiteChosen;
@@ -254,9 +251,10 @@ internal sealed partial class RouteBar : UserControl
         {
             Width = 21, Height = 21, CornerRadius = new CornerRadius(10.5), Margin = new Thickness(0, 0, -7, -6),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            Background = DoneBrush, BorderThickness = new Thickness(2), BorderBrush = BarBrush, Visibility = Visibility.Collapsed,
+            BorderThickness = new Thickness(2), BorderBrush = BarBrush, Visibility = Visibility.Collapsed,
             Child = Glyph("", 9),
         };
+        check.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
         var face = new Grid { Children = { tile, check } };
         TextBlock? count = null;
         LoadingIndicator? loading = null;
@@ -265,7 +263,8 @@ internal sealed partial class RouteBar : UserControl
         {
             loading = new LoadingIndicator { Diameter = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             face.Children.Add(loading);
-            count = new TextBlock { FontSize = 13, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Foreground = CountBrush };
+            count = new TextBlock { FontSize = 13, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
+            count.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
             var name = new TextBlock { Text = stop.Name, FontSize = 14, FontWeight = FontWeights.Bold, LineHeight = 18, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
             content = new StackPanel
             {
@@ -327,7 +326,7 @@ internal sealed partial class RouteBar : UserControl
     {
         Set(site.Check, stop.Done);
         foreach (var line in site.Lines)
-            line.Background = stop.Done ? DoneBrush : LineBrush;
+            line.SetResourceReference(Border.BackgroundProperty, stop.Done ? "AccentBrush" : "Surface3Brush");
         var current = stop.Name == v.Current;
         site.Button.ToolTip = stop.Name + (stop.Done ? "（見終わりました）" : "")
             + (current && v.IsBrowser && stop.Source.Length > 0 ? "\nもう一度押すと、最初のページを開きます" : "");

@@ -111,7 +111,7 @@ public sealed class BackupPageTests : IDisposable
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が 57 下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした（108 上がった）
         Assert.True(Count(542, 586, 188, 232, 0xFFD60A) > 500, "状態の札が黄色でない");
-        Assert.True(Count(1095, 1240, 192, 228, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
+        Assert.True(Count(1095, 1240, 192, 228, PageColor.Of("バックアップ")) > 2000, "すべてバックアップのボタンが描かれていない");
 
         int TextPixels(int top, int bottom) => // 2026-12-17: 目次を画面の中の左へ移し、上の段が 2 段になった
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(600, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));

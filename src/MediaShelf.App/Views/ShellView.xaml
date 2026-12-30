@@ -127,7 +127,7 @@
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
             <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
-            <ContentControl x:Name="TagsHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <ContentControl x:Name="TagsHost" themes:PageAccent.Of="タグの一覧" Focusable="False" Content="{Binding}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
                 <views:TagsPage />
             </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
@@ -157,26 +157,26 @@
                     </Style>
                 </ContentControl.Style>
             </ContentControl>
-            <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="RemoteHost" themes:PageAccent.Of="スマホから見る" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- おすすめ（2026-12-20）: 中身は RecommendPage。初めて開いたときに ShellView.xaml.cs で作る -->
-            <ContentControl x:Name="RecommendHost" Focusable="False" Visibility="{Binding IsRecommendPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="RecommendHost" themes:PageAccent.Of="おすすめ" Focusable="False" Visibility="{Binding IsRecommendPage, Converter={StaticResource BoolToVisibility}}" />
             <!-- コレクションの一覧（2026-12-20）: 中身は CollectionsPage -->
-            <ContentControl x:Name="CollectionsHost" Focusable="False" Visibility="{Binding IsCollectionsPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="CollectionsHost" themes:PageAccent.Of="コレクション" Focusable="False" Visibility="{Binding IsCollectionsPage, Converter={StaticResource BoolToVisibility}}" />
             <!-- 記録（2026-12-20）: 中身は StatsPage -->
-            <ContentControl x:Name="StatsHost" Focusable="False" Visibility="{Binding IsStatsPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="StatsHost" themes:PageAccent.Of="記録" Focusable="False" Visibility="{Binding IsStatsPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <!-- 撮影会・コスプレイベント（2026-12-23）: 中身は Collect/ShootPage -->
-            <ContentControl x:Name="EventGuideHost" Focusable="False" Visibility="{Binding IsEventGuidePage, Converter={StaticResource BoolToVisibility}}" />
-            <ContentControl x:Name="ShootHost" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="EventGuideHost" themes:PageAccent.Of="お役立ち情報" Focusable="False" Visibility="{Binding IsEventGuidePage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="ShootHost" themes:PageAccent.Of="撮影会" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl x:Name="ComikeHost" themes:PageAccent.Of="即売会" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- データの救出（2026-12-19）: 中身は RecoveryPage。初めて開いたときに ShellView.xaml.cs で作る -->
-            <ContentControl x:Name="RecoveryHost" Focusable="False" Visibility="{Binding IsRecoveryPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="RecoveryHost" themes:PageAccent.Of="データの救出" Focusable="False" Visibility="{Binding IsRecoveryPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- はじめの準備（2026-12-25）: 中身は LibrarySetupPage。初めて開いたときに ShellView.xaml.cs で作る -->
-            <ContentControl x:Name="LibrarySetupHost" Focusable="False" Visibility="{Binding IsLibrarySetupPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="LibrarySetupHost" themes:PageAccent.Of="はじめの準備（試し）" Focusable="False" Visibility="{Binding IsLibrarySetupPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- 作る（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデル・GPU の温度。中身は Create/ の画面。初めて開いたときに ShellView.Create.cs で作る -->
             <ContentControl x:Name="CreateHost" Focusable="False" Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
@@ -189,14 +189,14 @@
                  「全画面にするとカードが左端に寄ってる」: 幅の上限（1000）をやめ、右まで広げる -->
             <!-- 2026-12-15 ユーザー指摘「画面を最大にすると…横にびよーんと伸びる」: 広い窓では 左の列に今の状態と気をつけること、右の列に完全バックアップの組を 1 枚ずつ並べる（PageColumns） -->
             <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
-            <ContentControl x:Name="BackupHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <ContentControl x:Name="BackupHost" themes:PageAccent.Of="バックアップ" Focusable="False" Content="{Binding}" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
                 <views:BackupPage />
             </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい。作ってもらった html みたいな UI で、その UI 上で削除することができるようにしたい」）:
                  上に状態と操作（固定）、下に中身が同じファイルの組ごとにカードを横に並べる。チェックしたものを確認のあとでごみ箱へ移す -->
             <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
-            <ContentControl x:Name="DuplicatesHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <ContentControl x:Name="DuplicatesHost" themes:PageAccent.Of="重複" Focusable="False" Content="{Binding}" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
                 <views:DuplicatesPage />
             </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 

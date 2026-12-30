@@ -33,7 +33,7 @@ internal sealed class ArrivalTile : FrameworkElement, Themes.IRepaint
     private static Brush Muted => Themes.Palette.Brush("SubtleText");
     private static Brush Warning => Themes.Palette.Brush("Warning");
     private static Pen HoverEdge => Themes.Palette.Pen("Edge", 1);
-    private static Pen CurrentEdge => Themes.Palette.Pen("Accent2", 2);
+    private Pen CurrentEdge => Themes.PageAccent.Pen(this, "Accent2", 2);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     private readonly ContainerVisual _frame = new();

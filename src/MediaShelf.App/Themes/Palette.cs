@@ -367,8 +367,20 @@ public abstract class LiveColors : ResourceDictionary
 public sealed class RowColors : LiveColors
 {
     private string _inactive = "AccentSoft";
+    private string? _page;
 
     public RowColors() => Start(live: true);
+
+    /// <summary>この画面のさし色にする（<see cref="PageAccent"/>。画面の外に置いた、左の目次で使う）。</summary>
+    public string? Page
+    {
+        get => _page;
+        set
+        {
+            _page = value;
+            MergedDictionaries[0] = Make();
+        }
+    }
 
     /// <summary>ほかの所を押しているときの、選んだ行の地。</summary>
     public string Inactive
@@ -381,13 +393,15 @@ public sealed class RowColors : LiveColors
         }
     }
 
-    protected override ResourceDictionary Make() => new()
+    protected override ResourceDictionary Make()
     {
-        [SystemColors.HighlightBrushKey] = Palette.Brush("AccentSoft"),
-        [SystemColors.HighlightTextBrushKey] = Palette.Brush("Text"),
-        [SystemColors.InactiveSelectionHighlightBrushKey] = Palette.Brush(_inactive),
-        [SystemColors.InactiveSelectionHighlightTextBrushKey] = Palette.Brush("Text"),
-    };
+        var made = _page is null ? [] : Palette.PageColors(Views.NavTiles.ColorOfScreen(_page));
+        Brush Row(string name) => made[name + "Brush"] as Brush ?? Palette.Brush(name);
+        made[SystemColors.HighlightBrushKey] = Row("AccentSoft");
+        made[SystemColors.InactiveSelectionHighlightBrushKey] = Row(_inactive);
+        made[SystemColors.HighlightTextBrushKey] = made[SystemColors.InactiveSelectionHighlightTextBrushKey] = Palette.Brush("Text");
+        return made;
+    }
 }
 
 /// <summary>いつも黒い地の画面（ビューア・動画）が、Theme.xaml の代わりに取り込む。</summary>

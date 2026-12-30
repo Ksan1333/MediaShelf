@@ -88,7 +88,7 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// MediaPick の統合の段階3: 集めるの画面。引き継ぐ前は案内と青いボタン、引き継いだあとはサイトのタブ（選んだものは青）が出る。
+    /// MediaPick の統合の段階3: 集めるの画面。引き継ぐ前は案内と主のボタン、引き継いだあとはサイトのタブ（選んだものに色が付く）が出る。色は集めるのさし色。
     /// サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない。
     /// </summary>
     [Fact]
@@ -102,7 +102,8 @@ public sealed class SnapshotRendererTests : IDisposable
             SnapshotScenario.Run(new SnapshotOptions(sites, 1280, 800, 1.0, Demo: true) { Page = "サイト" });
             return 0;
         });
-        static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
+        var accent = PageColor.Of("サイト");
+        bool IsAccent(uint p) => (p & 0xFFFFFF) == accent;
         var first = StaRunner.Run(() => Pixels(welcome));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした

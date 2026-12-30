@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using MediaShelf.App.Services;
@@ -119,14 +120,50 @@ public sealed class PaletteTests
         Assert.Equal(blue, Skin.PageTint("Accent", blue, NavTiles.DefaultColorOfScreen("設定"), light)); // 灰色のアイコンの画面は、標準の青
     }
 
-    /// <summary>さし色は、自分で Theme.xaml を取り込む画面の中にも届き、外すと戻る。</summary>
+    /// <summary>集める（赤いアイコン）のボタンは、「ごみ箱へ」の赤と見分けられる色みにする。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RedPages_DoNotLookLikeDelete(bool light)
+    {
+        var palette = new Palette(light);
+        var delete = Hue((Color)palette["DangerColor"]);
+        foreach (var screen in new[] { "サイト", "新着の整理" })
+        {
+            var button = Hue(Skin.PageTint("AccentButton", (Color)palette["AccentButtonColor"], NavTiles.DefaultColorOfScreen(screen), light));
+            var apart = Math.Abs(button - delete);
+            Assert.True(Math.Min(apart, 360 - apart) >= 20, $"{screen}: {button:0} と {delete:0}");
+        }
+    }
+
+    private static double Hue(Color color) => System.Drawing.Color.FromArgb(color.R, color.G, color.B).GetHue();
+
+    /// <summary>左の目次の、選んだ行の色と印の色も、その画面のさし色になる。</summary>
     [Fact]
-    public void PageAccent_ReachesThePagesInside() => UiThread.Run(() =>
+    public void ContentsTree_TakesTheColorOfItsPage()
+    {
+        static Color Of(RowColors rows, object key) => ((SolidColorBrush)rows[key]).Color;
+        var (plain, tinted) = (new RowColors(), new RowColors { Page = "バックアップ" });
+        Assert.Equal(Palette.Color("AccentSoft"), Of(plain, SystemColors.HighlightBrushKey));
+        Assert.NotEqual(Of(plain, SystemColors.HighlightBrushKey), Of(tinted, SystemColors.HighlightBrushKey));
+        Assert.Equal(Of(tinted, "AccentSoftBrush"), Of(tinted, SystemColors.InactiveSelectionHighlightBrushKey));
+        Assert.Equal(Of(plain, SystemColors.HighlightTextBrushKey), Of(tinted, SystemColors.HighlightTextBrushKey));
+        Assert.Null(plain["Accent2Brush"]);
+    }
+
+    /// <summary>さし色は、自分で Theme.xaml を取り込む画面の中にも届き、外すと戻る（生成の画面のように、部品の辞書をじかに読む画面でも）。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PageAccent_ReachesThePagesInside(bool loadsParts) => UiThread.Run(() =>
     {
         var text = new TextBlock();
         text.SetResourceReference(TextBlock.ForegroundProperty, "Accent2Brush");
         var page = new UserControl { Content = text };
-        page.Resources.MergedDictionaries.Add(new Palette());
+        if (loadsParts)
+            page.Resources = new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) };
+        else
+            page.Resources.MergedDictionaries.Add(new Palette());
         var host = new ContentControl { Content = page };
         Color Now() => ((SolidColorBrush)text.Foreground).Color;
         var standard = Now();

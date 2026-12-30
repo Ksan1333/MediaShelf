@@ -108,6 +108,7 @@ public partial class ShellView : UserControl
                 if (shell.IsRecoveryPage)
                     ShowRecovery(shell);
                 ShowCreate(shell);
+                TintPages(shell);
                 if (shell.IsSettingsPage)
                     Page<SettingsPage>(SettingsHost).ShowCollectSettings(shell);
                 UpdateLoadingPill(shell);
@@ -446,6 +447,8 @@ public partial class ShellView : UserControl
             ShowRecovery(shell);
         if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
             ShowCreate(shell);
+        if (e.PropertyName == nameof(ShellViewModel.SelectedNav))
+            TintPages(shell);
         if (e.PropertyName is nameof(ShellViewModel.SettingsSection) or nameof(ShellViewModel.SettingsSearch))
             (PageOf(SettingsHost) as SettingsPage)?.Update(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))

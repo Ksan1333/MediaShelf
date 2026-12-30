@@ -30,7 +30,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
     private static Brush Text => Themes.Palette.Brush("SoftText");
     private static Brush Muted => Themes.Palette.Brush("SubtleText");
     private static Pen HoverEdge => Themes.Palette.Pen("Edge", 1);
-    private static Pen CurrentEdge => Themes.Palette.Pen("Accent2", 2);
+    private Pen CurrentEdge => Themes.PageAccent.Pen(this, "Accent2", 2);
 
     // 絵の上に重ねるものは、明るいテーマでも暗い地に明るい字（下が絵なので）
     private static readonly Brush Pill = Solid(0xE0, 0x1C, 0x1C, 0x1E), Busy = Solid(0xF0, 0x00, 0x62, 0xC4), Bad = Solid(0xF0, 0xB8, 0x00, 0x12);

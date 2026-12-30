@@ -37,7 +37,7 @@ internal sealed class ProgressRing : FrameworkElement
     private const double Thickness = 4;
 
     private static Pen Track => Themes.Palette.Pen("Surface3", Thickness, round: true);
-    private static Pen Accent => Themes.Palette.Pen("Accent", Thickness, round: true);
+    private Pen Accent => Themes.PageAccent.Pen(this, "Accent", Thickness, round: true);
     private static Pen Success => Themes.Palette.Pen("Success", Thickness, round: true);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 

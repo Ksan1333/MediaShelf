@@ -86,7 +86,7 @@ internal sealed class FaceStack : FrameworkElement
     private const int Most = 5;
     private const double Face = 30, Step = 22, Edge = 2;
 
-    private static Brush EdgeBrush => Themes.Palette.Brush("AccentSoft");
+    private Brush EdgeBrush => Themes.PageAccent.Brush(this, "AccentSoft");
 
     private IReadOnlyList<ArtistRow> _people = [];
 

@@ -80,7 +80,7 @@ public sealed class DayGrid : FrameworkElement
             if (LevelOf(data.Days.GetValueOrDefault(day)) is >= 0 and var level)
             {
                 drawingContext.PushOpacity(Strength[level]);
-                drawingContext.DrawRoundedRectangle(Themes.Palette.Brush("Accent2"), null, box, 3, 3);
+                drawingContext.DrawRoundedRectangle(Themes.PageAccent.Brush(this, "Accent2"), null, box, 3, 3);
                 drawingContext.Pop();
             }
             if (day == Selected || (IsKeyboardFocused && day == _at))
@@ -175,7 +175,7 @@ public sealed class HourBars : FrameworkElement
             if (hours[i] > 0)
             {
                 var bar = Math.Max(2, Math.Round(height * hours[i] / most));
-                drawingContext.DrawRoundedRectangle(Themes.Palette.Brush("Accent2"), null, new Rect(left, height - bar, Math.Max(2, Math.Round(width) - 2), bar), 3, 3);
+                drawingContext.DrawRoundedRectangle(Themes.PageAccent.Brush(this, "Accent2"), null, new Rect(left, height - bar, Math.Max(2, Math.Round(width) - 2), bar), 3, 3);
             }
             if (i % 6 == 0)
                 drawingContext.DrawText(ChartText.Of(this, $"{i} 時"), new Point(left, height + 4));
