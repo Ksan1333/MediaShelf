@@ -32,7 +32,6 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     private readonly CreateHub _hub;
     private readonly Action<string> _status;
     private readonly WebView2 _view = new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(Themes.Palette.Color("Panel").R, Themes.Palette.Color("Panel").G, Themes.Palette.Color("Panel").B) };
-    private readonly ReturnPoint _return;
     private readonly DispatcherTimer _poll;
     private readonly ColumnDefinition _side = new();
     private readonly HashSet<long> _pending = [], _failed = [];
@@ -49,8 +48,6 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         FontFamily = (FontFamily)FindResource("UiFont");
         var frame = new BrowserFrame(_view);
         WebViewSleep.Attach(frame, _view);
-        _return = new ReturnPoint();
-        _return.Changed += () => Changed?.Invoke();
 
         Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = TogglePanel };
         Panel.TabChanged += () => Changed?.Invoke();
@@ -232,12 +229,6 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public event Action<string>? ElsewhereRequested;
 
-    public void OpenFrom(string url, string label, Action back)
-    {
-        _return.Arm(label, back);
-        Navigate(url);
-    }
-
     public void GoHome() => Navigate(Site.Home);
 
     private void OnVisible(object sender, DependencyPropertyChangedEventArgs e)
@@ -252,7 +243,6 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         else
         {
             _poll.Stop();
-            _return.Clear();
             if (Address.Length > 0 && CreateSites.Of(Address) == Site)
                 _hub.SaveUi("site." + Site.Id, Address); // 次に起動したときも、見ていたページから
         }
@@ -451,7 +441,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public bool IsLoading { get; private set; }
 
-    public string? ReturnLabel => _return.Armed ? _return.Label : null;
+    public string? ReturnLabel => null;
 
     public bool IsList => false;
 
@@ -499,7 +489,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public void Reload() => _view.CoreWebView2?.Reload();
 
-    public void ReturnNow() => _return.ReturnNow();
+    public void ReturnNow() { }
 
     public void FocusPage() => _view.Focus();
 

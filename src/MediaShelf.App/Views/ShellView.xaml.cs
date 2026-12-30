@@ -420,8 +420,13 @@ public partial class ShellView : UserControl
             ShowPalette(shell);
         if (e.PropertyName == nameof(ShellViewModel.ShowSideTabs))
             PlaceTabs(shell);
-        if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
-            ShowCollect(shell, collectPage);
+        if (e.PropertyName == nameof(ShellViewModel.CollectPageName))
+        {
+            if (shell.CollectPageName is { } collectPage)
+                ShowCollect(shell, collectPage);
+            else if (ReferenceEquals(SharedCollectHost, this) && !shell.IsSwitchingTab)
+                _collect?.Leave();
+        }
         if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
             ShowArtists(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsWatchPage) && (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage || shell.IsShrinkPage))

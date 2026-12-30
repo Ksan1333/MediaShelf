@@ -18,7 +18,7 @@ internal interface ISiteScreen
     /// <summary>ページを読み込んでいる（リンクを押してから、ページが届くまで）。</summary>
     bool IsLoading { get; }
 
-    /// <summary>「〇〇に戻る」の〇〇（作者の画面などから開いたときだけ）。</summary>
+    /// <summary>「〇〇に戻る」の〇〇（ほかのサイトのリンクから開いたときだけ）。</summary>
     string? ReturnLabel { get; }
 
     /// <summary>ページの中身。まだ届いていなければ null。</summary>

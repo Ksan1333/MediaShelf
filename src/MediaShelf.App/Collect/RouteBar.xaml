@@ -71,11 +71,17 @@
     </UserControl.Resources>
     <Border CornerRadius="14" Padding="12,8,9,8" MinHeight="60" Background="{DynamicResource SurfaceBrush}" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
         <views:FitRow x:Name="Row">
-            <!-- 左。作者の画面などから開いたときだけ「〇〇に戻る」を出す。その後に、巡る順のサイトのボタンを RouteBar.xaml.cs が入れる -->
+            <!-- 左。作者別などから開いたときと、ほかのサイトのリンクから来たときに「〇〇に戻る」を出す。その後に、巡る順のサイトのボタンを RouteBar.xaml.cs が入れる -->
             <Button x:Name="ReturnButton" Style="{StaticResource BarButton}" Margin="0,0,12,0" Padding="12,0,14,0" Click="OnReturn">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ReturnText" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ReturnText" MaxWidth="240" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="SiteReturnButton" Style="{StaticResource BarButton}" Margin="0,0,12,0" Padding="12,0,14,0" Click="OnSiteReturn">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SiteReturnText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
             <Border x:Name="Divider" Width="1" Height="24" Margin="18,0,16,0" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>

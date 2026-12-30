@@ -75,6 +75,9 @@ public sealed partial class ShellViewModel
     /// <summary>タブを切り替えている間（検索の文字を戻しても一覧を作り直さない）。</summary>
     private bool _switchingTab;
 
+    /// <summary>タブを切り替えているところ（画面の移動ではない）。</summary>
+    internal bool IsSwitchingTab => _switchingTab;
+
     /// <summary>今のタブ。タブの帯で選ぶと、そのタブの場所に切り替える。</summary>
     public ScreenTab ActiveTab
     {

@@ -69,7 +69,9 @@ public sealed partial class CollectView : ISiteBrowser
         var made = new RouteBar { Margin = new Thickness(16, 0, 16, 10), Icon = SiteMark.Icon };
         made.SiteChosen += ChooseSite;
         made.SiteMenuRequested += ShowSiteMenu;
-        made.ReturnChosen += () => Screen?.ReturnNow();
+        made.ReturnChosen += origin.ReturnNow;
+        made.SiteReturnChosen += () => Screen?.ReturnNow();
+        origin.Changed += UpdateBar;
         made.ArrivedChosen += ShowArrived;
         made.NextPageChosen += GoNextPage;
         made.NextSiteChosen += GoNextSite;
@@ -144,7 +146,8 @@ public sealed partial class CollectView : ISiteBrowser
             Rare = ai ? [] : [.. rest[true].Select(Stop)],
             Panel = (screen as CreateSitePage)?.IsPanelOpen,
             Current = current,
-            Return = screen?.ReturnLabel,
+            Return = origin.Armed ? origin.Label : null,
+            SiteReturn = screen?.ReturnLabel,
             IsBrowser = screen is not null,
             IsList = screen?.IsList == true,
             IsLoading = screen?.IsLoading == true,

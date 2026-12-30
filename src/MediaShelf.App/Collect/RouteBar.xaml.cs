@@ -33,8 +33,11 @@ internal sealed record RouteBarView
     /// <summary>今出しているサイトの名前。</summary>
     public required string Current { get; init; }
 
-    /// <summary>「〇〇に戻る」の〇〇（作者の画面などから開いたときだけ）。</summary>
+    /// <summary>「〇〇に戻る」の〇〇（作者別などの画面から開いたとき）。</summary>
     public string? Return { get; init; }
+
+    /// <summary>「〇〇に戻る」の〇〇（ほかのサイトのリンクから開いたとき）。</summary>
+    public string? SiteReturn { get; init; }
 
     /// <summary>ブラウザの画面か（YouTube は自分の画面なので、サイトの並びだけを出す）。</summary>
     public bool IsBrowser { get; init; }
@@ -98,7 +101,7 @@ internal sealed partial class RouteBar : UserControl
     /// <summary>サイトのアイコンを右クリックした（画面の名前・その場所）。</summary>
     public event Action<string, FrameworkElement>? SiteMenuRequested;
 
-    public event Action? ReturnChosen, ArrivedChosen, NextPageChosen, NextSiteChosen, ConfirmChosen, ItemChosen, BulkChosen, SiteModeChosen, FolderChosen, PanelChosen;
+    public event Action? ReturnChosen, SiteReturnChosen, ArrivedChosen, NextPageChosen, NextSiteChosen, ConfirmChosen, ItemChosen, BulkChosen, SiteModeChosen, FolderChosen, PanelChosen;
 
     /// <summary>もう見た作品を隠す・出すを切り替えた。</summary>
     public event Action<bool>? HideChanged;
@@ -169,7 +172,7 @@ internal sealed partial class RouteBar : UserControl
             Row.Children.Remove(element);
         built.Clear();
         sites.Clear();
-        var at = Row.Children.IndexOf(ReturnButton) + 1;
+        var at = Row.Children.IndexOf(SiteReturnButton) + 1;
         foreach (var stop in v.Route)
         {
             // つなぐ線。幅が足りないときは短い線に替える
@@ -374,6 +377,10 @@ internal sealed partial class RouteBar : UserControl
         Set(ReturnButton, v.Return is not null);
         ReturnText.Text = $"{v.Return}に戻る";
         ReturnButton.ToolTip = $"{v.Return}の画面に戻ります";
+        Set(SiteReturnButton, v.SiteReturn is not null);
+        SiteReturnText.Text = $"{v.SiteReturn}に戻る";
+        SiteReturnButton.ToolTip = $"リンクを押した {v.SiteReturn} のページに戻ります";
+        FitRow.SetUntil(SiteReturnButton, v.Return is null ? int.MaxValue : 1); // 2 つ並べて狭ければ省く（上の段の ← とサイトのアイコンでも戻れる）
 
         var hiding = listing && page.Seen > 0;
         Set(HideToggle, hiding);
@@ -446,6 +453,7 @@ internal sealed partial class RouteBar : UserControl
     static bool IsSet(UIElement element) => element.Visibility == Visibility.Visible;
 
     void OnReturn(object sender, RoutedEventArgs e) => ReturnChosen?.Invoke();
+    void OnSiteReturn(object sender, RoutedEventArgs e) => SiteReturnChosen?.Invoke();
     void OnArrived(object sender, RoutedEventArgs e) => ArrivedChosen?.Invoke();
     void OnHideToggle(object sender, RoutedEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked == true);
     void OnHideText(object sender, MouseButtonEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked != true);

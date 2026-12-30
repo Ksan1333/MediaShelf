@@ -48,7 +48,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>「作者に登録」を押したとき（開いているページの URL・タイトル・コスプレをする人だと書いてあるか）。</summary>
     public event Action<string, string?, bool>? RegisterCreatorRequested;
 
-    /// <summary>作者の画面などから開いたときの戻り先。</summary>
+    /// <summary>ほかのサイトのリンクから開いたときの、元のサイト。</summary>
     readonly ReturnPoint returnPoint;
 
     public SitePage(Store store, DownloadService downloads, string source, string home, Action<string> status)
@@ -252,7 +252,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>このサイトで最後に開いていたページ。</summary>
     string? lastOwn;
 
-    /// <summary>帯の「〇〇に戻る」。ほかの画面から開いたときはその画面、ほかのサイトにいるときはこのサイト。</summary>
+    /// <summary>帯の「〇〇に戻る」。ほかのサイトのリンクから開いたときはそのサイト、ほかのサイトにいるときはこのサイト。</summary>
     public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : IsAway ? Sources.DisplayName(source) : null;
 
     /// <summary>ページの中身。作品を自分で並べているときは、並べた作品の数にする（「続きを読む」で足した分も入る）。</summary>
@@ -741,20 +741,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>ほかのサイトの画面のリンクから開く。「〇〇に戻る」と「戻る」で、元のサイトへ戻る。</summary>
     public void OpenLinked(string url, string label, Action onReturn)
     {
-        OpenFrom(url, label, onReturn);
-        handing = true;
-    }
-
-    /// <summary>
-    /// ほかの画面（作者の画面など）からページを開く。帯の「〇〇に戻る」を押すと、<paramref name="onReturn"/> で元の画面に戻る。
-    /// </summary>
-    /// <param name="label">戻り先の名前（「作者」なら「作者に戻る」）。</param>
-    public void OpenFrom(string url, string label, Action onReturn)
-    {
         ShowSite();
-        (handing, handed) = (false, null);
+        handed = null;
         returnPoint.Arm(label, onReturn);
         Navigate(url);
+        handing = true;
     }
 
     /// <summary>保存済みの作品は二重に保存せず、警告して止める。</summary>

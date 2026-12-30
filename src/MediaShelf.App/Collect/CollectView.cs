@@ -122,6 +122,8 @@ public sealed partial class CollectView : UserControl
     /// <summary>開く画面を切り替える（「サイト」か「AIのサイト」。「ダウンロード」は、サイトと右の欄）。</summary>
     public void Show(string page)
     {
+        if (pending is not null && (page == ShellViewModel.CreateSitesLabel) != (pending == ShellViewModel.CreateSitesLabel))
+            origin.Clear(); // 「サイト」と「AIのサイト」を行き来した
         pending = page;
         if (bar is null || route is null)
             return;
@@ -142,6 +144,12 @@ public sealed partial class CollectView : UserControl
         Select(name);
         Site?.Enter(next: false);
     }
+
+    /// <summary>ほかの画面（作者別・即売会など）からサイトを開いたときの、戻り先。サイトを移っても残し、ほかの画面へ移ったら忘れる（<see cref="Leave"/>）。</summary>
+    readonly ReturnPoint origin = new();
+
+    /// <summary>サイトの画面から、ほかの画面へ移った（タブを切り替えただけのときは呼ばない）。</summary>
+    internal void Leave() => origin.Clear();
 
     /// <summary>最後に見ていたサイト（集めるの）と、AI のサイト（作るの）。</summary>
     string? lastSite, lastCreateSite;
@@ -545,17 +553,14 @@ public sealed partial class CollectView : UserControl
     }
 
     /// <summary>Kiln から移したサイトのページを、そのサイトの画面で開く。そのサイトでなければ false。</summary>
-    internal bool OpenCreateSite(string url, string? label = null, Action? back = null)
+    internal bool OpenCreateSite(string url)
     {
         if (CreateSites.Of(url) is not { } site || PageOf(site.Name) is not CreateSitePage page)
             return false;
         if (Holder.CollectPageName != ShellViewModel.CreateSitesLabel)
             Holder.ShowNavPage(ShellViewModel.CreateSitesLabel); // AI のサイトは「作る」に出す
         Select(site.Name);
-        if (label is not null && back is not null)
-            page.OpenFrom(url, label, back);
-        else
-            page.Navigate(url);
+        page.Navigate(url);
         return true;
     }
 
@@ -630,15 +635,22 @@ public sealed partial class CollectView : UserControl
     void RegisterCreator(string url, string? title, bool cosplayer) => CreatorsOf(Holder)?.RegisterFromPage(url, title, cosplayer);
 
     /// <summary>
-    /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかはいつものブラウザー。開いた最初のページで「戻る」を押すと、元の画面（その作者のページ）に戻る。
+    /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかはいつものブラウザー。帯の「〇〇に戻る」で、元の画面（その作者のページ）に戻る。
     /// </summary>
     internal void OpenFromCreators(ShellViewModel window, string url)
     {
-        var from = window.SelectedNav;
-        OpenFrom(window, url, window.IsAuthorView ? window.AuthorViewName : ShellViewModel.AuthorsLabel, () => window.SelectedNav = from);
+        var (label, back) = AuthorPlace(window);
+        OpenFrom(window, url, label, back);
     }
 
-    /// <summary>サイドバーの画面（お役立ち情報など）から URL を開く。サイトの画面の「戻る」で、その画面へ戻る。</summary>
+    /// <summary>今の作者別・作者のページの、「〇〇に戻る」の名前と戻り方。</summary>
+    static (string Label, Action Back) AuthorPlace(ShellViewModel window)
+    {
+        var from = window.SelectedNav;
+        return (window.IsAuthorView ? window.AuthorViewName : ShellViewModel.AuthorsLabel, () => window.SelectedNav = from);
+    }
+
+    /// <summary>サイドバーの画面（お役立ち情報など）から URL を開く。帯の「〇〇に戻る」で、その画面へ戻る。</summary>
     internal void OpenFromPage(ShellViewModel window, string url, string label) => OpenFrom(window, url, label, () => window.ShowNavPage(label));
 
     /// <summary>お役立ち情報を読むブラウザー。</summary>
@@ -657,11 +669,20 @@ public sealed partial class CollectView : UserControl
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);
-            site.OpenFrom(url, label, back);
+            site.Open(url);
         }
         else
-            OpenCreateSite(url, label, back);
+            OpenCreateSite(url);
+        ReturnTo(window, label, back);
     }
+
+    /// <summary>帯に「〇〇に戻る」を出す（サイトの画面を出したあとに呼ぶ）。サイトをほかの窓に出していたら、戻るときに頼んだ窓を前に出す。</summary>
+    void ReturnTo(ShellViewModel window, string label, Action back) => origin.Arm(label, () =>
+    {
+        back();
+        if (!ReferenceEquals(Holder, window))
+            window.Group?.RequestActivate(window);
+    });
 
     /// <summary>設定の「YouTube にログイン」（呼ぶ側が先に集めるの画面を出しておく）。</summary>
     public void OpenLogin(string url)
@@ -686,9 +707,11 @@ public sealed partial class CollectView : UserControl
     {
         if (SiteList.FirstOrDefault(s => s.Source == source).Name is not { } tab || PageOf(tab) is not SitePage site)
             return;
+        var (label, back) = AuthorPlace(window);
         window.ShowNavPage(ShellViewModel.SitesLabel);
         Select(tab);
         site.Open(url);
+        ReturnTo(window, label, back);
         site.StartBulk(url, name);
     }
 }

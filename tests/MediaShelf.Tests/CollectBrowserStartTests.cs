@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using MediaShelf.App.Collect;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
@@ -103,6 +104,67 @@ public sealed class CollectBrowserStartTests : IDisposable
             Assert.Equal(["https://example.com/login"], collect.Opened(CollectWindow.Login));
             Assert.Equal([Sources.Rule34Video, Sources.Pixiv, CollectWindow.Login], collect.Started);
             Assert.Equal(collect.Environment.UserDataFolder, collect.Browsers.Single(b => b.Page == CollectWindow.Login).Browser.CoreWebView2.Environment.UserDataFolder); // 保存のときに使うのと同じログイン
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>
+    /// 作者別からサイトを開いたら、帯の「〇〇に戻る」でいつでも戻れる（2026-12-31 ユーザー指摘「そこから作者別に戻れる動線がない」）。
+    /// 前は、起動して初めてサイトの画面を出したときに一度隠れて、ボタンが消えていた。ほかのサイトへ移っても、「全部保存」から来ても同じ。
+    /// </summary>
+    [Fact]
+    public void TheWayBackToTheAuthor_StaysUntilLeavingTheSites() => UiThread.Run(async () =>
+    {
+        var collect = CollectWindow.Open(_temp, shown: true);
+        try
+        {
+            var (shell, view) = (collect.Shell, collect.View);
+            var (back, siteBack) = ((Button)collect.Bar.FindName("ReturnButton"), (Button)collect.Bar.FindName("SiteReturnButton"));
+            string? Label(Button button, string text) => button.Visibility == Visibility.Visible ? ((TextBlock)collect.Bar.FindName(text)).Text : null;
+            (string?, string?) Shown() => (Label(back, "ReturnText"), Label(siteBack, "SiteReturnText"));
+            shell.ShowNavPage(ShellViewModel.SitesLabel);
+            view.Show(ShellViewModel.SitesLabel);
+            Assert.Equal((null, null), Shown()); // 左の一覧から開いたとき
+
+            shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+            view.Leave();
+            view.OpenFromCreators(shell, "https://x.com/example_artist");
+            Assert.Equal(ShellViewModel.SitesLabel, shell.SelectedNav?.Label);
+            Assert.Equal(("作者別に戻る", null), Shown());
+            collect.Host.Visibility = Visibility.Collapsed; // 初めて出すときは、一度隠れる
+            await Task.Delay(50);
+            collect.Host.Visibility = Visibility.Visible;
+            await Task.Delay(50);
+            Assert.Equal(("作者別に戻る", null), Shown());
+
+            // ほかのサイトのリンクを押した: 元のサイトへも、作者別へも戻れる
+            var site = (SitePage)collect.Created["X"];
+            typeof(SitePage).GetMethod("HandOver", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(site, ["https://www.pixiv.net/users/1"]);
+            await Task.Delay(100);
+            Assert.Equal(["pixiv"], collect.ShownPages);
+            Assert.Equal(("作者別に戻る", "Xに戻る"), Shown());
+            siteBack.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal(["X"], collect.ShownPages);
+            Assert.Equal(("作者別に戻る", null), Shown());
+
+            back.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal(ShellViewModel.AuthorsLabel, shell.SelectedNav?.Label);
+            Assert.Equal((null, null), Shown());
+
+            // ほかの画面へ移ったら、忘れる
+            view.OpenFromCreators(shell, "https://x.com/example_artist");
+            Assert.Equal(("作者別に戻る", null), Shown());
+            view.Leave();
+            Assert.Equal((null, null), Shown());
+
+            // 作者のページの「全部保存」
+            shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+            typeof(CollectView).GetMethod("StartBulk", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(view, [shell, Sources.Pixiv, "https://www.pixiv.net/users/1", "架空の作者"]);
+            Assert.Equal(("作者別に戻る", null), Shown());
         }
         finally
         {
