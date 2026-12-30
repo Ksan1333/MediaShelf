@@ -463,13 +463,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
-    /// <summary>止めていれば再生する（再生中の同じ動画をもう一度開いたとき）。</summary>
+    /// <summary>流していれば止める（動画の編集を開いたとき）。</summary>
     public void Pause()
     {
         if (!_player.IsPaused)
             _player.SetPaused(true);
     }
 
+    /// <summary>止めていれば再生する（再生中の同じ動画をもう一度開いたとき）。</summary>
     public void Resume()
     {
         if (_player.IsPaused && !IsFinished)
