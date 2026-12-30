@@ -99,6 +99,14 @@ public static partial class Shops
         ];
     }
 
+    /// <summary>利用者が自分で開く、同人誌の通販の検索のページ（年齢の確認は、開いた先で利用者が答える）。Go は js/comike-data.js の mailLinks。</summary>
+    public static IReadOnlyList<(string Name, string Url)> MailSearches(string circle, bool adult) => Uri.EscapeDataString(circle.Trim()) is not { Length: > 0 } q ? [] :
+    [
+        ("BOOTH", $"https://booth.pm/ja/search/{q}{(adult ? "?adult=include" : "")}"),
+        ("メロンブックス", $"https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=circle&name={q}"),
+        ("とらのあな", $"https://ecs.toranoana.jp/{(adult ? "tora_r" : "tora")}/ec/app/catalog/list/?searchWord={q}"),
+    ];
+
     /// <summary>メロンブックスの年齢の確認の「表示する」のリンクと同じもの。</summary>
     private const string MelonYes = "&adult_view=1&nrdp=1";
 

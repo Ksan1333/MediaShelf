@@ -179,6 +179,7 @@ public class EventTests
         var site = new Site(url => url switch
         {
             "https://www.comitia.co.jp/html/999.html" when broken => (HttpStatusCode.OK, "<p>終了しました</p>"),
+            "https://www.comiket.co.jp/" => (HttpStatusCode.OK, "<b>コミックマーケット９９９</b>は、架空の会場にて2020年1月1日の１日間開催です"),
             "https://www.comitia.co.jp/" => (HttpStatusCode.OK, "<a href='html/998.html'>前</a><a href='html/999.html'>次</a>"),
             "https://www.comitia.co.jp/html/999.html" => (HttpStatusCode.OK, "<b>日程</b>：2027年2月21日（日）11:00～16:00<br><b>場所</b>：架空の会場 東1ホール"),
             "https://www.comitia.co.jp/history/999list.html" when published => (HttpStatusCode.OK, Table(30)),
@@ -218,10 +219,77 @@ public class EventTests
         using var db = new TestDb();
         var site = new Site(url => url.Contains("comitia") ? (HttpStatusCode.InternalServerError, "") : (HttpStatusCode.OK, "<p>工事中</p>"));
         var finder = new EventFinder(Path.Combine(db.Folder, "comike"), site);
-        Assert.Equal(["コミティア", "例大祭"], (await finder.CheckAsync(false, CancellationToken.None)).Failed);
+        Assert.Equal(["コミケ", "コミティア", "例大祭"], (await finder.CheckAsync(false, CancellationToken.None)).Failed);
         var asked = site.Asked.Count;
         await finder.CheckAsync(false, CancellationToken.None);
-        Assert.Equal(asked * 2, site.Asked.Count);
+        Assert.Equal(asked * 2 - 1, site.Asked.Count); // 形が変わって読めなかったもの（コミケ）は、次の日に
+    }
+
+    /// <summary>公式サイトのトップの、実際の並び（2026-12-30 に確かめた）。</summary>
+    [Fact]
+    public void コミケの公式サイトから_回と日付と会場を読む()
+    {
+        var found = EventFinder.ComiketsIn("\nコミックマーケット１０９\nは、\n東京ビッグサイト\nにて2026年12月29日〜31日の３日間開催です\nコミックマーケット１１０\nは、\n東京ビッグサイト全館\nにて2027年8月14日〜15日の２日間開催です\n■C109の入場について■");
+        Assert.Equal([("C109", "2026/12/29〜12/31", "東京ビッグサイト"), ("C110", "2027/8/14〜8/15", "東京ビッグサイト全館")], found.Select(e => (e.Id, e.DateSpan, e.Venue!)));
+    }
+
+    [Fact]
+    public async Task コミケの次の回を覚え_コミケラボが次の回に替わったら取る()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "comike");
+        var now = new DateTimeOffset(DateTime.Today.AddHours(9));
+        DateOnly Day(int days) => DateOnly.FromDateTime(DateTime.Today).AddDays(days);
+        var (first, second) = (Day(40), Day(41));
+        const string map = """{"vb":[0,0,100,100],"S":10,"c":[[0,0,10,20,"ア",1,1,0,0,""]]}""";
+        static string Rows(int from) => $$"""{"genres":[],"origins":[],"rows":[{{string.Join(',', Enumerable.Range(from, 10).Select(i => $"[{i},\"架空{i}\",\"\",\"東ア{i % 90 + 1:00}a\",0,0,0,[],0,0]"))}}]}""";
+        var (top, start, halls) = ("<a href=\"/c109/\">", 100, new[] { "east123", "east7", "west12", "south12" });
+        var site = new Site(url =>
+        {
+            if (url == "https://www.comiket.co.jp/") return (HttpStatusCode.OK, $"コミックマーケット１１０</b>は、<b>架空の会場</b>にて{first:yyyy年M月d日}・{second:M月d日}の２日間開催です");
+            if (url == "https://comicmarket-labo.com/") return (HttpStatusCode.OK, top);
+            var file = url.Split('/')[^1];
+            var hall = Array.FindIndex(halls, h => file == h + ".json" || file.StartsWith(h + "-d", StringComparison.Ordinal));
+            return !url.StartsWith("https://comicmarket-labo.com/data/", StringComparison.Ordinal) || hall < 0 ? (HttpStatusCode.NotFound, "")
+                : url.Contains("/maps/") ? (HttpStatusCode.OK, map) : (HttpStatusCode.OK, Rows(start + hall * 100 + (file[^6] - '0') * 10));
+        });
+        await new ComikeFiles(root, "C109", site).FetchAsync(false, null, CancellationToken.None);
+        async Task<IReadOnlyList<ComikeEvent>> Check(int days)
+        {
+            now = now.AddDays(days);
+            return (await new EventFinder(root, site, () => now).CheckAsync(false, CancellationToken.None)).Listed;
+        }
+        int Data() => site.Asked.Count(u => u.Contains("/data/"));
+
+        // コミケラボがまだ前の回: 回だけを覚え、データは取りに行かない
+        var asked = Data();
+        Assert.Empty(await Check(0));
+        Assert.Equal(("架空の会場", 2, false, asked), (new ComikeFiles(root, "C110").Info.Venue, new ComikeFiles(root, "C110").Info.DayCount, new ComikeFiles(root, "C110").HasData, Data()));
+
+        // トップだけが先に次の回になった: 前の回と同じ中身は、次の回のものにしない
+        top = "<a href=\"/c109/\"></a><a href=\"/c110/\"></a>";
+        Assert.Empty(await Check(1));
+        Assert.False(new ComikeFiles(root, "C110").HasData);
+
+        // 替わったら取る。ホールは、配置図のあるもの
+        (start, halls) = (5000, ["east123", "east456", "west12", "west34", "south12"]);
+        Assert.Equal(("C110", 100), Assert.Single(await Check(1)) is var got ? (got.Id, got.CircleCount) : default);
+        var files = new ComikeFiles(root, "C110");
+        Assert.Equal(["東1・2・3ホール", "東4・5・6ホール", "西1・2ホール", "西3・4ホール", "南1・2ホール", "企業ブース"], files.Info.Halls.Select(h => h.Name));
+        Assert.Equal((true, 100, 2), (files.HasData, files.LoadCircles().Count, files.LoadCircles().Max(c => c.Day)));
+        Assert.NotNull(files.LoadMap("west34"));
+
+        // 前の回を取り直しても、次の回の中身で上書きしない
+        var old = new ComikeFiles(root, "C109", site).LoadCircles().Select(c => c.Id).ToList();
+        halls = ["east123", "east7", "west12", "south12"];
+        await Assert.ThrowsAsync<ComikeNotReadyException>(() => new ComikeFiles(root, "C109", site).FetchAsync(true, null, CancellationToken.None));
+        Assert.Equal(old, new ComikeFiles(root, "C109").LoadCircles().Select(c => c.Id));
+
+        // 開催の直前からは、取り直さない（スマホに保存した一覧を、会場で古い版にしない）
+        asked = Data();
+        now = new DateTimeOffset(first.AddDays(-1).ToDateTime(new(9, 0)));
+        Assert.Empty(await Check(0));
+        Assert.Equal(asked, Data());
     }
 
     [Fact]

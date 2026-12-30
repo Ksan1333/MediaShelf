@@ -227,7 +227,8 @@ public class ComikeTests
     {
         Assert.Equal("12/29 火", Comike.Event("C109").DateText(1));
         Assert.Equal("12/31 木", Comike.Event("c109").DateText(3));
-        Assert.Null(Comike.Event("C110").DateText(1));
+        Assert.Equal(("2027/8/14〜8/15", 2), (Comike.Event("C110").DateSpan, Comike.Event("C110").DayCount));
+        Assert.Null(Comike.Event("C111").DateText(1));
         Assert.Null(Comike.Event("C109").DateText(4));
     }
 }

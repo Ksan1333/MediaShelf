@@ -15,11 +15,20 @@ public sealed record ComikeBuy(string Name, int? Price, int Count)
 
     /// <summary>完売で買えなかった（行の頭の「✕」）。合計には入れない。</summary>
     public bool SoldOut { get; init; }
+
+    /// <summary>会場では買わず、あとで通販で買う（行の頭の「〒」）。会場のお金の計算には入れない。</summary>
+    public bool Mail { get; init; }
+
+    /// <summary>通販で、もう注文した（行の頭の「✓〒」）。</summary>
+    public bool Ordered { get; init; }
+
+    /// <summary>まだ何も印がない。</summary>
+    public bool IsOpen => !Bought && !SoldOut && !Mail;
 }
 
 /// <summary>
 /// 買うものの書き方：1 行に 1 つで、行の終わりの数を値段と読む（「新刊セット 1500」「既刊 ¥500×2」「1,000円」）。
-/// 行の頭に「✓」があれば、もう買えたもの。「✕」があれば、完売で買えなかったもの。
+/// 行の頭に「✓」があれば、もう買えたもの。「✕」があれば、完売で買えなかったもの。「〒」は、あとで通販で買うもの（「✓〒」は注文したもの）。
 /// 書いた文をそのまま覚えて、出すときに読む（PC と Go で同じ読み方。Go は web/js/comike-data.js の buysOf）。
 /// </summary>
 public static partial class ComikeBuys
@@ -29,9 +38,10 @@ public static partial class ComikeBuys
 
     public const string Tick = "✓";
     public const string Cross = "✕";
+    public const string Post = "〒";
 
     public static IReadOnlyList<ComikeBuy> Parse(string? text) =>
-        [.. Lines(text).Select(l => Read(Untick(l)) with { Bought = IsTicked(l), SoldOut = IsCrossed(l) })];
+        [.. Lines(text).Select(l => Read(Untick(l)) with { Bought = IsTicked(l) && !IsMail(l), SoldOut = IsCrossed(l) && !IsMail(l), Mail = IsMail(l), Ordered = IsTicked(l) && IsMail(l) })];
 
     static IEnumerable<string> Lines(string? text) => (text ?? "").Split('\n').Select(l => l.Trim()).Where(l => Untick(l).Length > 0);
 
@@ -39,16 +49,38 @@ public static partial class ComikeBuys
 
     internal static bool IsCrossed(string line) => line[0] is '✕' or '✖' or '✗' or '✘';
 
-    /// <summary>行の頭の印（「✓」「✕」）を除いた文。</summary>
-    internal static string Untick(string line) => line.TrimStart('✓', '✔', '☑', '✕', '✖', '✗', '✘', '\uFE0F', ' ', '\u3000');
+    internal static bool IsMail(string line) => line.AsSpan(0, line.Length - Untick(line).Length).Contains('〒');
 
-    /// <summary>「買えた」の印を付ける・外す。index は <see cref="Parse"/> の並び（null なら、完売のほかの全部）。</summary>
+    /// <summary>行の頭の印（「✓」「✕」「〒」）を除いた文。</summary>
+    internal static string Untick(string line) => line.TrimStart('✓', '✔', '☑', '✕', '✖', '✗', '✘', '〒', '〶', '\uFE0F', ' ', '\u3000');
+
+    /// <summary>行の印を 1 つの字にしたもの（「✉」は、注文した通販）。</summary>
+    internal static char MarkOf(string line) => IsMail(line) ? IsTicked(line) ? '✉' : '〒' : IsTicked(line) ? '✓' : IsCrossed(line) ? '✕' : ' ';
+
+    /// <summary>「買えた」（通販の行なら「注文した」）の印を付ける・外す。index は <see cref="Parse"/> の並び（null なら、まだ印のないものと買えたものの全部）。</summary>
     public static string WithBought(string? text, int? index, bool bought) =>
-        string.Join('\n', Lines(text).Select((l, i) => (index is { } at ? at != i : IsCrossed(l)) ? l : bought ? $"{Tick} {Untick(l)}" : Untick(l)));
+        string.Join('\n', Lines(text).Select((l, i) => (index is { } at ? at != i : IsCrossed(l) || IsMail(l)) ? l
+            : $"{(bought ? Tick : "")}{(IsMail(l) ? Post : "")} {Untick(l)}".TrimStart()));
 
-    /// <summary>「完売」の印を付ける・外す。index は <see cref="Parse"/> の並び（null なら、買えたもののほかの全部）。</summary>
+    /// <summary>「完売」の印を付ける・外す。index は <see cref="Parse"/> の並び（null なら、買えたものと通販のほかの全部）。</summary>
     public static string WithSoldOut(string? text, int? index, bool soldOut) =>
-        string.Join('\n', Lines(text).Select((l, i) => (index is { } at ? at != i : IsTicked(l)) ? l : soldOut ? $"{Cross} {Untick(l)}" : Untick(l)));
+        string.Join('\n', Lines(text).Select((l, i) => (index is { } at ? at != i : IsTicked(l) || IsMail(l)) ? l : soldOut ? $"{Cross} {Untick(l)}" : Untick(l)));
+
+    /// <summary>何も書いていないサークルを「あとで通販で買う」にしたときの品物。</summary>
+    public const string MailDefault = "新刊";
+
+    /// <summary>
+    /// 「あとで通販で買う」の印を付ける・外す（外すと、買えなかったものなので「完売」に戻る）。index が null なら、買えたもののほかの全部（完売も）。
+    /// 何も書いていなければ、「新刊」を 1 行足す。
+    /// </summary>
+    public static string WithMail(string? text, int? index, bool mail) => index is null && mail && !Lines(text).Any() ? $"{Post} {MailDefault}"
+        : string.Join('\n', Lines(text).Select((l, i) => (index is { } at ? at != i : IsTicked(l) || IsMail(l) == mail) ? l : $"{(mail ? Post : Cross)} {Untick(l)}"));
+
+    /// <summary>まだ注文していない、通販で買うものの数。</summary>
+    public static int MailLeft(string? text) => Parse(text).Count(b => b.Mail && !b.Ordered);
+
+    /// <summary>通販で買うものの合計（円。注文したものも）。</summary>
+    public static long MailTotal(string? text) => Parse(text).Where(b => b.Mail).Sum(b => b.Total ?? 0);
 
     static ComikeBuy Read(string line)
     {
@@ -64,8 +96,8 @@ public static partial class ComikeBuys
         return new(name, price, m.Groups["count"].Success ? Math.Max(1, int.Parse(m.Groups["count"].Value, CultureInfo.InvariantCulture)) : 1);
     }
 
-    /// <summary>値段の書いてあるものの合計（円）。完売で買えなかったものは入れない。</summary>
-    public static long Total(string? text) => Parse(text).Where(b => !b.SoldOut).Sum(b => b.Total ?? 0);
+    /// <summary>会場で買うものの合計（円）。完売で買えなかったものと、通販で買うものは入れない。</summary>
+    public static long Total(string? text) => Parse(text).Where(b => !b.SoldOut && !b.Mail).Sum(b => b.Total ?? 0);
 
     /// <summary>もう買ったものの合計（円）。</summary>
     public static long Spent(string? text) => Parse(text).Where(b => b.Bought).Sum(b => b.Total ?? 0);

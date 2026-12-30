@@ -81,7 +81,11 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
 }
 
 /// <summary>選べる催し 1 つ。</summary>
-public sealed record ComikeBoardEvent(string Id, string Title, string Days);
+public sealed record ComikeBoardEvent(string Id, string Title, string Days)
+{
+    /// <summary>まだ注文していない、あとで通販で買うものの数。</summary>
+    public int Mail { get; init; }
+}
 
 /// <summary>端末で変えたこと。変えていないものは null。</summary>
 /// <param name="Memo">新しいメモ（空文字で消す）。</param>

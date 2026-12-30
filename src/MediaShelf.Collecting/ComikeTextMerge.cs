@@ -25,7 +25,7 @@ public static class ComikeTextMerge
             if (!mineAt.TryGetValue(line.Key, out var own))
             {
                 if (!isSeen || old!.Mark != line.Mark)
-                    merged.Add(line); // 見ていない間に足された行か、「買えた」「完売」の付いた行は、消さない
+                    merged.Add(line); // 見ていない間に足された行か、「買えた」「完売」「通販」の付いた行は、消さない
             }
             else
                 merged.Add(isSeen && own.Mark == old!.Mark ? line : own); // 自分で印を変えた行は、自分の形
@@ -46,7 +46,7 @@ public static class ComikeTextMerge
 
     static string Plain(string? text) => (text ?? "").ReplaceLineEndings("\n").Trim();
 
-    /// <param name="Key">印（「✓」「✕」）を除いた文と、同じ文の何行目か。</param>
+    /// <param name="Key">印（「✓」「✕」「〒」）を除いた文と、同じ文の何行目か。</param>
     sealed record Line((string Text, int Number) Key, string Text, char Mark);
 
     static List<Line> Lines(string text)
@@ -56,7 +56,7 @@ public static class ComikeTextMerge
         foreach (var raw in text.Length == 0 ? [] : text.Split('\n').Select(l => l.TrimEnd()))
         {
             var bare = ComikeBuys.Untick(raw.TrimStart());
-            lines.Add(new((bare, counts[bare] = counts.GetValueOrDefault(bare) + 1), raw, bare.Length == 0 ? ' ' : ComikeBuys.IsTicked(raw.TrimStart()) ? '✓' : ComikeBuys.IsCrossed(raw.TrimStart()) ? '✕' : ' '));
+            lines.Add(new((bare, counts[bare] = counts.GetValueOrDefault(bare) + 1), raw, bare.Length == 0 ? ' ' : ComikeBuys.MarkOf(raw.TrimStart())));
         }
         return lines;
     }

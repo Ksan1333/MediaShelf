@@ -33,7 +33,7 @@ public static class DemoComike
         foreach (var (hall, area, blocks) in Halls)
         {
             File.WriteAllText(Path.Combine(data, $"map-{hall}.json"), MapOf(area, blocks));
-            for (var day = 1; day <= Comike.DayCount; day++)
+            for (var day = 1; day <= files.Info.DayCount; day++)
                 File.WriteAllText(Path.Combine(data, $"circles-{hall}-d{day}.json"), CirclesOf(hall, area, blocks, day));
         }
         new EventGuideFiles(Path.Combine(folder, "event-guide")).SavePage(Companies());

@@ -82,10 +82,21 @@ public sealed record ComikeEvent(string Id, IReadOnlyList<DateOnly> Days)
     public DateTimeOffset? ListedAt { get; init; }
     public int CircleCount { get; init; }
 
+    /// <summary>コミケの、サークルのいるホール（<see cref="Comike.AllHalls"/> の Key を「,」でつないだもの）。回ごとに使うホールが違うので、一覧を取ったときに覚える。</summary>
+    public string? HallKeys { get; init; }
+
     [JsonIgnore] public bool IsComike => Comike.IsComike(Id);
     [JsonIgnore] public string Title => Name.Length > 0 ? Name : Id;
-    [JsonIgnore] public int DayCount => IsComike ? Comike.DayCount : Math.Max(1, Days.Count);
-    [JsonIgnore] public IReadOnlyList<ComikeHall> Halls => IsComike ? [.. Comike.Halls, Comike.Company] : [Whole];
+    [JsonIgnore] public int DayCount => Days.Count > 0 ? Days.Count : IsComike ? Comike.UsualDays : 1;
+    [JsonIgnore] public IReadOnlyList<ComikeHall> Halls => IsComike ? [.. ListedHalls, Comike.Company] : [Whole];
+    /// <summary>コミケの、配置図とサークルの一覧のあるホール。</summary>
+    [JsonIgnore] public IReadOnlyList<ComikeHall> ListedHalls => HallKeys is { Length: > 0 } keys ? [.. Comike.AllHalls.Where(h => keys.Split(',').Contains(h.Key))] : Comike.Halls;
+
+    /// <summary>開催の途中なら、はじめに見せる日：今日。今日が休みなら、次の開催日。始まる前と終わったあとは null（お気に入りのある日を見せる）。Go は js/comike.js の dayNow。</summary>
+    public int? DayFor(DateOnly today) => Days.Count == 0 || today < Days[0] || IsOver(today) ? null : Days.TakeWhile(d => d < today).Count() + 1;
+
+    /// <summary>もう終わった日か（回そのものが終わったあとは、どの日も同じなので false）。</summary>
+    public bool IsPast(int day, DateOnly today) => !IsOver(today) && day >= 1 && day <= Days.Count && Days[day - 1] < today;
 
     public bool IsOver(DateOnly today) => Days.Count > 0 && Days[^1] < today;
 
@@ -119,7 +130,17 @@ public static partial class Comike
 
     public const string SiteRoot = "https://comicmarket-labo.com";
 
-    /// <summary>配置図のあるホール（コミケラボの並び）。</summary>
+    /// <summary>コミケラボが使いそうなホールの全部（並べる順）。新しい回では、このうち配置図のあるものを使う。</summary>
+    public static IReadOnlyList<ComikeHall> AllHalls { get; } = [.. new[] { "east123", "east456", "east7", "east78", "east8", "west12", "west34", "south12", "south34" }.Select(HallOf)];
+
+    /// <summary>「east123」→「東1・2・3ホール」。</summary>
+    static ComikeHall HallOf(string key)
+    {
+        var area = key[0] switch { 'e' => "東", 'w' => "西", _ => "南" };
+        return new(key, $"{area}{string.Join("・", key.Where(char.IsAsciiDigit))}ホール", area);
+    }
+
+    /// <summary>C109 の、配置図のあるホール（コミケラボの並び）。</summary>
     public static IReadOnlyList<ComikeHall> Halls { get; } =
     [
         new("east123", "東1・2・3ホール", "東"),
@@ -131,11 +152,16 @@ public static partial class Comike
     /// <summary>企業ブースのまとまり（配置図のデータはない。<see cref="ComikeCompanies"/>）。</summary>
     public static ComikeHall Company { get; } = new("company", "企業ブース", "");
 
-    /// <summary>開催日（3 日間）。日付は C109 だけ分かっている（コミケラボの表記と同じ）。</summary>
-    public const int DayCount = 3;
+    /// <summary>開催日がまだ分からない回の、日の数（C109 の 3 日間は、ホールが少ないための例外）。</summary>
+    public const int UsualDays = 2;
 
-    public static ComikeEvent Event(string id) => new(id, id.Equals("C109", StringComparison.OrdinalIgnoreCase)
-        ? [new(2026, 12, 29), new(2026, 12, 30), new(2026, 12, 31)] : []);
+    /// <summary>はじめから分かっている日付（公式サイトの表記と同じ）。ほかの回は <see cref="EventFinder"/> が公式サイトから読み、event.json に覚える。</summary>
+    public static ComikeEvent Event(string id) => new(id, id.ToUpperInvariant() switch
+    {
+        "C109" => [new(2026, 12, 29), new(2026, 12, 30), new(2026, 12, 31)],
+        "C110" => [new(2027, 8, 14), new(2027, 8, 15)],
+        _ => [],
+    });
 
     /// <summary>X で、そのサークルのお品書き・新刊の投稿を探すページ（X が分からなければ空）。X は自動の読み取りを断っているので、開くだけで、読み取らない。</summary>
     public static string MenuSearchUrl(string eventId, ComikeCircle circle) => circle.X is not { } name ? ""
@@ -173,12 +199,15 @@ public static partial class Comike
 
     // ───────────── 配っているファイル ─────────────
 
-    /// <summary>取ってくるファイル（しまう名前と URL）。配置図 4 枚と、ホール・日ごとのサークルの一覧。</summary>
-    public static IReadOnlyList<(string File, string Url)> DataFiles { get; } =
+    /// <summary>その回の、取ってくるファイル（しまう名前と URL）。ホールごとの配置図と、ホール・日ごとのサークルの一覧。</summary>
+    public static IReadOnlyList<(string File, string Url)> DataFiles(ComikeEvent info) =>
     [
-        .. Halls.Select(h => (MapFile(h.Key), $"{SiteRoot}/data/maps/{h.Key}.json")),
-        .. from day in Enumerable.Range(1, DayCount) from h in Halls select (CirclesFile(h.Key, day), $"{SiteRoot}/data/gallery/{h.Key}-d{day}.json"),
+        .. info.ListedHalls.Select(h => (MapFile(h.Key), MapUrl(h.Key))),
+        .. from day in Enumerable.Range(1, info.DayCount) from h in info.ListedHalls select (CirclesFile(h.Key, day), CirclesUrl(h.Key, day)),
     ];
+
+    public static string MapUrl(string hall) => $"{SiteRoot}/data/maps/{hall}.json";
+    public static string CirclesUrl(string hall, int day) => $"{SiteRoot}/data/gallery/{hall}-d{day}.json";
 
     public static string MapFile(string hall) => $"map-{hall}.json";
     public static string CirclesFile(string hall, int day) => $"circles-{hall}-d{day}.json";

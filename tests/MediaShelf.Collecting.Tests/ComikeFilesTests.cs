@@ -142,7 +142,7 @@ public class ComikeFilesTests
         await new ComikeFiles(root, "C109", new Site(Answer)).FetchAsync(false, null, CancellationToken.None);
 
         await Assert.ThrowsAsync<FormatException>(() => new ComikeFiles(root, "C109", new Site(_ => (HttpStatusCode.OK, "<html>"))).FetchAsync(true, null, CancellationToken.None));
-        await Assert.ThrowsAsync<HttpRequestException>(() => new ComikeFiles(root, "C109", new Site(_ => (HttpStatusCode.NotFound, ""))).FetchAsync(true, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ComikeNotReadyException>(() => new ComikeFiles(root, "C109", new Site(_ => (HttpStatusCode.NotFound, ""))).FetchAsync(true, null, CancellationToken.None));
 
         var files = new ComikeFiles(root, "C109");
         Assert.True(files.HasData);

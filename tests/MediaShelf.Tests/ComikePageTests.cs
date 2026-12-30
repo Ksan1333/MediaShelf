@@ -220,6 +220,34 @@ public sealed class ComikePageTests : IDisposable
     });
 
     [Fact]
+    public void MissedItems_CanBeNotedForMailOrder_AndAreShownTogether() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        void Press(string name) => o.Find<Button>(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var entry = o.Page.Shown.First(e => e.IsFavorite && !e.IsVisited);
+        o.Page.Select(entry);
+        o.Page.SetBuys(entry, "");
+        Assert.Equal(("あとで通販で買う", Visibility.Visible, Visibility.Collapsed), (o.Find<Button>("RestMail").Content, o.Find<Button>("RestMail").Visibility, o.Find<StackPanel>("MailPane").Visibility));
+        o.Page.SetBuys(entry, "✓ しおり 300\n✕ 新刊セット 1500\n既刊 500×2");
+        Press("RestMail");
+        Assert.Equal(("✓ しおり 300\n〒 新刊セット 1500\n〒 既刊 500×2", true, "しおり　300 円　通販 2"), (entry.Buys, entry.IsVisited, entry.NoteText));
+        Assert.Equal(("合計 300 円　通販 2 つ 2,500 円", Visibility.Collapsed, Visibility.Visible, 3), (o.Find<TextBlock>("BuysTotal").Text, o.Find<Button>("RestMail").Visibility, o.Find<StackPanel>("MailPane").Visibility, o.Find<ItemsControl>("MailButtons").Items.Count));
+        o.Page.SetBuys(entry, "✓〒 新刊セット 1500");
+        Assert.Equal(("通販（注文済み）　新刊セット　1,500 円", "通販 1 つ 1,500 円（注文済み 1）"), (entry.NoteText, o.Find<TextBlock>("BuysTotal").Text));
+
+        var (only, days) = (o.Find<System.Windows.Controls.Primitives.ToggleButton>("OnlyMail"), o.Find<ListBox>("DayTabs"));
+        var day = days.SelectedIndex;
+        only.IsChecked = true;
+        only.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(0, days.SelectedIndex); // どの日のものもまとめて
+        Assert.Contains(entry, o.Page.Shown);
+        Assert.All(o.Page.Shown, e => Assert.Contains("〒", e.Buys));
+        only.IsChecked = false;
+        only.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(day, days.SelectedIndex);
+    });
+
+    [Fact]
     public void BoughtItemsAndTheBudget_ShowWhatIsLeft() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
@@ -1659,7 +1687,7 @@ public sealed class ComikePageTests : IDisposable
         o.Find<ListBox>("DayTabs").SelectedIndex = 2;
         o.Find<ListBox>("HallTabs").SelectedIndex = 3;
         var usual = o.Page.Shown.ToList();
-        var genre = ComikeGenres.ByGenre(o.Files.LoadCircles(), Comike.DayCount, new HashSet<long>())[0];
+        var genre = ComikeGenres.ByGenre(o.Files.LoadCircles(), o.Files.Info.DayCount, new HashSet<long>())[0];
         o.Page.OpenGenre(genre, isOriginal: false);
         Assert.True(o.Find<RadioButton>("ShowEverything").IsChecked);
         Assert.NotEqual(usual, o.Page.Shown);

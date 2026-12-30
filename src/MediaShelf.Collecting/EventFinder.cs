@@ -12,16 +12,16 @@ public sealed record EventCheck(IReadOnlyList<ComikeEvent> Listed, IReadOnlyList
 
 /// <summary>
 /// 即売会のサークルの一覧を、主催者のページから取る（2026-12-23 ユーザー希望「コミケだけでなく他のイベントを自動で紐づけたり」）。
-/// コミティアと例大祭（春・秋・静岡）は、新しい回が出ていないか 1 日に 1 回だけ見に行く。ほかの催しは、一覧のページの URL か、写した文字から足す。
+/// コミケ・コミティア・例大祭（春・秋・静岡）は、新しい回が出ていないか 1 日に 1 回だけ見に行く。ほかの催しは、一覧のページの URL か、写した文字から足す。
 /// 誰でも見られるページだけを、2 秒ずつ空けて 1 ページずつ読む。
 /// </summary>
 /// <param name="root">回ごとのフォルダーを置く場所（collect\comike）。</param>
 public sealed partial class EventFinder(string root, HttpMessageHandler? handler = null, Func<DateTimeOffset>? now = null)
 {
-    public const string Comitia = "comitia", Reitaisai = "reitaisai";
+    public const string Comiket = "comiket", Comitia = "comitia", Reitaisai = "reitaisai";
 
     /// <summary>自動で見に行く催し。</summary>
-    public static IReadOnlyList<(string Key, string Name)> Series { get; } = [(Comitia, "コミティア"), (Reitaisai, "例大祭")];
+    public static IReadOnlyList<(string Key, string Name)> Series { get; } = [(Comiket, "コミケ"), (Comitia, "コミティア"), (Reitaisai, "例大祭")];
 
     /// <summary>公開のあとも、取りやめや場所の変更があるので、開催の日までは 3 日おきに取り直す。</summary>
     private static readonly TimeSpan Again = TimeSpan.FromDays(3), Every = TimeSpan.FromHours(20);
@@ -53,19 +53,81 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
             if (!force && IsFresh(key)) continue;
             try
             {
-                foreach (var found in key == Comitia ? await FindComitiaAsync(http, ct) : await FindReitaisaiAsync(http, ct))
+                if (key == Comiket)
+                    await CheckComiketAsync(http, force, listed, ct);
+                else foreach (var found in key == Comitia ? await FindComitiaAsync(http, ct) : await FindReitaisaiAsync(http, ct))
                     if (await TakeAsync(http, found, force, ct) is { } taken) listed.Add(taken);
-                Directory.CreateDirectory(root);
-                await File.WriteAllTextAsync(StampOf(key), "", ct);
-                File.SetLastWriteTime(StampOf(key), _now().LocalDateTime);
+                Stamp(key);
             }
-            catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException || e is TaskCanceledException && !ct.IsCancellationRequested)
+            catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException || e is TaskCanceledException && !ct.IsCancellationRequested)
             {
                 failed.Add(name); // 次の回（1 時間後）にもう一度
+                if (e is FormatException) Stamp(key); // 形が変わったものは、すぐ取り直しても同じなので、次の日に
             }
         }
         return new(listed, failed);
     }
+
+    private void Stamp(string series)
+    {
+        Directory.CreateDirectory(root);
+        File.WriteAllText(StampOf(series), "");
+        File.SetLastWriteTime(StampOf(series), _now().LocalDateTime);
+    }
+
+    // ───────────── コミケ ─────────────
+
+    private const string ComiketSite = "https://www.comiket.co.jp/";
+
+    /// <summary>コミケラボのトップから回の番号が読めないとき、何日前から一覧を取りに行ってみるか。</summary>
+    private const int ComiketTryDays = 60;
+
+    /// <summary>
+    /// 次の回の番号・日付・会場を公式サイトのトップから読み、コミケラボに一覧が出たら取る。開催の 2 日前までは 3 日おきに取り直す
+    /// （直前と当日は取り直さない。スマホに保存した一覧が古い版になり、会場で開けなくなるため）。
+    /// </summary>
+    private async Task CheckComiketAsync(HttpClient http, bool force, List<ComikeEvent> listed, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(_now().LocalDateTime);
+        var found = ComiketsIn(PlainText(await ReadAsync(http, ComiketSite, false, ct) ?? ""));
+        foreach (var info in found.Where(e => e.Days[^1].AddDays(OldDays) >= today))
+        {
+            var files = new ComikeFiles(root, info.Id);
+            files.SaveInfo(files.Info with { Days = info.Days, Venue = info.Venue, Site = info.Site, Series = Comiket });
+        }
+        int? newest = null;
+        var looked = false;
+        foreach (var info in ComikeFiles.EventsIn(root, today).Where(e => e.IsComike && e.Days.Count > 0 && !e.IsOver(today)))
+        {
+            var files = new ComikeFiles(root, info.Id, handler);
+            var has = files.HasData;
+            if (has && (today >= info.Days[0].AddDays(-1) || !force && _now().LocalDateTime - files.FetchedAt < Again)) continue;
+            if (!looked)
+            {
+                newest = ComiketNumber().Matches(await ReadAsync(http, Comike.SiteRoot + "/", false, ct) ?? "").Select(m => (int?)int.Parse(m.Groups[1].Value + m.Groups[2].Value, CultureInfo.InvariantCulture)).Max();
+                looked = true;
+            }
+            // まだ前の回のままなら、データは取りに行かない
+            if (newest is { } n ? n != int.Parse(info.Id.AsSpan(1), CultureInfo.InvariantCulture) : info.Days[0].AddDays(-ComiketTryDays) > today) continue;
+            try
+            {
+                await files.FetchAsync(refresh: has, null, ct);
+                listed.Add(files.Info with { CircleCount = files.LoadCircles().Count(c => !ComikeCompanies.IsCompany(c)) });
+            }
+            catch (ComikeNotReadyException)
+            {
+                // 次の日にまた見る
+            }
+        }
+        if (found.Count == 0) throw new FormatException("コミケの公式サイトから、次の回を読めない");
+    }
+
+    /// <summary>公式サイトのトップの「コミックマーケット１１０は、東京ビッグサイト全館にて2027年8月14日〜15日の２日間開催です」。</summary>
+    internal static IReadOnlyList<ComikeEvent> ComiketsIn(string text) =>
+        [.. ComiketLine().Matches(text.Nfkc()).Select(m => new ComikeEvent($"C{m.Groups[1].Value}", DatesIn(m.Groups[3].Value))
+        {
+            Venue = string.Concat(m.Groups[2].Value.Where(c => !char.IsWhiteSpace(c))), Site = ComiketSite, Series = Comiket,
+        }).Where(e => e.Days.Count > 0).DistinctBy(e => e.Id)];
 
     /// <summary>回の情報を覚え、一覧が公開されていれば取る。新しく取ったときだけ返す。</summary>
     private async Task<ComikeEvent?> TakeAsync(HttpClient http, ComikeEvent found, bool force, CancellationToken ct)
@@ -222,7 +284,7 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
         if (m.Groups[5].Success && int.Parse(m.Groups[5].ValueSpan, CultureInfo.InvariantCulture) is var last)
         {
             var month = m.Groups[4].Success ? int.Parse(m.Groups[4].ValueSpan, CultureInfo.InvariantCulture) : first.Month;
-            for (var day = first.AddDays(1); days.Count < 7 && (day.Month, day.Day).CompareTo((month, last)) <= 0 && day.Month <= month; day = day.AddDays(1)) days.Add(day);
+            for (var day = first.AddDays(1); days.Count < 7 && day.Year == first.Year && (day.Month, day.Day).CompareTo((month, last)) <= 0 && day.Month <= month; day = day.AddDays(1)) days.Add(day);
         }
         return days;
     }
@@ -234,6 +296,10 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
 
     private static string? Line(string text) => text.Split('\n')[0].Trim(' ', '：', ':') is { Length: > 0 } line ? line : null;
 
+    [GeneratedRegex(@"コミックマーケット\s*(\d{2,3})\s*は、([^。、]{1,60}?)にて\s*(20\d\d年[^。]{1,60}?)(?:の\s*\d\s*日間|開催)")]
+    private static partial Regex ComiketLine();
+    [GeneratedRegex(@"/c(\d{2,3})(?=[/""'])|(?<![\w#])C(\d{2,3})(?!\w)")]
+    private static partial Regex ComiketNumber();
     [GeneratedRegex(@"html/(\d{2,4})\.html")]
     private static partial Regex ComitiaPage();
     [GeneratedRegex(@"/(arts|srts|rts)(\d{1,3})(?=[/""'])")]

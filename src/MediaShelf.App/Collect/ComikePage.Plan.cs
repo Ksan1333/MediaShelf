@@ -8,7 +8,11 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>品物・持ち物 1 つ（押すと「✓」が付く）。</summary>
-public sealed record ComikeCheck(int Index, string Name, string Price, bool Done, bool SoldOut = false);
+public sealed record ComikeCheck(int Index, string Name, string Price, bool Done, bool SoldOut = false, bool Mail = false)
+{
+    /// <summary>買えなかったもの（「通販」のボタンを出す）。</summary>
+    public bool Missed => SoldOut || Mail;
+}
 
 /// <summary>1 日分の軍資金。</summary>
 public sealed partial class ComikeDayBudget(int day, string text, string summary, string budget, Action<ComikeDayBudget> changed) : ObservableObject
@@ -58,8 +62,12 @@ public partial class ComikePage
         var text = BuysBox.Text;
         var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
         BuyChecks.ItemsSource = ChecksOf(text);
-        AllBought.Visibility = RestSoldOut.Visibility = items.Any(b => !b.Bought && !b.SoldOut) ? Visibility.Visible : Visibility.Collapsed;
-        RestSoldOut.Content = items.Any(b => b.Bought || b.SoldOut) ? "残りは完売" : "全部完売";
+        AllBought.Visibility = RestSoldOut.Visibility = items.Any(b => b.IsOpen) ? Visibility.Visible : Visibility.Collapsed;
+        RestSoldOut.Content = items.Any(b => !b.IsOpen) ? "残りは完売" : "全部完売";
+        RestMail.Visibility = items.Count == 0 || items.Any(b => !b.Bought && !b.Mail) ? Visibility.Visible : Visibility.Collapsed;
+        RestMail.Content = items.Any(b => b.Bought || b.Mail) ? "残りは通販で買う" : "あとで通販で買う";
+        MailPane.Visibility = items.Any(b => b.Mail) ? Visibility.Visible : Visibility.Collapsed;
+        MailButtons.ItemsSource = selected is { } entry && items.Any(b => b.Mail) ? Shops.MailSearches(entry.Name, entry.Circle.Adult).Select(s => new ComikeSite("mail", s.Name, s.Url)).ToList() : null;
         ChangePane.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         BuysTotal.Text = TotalText(text);
         ShowChange();
@@ -67,14 +75,17 @@ public partial class ComikePage
 
     static string TotalText(string text)
     {
-        var (items, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
+        var (all, total) = (ComikeBuys.Parse(text), ComikeBuys.Total(text));
+        var (items, mail) = (all.Where(b => !b.Mail).ToList(), all.Where(b => b.Mail).ToList());
         var (free, sold) = (items.Count(b => b.Price is null && !b.SoldOut), items.Count(b => b.SoldOut));
         string[] notes = [.. free > 0 ? [$"値段なし {free}"] : Array.Empty<string>(), .. sold > 0 ? [$"完売 {sold}"] : Array.Empty<string>()];
-        return items.Count == 0 ? "" : items.All(b => b.Price is null) ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (notes.Length > 0 ? $"（{string.Join("・", notes)}）" : "");
+        var venue = items.Count == 0 ? "" : items.All(b => b.Price is null) ? "行の終わりに値段を書くと、合計を出します" : $"合計 {ComikeBuys.Yen(total)}" + (notes.Length > 0 ? $"（{string.Join("・", notes)}）" : "");
+        var post = mail.Count == 0 ? "" : $"通販 {mail.Count} つ" + (ComikeBuys.MailTotal(text) is > 0 and var cost ? $" {ComikeBuys.Yen(cost)}" : "") + (mail.Count(b => b.Ordered) is > 0 and var ordered ? $"（注文済み {ordered}）" : "");
+        return string.Join("　", new[] { venue, post }.Where(t => t.Length > 0));
     }
 
     static List<ComikeCheck> ChecksOf(string text) =>
-        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought, b.SoldOut))];
+        [.. ComikeBuys.Parse(text).Select((b, i) => new ComikeCheck(i, b.Count > 1 ? $"{b.Name} ×{b.Count}" : b.Name, b.Total is { } t ? ComikeBuys.Yen(t) : "", b.Bought || b.Ordered, b.SoldOut, b.Mail))];
 
     void OnPaidChanged(object sender, TextChangedEventArgs e) => ShowChange();
 
@@ -108,6 +119,49 @@ public partial class ComikePage
             SaveMemo();
             SetBuys(entry, ComikeBuys.WithSoldOut(entry.Buys, item.Index, !item.SoldOut));
         }
+    }
+
+    /// <summary>買えなかった品物の「通販」：あとで通販で買う（もう一度押すと、完売に戻す）。</summary>
+    void OnMail(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (((FrameworkElement)sender).DataContext is ComikeCheck item && selected is { } entry)
+        {
+            SaveMemo();
+            SetBuys(entry, ComikeBuys.WithMail(entry.Buys, item.Index, !item.Mail));
+        }
+    }
+
+    /// <summary>「あとで通販で買う」：買えていないものを全部通販にして、会場では回ったことにする。</summary>
+    void OnRestMail(object sender, RoutedEventArgs e)
+    {
+        if (selected is not { } entry)
+            return;
+        SaveMemo();
+        SetBuys(entry, ComikeBuys.WithMail(entry.Buys, null, true));
+        SetVisited(entry, true);
+    }
+
+    /// <summary>「通販で買う」の絞り込みの前に見ていた日とホール（どの日のサークルでも、まとめて出すため）。</summary>
+    (int Day, string Hall)? beforeMail;
+
+    void OnMailFilter(object sender, RoutedEventArgs e)
+    {
+        if (OnlyMail.IsChecked == true)
+        {
+            beforeMail = (Day, Hall);
+            OnlyNotVisited.IsChecked = false; // 通販にしたサークルは、回ったことになっている
+            if (comike.DayCount > 1 && Mode != View.Map)
+                PickDay(0);
+            if (Mode != View.Map)
+                PickHall("");
+        }
+        else if (beforeMail is { } back && Day == 0 && Hall.Length == 0)
+        {
+            PickDay(back.Day);
+            PickHall(back.Hall);
+        }
+        FilterChanged();
     }
 
     /// <summary>まだ買えていないものが全部完売なら、そのサークルは回ったことにする。</summary>

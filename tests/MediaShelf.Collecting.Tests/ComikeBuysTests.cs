@@ -46,6 +46,45 @@ public class ComikeBuysTests
     }
 
     [Fact]
+    public void APostMarkAtTheHead_MeansBuyingByMailLater_AndIsNotPartOfTheVenueMoney()
+    {
+        const string text = "〒 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300";
+        Assert.Equal([new("新刊セット", 1500, 1) { Mail = true }, new("既刊", 500, 2) { Mail = true, Ordered = true }, new("色紙", 3000, 1) { SoldOut = true }, new("しおり", 300, 1) { Bought = true }], ComikeBuys.Parse(text));
+        Assert.Equal((300, 300, 2500, 1), (ComikeBuys.Total(text), ComikeBuys.Spent(text), ComikeBuys.MailTotal(text), ComikeBuys.MailLeft(text)));
+        Assert.Equal("✓〒 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithBought(text, 0, true)); // 注文した
+        Assert.Equal("〒 新刊セット 1500\n〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithBought(text, 1, false));
+        Assert.Equal("✕ 新刊セット 1500\n✓〒 既刊 500×2\n✕ 色紙 3000\n✓ しおり 300", ComikeBuys.WithMail(text, 0, false)); // 買えなかったことは残る
+        Assert.Equal("〒 新刊セット 1500\n✓〒 既刊 500×2\n〒 色紙 3000\n✓ しおり 300", ComikeBuys.WithMail(text, null, true));
+        Assert.Equal(text, ComikeBuys.WithBought(text, null, true)); // 「全部買えた」「残りは完売」は、通販のものを変えない
+        Assert.Equal(text, ComikeBuys.WithSoldOut(text, null, true));
+        Assert.Equal("〒 新刊", ComikeBuys.WithMail(null, null, true));
+    }
+
+    [Fact]
+    public void Store_CountsWhatIsStillToBeOrderedByMail_PerEvent()
+    {
+        using var db = new TestDb();
+        ComikeCircle Circle(long id) => new(id, 1, "west12", $"西あ1{id}a", $"架空サークル{id}", "架空の作者", "創作");
+        db.Store.SaveComikeFavorites("C109", [(Circle(1), ComikePriority.Want), (Circle(2), ComikePriority.Want)]);
+        db.Store.SaveComikeFavorites("C110", [(Circle(3), ComikePriority.Want)]);
+        db.Store.SetComikeBuys("C109", 1, "〒 新刊 1000\n✓〒 既刊 500");
+        db.Store.SetComikeBuys("C109", 2, "〒 色紙");
+        db.Store.SetComikeBuys("C110", 3, "✓〒 新刊");
+        Assert.Equal([new("C109", 2)], db.Store.CountComikeMail());
+    }
+
+    [Fact]
+    public void DuringAnEvent_TheDayToShowIsTodayOrTheNextOne()
+    {
+        var e = new ComikeEvent("架空", [new(2027, 8, 13), new(2027, 8, 14), new(2027, 8, 16)]);
+        int? On(int day) => e.DayFor(new(2027, 8, day));
+        Assert.Equal([null, 1, 2, 3, 3, null], new[] { On(12), On(13), On(14), On(15), On(16), On(17) });
+        Assert.Equal([false, true, false], new[] { 0, 1, 2 }.Select(d => e.IsPast(d, new(2027, 8, 14))));
+        Assert.False(e.IsPast(1, new(2027, 8, 17))); // 終わったあとは、どの日も同じ
+        Assert.Null(new ComikeEvent("架空", []).DayFor(new(2027, 8, 13)));
+    }
+
+    [Fact]
     public void Total_AddsWhatHasAPrice_AndSkipsEmptyLines()
     {
         Assert.Equal(1500 + 1000, ComikeBuys.Total("新刊セット 1500\r\n\r\n既刊 500×2\n無料配布"));

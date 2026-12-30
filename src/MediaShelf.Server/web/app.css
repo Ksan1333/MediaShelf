@@ -516,6 +516,7 @@ a { color: inherit; text-decoration: none; }
 .cdays .chip b { font-size: 15px; }
 .cdays .chip b, .cdays .chip span { white-space: nowrap; }
 .cdays .chip i { font-style: normal; }
+.cdays .chip.past:not([aria-pressed="true"]), .cmap-top .seg .past:not([aria-pressed="true"]) { opacity: 0.5; }
 .cdays.short .chip i { display: none; }
 .cdays .chip[aria-pressed="true"] span { font-weight: 400; }
 .cbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -559,6 +560,7 @@ a { color: inherit; text-decoration: none; }
 .cbuy + .cbuy { border-top: 1px solid var(--line); }
 .cbuy .ccheck { flex: 1; min-width: 0; }
 .cbuy .chip { flex: none; }
+.cbuy .chip + .chip { margin-left: 6px; }
 .cbuy.sold .ccheck .grow, .cbuy.sold .ccheck .val { opacity: 0.55; text-decoration: line-through; }
 .list .cbudget { flex-direction: column; align-items: stretch; gap: 4px; }
 .cb-in { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -573,7 +575,8 @@ a { color: inherit; text-decoration: none; }
 .cpay-in input { flex: none; width: 132px; background: var(--white); }
 .cpay-in b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .cpay .chips { margin: 0; }
-.cpay [hidden], .cbuys[hidden], .chead [hidden], .cpay[hidden] { display: none; }
+.cmail { display: grid; gap: 10px; margin: 8px 0 4px; }
+.cmail [hidden], .cpay [hidden], .cbuys[hidden], .chead [hidden], .cpay[hidden] { display: none; }
 .ctotal { margin: 0 4px 8px; font-variant-numeric: tabular-nums; color: var(--ink2); }
 .ccard { display: flex; align-items: center; max-width: 720px; margin: 0 auto; padding-right: 12px; }
 .ccard .crow { flex: 1; min-width: 0; }

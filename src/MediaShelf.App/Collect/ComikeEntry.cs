@@ -75,9 +75,12 @@ public sealed partial class ComikeEntry : ObservableObject
         {
             if (ComikeBuys.Parse(Buys) is not [_, ..] items)
                 return string.IsNullOrWhiteSpace(Memo) ? Circle.Genre : Memo.ReplaceLineEndings("　").Trim();
-            var left = items.Where(b => !b.SoldOut).ToList(); // 完売のものは、ほかにあれば出さない
-            var (all, first) = left.Count > 0 ? (left, left[0]) : (items, items[0]);
-            return $"{(left.Count > 0 ? "" : "完売　")}{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(ComikeBuys.Total(Buys) is > 0 and var total ? $"　{ComikeBuys.Yen(total)}" : "")}";
+            // 完売のものは、ほかにあれば出さない。会場で買うものがなければ、通販のもの
+            var (left, mail) = (items.Where(b => !b.SoldOut && !b.Mail).ToList(), items.Where(b => b.Mail).ToList());
+            IReadOnlyList<ComikeBuy> all = left.Count > 0 ? left : mail.Count > 0 ? mail : items;
+            var (first, total) = (all[0], left.Count > 0 ? ComikeBuys.Total(Buys) : ComikeBuys.MailTotal(Buys));
+            var head = left.Count > 0 ? "" : mail.Count == 0 ? "完売　" : mail.All(b => b.Ordered) ? "通販（注文済み）　" : "通販　";
+            return $"{head}{first.Name}{(all.Count > 1 ? $" ほか {all.Count - 1} つ" : "")}{(total > 0 ? $"　{ComikeBuys.Yen(total)}" : "")}{(left.Count > 0 && mail.Count > 0 ? $"　通販 {mail.Count}" : "")}";
         }
     }
 

@@ -291,11 +291,13 @@
                 <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 買うものの 1 行：左を押すと「買えた」、右は「完売」 -->
+        <!-- 買うものの 1 行：左を押すと「買えた」、右は「完売」。買えなかったものには「通販」も出す -->
         <DataTemplate x:Key="BuyRow" DataType="{x:Type local:ComikeCheck}">
             <DockPanel Margin="0,0,0,5">
                 <ToggleButton DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="完売" IsChecked="{Binding SoldOut, Mode=OneWay}" Click="OnSoldOut"
                               ToolTip="完売で買えなかった（合計と、これから買うものに数えない）。もう一度押すと外す"/>
+                <ToggleButton x:Name="Post" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="9,0" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Top" Content="通販" IsChecked="{Binding Mail, Mode=OneWay}" Click="OnMail" Visibility="Collapsed"
+                              ToolTip="あとで通販で買う（「通販で買う」でまとめて見られる）。注文したら、左のチェックを付ける。もう一度押すと外す"/>
                 <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnCheck" VerticalAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
                     <DockPanel>
                         <TextBlock x:Name="Cost" DockPanel.Dock="Right" Text="{Binding Price}" FontSize="14" Margin="12,0,0,0" Foreground="{DynamicResource TextBrush}"/>
@@ -305,6 +307,7 @@
             </DockPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
+                <DataTrigger Binding="{Binding Missed}" Value="True"><Setter TargetName="Post" Property="Visibility" Value="Visible"/></DataTrigger>
                 <DataTrigger Binding="{Binding SoldOut}" Value="True">
                     <Setter TargetName="Check" Property="Opacity" Value="0.55"/>
                     <Setter TargetName="Item" Property="TextDecorations" Value="Strikethrough"/>
@@ -409,9 +412,12 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:ComikeTab}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding Text}" FontSize="13"/>
+                                <TextBlock x:Name="Name" Text="{Binding Text}" FontSize="13"/>
                                 <TextBlock Text="{Binding Count, StringFormat=N0}" FontSize="13" Margin="8,0,0,0" Opacity="0.75"/>
                             </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsPast}" Value="True"><Setter TargetName="Name" Property="Opacity" Value="0.5"/></DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -449,6 +455,7 @@
                 <ToggleButton x:Name="OnlyMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnMarkFilter" ToolTip="余裕があればだけ"/>
                 <ToggleButton x:Name="OnlyNoMenu" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="7,0,0,0" Content="お品書きなしだけ" Click="OnMarkFilter" ToolTip="お品書きをまだ入れていないサークルだけ"/>
                 <ToggleButton x:Name="OnlyNotVisited" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="まだ回っていないだけ" Click="OnMarkFilter" ToolTip="「回った」を押していないサークルだけを出す"/>
+                <ToggleButton x:Name="OnlyMail" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="4,0,0,0" Content="通販で買う" Click="OnMailFilter" ToolTip="「あとで通販で買う」にしたものがあるサークルを、どの日のものもまとめて出す"/>
                 <Popup x:Name="ScopePopup" PlacementTarget="{Binding ElementName=ScopeButton}" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True">
                     <Border MinWidth="190" Padding="5" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource Surface2Brush}">
                         <StackPanel>
@@ -873,10 +880,17 @@
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button x:Name="ReadMenuButton" Style="{StaticResource FilterButton}" Content="お品書きから読む" Padding="11,4" Margin="0,0,6,0" Click="OnReadMenu"
                                                 ToolTip="入れたお品書きの絵から、名前と値段を読みます" ToolTipService.ShowOnDisabled="True"/>
-                                        <Button x:Name="AllBought" Style="{StaticResource FilterButton}" Content="全部買えた" Padding="11,4" Margin="0,0,6,0" Click="OnAllBought" ToolTip="完売のほかの全部に ✓ を付けて、回ったことにする"/>
-                                        <Button x:Name="RestSoldOut" Style="{StaticResource FilterButton}" Content="全部完売" Padding="11,4" Click="OnRestSoldOut" ToolTip="まだ買えていないものを完売にして、回ったことにする"/>
+                                        <Button x:Name="AllBought" Style="{StaticResource FilterButton}" Content="全部買えた" Padding="11,4" Margin="0,0,6,0" Click="OnAllBought" ToolTip="完売と通販のほかの全部に ✓ を付けて、回ったことにする"/>
+                                        <Button x:Name="RestSoldOut" Style="{StaticResource FilterButton}" Content="全部完売" Padding="11,4" Margin="0,0,6,0" Click="OnRestSoldOut" ToolTip="まだ買えていないものを完売にして、回ったことにする"/>
+                                        <Button x:Name="RestMail" Style="{StaticResource FilterButton}" Content="あとで通販で買う" Padding="11,4" Click="OnRestMail" ToolTip="買えていないもの（完売も）を、後日通販で買うものにして、回ったことにする"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="BuysTotal" Style="{StaticResource Sub}" Margin="0,2,0,0" HorizontalAlignment="Right" TextWrapping="Wrap"/>
+                                    <StackPanel x:Name="MailPane" Margin="0,8,0,0" Visibility="Collapsed">
+                                        <TextBlock Style="{StaticResource Sub}" Text="通販でこのサークルを探す" Margin="0,0,0,6"/>
+                                        <ItemsControl x:Name="MailButtons" Focusable="False" ItemTemplate="{Binding ItemTemplate, ElementName=SiteButtons}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                    </StackPanel>
                                     <Border x:Name="MenuTextPane" Margin="0,10,0,0" Padding="11,9" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Visibility="Collapsed">
                                         <StackPanel>
                                             <TextBlock x:Name="MenuTextNote" Style="{StaticResource Sub}" TextWrapping="Wrap"/>

@@ -27,6 +27,10 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
 
     [ObservableProperty]
     public partial int Count { get; set; }
+
+    /// <summary>もう終わった日（淡く出す）。</summary>
+    [ObservableProperty]
+    public partial bool IsPast { get; set; }
 }
 
 /// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
@@ -204,7 +208,7 @@ public partial class ComikePage : UserControl
             return;
         var same = saved.Plan.Count == plan.Count && saved.Plan.All(p => plan.GetValueOrDefault(p.Key) == p.Value) && saved.Favorites.Count == favorites.Count
             && saved.Favorites.All(f => entries.GetValueOrDefault(f.Circle.Id) is { } e && e.Priority == f.Priority && e.IsVisited == f.VisitedAt is not null && !Differs(e.Memo, f.Memo) && !Differs(e.Buys, f.Buys));
-        if (!same)
+        if (!same || dayFor != DateOnly.FromDateTime(DateTime.Today))
             await ReloadAsync();
     }
 
@@ -235,7 +239,7 @@ public partial class ComikePage : UserControl
         days = [new(0, "", "すべての日"), .. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayText(d)))];
         halls = [new(0, "", "すべて"), .. comike.Halls.Select(h => new ComikeTab(0, h.Key, h.Name.Replace("ホール", "")))];
         DayTabs.ItemsSource = days;
-        DayTabs.SelectedIndex = 1; // 0 は「すべての日」
+        DayTabs.SelectedIndex = Math.Clamp(comike.DayFor(DateOnly.FromDateTime(DateTime.Today)) ?? 1, 1, comike.DayCount); // 0 は「すべての日」
         backToAllDays = backToAllHalls = false;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
@@ -243,7 +247,7 @@ public partial class ComikePage : UserControl
         loading = false;
         if (before is { } seen)
         {
-            before = seen with { Day = 1, Hall = "" }; // 日とホールは、回ごとに違う
+            before = seen with { Day = Day, Hall = "" }; // 日とホールは、回ごとに違う
             if (SearchBox.Text.Trim().Length == 0)
             {
                 Look(before); // ジャンルの寄り道は、ここで終わる
@@ -264,6 +268,7 @@ public partial class ComikePage : UserControl
         var menu = new ContextMenu { PlacementTarget = EventButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
         var today = DateOnly.FromDateTime(DateTime.Today);
         var (last, over) = (false, false);
+        var mail = store.CountComikeMail(); // 終わった回にも、買い忘れがないか分かるように
         foreach (var item in EventsNow())
         {
             over = item.IsOver(today);
@@ -274,12 +279,12 @@ public partial class ComikePage : UserControl
                 menu.Items.Add(new MenuItem { Header = "終わったイベント", IsEnabled = false });
             }
             last = over;
-            var note = new ComikeFiles(root, item.Id).HasData ? "" : "（一覧はまだ）";
+            var note = (new ComikeFiles(root, item.Id).HasData ? "" : "（一覧はまだ）") + (mail.GetValueOrDefault(item.Id) is > 0 and var left ? $"　通販で買う {left}" : "");
             menu.Items.Add(Item($"{item.Title}　{item.DateSpan}{note}".TrimEnd('　'), () => ChangeEvent(item.Id), isChecked: item.Id.Equals(comike.Id, StringComparison.OrdinalIgnoreCase)));
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("イベントを足す…", () => EditEvent(null)));
-        menu.Items.Add(Item("コミティア・例大祭の新しい回を今すぐ調べる", () => _ = LookForEventsAsync()));
+        menu.Items.Add(Item("コミケ・コミティア・例大祭の新しい回を今すぐ調べる", () => _ = LookForEventsAsync()));
         menu.IsOpen = true;
     }
 
@@ -299,7 +304,7 @@ public partial class ComikePage : UserControl
 
     async Task LookForEventsAsync()
     {
-        status("コミティアと例大祭の、新しい回を調べています…");
+        status("コミケ・コミティア・例大祭の、新しい回を調べています…");
         var check = await shell.LookForEventsAsync(force: true, CancellationToken.None);
         status((check.Listed.Count > 0 ? $"{string.Join("・", check.Listed.Select(e => $"{e.Title}（{e.CircleCount:N0} サークル）"))}の一覧を取りました。" : check.Failed.Count == 0 ? "新しい一覧は、まだ公開されていません。" : "")
             + (check.Failed.Count > 0 ? $"{string.Join("・", check.Failed)}は調べられませんでした。" : ""));
@@ -567,6 +572,8 @@ public partial class ComikePage : UserControl
         var wanted = shell.TakeWantedEvent();
         if (wanted is { Event: var id } && !id.Equals(comike.Id, StringComparison.OrdinalIgnoreCase))
             SwitchTo(id);
+        else if (files.IsInfoOld)
+            SwitchTo(comike.Id); // 裏で調べて、日付かホールが決まった
         var (current, have, haveAt) = (files, circles, circlesAt);
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
@@ -692,7 +699,10 @@ public partial class ComikePage : UserControl
                 Select(shown.FirstOrDefault()); // 右の詳しい欄を空のままにしない
         }
         else
+        {
+            FollowToday();
             ShowCircles();
+        }
         ShowDetail();
         ShowLargeBar();
         if (Mode == View.Map)
@@ -706,14 +716,45 @@ public partial class ComikePage : UserControl
         return entry;
     }
 
-    /// <summary>初めて開いたとき：開催中ならその日、ふだんはお気に入りのある最初の日。</summary>
+    /// <summary>日のタブを、いつの日付で選んだか。</summary>
+    DateOnly dayFor;
+
+    /// <summary>初めて開いたとき：開催中なら今日（休みの日なら次の開催日）、始まる前と終わったあとは、お気に入りのある最初の日。</summary>
     void SelectFirstDay()
     {
-        var today = comike.Days.ToList().IndexOf(DateOnly.FromDateTime(DateTime.Today)) + 1;
-        var first = today > 0 ? today : favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min();
+        dayFor = DateOnly.FromDateTime(DateTime.Today);
+        ShowPastDays();
+        if (OnlyMail.IsChecked == true && comike.DayCount > 1)
+        {
+            PickDay(0); // 通販のものは、どの日のものもまとめて出す
+            return;
+        }
+        var first = comike.DayFor(dayFor) ?? favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min();
         loading = true;
         DayTabs.SelectedIndex = Math.Clamp(first, 1, comike.DayCount); // 0 は「すべての日」
         loading = false;
+    }
+
+    /// <summary>前の日から開いたままなら、今日のタブへ移る（自分で選んだ「すべての日」と、寄り道の途中は、そのまま）。</summary>
+    void FollowToday()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (dayFor == today)
+            return;
+        dayFor = today;
+        ShowPastDays();
+        if (comike.DayFor(today) is not { } day)
+            return;
+        if (before is { Day: not 0 } seen)
+            before = seen with { Day = day };
+        else if (before is null && Day != 0)
+            PickDay(day);
+    }
+
+    void ShowPastDays()
+    {
+        foreach (var tab in days)
+            tab.IsPast = comike.IsPast(tab.Day, dayFor);
     }
 
     // ───────────── 絞り込みと一覧 ─────────────
@@ -741,7 +782,8 @@ public partial class ComikePage : UserControl
     /// <param name="visitedToo">「まだ回っていないだけ」を見ない（全部回ったのか、もとからいないのかを分けるため）。</param>
     bool PassesMark(ComikeEntry entry, bool visitedToo = false)
     {
-        if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo)
+        if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo
+            || OnlyMail.IsChecked == true && !ComikeBuys.Parse(entry.Buys).Any(b => b.Mail))
             return false;
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
         if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
@@ -799,7 +841,7 @@ public partial class ComikePage : UserControl
         var (price, visited) = (shown.Sum(e => ComikeBuys.Total(e.Buys)), shown.Count(e => e.IsVisited));
         ShowPlan();
         ShownText.Text = $"{shown.Count:N0} サークル　うち、お品書きあり {shown.Count(e => Has(e, ComikePictureKind.Menu)):N0}"
-            + (price > 0 ? $"　買うもの {ComikeBuys.Yen(price)}" : "") + (visited > 0 ? $"　回った {visited:N0}" : "");
+            + (price > 0 ? $"　買うもの {ComikeBuys.Yen(price)}" : "") + (shown.Sum(e => ComikeBuys.MailTotal(e.Buys)) is > 0 and var mail ? $"　通販 {ComikeBuys.Yen(mail)}" : "") + (visited > 0 ? $"　回った {visited:N0}" : "");
     }
 
     /// <summary>左下の数（お気に入りと、カットを保存した数）。</summary>
@@ -847,6 +889,7 @@ public partial class ComikePage : UserControl
                 : "主催者のページに公開されたら、自動で取ります。1 日に 1 回調べます。")
             : companies ? ("企業ブースの地図はありません", "場所のデータがありません。ブース番号は一覧に出しています。\n場所は、公式の配置図で確かめてください。")
             : noPlaces ? ("場所は、まだ決まっていません", "一覧に場所（A01a など）が入ったら、地図を描きます。")
+            : nothing && comike.Series is not null && !files.HasData ? ("サークルの一覧は、まだ取れていません", "コミケラボ（非公式）に出たら、自動で取ります。1 日に 1 回調べます。\n近くなっても出ないときは、上の回の名前の「イベントを足す…」で、写した一覧からも入れられます。")
             : nothing ? ("行きたいサークルを取り込みます", "コミケラボ（非公式）で入れたお気に入りの PDF を選ぶと、日とホールごとに並べ、配置図に場所を出します。")
             : needsMap ? ("配置図のデータがまだありません", "コミケラボから、配置図とサークルの一覧を取ります。1 回だけで、あとはこの PC のものを使います。")
             : noCompanies ? ("企業ブースの一覧がまだありません", "「お役立ち情報」の「探す」で企業ブース一覧のページを読むと、ここに並びます。")
@@ -1838,6 +1881,7 @@ public partial class ComikePage : UserControl
         ShowJumps(false);
         selected = null;
         detailOpen = bulkOpen = planOpen = false;
+        beforeMail = null;
         pictureCounts = [];
         phonePosts = 0;
         registerBarHidden = false;
@@ -1866,6 +1910,12 @@ public partial class ComikePage : UserControl
             if (!ReferenceEquals(current, files))
                 return false;
             maps.Clear();
+            if (current.Info != comike)
+            {
+                comike = current.Info; // 使うホールは、取って初めて分かる
+                ShowEventParts();
+                loaded = false;
+            }
             (circles, circlesAt) = await Run(() => (current.LoadCircles(), current.ChangedAt));
             HasGenres = circles.Any(c => c.Genre.Length > 0);
             byId = circles.ToDictionary(c => c.Id);

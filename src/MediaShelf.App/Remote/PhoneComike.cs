@@ -60,7 +60,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             var today = DateOnly.FromDateTime(DateTime.Today);
             var events = ComikeFiles.EventsIn(_root, today).Where(e => Files(e.Id).HasData).ToList();
             events.AddRange(store.GetComikeEvents().Where(id => !events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(id => Files(id).Info));
-            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan))];
+            var mail = store.CountComikeMail();
+            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan) { Mail = mail.GetValueOrDefault(e.Id) })];
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {

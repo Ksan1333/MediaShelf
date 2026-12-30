@@ -4,7 +4,7 @@
 import { after, net, store } from './api.js';
 import { changeCircle, comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
 import { routeOf } from './comike-route.js';
-import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, justSwapped, markHtml, noteHtml, picHtml, pictureOf, remember, sayUndo } from './comike.js';
+import { ALL_DAYS, V, addCircle, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, picHtml, pictureOf, remember, sayUndo } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -80,7 +80,7 @@ class MapScreen {
     this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper']].map(([k, v]) => [k, cssColor(v)]));
     this.el = h(`<div class="cmap" role="dialog" aria-label="配置図">
       <div class="cmap-top"><button class="icon-btn" data-act="close" aria-label="戻る">${icon.back()}</button>
-        <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div>
+        <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button${isPast(d.day) ? ' class="past"' : ''} data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div>
         <p class="note cmap-about" hidden>場所の番号から描いた図です。本当の並びとは違います。</p></div>
       <div class="chips tight cmap-halls" role="group" aria-label="ホール"></div>
       <div class="cmap-stage"><canvas role="img"></canvas><p class="note cmap-note"></p>

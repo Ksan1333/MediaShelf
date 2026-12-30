@@ -39,6 +39,19 @@ public sealed partial class Store
         return list.OrderByDescending(e => e.Length).ThenByDescending(e => e, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>回ごとの、まだ注文していない「あとで通販で買う」ものの数（ない回は入れない）。</summary>
+    public Dictionary<string, int> CountComikeMail()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT event, buys FROM comike_circle WHERE buys LIKE '%〒%'");
+        using var r = cmd.ExecuteReader();
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        while (r.Read())
+            if (ComikeBuys.MailLeft(r.GetString(1)) is > 0 and var left)
+                counts[r.GetString(0)] = counts.GetValueOrDefault(r.GetString(0)) + left;
+        return counts;
+    }
+
     /// <summary>その回のお気に入りのサークル（日 → ホール → 場所の順）。</summary>
     public List<ComikeFavorite> GetComikeFavorites(string eventId)
     {
@@ -167,9 +180,9 @@ public sealed class ComikeCircleOrder : IComparer<ComikeCircle>
 
     static int HallIndex(string hall)
     {
-        for (var i = 0; i < Comike.Halls.Count; i++)
-            if (Comike.Halls[i].Key == hall) return i;
-        return Comike.Halls.Count;
+        for (var i = 0; i < Comike.AllHalls.Count; i++)
+            if (Comike.AllHalls[i].Key == hall) return i;
+        return Comike.AllHalls.Count;
     }
 
     public int Compare(ComikeCircle? a, ComikeCircle? b)
