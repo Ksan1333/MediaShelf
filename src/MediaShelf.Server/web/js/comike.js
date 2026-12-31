@@ -1,7 +1,7 @@
 // MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { NO_RESULT, canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, matches, noteOf, oldItems, photosOf, planOf, resultOf, resultText, savedInfo, saveForVenue, sendChanges, setResult, shotUrls, smallOf, tallyOf, todayText, undelivered, unsaved, unsent, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
+import { NO_RESULT, canShow, changeCircle, chooseEvent, comike, cutUrl, dropEvent, loadAll, loadBoard, loadCircle, loadKept, lostPicture, mailLinks, matches, noteOf, oldItems, photosOf, planOf, resultOf, resultText, savedInfo, saveForVenue, sendChanges, setResult, shotUrls, smallOf, tallyOf, todayText, undelivered, unsaved, unsent, unsentOf, wordsOf, workUrl, yen, yenOf } from './comike-data.js';
 import { closeComikeMap, drawPlace, openComikeMap } from './comike-map.js';
 import { showPlan } from './comike-plan.js';
 import { showReview } from './comike-review.js';
@@ -214,7 +214,7 @@ function saveHtml() {
   if (!offlineSupported) return row(icon.info(20), 'このアドレスではスマホに保存できません。会場で見るには https://…ts.net のアドレスで開いてください。');
   if (s?.total) return `${row(icon.download(20), 'スマホに保存しています…', `<span class="val">${s.done.toLocaleString()} / ${s.total.toLocaleString()}</span>`)}<div class="prog"><i style="width:${Math.round(s.done / s.total * 100)}%"></i></div><p class="note">終わるまで、この画面を開いたままにしてください。</p>`;
   const { lists, pics } = unsaved(), left = lists + pics;
-  if (!left) return row(icon.check(20), `スマホに保存済み${info ? `（${when(info.at)}）` : ''}`);
+  if (!left) return row(icon.check(20), `スマホに保存済み${info ? `（${when(info.at)}）` : ''}`, '<button class="link" data-act="drop">端末から消す</button>');
   const what = !info ? '保存しておくと、会場で電波がなくても見られます。' : lists ? `あと ${left.toLocaleString()} 件を保存していません。` : `絵を ${pics.toLocaleString()} 枚、まだ保存していません。`;
   if (!net.online) return row(icon.cloudOff(20), info ? `スマホに保存した ${when(info.at)} の内容です。${what}` : 'スマホにある分だけを出しています。');
   return row(icon.download(20), what, `<button class="btn primary" data-act="save">${info ? '続きを保存' : 'スマホに保存'}</button>`);
@@ -233,6 +233,15 @@ async function saveNow() {
   await saveForVenue(how);
   const { lists, pics } = unsaved(), left = lists + (how === 'all' ? pics : 0);
   toast(left ? `${left.toLocaleString()} 件を保存できませんでした。もう一度「続きを保存」を押してください。` : 'スマホに保存しました。電波がなくても見られます。', 5000);
+}
+/** 確かめてから、その回を端末から消す（保存済みの画面からも）。消したら true */
+export async function askDropEvent(id, title) {
+  const left = unsentOf(id);
+  const body = `「${title}」の一覧・配置図・絵を、この端末から消します。PC の ◎○△・買えた・メモは残ります。${left ? `まだ PC に送っていない変更 ${left} 件は消さず、つながったときに送ります。` : ''}${net.canReadComike ? '' : '今は PC から読めないので、消すと見られなくなります。'}`;
+  if (await ask({ title: '端末から消しますか？', body, ok: '消す' }) !== 'ok') return false;
+  await dropEvent(id);
+  toast(`「${title}」を端末から消しました。もう自動では保存しません（「スマホに保存」を押すと、また保存します）。`, 6000);
+  return true;
 }
 /** まだ送っていない変更などの知らせ */
 function stateText() {
@@ -280,7 +289,10 @@ function drawList(keepScroll = false) {
     if (V.searching) root.ownerDocument.querySelector('.screen .search input')?.focus();
   });
   root.querySelector('[data-act="reload"]').addEventListener('click', reload);
-  root.querySelector('.csave').addEventListener('click', (e) => { if (e.target.closest('[data-act="save"]')) saveNow(); });
+  root.querySelector('.csave').addEventListener('click', (e) => {
+    if (e.target.closest('[data-act="save"]')) saveNow();
+    if (e.target.closest('[data-act="drop"]')) askDropEvent(comike.board.event, comike.board.title ?? comike.board.event).then((gone) => { if (gone && onList()) showList(); });
+  });
   root.querySelector('[data-act="pics"]').addEventListener('click', () => { V.pics = !V.pics; remember(); fill(root); });
   root.querySelector('[data-act="nogenre"]')?.addEventListener('click', () => { V.genre = V.original = ''; lookBack(); drawList(); });
   root.querySelector('[data-act="event"]')?.addEventListener('click', () => actionSheet({ title: '即売会', sub: '見る回を選ぶ' }, comike.board.events.map((e) => ({

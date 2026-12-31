@@ -25,6 +25,10 @@ const savedEvents = () => { const s = store.get('comike.saved', null); return s?
 export const savedInfo = () => savedEvents()[comike.board?.event] ?? null;
 /** 端末に保存してある回（保存済みの画面に並べる） */
 export const savedList = () => Object.entries(savedEvents()).map(([id, s]) => ({ id, title: s.title ?? id, at: s.at })).sort((a, b) => b.at - a.at);
+/** 端末から消した回。家で開いても、裏では保存し直さない（「スマホに保存」を押すと外れる） */
+const leftOff = () => store.get('comike.off', []);
+const isOff = (event) => leftOff().includes(event);
+const setOff = (event, off) => store.set('comike.off', [...leftOff().filter((e) => e !== event), ...(off ? [event] : [])]);
 /** 今日（この端末の日付） */
 export const todayText = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** 今日が開催日か（前に読んだ一覧の日付から） */
@@ -54,9 +58,14 @@ async function kept(path) {
   if (!offlineSupported) return null;
   try { return await (await find(CACHE, path))?.json() ?? null; } catch { return null; }
 }
-async function keep(path, data) {
-  if (!offlineSupported) return;
-  try { await putIn(CACHE, path, data); comike.files.add(path); } catch { /* 空きがないなど。保存できないだけで、見ることはできる */ }
+/** 道に付いている回（回を選ばずに読んだ一覧には、付いていない） */
+const eventOf = (path) => new URLSearchParams(path.split('?')[1] ?? '').get('event') ?? '';
+async function keep(path, data, event = eventOf(path)) {
+  if (!offlineSupported || isOff(event)) return;
+  try {
+    await putIn(CACHE, path, data);
+    if (isOff(event)) await box.remove(CACHE, path); else comike.files.add(path);   // 入れている間に、その回を消した
+  } catch { /* 空きがないなど。保存できないだけで、見ることはできる */ }
 }
 let listed = false;
 async function readFiles(exact = false) {
@@ -80,7 +89,7 @@ const chosen = () => store.get('comike.event', '');
 const boardOf = (event) => `/api/comike?event=${encodeURIComponent(event)}`;
 const boardPath = () => (chosen() ? boardOf(chosen()) : '/api/comike');
 /** 一覧を端末に入れる。回を選ばずに開いた分は、その回の名前でも入れる（ほかの回を見たあと、会場で選び直しても開ける） */
-const keepBoardData = (path, data) => { keep(path, data); if (path !== boardOf(data.event)) keep(boardOf(data.event), data); };
+const keepBoardData = (path, data) => { keep(path, data, data.event); if (path !== boardOf(data.event)) keep(boardOf(data.event), data); };
 const allPath = (b) => `/api/comike/all?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
 const mapPath = (b, hall) => `/api/comike/map/${hall}?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
 
@@ -205,16 +214,19 @@ export function unsaved() {
   const [l, p, g] = [left(lists), left(pics), left(big)];
   return { lists: l, pics: p + g, listMb: l ? 1.5 : 0, picMb: p * 0.06 + g * 0.4 };
 }
+let ended = null;   // 保存が終わったら果たされる約束
 /**
- * 会場で見る分を端末に保存する（家にいるとき、コミケモードを開くたびに裏で進む。足りない分だけ取る）。外出先では、読むと決めたときだけ、絵を除いて保存する。
+ * 会場で見る分を端末に保存する（家にいるとき、コミケモードを開くたびに裏で進む。足りない分だけ取る。端末から消した回は、裏では保存しない）。外出先では、読むと決めたときだけ、絵を除いて保存する。
  * how：「スマホに保存」を押したとき。'all' は外出先でも絵まで、'lists' は絵を除いて。
  */
 export async function saveForVenue(how = '') {
   const b = comike.board;
   const pictures = how === 'all' || (how !== 'lists' && (net.place === 'home' || net.wifiHere));
   if (!offlineSupported || comike.saving || !b || !net.online || !(how || pictures || net.comikeHere)) return;
-  comike.saving = { done: 0, total: 0 };
-  let missed = 0;
+  if (how) setOff(b.event, false); else if (isOff(b.event)) return;
+  const now = comike.saving = { event: b.event, done: 0, total: 0, stop: false };
+  let missed = 0, finish;
+  ended = new Promise((ok) => { finish = ok; });
   try {
     await moved();           // 前の版で入れた分を、取り直さない
     await readFiles(true);   // 前に途中で閉じた分も数える
@@ -224,7 +236,7 @@ export async function saveForVenue(how = '') {
     comike.saving.total = todo.length;
     if (todo.length) changed();
     const worker = async () => {
-      for (let p = todo.shift(); p; p = todo.shift()) {
+      for (let p = todo.shift(); p && !now.stop; p = todo.shift()) {
         try {
           const res = await fetch(p, { credentials: 'same-origin' });
           if (!res.ok) throw new Error(String(res.status));
@@ -240,15 +252,35 @@ export async function saveForVenue(how = '') {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
+    if (now.stop) return;
     missed += todo.length;   // 電波が切れて、頼まずにやめた分
     // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない（ほかの回の分は、そのまま残す）
-    const other = (p) => { const e = new URLSearchParams(p.split('?')[1] ?? '').get('event'); return !!e && e !== b.event && (b.events ?? []).some((x) => x.id === e); };
+    const other = (p) => { const e = eventOf(p); return !!e && e !== b.event && (b.events ?? []).some((x) => x.id === e); };
     if (pictures) for (const p of [...comike.files]) if (!want.has(p) && !other(p) && !isMine(p)) { await box.remove(CACHE, p); comike.files.delete(p); }
     const before = savedEvents();
     store.set('comike.saved', { ...before, [b.event]: { at: Date.now(), missed, pictures: pictures || !!before[b.event]?.pictures, title: b.title } });
     try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
-  } catch { missed++; } finally { comike.saving = null; changed(); }
+  } catch { missed++; } finally { comike.saving = null; finish(); changed(); }
   if (comike.board && comike.board !== b) await saveForVenue(comike.board.event === b.event ? how : '');   // 保存している間に切り替えた回か、読み直して増えた絵
+}
+
+/**
+ * その回を端末から消す（2026-12-31 ユーザー希望「保存したコミケ情報をスマホから削除できるようにしたい」）。まだ PC に送っていない印・メモ・絵は残し、つながったときに送る。
+ * 「保存してある」の記録は最後に外す（途中で閉じても、一覧に残り、もう一度消せる）。
+ */
+export async function dropEvent(event) {
+  setOff(event, true);   // 先に：消している間に、開いている画面がまた入れない
+  if (comike.saving?.event === event) { comike.saving.stop = true; await ended; }
+  await moved();
+  const waiting = new Set(photos.map(minePath)), names = await namesIn(CACHE), gone = [];
+  for (const p of names) if (!waiting.has(p) && (eventOf(p) || (await kept(p))?.event) === event) gone.push(p);
+  // ほかの回も、送っていない絵もなければ、保存場所ごと消す（すぐ終わり、空きもすぐ戻る）
+  if (gone.length !== names.length || !(await box.drop(CACHE).then(() => true, () => false))) for (let i = 0; i < gone.length; i += 200) await box.remove(CACHE, gone.slice(i, i + 200));
+  if ((await box.oldNames()).has(CACHE)) { const old = await caches.open(CACHE); for (const p of gone) await old.delete(p); }   // 前の版の保存場所から、まだ移せていなかった分
+  for (const p of gone) { comike.files.delete(p); comike.lost.delete(p); }
+  store.set('comike.saved', Object.fromEntries(Object.entries(savedEvents()).filter(([id]) => id !== event)));
+  if (comike.board?.event === event && !net.canReadComike) { comike.board = comike.all = null; comike.byId = new Map(); }   // つながらないのに、消したものを出し続けない
+  changed();
 }
 
 // ---------- 買えた・買えなかった ----------
@@ -384,6 +416,8 @@ const persist = () => store.set('comike.pending', pending);
 let photos = store.get('comike.photos', []);
 const persistPhotos = () => store.set('comike.photos', photos);
 export const unsent = () => pending.length + planned.length + photos.length;
+/** そのうち、この回の分 */
+export const unsentOf = (event) => [...pending, ...planned, ...photos].filter((p) => p.event === event).length;
 /** 送ろうとして送れなかった変更の数（つながっていて、これから送るだけの分は数えない） */
 export const undelivered = () => (net.online && !stuck ? 0 : unsent());
 
@@ -511,7 +545,7 @@ async function sendPhotos() {
       if (e.status !== 400 && e.status !== 404) return false;
       window.dispatchEvent(new CustomEvent('msgo:comike-refused', { detail: e.message }));
     }
-    if (now && p.event === comike.board?.event) {
+    if (now && p.event === comike.board?.event && !isOff(p.event)) {
       const url = p.kind === 'cut' ? cutUrl(now) : shotUrls(now, p.kind).at(-1);
       for (const path of url ? (p.kind === 'cut' ? [url] : [url, smallOf(url)]) : []) { await box.put(CACHE, path, await blob.arrayBuffer(), { 'Content-Type': 'image/jpeg' }); comike.files.add(path); }
     }

@@ -1089,11 +1089,27 @@ try {
 
   // ---------- 本当につながらないとき（2026-12-27） ----------
   await start('#/settings'); await until(`document.querySelector('.nav')`);
-  await js(`(() => { const real = window.fetch, board = { event: 'c9', title: '架空の催し', dataVersion: null, allCount: 0, events: [{ id: 'c9', title: '架空の催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {},
+  await js(`(() => { const real = window.fetch, board = { event: 'c9', title: '架空の催し', dataVersion: null, allCount: 0, events: [{ id: 'c9', title: '架空の催し', days: '' }, { id: 'c8', title: '架空の前の催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {},
       circles: [1, 2, 3].map((id) => ({ id, day: 1, hall: 'e1', place: '東ア0' + id + 'a', name: '架空サークル' + id, author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] })) };
     localStorage.setItem('msgo.comike.event', '"c9"'); localStorage.setItem('msgo.comike.view', JSON.stringify({ day: 1, show: 'fav', hall: '', pics: true }));
     window.fetch = (u, o) => (String(u).startsWith('/api/comike?') ? Promise.resolve(new Response(JSON.stringify(board), { headers: { 'Content-Type': 'application/json' } })) : real(u, o)); location.hash = '#/comike'; })()`);
-  await check('即売会：絵を全部、端末に保存する', await until(`document.querySelector('.saverow')?.textContent.includes('スマホに保存済み')`, 15000));
+  const savedFair = `document.querySelector('.saverow')?.textContent.includes('スマホに保存済み')`, asking = `!!document.querySelector('.ask [data-r="ok"]')`, yes = () => js(`document.querySelector('.ask [data-r="ok"]').click()`);
+  await check('即売会：絵を全部、端末に保存する', await until(savedFair, 15000));
+
+  // ---------- 端末に保存した即売会を消す（2026-12-31 ユーザー希望「保存したコミケ情報をスマホから削除できるようにしたい」） ----------
+  // 端末に入っているものの数を、回ごとに（送っていない絵は「回+」）
+  const fairs = () => js(`msgoBox.keys('msgo-comike').then((all) => { const n = {}; for (const k of all) { const q = new URLSearchParams(k.split('?')[1] ?? ''), e = (q.get('event') ?? '-') + (q.get('mine') ? '+' : ''); n[e] = (n[e] ?? 0) + 1; } return JSON.stringify(n); })`);
+  const recorded = `Object.keys(JSON.parse(localStorage.getItem('msgo.comike.saved') ?? '{}')).join()`;
+  await js(`msgoBox.remove('msgo-comike', '/api/comike/circles/2/menus/1-a?mine=1').then(() => msgoBox.put('msgo-comike', '/api/comike/faces/7?v=7-a&event=c8', new ArrayBuffer(4), {}))`);   // 上の引き継ぎの確かめで置いた絵は、のける
+  const fairBefore = await fairs();
+  await js(`document.querySelector('.csave [data-act="drop"]').click()`); await until(asking);
+  await check('即売会：端末から消す前に、PC の記録は残ることを書いて確かめる', (await text('.ask')).includes('PC の ◎○△・買えた・メモは残ります') && !(await text('.ask')).includes('見られなくなります'), () => text('.ask'));
+  await yes();
+  await check('即売会：消すと、その回の分だけがなくなり、一覧は PC から見られる', JSON.parse(fairBefore).c9 > 20 && await until(`!!document.querySelector('.csave [data-act="save"]') && document.querySelectorAll('.crow').length === 3`) && (await fairs()) === '{"c8":1}' && !(await js(recorded)).includes('c9'), async () => `${fairBefore} → ${await fairs()} ${await js(recorded)}`);
+  await go('#/settings'); await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 3`); await sleep(1200);
+  await check('即売会：消した回は、家で開き直しても、自動では保存し直さない', (await fairs()) === '{"c8":1}' && await js(`!!document.querySelector('.csave [data-act="save"]')`), fairs);
+  await js(`document.querySelector('.csave [data-act="save"]').click()`);
+  await check('即売会：「スマホに保存」を押すと、また保存する', await until(savedFair, 15000) && (await fairs()) === fairBefore && (await js(recorded)).includes('c9'), async () => `${fairBefore} → ${await fairs()}`);
   server.kill(); await sleep(300);
   const slotsIn = (n) => `(() => { const all = [...document.querySelectorAll('.cslot img')]; return all.length === ${n} && all.every((i) => i.complete && i.naturalWidth > 0); })()`;
   await start('#/comike');
@@ -1111,7 +1127,15 @@ try {
   await start('#/saved');
   await check('電波がなくても、保存済みの表紙が出る', await until(`document.querySelector('.book[data-key="work:${kept1}"] img')?.naturalWidth > 0`, 4000));
   await press(`.book[data-key="work:${kept1}"]`); await check('電波がなくても、保存した本が開く', await until(opens, 2500));
-  await js(`history.back()`); await until(`location.hash === '#/saved'`);
+  await js(`history.back()`); await until(`location.hash === '#/saved' && !!document.querySelector('[data-drop-event]')`);
+  await js(`import('/js/comike-data.js').then(async (m) => { if (!m.comike.board) await m.loadKept(); m.changeCircle(m.comike.byId.get(1), { memo: 'あとで送るメモ' }); await m.addPhoto(m.comike.byId.get(1), 'menu', new Blob(['絵'], { type: 'image/jpeg' })); })`); await sleep(900);
+  await js(`document.querySelector('[data-drop-event="c9"]').click()`); await until(asking);
+  await check('即売会：つながらないときは、消すと見られなくなることと、送っていない変更は残ることを書く', (await text('.ask')).includes('見られなくなります') && (await text('.ask')).includes('変更 2 件は消さず'), () => text('.ask'));
+  await yes();
+  await check('即売会：保存済みからも消せる。まだ送っていないメモと絵は残す', await until(`!document.querySelector('[data-event="c9"]')`) && (await fairs()) === '{"c9+":1,"c8":1}' && (await js(`localStorage.getItem('msgo.comike.pending')`)).includes('あとで送るメモ') && !(await js(recorded)).includes('c9'), async () => `${await fairs()} ${await js(recorded)}`);
+  await go('#/comike');
+  await check('即売会：消したあとは、端末に保存していないと出す', await until(`document.querySelector('.screen .empty')?.textContent.includes('まだ保存していません')`), () => text('.screen'));
+  await go('#/saved'); await until(`!!document.querySelector('.book')`);
 
   const wide = await js(`document.querySelector('.screen').scrollWidth - document.querySelector('.screen').clientWidth`);
   await check('横にはみ出さない', wide <= 0);
