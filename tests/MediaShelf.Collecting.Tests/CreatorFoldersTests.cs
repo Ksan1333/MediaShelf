@@ -189,6 +189,50 @@ public class CreatorFoldersTests
     }
 
     [Fact]
+    public void まとめて保存した作品は_共作でも頼んだ作者のフォルダーに入れる()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        const string mine = "artist/sample%20artist", other = "artist/other%20artist";
+        string Url(string id) => $"https://hitomi.la/{id}-all.html";
+        db.Store.SaveCreator(null, new CreatorDraft("架空の相手", null, false, [], [CreatorAccounts.Parse(Url(other))!]));
+        var asked = CreatorAccounts.Parse(Url(mine))!.AccountId;
+        var links = new[] { (Url(other), "other artist"), (Url(mine), "Sample Artist") };
+
+        // 1 つずつ保存した共作は、登録した相手のフォルダー
+        db.Store.RecordItemAccounts(Sources.Hitomi, [.. new[] { "1", "2", "3" }.SelectMany(id => links.Select(l => (id, CreatorAccounts.Parse(l.Item1)!.AccountId, (string?)null, (string?)null, (string?)null)))]);
+        Assert.Equal(Path.Combine(root, "作者^架空の相手"), CreatorFolders.FolderOf(db.Store, Sources.Hitomi, "1", "Sample Artist"));
+
+        // まとめて保存したものは、頼んだ作者（名前は、作品のページにあればその文字）
+        db.Store.RecordBulkAuthor(Sources.Hitomi, asked, "sample artist", ["2", "3"]);
+        Assert.Null(db.Store.BulkAuthorOf(Sources.Hitomi, "1"));
+        var bulk = db.Store.BulkAuthorOf(Sources.Hitomi, "2");
+        Assert.Equal(new BulkAuthor(asked, "sample artist"), bulk);
+        var (accounts, name) = CreatorFolders.PickAuthor(Sources.Hitomi, links, bulk);
+        Assert.Equal((2, "Sample Artist"), (accounts.Count, name));
+        Assert.Equal("sample artist", CreatorFolders.PickAuthor(Sources.Hitomi, [links[0]], bulk).Name);
+        Assert.Equal(Path.Combine(root, "@tmp", "Sample Artist"), CreatorFolders.FolderOf(db.Store, Sources.Hitomi, "2", name));
+        Assert.Equal(Path.Combine(root, "@tmp", "sample artist"), CreatorFolders.FolderOf(db.Store, Sources.Hitomi, "2")); // ページを読めなかったとき
+
+        // 保存したあとも、相手のフォルダーへは移さない。頼んだ作者を登録すると、その作者のフォルダーへ移す
+        var saved = Touch(Path.Combine(root, "@tmp", "Sample Artist", "架空の本 2.pdf"));
+        db.Store.RecordSaved(Sources.Hitomi, "2", null, "架空の本 2", saved);
+        Assert.Empty(CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets()));
+        db.Store.SaveCreator(null, new CreatorDraft("架空の作者", null, false, [], [CreatorAccounts.Parse(Url(mine))!]));
+        Assert.Equal(Path.Combine(root, "作者^架空の作者", "架空の本 2.pdf"), Assert.Single(CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets())).NewPath);
+        Assert.Equal(Path.Combine(root, "作者^架空の作者"), CreatorFolders.FolderOf(db.Store, Sources.Hitomi, "3", "Sample Artist"));
+
+        // あとから別の作者で頼んだら、そちらに替える
+        db.Store.RecordBulkAuthor(Sources.Hitomi, CreatorAccounts.Parse(Url(other))!.AccountId, "other artist", ["3"]);
+        Assert.Equal(Path.Combine(root, "作者^架空の相手"), CreatorFolders.FolderOf(db.Store, Sources.Hitomi, "3"));
+
+        // 作者が 1 人に決まるサイトでは覚えない（表示名のフォルダーのまま）
+        db.Store.RecordBulkAuthor(Sources.X, "sample", "sample", ["9"]);
+        Assert.Null(db.Store.BulkAuthorOf(Sources.X, "9"));
+    }
+
+    [Fact]
     public void 作者のリンクを集めるスクリプトは_横の欄の人気の作者を拾わない()
     {
         // Rule34Video の「Top Artists」は aside 要素ではなく div.aside_wrap の中にある（2026-11-26 までこれを拾っていた）。

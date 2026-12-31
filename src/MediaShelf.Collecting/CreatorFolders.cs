@@ -5,6 +5,9 @@ namespace MediaShelf.Collecting;
 /// <summary>保存済みで、登録した作者につながる作品（保存した場所と作者の名前・ID）。</summary>
 public sealed record CreatorAsset(string Source, string ExternalId, string Path, string CreatorName, long CreatorId = 0);
 
+/// <summary>作品をまとめて保存したときの作者（アカウントの識別子と、フォルダーに使う名前）。</summary>
+public sealed record BulkAuthor(string AccountId, string Name);
+
 /// <summary>作品1つ分の移動（作品のファイルすべてと、保存済みとして覚えている場所の移動先）。</summary>
 public sealed record CreatorMove(CreatorAsset Asset, IReadOnlyList<(string From, string To)> Files, string NewPath);
 
@@ -18,6 +21,9 @@ public static partial class CreatorFolders
     /// <summary>作者ごとのフォルダに分けるサイト。</summary>
     public static bool Applies(string source) =>
         source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X or Sources.Misskey;
+
+    /// <summary>まとめて保存したときの作者を覚えるサイト（1 つの作品に作者が何人もいるサイトと、名前が読めないことのある Pawchive）。</summary>
+    public static bool TakesBulkAuthor(string source) => source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive;
 
     /// <summary>作者ごとのフォルダを置く場所（そのサイトの保存先。なければ共通の保存先）。</summary>
     public static string? Root(Store store, string source) => FileNames.ResolveFolder(store, source);
@@ -99,12 +105,15 @@ public static partial class CreatorFolders
     /// <summary>
     /// 作品を保存するフォルダ。作品が登録した作者につながっていれば「保存先\作者名」、
     /// つながっていなければ「保存先\@tmp\<paramref name="siteName"/>（サイトでの作者の表示名）」。どちらもない・対象外なら null。
+    /// まとめて保存した作品は、頼んだ作者のフォルダー（<see cref="Store.RecordBulkAuthor"/>。共作の相手を登録していても、そちらには入れない）。
     /// </summary>
     public static string? FolderOf(Store store, string source, string id, string? siteName = null)
     {
         if (!Applies(source) || Root(store, source) is not { } root) return null;
-        if (store.CreatorNameOfItem(source, id) is { } creator) return Folder(root, creator);
-        return Blank(siteName) is { } name ? Path.Combine(root, Unregistered, Name(name)) : null;
+        var bulk = store.BulkAuthorOf(source, id);
+        var creator = bulk is null ? store.CreatorNameOfItem(source, id) : store.FindCreatorByAccount(source, bulk.AccountId)?.Name;
+        if (creator is not null) return Folder(root, creator);
+        return (Blank(siteName) ?? bulk?.Name) is { } name ? Path.Combine(root, Unregistered, Name(name)) : null;
     }
 
     /// <summary>「保存先\@tmp\名前」に保存した作品の、名前の部分（サイトでの作者の表示名）。作者の分からないときのフォルダー・ほかの場所なら null。</summary>
@@ -120,15 +129,16 @@ public static partial class CreatorFolders
     /// <summary>
     /// 作品のページに載っている作者のリンク（URL と文字）から、作品の作者のアカウントと、フォルダに使う表示名を選ぶ。
     /// hitomi.la は作家（artist）を先に、なければサークル（group）。Rule34Video は artists・models・members の順。
-    /// 表示名はリンクの文字（なければアカウント名）。
+    /// 表示名はリンクの文字（なければアカウント名）。まとめて保存した作品（<paramref name="bulk"/>）なら、いつもその作者の名前。
     /// </summary>
-    public static (List<AccountRef> Accounts, string? Name) PickAuthor(string source, IEnumerable<(string Url, string Text)> links)
+    public static (List<AccountRef> Accounts, string? Name) PickAuthor(string source, IEnumerable<(string Url, string Text)> links, BulkAuthor? bulk = null)
     {
         var found = links.Select(l => (Account: CreatorAccounts.Parse(l.Url), l.Text))
             .Where(t => t.Account is { } a && a.Source == source).Select(t => (Account: t.Account!, t.Text))
             .DistinctBy(t => t.Account.AccountId).ToList();
-        var best = found.OrderBy(t => AuthorRank(source, t.Account.AccountId)).FirstOrDefault();
-        if (best.Account is null) return ([], null);
+        var best = bulk is null ? found.OrderBy(t => AuthorRank(source, t.Account.AccountId)).FirstOrDefault()
+            : found.FirstOrDefault(t => t.Account.AccountId.Equals(bulk.AccountId, StringComparison.OrdinalIgnoreCase));
+        if (best.Account is null) return ([.. found.Select(t => t.Account)], bulk?.Name);
         var name = Blank(best.Text) ?? Uri.UnescapeDataString(best.Account.AccountId.Split('/').Last(s => s.Length > 0));
         return (found.Select(t => t.Account).ToList(), name);
     }

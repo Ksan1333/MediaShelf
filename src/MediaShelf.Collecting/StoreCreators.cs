@@ -477,7 +477,39 @@ public sealed partial class Store
             """, ("$s", source), ("$id", id)) as string;
     }
 
-    /// <summary>保存済みで、登録した作者につながる作品（作者ごとのフォルダに振り分けるのに使う）。作者は先に登録したほう。</summary>
+    /// <summary>
+    /// 作者のページからまとめて保存した作品に、その作者と名前を記録する。共作でも、相手ではなくこの作者のフォルダーに入れる
+    /// （<see cref="CreatorFolders.FolderOf"/>）。前にほかの作者で頼んでいたら、あとから頼んだ作者に替える。
+    /// </summary>
+    public void RecordBulkAuthor(string source, string accountId, string name, IEnumerable<string> ids)
+    {
+        if (!CreatorFolders.TakesBulkAuthor(source) || accountId.Length == 0 || Blank(name) is not { } folder) return;
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var now = Iso(Now)!;
+        foreach (var id in ids)
+        {
+            InsertItemAccount(c, source, id, accountId, null, null, null, now);
+            Exec(c, "UPDATE item_account SET bulk_name = CASE WHEN account_id = $a THEN $n END WHERE source = $s AND external_id = $id",
+                ("$a", accountId), ("$n", folder), ("$s", source), ("$id", id));
+        }
+        tx.Commit();
+        ForgetTallies();
+    }
+
+    /// <summary>まとめて保存したときの作者（なければ null）。</summary>
+    public BulkAuthor? BulkAuthorOf(string source, string id)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT account_id, bulk_name FROM item_account WHERE source=$s AND external_id=$id AND bulk_name IS NOT NULL LIMIT 1", ("$s", source), ("$id", id));
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? new(r.GetString(0), r.GetString(1)) : null;
+    }
+
+    /// <summary>
+    /// 保存済みで、登録した作者につながる作品（作者ごとのフォルダに振り分けるのに使う）。作者は先に登録したほう。
+    /// まとめて保存した作品は、頼んだ作者だけ（登録していなければ入れない。共作の相手のフォルダーへ移さないように）。
+    /// </summary>
     public List<CreatorAsset> GetCreatorAssets()
     {
         using var c = Open();
@@ -486,7 +518,10 @@ public sealed partial class Store
             FROM asset a
             JOIN creator cr ON cr.id = (SELECT ca.creator_id FROM item_account ia
                     JOIN creator_account ca ON ca.source = ia.source AND ca.account_id = ia.account_id
-                    WHERE ia.source = a.source AND ia.external_id = a.external_id ORDER BY ca.creator_id LIMIT 1)
+                    WHERE ia.source = a.source AND ia.external_id = a.external_id
+                      AND (ia.bulk_name IS NOT NULL OR NOT EXISTS (SELECT 1 FROM item_account b
+                        WHERE b.source = a.source AND b.external_id = a.external_id AND b.bulk_name IS NOT NULL))
+                    ORDER BY ca.creator_id LIMIT 1)
             WHERE a.path IS NOT NULL
             """);
         using var r = cmd.ExecuteReader();

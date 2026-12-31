@@ -45,6 +45,7 @@ public sealed partial class Store
             FillCirclesFromComike(c);
         MoveKindsToTags(c);
         EnsureColumn(c, "item_account", "thumb", "TEXT");
+        EnsureColumn(c, "item_account", "bulk_name", "TEXT"); // 2026-12-31: この作者の作品としてまとめて保存した（置く所の名前）
         EnsureColumn(c, "comike_circle", "buys", "TEXT"); // 2026-12-26: 即売会で買うもの（1 行に 1 つ）
         EnsureColumn(c, "comike_circle", "visited_at", "TEXT"); // 2026-12-26: 即売会で回った日時
         EnsureColumn(c, "shoot", "image", "TEXT"); // 2026-12-23: 撮影会・コスプレイベントの絵

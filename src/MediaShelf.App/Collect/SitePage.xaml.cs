@@ -526,6 +526,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
         var owner = Window.GetWindow(this);
         name = BulkCollect.UserName(source, url!, name);
+        var folderName = name;
         if (name.Length > 60) name = name.Cut(60) + "…";
         // 作者のページそのものが、整理でよく消す作者なら、確かめる窓で知らせる（それでも保存すると決めたら、止めない）
         var stop = store.StopsOftenDeleted && CreatorAccounts.Parse(url) is { } pageOwner && pageOwner.Source == source
@@ -630,6 +631,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                     return;
                 }
                 store.MarkReviewed(source, todo.Select(i => (i.Id, (string?)i.Url, i.Title)));
+                // 共作でも、相手ではなくこの作者のフォルダーにまとめる
+                if (CreatorAccounts.Parse(url) is { } asked && asked.Source == source)
+                    store.RecordBulkAuthor(source, asked.AccountId, folderName, todo.Select(i => i.Id));
                 var results = todo.Select(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb, evenIfStopped: stop is not null)).CountBy(r => r).ToDictionary();
                 var skipped = results.GetValueOrDefault(EnqueueResult.Stopped);
                 status($"「{name}」の作品 {results.GetValueOrDefault(EnqueueResult.Added)}件の保存を予約しました" + (skipped > 0 ? $"（整理でよく消す作者の {skipped}件は止めました）" : "")
@@ -674,6 +678,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             if (BulkCollect.IsUserUrl(source, page) && CreatorAccounts.Parse(page) is { } owner && owner.Source == source)
             {
                 store.RecordItemAccounts(source, items.Select(i => (i.Id, owner.AccountId, i.Title, (string?)i.Url, i.Thumb)));
+                store.RecordBulkAuthor(source, owner.AccountId, BulkCollect.UserName(source, page, null), items.Select(i => i.Id));
                 return;
             }
             if (!(Sources.TryParseUrl(page, out var s, out var pageId) && s == source) || items.FirstOrDefault(i => i.Id == pageId) is not { } item) return;

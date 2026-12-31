@@ -386,7 +386,7 @@ public sealed partial class DownloadService
         {
             var json = await core.ExecuteScriptAsync(CreatorFolders.AuthorLinksScript(pattern));
             var links = JsonSerializer.Deserialize<List<PageLink>>(json) ?? [];
-            var (accounts, name) = CreatorFolders.PickAuthor(job.Source, links.Select(l => (l.Url ?? "", l.Text ?? "")));
+            var (accounts, name) = CreatorFolders.PickAuthor(job.Source, links.Select(l => (l.Url ?? "", l.Text ?? "")), store.BulkAuthorOf(job.Source, job.Id));
             if (accounts.Count > 0)
                 store.RecordItemAccounts(job.Source, accounts.Select(a => (job.Id, a.AccountId, (string?)job.Title, (string?)job.Url, (string?)null)));
             return name;
