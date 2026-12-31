@@ -82,7 +82,7 @@ public sealed partial class CollectView
         var host = Extensions;
         try
         {
-            if (await Task.Run(() => host.Refresh(ChromeExtensions.UserData)))
+            if (await Task.Run(() => host.Refresh(SettingsPanel.ChromeData)))
                 await WithProfileAsync(environment, SyncExtensionsAsync);
             await Task.Run(host.CleanUp);
         }
