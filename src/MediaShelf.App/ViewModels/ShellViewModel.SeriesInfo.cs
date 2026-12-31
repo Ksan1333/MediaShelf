@@ -114,17 +114,8 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>
-    /// 名前を外へ送って調べてよい漫画。基本のメディア（書類）に入っていて、自分で足したメディア（同人誌など。「巻をまとめる」を入れたものも）には
-    /// 入っていない作品だけ。R18 とつながっていないドライブの作品も除く。
-    /// </summary>
-    internal List<Core.Catalog.WorkSummary> LookupWorks()
-    {
-        var shelves = _matchers.Where(m => !m.Media.Hidden && m.Media.BuiltinKey == BuiltinMedia.Document).ToList();
-        var added = _matchers.Where(m => !m.Media.IsBuiltin).ToList();
-        return [.. _allWorks.Where(w => w.Kind == MediaKind.Manga && w.Availability == Availability.Online && w.AgeRating != AgeRating.R18 && shelves.Any(m => m.Contains(w))
-            && !added.Any(m => m.Contains(w)))];
-    }
+    /// <summary>名前を外へ送って調べてよい漫画（<see cref="SeriesInfoWatcher.Covers"/>）。</summary>
+    internal List<Core.Catalog.WorkSummary> LookupWorks() => [.. _allWorks.Where(SeriesInfoWatcher.Covers(_matchers))];
 
     /// <summary>鍵か、前に入れた題名が合う漫画に、今の結果を入れて、一覧のその行だけを読み直す。変わった作品の数を返す。</summary>
     private async Task<int> ApplySeriesNamesAsync(IReadOnlySet<string> keys)

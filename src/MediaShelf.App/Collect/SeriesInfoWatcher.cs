@@ -1,6 +1,8 @@
 using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.Collecting;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Remote.Shelf;
 
 namespace MediaShelf.App.Collect;
@@ -120,6 +122,17 @@ internal sealed class SeriesInfoWatcher(string dataDirectory, LookupWeb web)
             }
         }
         return Result(candidates.Count > 0 ? SeriesInfoState.Undecided : SeriesInfoState.NotFound);
+    }
+
+    /// <summary>
+    /// 名前を外へ送って調べてよい漫画。基本のメディア（書類）に入っていて、自分で足したメディア（同人誌など。「巻をまとめる」を入れたものも）には
+    /// 入っていない作品だけ。R18 とつながっていないドライブの作品も除く。
+    /// </summary>
+    internal static Func<WorkSummary, bool> Covers(IReadOnlyCollection<MediaMatcher> media)
+    {
+        var shelves = media.Where(m => !m.Media.Hidden && m.Media.BuiltinKey == BuiltinMedia.Document).ToList();
+        var added = media.Where(m => !m.Media.IsBuiltin).ToList();
+        return w => w.Kind == MediaKind.Manga && w.Availability == Availability.Online && w.AgeRating != AgeRating.R18 && shelves.Any(m => m.Contains(w)) && !added.Any(m => m.Contains(w));
     }
 
     /// <summary>

@@ -37,6 +37,13 @@ public static class Program
             return;
         }
 
+        // 同人誌・CG 集を DLsite で探す決め方の試し（tools\dlsite-books-trial.ps1）：画面を出さず、結果の表を書いて終わる
+        if (args.Contains(Collect.DlsiteBookTrial.Arg))
+        {
+            Environment.ExitCode = Collect.DlsiteBookTrial.RunProcess(args);
+            return;
+        }
+
         // 2026-11-30: スマホから見るサーバー（タスクトレイに常駐。窓のある MediaShelf とは別のプロセス）
         if (args.Contains(Remote.ServerControl.ServerArg))
         {

@@ -33,10 +33,17 @@ internal sealed class ShopNewsWatcher
     {
         _store = new(Path.Combine(dataDirectory, FileName));
         _pictures = Path.Combine(CollectView.CollectFolder(dataDirectory), PictureFolder);
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"MediaShelf/{typeof(ShopNewsWatcher).Assembly.GetName().Version?.ToString(3) ?? "0"} (personal library; new item check)");
+        _http = CreateClient(handler);
         _now = now ?? (() => DateTimeOffset.Now);
         _reader = new(_http, _now, gap);
+    }
+
+    /// <summary>店のページを読むときの名乗り方。</summary>
+    internal static HttpClient CreateClient(HttpMessageHandler? handler = null)
+    {
+        var http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"MediaShelf/{typeof(ShopNewsWatcher).Assembly.GetName().Version?.ToString(3) ?? "0"} (personal library; new item check)");
+        return http;
     }
 
     /// <summary>店のページを読むもの（DLsite の情報を調べるときも使い、店ごとの間隔を合わせる）。</summary>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DLsite で探した本の試し</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --dim: #888; --ok: #2e9e5b; --ng: #d14; --bg: #8881; }
+  body { font: 15px/1.6 "Segoe UI", "Yu Gothic UI", sans-serif; margin: 0 auto; max-width: 1100px; padding: 20px; }
+  h1 { font-size: 22px; } h2 { font-size: 17px; margin: 24px 0 6px; } p { margin: 6px 0; } .dim { color: var(--dim); font-size: 13px; }
+  table { border-collapse: collapse; } td, th { border: 1px solid var(--line); padding: 4px 10px; text-align: right; } th:first-child, td:first-child { text-align: left; }
+  .row { border-top: 1px solid var(--line); padding: 12px 0; } .row.done { opacity: .55; }
+  .own { font-weight: 600; } label { display: block; padding: 4px 8px; border-radius: 6px; cursor: pointer; } label:hover { background: var(--bg); }
+  .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; margin-left: 6px; white-space: nowrap; } .sure { background: var(--ok); color: #fff; border: 0; } .low { opacity: .7; }
+  button { font: inherit; padding: 6px 16px; } #sum { position: sticky; top: 0; background: Canvas; padding: 6px 0; border-bottom: 1px solid var(--line); z-index: 1; }
+</style></head><body>
+<h1>DLsite で探した本の試し</h1>
+<p id="note"></p>
+<p>1 冊ずつ、手元の本と同じ品を選んでください。なければ「この中にない」を選びます。選んだものは、このブラウザーに残ります。数の表は、本の一覧の下にあります。</p>
+<p class="dim">「入れる」は、今の決め方で自動で入れるもの。「候補」は、ホームのカードで選んでもらうもの。「出さない」は、今の値では候補にも出さないものです。</p>
+<div id="sum"><span id="left"></span> <button id="copy">数だけをコピー（名前は入りません）</button> <span id="copied" class="dim"></span></div>
+<div id="rows"></div><div id="tables"></div>
+<script type="application/json" id="data">{"rows":[]}</script>
+<script>
+  const D = JSON.parse(document.getElementById('data').textContent), KEY = 'dlsite-book-trial:' + D.rows.map((r) => r.name).join('|').length + ':' + (D.rows[0]?.name ?? '');
+  let picks = {}; try { picks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* 残せないブラウザー */ }
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const NONE = 'none';
+  document.getElementById('note').textContent = D.note ?? '';
+
+  // 決める値ごとの数。right は、選んだ品と同じだったもの
+  const lengths = [[1, 3], [4, 5], [6, 7], [8, 9], [10, 14], [15, 99]], bands = [0.9, 0.8, 0.7, 0.6, 0.5];
+  function counts() {
+    const seen = D.rows.map((r, i) => ({ r, pick: picks[i] })).filter((x) => x.pick !== undefined), t = [];
+    const sure = seen.filter((x) => x.r.sure);
+    t.push(['自動で入れるもの', ['', '冊', '間違い'], [
+      ['題名とサークル（作者）が同じ', ...both(sure.filter((x) => x.r.people.length))],
+      ['題名だけが同じ（名前から人が分からない）', ...both(sure.filter((x) => !x.r.people.length))]]]);
+    function both(list) { return [list.length, list.filter((x) => x.pick !== x.r.sure).length]; }
+    const alone = seen.filter((x) => !x.r.people.length && x.r.near.filter((n) => n.same).length === 1);
+    t.push([`題名だけで決めてよい長さ（今は ${D.longTitle} 文字から）`, ['題名の長さ', '冊', '間違い'], lengths.map(([a, b]) => {
+      const list = alone.filter((x) => x.r.length >= a && x.r.length <= b); return [`${a}〜${b === 99 ? '' : b} 文字`, list.length, list.filter((x) => x.pick !== x.r.near.find((n) => n.same).id).length]; })]);
+    const near = (person) => seen.filter((x) => !x.r.sure).flatMap((x) => x.r.near.filter((n) => !n.same && n.person === person).map((n) => ({ n, hit: x.pick === n.id })));
+    for (const [person, name, now] of [[true, 'サークルか作者が同じとき', D.similarBySamePerson], [false, '人が違うか分からないとき', D.similar]])
+      t.push([`候補に出す似かた：${name}（今は ${now} から）`, ['似かた', '出る品', '正しい品'], bands.map((b, i) => {
+        const list = near(person).filter((x) => x.n.score >= b && x.n.score < (bands[i - 1] ?? 2)); return [`${b}〜`, list.length, list.filter((x) => x.hit).length]; })]);
+    const other = seen.filter((x) => !x.r.sure);
+    t.push(['自動で入れなかった本', ['', '冊'], [['正しい品が、今の候補にある', other.filter((x) => x.r.offered.includes(x.pick)).length],
+      ['正しい品が、今の値では出ない', other.filter((x) => x.pick !== NONE && !x.r.offered.includes(x.pick)).length], ['この中にない', other.filter((x) => x.pick === NONE).length]]]);
+    return { t, seen: seen.length };
+  }
+  function show() {
+    const { t, seen } = counts();
+    document.getElementById('left').textContent = `${D.rows.length} 冊のうち ${seen} 冊を見ました。`;
+    document.getElementById('tables').replaceChildren(...t.flatMap(([title, head, rows]) => [el('h2', { textContent: title }),
+      el('table', {}, el('tr', {}, ...head.map((h) => el('th', { textContent: h }))), ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { textContent: c })))))]));
+  }
+  document.getElementById('copy').onclick = async () => {
+    const { t, seen } = counts();
+    const text = [`DLsite の本の試し：${D.rows.length} 冊のうち ${seen} 冊を見た`, ...t.flatMap(([title, head, rows]) => ['', title, head.join('\t'), ...rows.map((r) => r.join('\t'))])].join('\n');
+    try { await navigator.clipboard.writeText(text); } catch { const a = el('textarea', { value: text }); document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
+    document.getElementById('copied').textContent = 'コピーしました';
+  };
+  document.getElementById('rows').append(...D.rows.map((r, i) => {
+    const row = el('div', { className: 'row' + (picks[i] === undefined ? '' : ' done') });
+    const choice = (id, ...kids) => { const box = el('input', { type: 'radio', name: 'r' + i, checked: picks[i] === id });
+      box.onchange = () => { picks[i] = id; row.classList.add('done'); try { localStorage.setItem(KEY, JSON.stringify(picks)); } catch { /* 残せないブラウザー */ } show(); };
+      return el('label', {}, box, ' ', ...kids); };
+    row.append(el('div', { className: 'own', textContent: `${i + 1}. ${r.name}` }), el('div', { className: 'dim', textContent: `題名「${r.title}」（${r.length} 文字）・サークルと作者：${r.people.join('、') || '分からない'}` }),
+      ...r.near.map((n) => { const state = n.id === r.sure ? '入れる' : r.offered.includes(n.id) ? '候補' : '出さない';
+        return choice(n.id, el('a', { href: n.url, target: '_blank', rel: 'noreferrer', textContent: n.title }), ` ${[n.maker, ...n.people].filter(Boolean).join('・')}`,
+          el('span', { className: 'tag' + (state === '入れる' ? ' sure' : state === '出さない' ? ' low' : ''), textContent: state }),
+          el('span', { className: 'tag', textContent: n.same ? '題名が同じ' : `似かた ${n.score}` }), ...(n.person ? [el('span', { className: 'tag', textContent: '人が同じ' })] : [])); }),
+      choice(NONE, 'この中にない'));
+    return row;
+  }));
+  show();
+</script></body></html>

@@ -75,10 +75,10 @@ BOOTH・メロンブックス・とらのあなは `%20` のままで開ける�
 | --- | --- |
 | 一般 | 全年齢（`home`） |
 | R15・R18 | `maniax`。R-18 の 2 つのスイッチ（「R-18 の店・品も見る」と R18 の表示）がどちらもオンのときだけ。オフなら題名を送らない |
-| 未分類 | 全年齢。2 つともオンなら `maniax` も |
+| 未分類 | 2 つともオンなら `maniax` だけ、でなければ全年齢 |
 
 - 女性向けの R-18（`girls`・`bl`）は別の売り場なので、題名では探さない。番号が分かれば入る。
-- `maniax` に `age_category` を 3 つ（general・r15・adult）付けると、全年齢も 1 回で探せるはず（検索のページの「男性向け（R18）作品を含めて検索する」がこの形）。件数を確かめてから使う。
+- `maniax` の検索には、全年齢の品も入る（2027-01-01 に確認。`age_category` を付けても付けなくても件数は同じ）。そのため未分類の本も 1 回で探せる。
 
 ### 決め方
 
@@ -111,8 +111,8 @@ BOOTH・メロンブックス・とらのあなは `%20` のままで開ける�
 
 ### 覚え方と時間
 
-- 今の `dlsite-info.json` に入れる。題名の鍵は頭に「本:」を付け、同じ題名の音声作品と混ざらないようにする。番号の鍵は同じ。
-- DLsite へは今までどおり 10 秒に 1 回（音声・作者の新作と合わせて）。1 冊に 1〜3 回なので、1,000 冊で約 3〜8 時間。
+- 今の `dlsite-info.json` に入れる。題名の鍵は頭に「本:」を付け、同じ題名の音声作品と混ざらないようにする。サークルと作者も鍵に入れる（題名だけだと、同じ題名でサークルの違う本に、同じ情報が入ってしまう）。番号の鍵は同じ。
+- DLsite へは今までどおり 10 秒に 1 回（音声・作者の新作と合わせて）。1 冊に 1〜2 回なので、1,000 冊で約 3〜6 時間。
 - 音声を先に、本は新しく入ったものから調べる。途中で閉じても続きから。
 
 ### 画面
@@ -133,15 +133,18 @@ BOOTH・メロンブックス・とらのあなは `%20` のままで開ける�
 | `DlsiteInfoWatcher.SubjectsOf` | 音声だけを集める | 本は別に集め、音声の後ろに並べる |
 | `DlsiteInfoWatcher.IsTrack` | 書庫でない 1 ファイルを「1 曲」とみなす | 本には使わない。PDF が「1 曲」になり、短い題名を調べず、候補にも出さない |
 | `DlsiteInfoWatcher` の `NamingOf`・`Carry`・`CoverKeyOf`、`LibraryService` の `SiteNames`・`SiteRenamed` | 場所と単位だけで鍵を作る | 種類（`MediaKind`）も渡し、本の鍵を作る |
-| `DlsiteLookup.SearchPage` | 音声の分類に固定 | 本は漫画と CG の 2 つを付ける |
+| `DlsiteLookup.SearchPage` | 音声の分類に固定 | 直した（段 1）：本は `DlsiteBooks.SearchPage` |
 | `LibraryService` の `WithSiteInfo`・`ApplySiteInfo` | 音声だけ | 本も。区分を下げない決まりは `ApplySiteInfo` に置く |
 | `LibraryService.ReadName` | 漫画には「漫画の題名と作者」の結果だけを重ねる | DLsite の情報があれば先に使う。直さないと、名前を変えたときなどに元の題名へ戻る |
 | `CatalogStore.SetFound`・`FoundSiteInfo` | 作者・日付・区分・表紙 | サークルも（`work_facts` の `circle`） |
-| `Dlsite.ParseProduct`・`DlsiteWork` | 作家は声優だけを読む | `created_by`・`illust_by` も |
-| `Shops.DlsiteWorksOn`・`DlsiteCandidate` | 題名とサークルだけ | 作家も |
+| `Dlsite.ParseProduct`・`DlsiteWork` | 作家は声優だけを読む | 直した（段 1）：`Authors` |
+| `Shops.DlsiteWorksOn`・`DlsiteCandidate` | 題名とサークルだけ | 直した（段 1）：`People` |
 | `ShellViewModel.AddDlsiteCirclesAsync` | 決まった作品のサークルを全部足す | 本は外す |
 | `ShellViewModel` の `SaveDlsiteCoversAsync`・`LookUpDlsiteWorkAsync`、`ShellMenus.xaml` | 音声だけ | 本も |
 | `ShellViewModel.StartDlsiteLookup` | 音声のスイッチがオフなら始めない | どちらかがオンなら始める |
+| `LibraryService.WithSeriesNames` | 走査のとき、「漫画の題名と作者」を重ねてから DLsite の情報を重ねる | DLsite の情報があれば、「漫画の題名と作者」は重ねない。直さないと、作者がそちらのものになる |
+| `LibraryService.ApplySiteInfo` の、情報をやめた作品 | 名前から作った題名に戻す | 本は「漫画の題名と作者」の題名に戻す |
+| `LibraryService.WithSiteFacts` | サークルを作者に入れる | 本はサークルと作者を別々に入れる |
 
 ## 2. 店で探す
 
@@ -172,11 +175,18 @@ BOOTH・メロンブックス・とらのあなは `%20` のままで開ける�
 | 段 | 中身 | 確かめ方 |
 | --- | --- | --- |
 | 0 | 断られた作品の次へ進める（空白は直した） | テスト。実機で、残っている音声作品の情報が進むこと |
-| 1 | 名前の読み方・探し方・決め方（画面なし） | テスト。100 冊で止まる試しを用意し、持ち主が動かす。DB には書かず、名前・扱い・DLsite の題名とサークルを表に書き出す。間違いの数を見て「仮」の値を決める |
+| 1 | 名前の読み方・探し方・決め方（画面なし）。作った（2027-01-01） | テスト。100 冊で止まる試し（下）を持ち主が動かす。DB には書かず、名前・扱い・DLsite の題名とサークルを表に書き出す。間違いの数を見て「仮」の値を決める |
 | 2 | 設定・裏で調べる・入れる・候補・右クリック | テストと画面の書き出し |
 | 3 | 店で探す | テスト。4 つの店を実際に開く |
 
-試しの結果には持ち主の作品の名前が並ぶ。リポジトリは公開なので入れない。
+### 100 冊の試し（段 1）
+
+1. `.\tools\dlsite-books-trial.ps1` で、本のあるメディアの名前と冊数を出す（DLsite には聞かない）。
+2. MediaShelf を閉じ、`.\tools\dlsite-books-trial.ps1 -Media 同人誌` のように選んで動かす（2 つなら `-Media 同人誌,CG`）。10 秒に 1 冊なので、100 冊で 17 分ほど。ライブラリには何も書かない。
+3. 終わると表（ダウンロードの `dlsite-books-trial.html`）が開く。1 冊ずつ、手元の本と同じ品か「この中にない」を選ぶ。
+4. 「数だけをコピー」で、題名の長さ・似かたごとの正しい数と間違いの数を写す。作品の名前は入らない。
+
+表には持ち主の作品の名前が並ぶ。リポジトリは公開なので入れない（スクリプトも、リポジトリの中へは書き出さない）。
 
 ## テスト
 

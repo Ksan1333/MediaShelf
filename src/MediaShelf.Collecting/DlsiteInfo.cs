@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 namespace MediaShelf.Collecting;
 
 /// <summary>題名で探して見つけた DLsite の作品。</summary>
-public sealed record DlsiteCandidate(string Id, string Title, string? Maker = null);
+/// <param name="People">検索結果に書いてある作家（書いていなければ null）。</param>
+public sealed record DlsiteCandidate(string Id, string Title, string? Maker = null, IReadOnlyList<string>? People = null);
 
 public enum DlsiteInfoState
 {
@@ -78,9 +79,11 @@ public static partial class DlsiteLookup
     public static bool IsPartName(string name) => Part().IsMatch(name.Nfkc().Trim());
 
     /// <summary>探す言葉。飾りの【】と記号を外す（記号があると、題名に当たらない）。</summary>
-    public static string Query(string name)
+    public static string Query(string name) => Words(NameOf(name));
+
+    /// <summary>題名から、探す言葉を作る。</summary>
+    public static string Words(string title)
     {
-        var title = NameOf(name);
         var bare = Bare(title);
         var words = string.Join(' ', Mark().Split(NewReleases.FoldTitle(bare).Length >= ShortestBare ? bare : title).Where(w => w.Length > 0));
         return words.Cut(80).Trim();
@@ -95,12 +98,15 @@ public static partial class DlsiteLookup
     private static string Bare(string title) => Ornament().Replace(title, " ");
 
     /// <summary>手元の名前と題名が、どのくらい同じか（1 は完全に同じ、0.99 は飾りの【】だけが違う）。</summary>
-    public static double Match(string name, string title)
+    public static double Match(string name, string title) => Score(NameOf(name), title);
+
+    /// <summary>2 つの題名が、どのくらい同じか（<see cref="Match"/> と同じ決まり）。</summary>
+    public static double Score(string own, string title)
     {
-        var (a, b) = (NewReleases.FoldTitle(NameOf(name)), NewReleases.FoldTitle(title));
+        var (a, b) = (NewReleases.FoldTitle(own), NewReleases.FoldTitle(title));
         if (a.Length >= ShortestName && a == b)
             return 1;
-        var (x, y) = (NewReleases.FoldTitle(Bare(NameOf(name))), NewReleases.FoldTitle(Bare(title)));
+        var (x, y) = (NewReleases.FoldTitle(Bare(own)), NewReleases.FoldTitle(Bare(title)));
         if (x.Length >= ShortestBare && x == y)
             return 0.99;
         var (shorter, longer) = x.Length <= y.Length ? (x, y) : (y, x);

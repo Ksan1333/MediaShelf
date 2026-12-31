@@ -30,6 +30,7 @@
     <EmbeddedResource Include="Create\minor_terms.json" LogicalName="MediaShelf.minor_terms.json" WithCulture="false" />
     <EmbeddedResource Include="Create\create-overlay.js" LogicalName="MediaShelf.create-overlay.js" WithCulture="false" />
     <EmbeddedResource Include="Diagnostics\kiln-schema.sql" LogicalName="MediaShelf.kiln-schema.sql" WithCulture="false" />
+    <EmbeddedResource Include="Collect\Web\dlsite-book-trial.html" LogicalName="MediaShelf.dlsite-book-trial.html" WithCulture="false" />
     <EmbeddedResource Include="Collect\Web\overlay.js" LogicalName="MediaShelf.App.Collect.Web.overlay.js" WithCulture="false" />
   </ItemGroup>
 

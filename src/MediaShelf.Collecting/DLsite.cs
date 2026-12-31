@@ -16,9 +16,11 @@ namespace MediaShelf.Collecting;
 /// <param name="Released">販売日。</param>
 /// <param name="AgeCategory">年齢の区分（1＝全年齢、2＝R-15、3＝R-18。分からなければ 0）。</param>
 /// <param name="CoverUrl">作品のページのいちばん大きい絵。</param>
+/// <param name="Authors">作家（漫画は作者、CG 集はイラスト。書いていなければ空）。</param>
 public sealed record DlsiteWork(string Id, string Title, string SiteId, string? MakerId, string? MakerName, string JapaneseId,
     int SplitCount, string? ThumbnailUrl, string? WorkType = null, IReadOnlyList<string>? Voices = null,
-    IReadOnlyList<string>? Genres = null, string? Series = null, DateOnly? Released = null, int AgeCategory = 0, string? CoverUrl = null)
+    IReadOnlyList<string>? Genres = null, string? Series = null, DateOnly? Released = null, int AgeCategory = 0, string? CoverUrl = null,
+    IReadOnlyList<string>? Authors = null)
 {
     /// <summary>保存先を分ける種類（<see cref="Dlsite.KindOf"/>）。</summary>
     public string Kind => Dlsite.KindOf(WorkType);
@@ -107,18 +109,18 @@ public static partial class Dlsite
             && w.TryGetProperty("contents", out var cs) && cs.ValueKind == JsonValueKind.Array ? cs.GetArrayLength() : 0;
         var thumb = Str(w, "image_thum") ?? Str(w, "image_main");
         if (thumb is { } th && th.StartsWith("//")) thumb = "https:" + th;
-        var voices = new List<string>();
-        if (w.TryGetProperty("creaters", out var cr) && cr.ValueKind == JsonValueKind.Object
-            && cr.TryGetProperty("voice_by", out var vb) && vb.ValueKind == JsonValueKind.Array)
-            foreach (var v in vb.EnumerateArray())
-                if (v.ValueKind == JsonValueKind.Object && Str(v, "name")?.Trim() is { Length: > 0 and <= 100 } n && !voices.Contains(n)) voices.Add(n);
+        var creators = w.TryGetProperty("creaters", out var cr) && cr.ValueKind == JsonValueKind.Object ? cr : default;
         return new(workno, title, site, makerId, Str(w, "maker_name")?.Trim(), JapaneseEdition(w, workno), split,
-            thumb is { } u && u.StartsWith("https://") ? u : null, Str(w, "work_type"), voices,
+            thumb is { } u && u.StartsWith("https://") ? u : null, Str(w, "work_type"), Creators(creators, "voice_by"),
             Names(w, "genres"), Str(w, "series_name")?.Trim() is { Length: > 0 and <= 100 } series ? series : null,
             Str(w, "regist_date") is { Length: >= 10 } day && DateOnly.TryParseExact(day[..10], "yyyy-MM-dd", out var released) ? released : null,
             w.TryGetProperty("age_category", out var age) && age.ValueKind == JsonValueKind.Number && age.TryGetInt32(out var a) && a is >= 1 and <= 3 ? a : 0,
-            CoverOf(w));
+            CoverOf(w), Creators(creators, "created_by") is { Count: > 0 } authors ? authors : Creators(creators, "illust_by"));
     }
+
+    static List<string> Creators(JsonElement creators, string role) => creators.ValueKind == JsonValueKind.Object && creators.TryGetProperty(role, out var all) && all.ValueKind == JsonValueKind.Array
+        ? [.. all.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object).Select(p => Str(p, "name")?.Trim()).OfType<string>().Where(n => n.Length is > 0 and <= 100).Distinct()]
+        : [];
 
     static List<string> Names(JsonElement w, string list) => w.TryGetProperty(list, out var all) && all.ValueKind == JsonValueKind.Array
         ? [.. all.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Object).Select(g => Str(g, "name")?.Trim()).OfType<string>().Where(n => n.Length is > 0 and <= 50).Distinct().Take(30)]
