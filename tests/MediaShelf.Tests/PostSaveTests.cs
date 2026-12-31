@@ -119,6 +119,7 @@ public sealed class PostSaveTests : IDisposable
         var post = Post(Sources.X, Id, Picture("A"), Picture("B"));
         var job = await SaveAsync(downloads, post);
         Assert.Equal(DownloadState.Failed, job.State);
+        await CollectWindow.WaitAsync(() => Saved().Count() == 1, "届きかけのファイルが消える"); // 消すのは、失敗を知らせたあと
         Assert.Equal([$@"@tmp\架空の絵描き\20261230-{Id}_1.jpg"], Saved()); // 届きかけのファイルは残さない
         Assert.NotNull(_store.FindPost(Sources.X, Id)); // もう一度保存するときに要る
 

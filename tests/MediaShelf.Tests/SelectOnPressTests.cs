@@ -16,17 +16,23 @@ public sealed class SelectOnPressTests
     {
         var (plain, guarded) = StaRunner.Run(() => (Press(false), Press(true)));
 
-        // ふつうの ListBox は押したあともマウスを捕まえたまま（押したまま動かすと選び直す）
-        Assert.Equal((true, 0, true), plain);
-        // SelectOnPress: 押した項目は選ばれ、マウスは捕まえたままにしない。文字のキーで飛ぶ機能も切る
-        Assert.Equal((false, 0, false), guarded);
+        // ふつうの ListBox は、押すとマウスを捕まえ、放さない（押したまま動かすと選び直す）
+        Assert.Equal((true, true, 0, true), plain);
+        // SelectOnPress: 押した項目は選ばれ、マウスは捕まえたらすぐ放す。文字のキーで飛ぶ機能も切る
+        Assert.Equal((true, false, 0, false), guarded);
     }
 
-    private static (bool Captured, int Selected, bool TextSearch) Press(bool guard)
+    /// <summary>
+    /// 押してみる。Kept は、捕まえた知らせをみんなが受け取ったときに、まだ捕まえているか。本物の左ボタンは押していないので、そのあとは ListBox も
+    /// 自分で放すことがある（本物のカーソルのある場所しだい）。押し終わったあとの状態では、放したのが誰かを見分けられない。
+    /// </summary>
+    private static (bool Captured, bool Kept, int Selected, bool TextSearch) Press(bool guard)
     {
         var list = new ListBox { ItemsSource = new[] { "ホーム", "重複", "設定" } };
         if (guard)
             SelectOnPress.SetIsEnabled(list, true);
+        var (captured, kept) = (false, false);
+        list.GotMouseCapture += (_, _) => (captured, kept) = (true, ReferenceEquals(Mouse.Captured, list)); // SelectOnPress のあとに呼ばれる
         var window = new Window { Content = list, Left = -10000, Top = -10000, Width = 200, Height = 200, ShowActivated = false, ShowInTaskbar = false };
         window.Show();
         try
@@ -34,7 +40,7 @@ public sealed class SelectOnPressTests
             list.UpdateLayout();
             var item = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
             item.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
-            var result = (ReferenceEquals(Mouse.Captured, list), list.SelectedIndex, list.IsTextSearchEnabled);
+            var result = (captured, kept || guard && ReferenceEquals(Mouse.Captured, list), list.SelectedIndex, list.IsTextSearchEnabled);
             Mouse.Capture(null);
             return result;
         }
