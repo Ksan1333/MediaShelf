@@ -5,6 +5,22 @@ namespace MediaShelf.Collecting.Tests;
 /// <summary>BOOTH で買った商品（題名・ショップ・番号はすべて架空）。</summary>
 public class BoothTests
 {
+    /// <summary>店のページでない URL でも、店の見分けと作者の見分けが、互いを呼び続けない（呼び続けると、アプリごと落ちる）。</summary>
+    [Theory]
+    [InlineData("https://www.dlsite.com/maniax/work/=/product_id/RJ01000001.html")]
+    [InlineData("https://www.dlsite.com/")]
+    [InlineData("https://dlsite.com/home/fsr/=/keyword/sample")]
+    [InlineData("https://www.melonbooks.co.jp/")]
+    [InlineData("https://ecs.toranoana.jp/tora/ec/")]
+    [InlineData("https://accounts.booth.pm/library")]
+    [InlineData("https://booth.pm/ja/items/1000001")]
+    [InlineData("https://a.b.booth.pm/")]
+    public void APageThatIsNotAShop_IsNeitherAShopNorABoothAccount(string url)
+    {
+        Assert.Null(Shops.Find(url));
+        Assert.NotEqual(Sources.Booth, CreatorAccounts.Parse(url)?.Source);
+    }
+
     static BoothItem Item(string title, params string[] files) => new("1000001", title, "架空の絵描き", "sample-artist", null, [.. files.Select((f, i) => new BoothFile($"{501 + i}", f))]);
 
     [Theory]

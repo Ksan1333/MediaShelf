@@ -51,8 +51,8 @@ public static partial class Shops
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http"))
             return null;
         var host = u.Host.ToLowerInvariant();
-        if (host.EndsWith(".booth.pm", StringComparison.Ordinal))
-            return host[..^".booth.pm".Length] is { Length: > 0 } name && !NotShops.Contains(name) && !name.Contains('.') ? (Booth, name) : null;
+        if (BoothShop(u) is { } name)
+            return (Booth, name);
         if (host is "www.dlsite.com" or "dlsite.com")
             return CreatorAccounts.Parse(url) is { Source: Sources.Dlsite } account ? (Dlsite, account.AccountId) : null;
         if (host is "www.melonbooks.co.jp" or "melonbooks.co.jp")
@@ -61,6 +61,14 @@ public static partial class Shops
             return ToraCircle().Match(u.AbsolutePath) is { Success: true } t ? (Toranoana, t.Groups[1].Value) : null;
         return null;
     }
+
+    /// <summary>
+    /// BOOTH の店（〇〇.booth.pm）の〇〇。店でなければ null。
+    /// <see cref="Find"/> は DLsite の URL を <see cref="CreatorAccounts.Parse"/> に聞くので、Parse からは Find でなくこちらを呼ぶ（互いに呼び続けて落ちる）。
+    /// </summary>
+    internal static string? BoothShop(Uri u) =>
+        u.Host.ToLowerInvariant() is var host && host.EndsWith(".booth.pm", StringComparison.Ordinal)
+            && host[..^".booth.pm".Length] is { Length: > 0 } name && !NotShops.Contains(name) && !name.Contains('.') ? name : null;
 
     /// <summary>booth.pm の下の、店ではないもの。</summary>
     private static readonly HashSet<string> NotShops = ["www", "accounts", "asset", "manage", "s", "s2", "s6", "api"];

@@ -136,7 +136,7 @@ public static partial class CreatorAccounts
                 }
                 break;
         }
-        if (Shops.Find(u.AbsoluteUri) is (Shops.Booth, var shop))
+        if (Shops.BoothShop(u) is { } shop)
             return new(Sources.Booth, shop, Booth.ShopUrl(shop));
         if (Misskey.UserFromUrl(u) is { } onMisskey)
             return new(Sources.Misskey, onMisskey.AccountId, onMisskey.Url);
