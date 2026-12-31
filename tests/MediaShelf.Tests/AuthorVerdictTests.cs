@@ -324,7 +324,7 @@ public sealed class AuthorVerdictTests : IDisposable
 
             // 切っていれば、止めないし、選ぶ所も出さない
             collect.Store.SetSetting(SettingKeys.StopOftenDeleted, "false");
-            Assert.DoesNotContain(Menu(page.ItemsView.Tiles[3]), m => m.Contains("この作者"));
+            Assert.DoesNotContain(Menu(page.ItemsView.Tiles[3]), m => m.Contains("この作者の作品")); // 「この作者の投稿を見る」は、いつも出す
         }
         finally
         {
