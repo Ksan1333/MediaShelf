@@ -192,13 +192,13 @@ public sealed class SiteLinksTests : IDisposable
             // 自分で押したリンク：この画面で開き、帯の「X に戻る」で戻る
             await PressAsync("out");
             await ReadyAsync(Sources.X, "https://example.com/out");
-            await CollectWindow.WaitAsync(() => collect.Bar.ReturnButton.Visibility == Visibility.Visible, "戻るボタン");
-            Assert.Equal("Xに戻る", collect.Bar.ReturnText.Text);
+            await CollectWindow.WaitAsync(() => collect.Bar.SiteReturnButton.Visibility == Visibility.Visible, "戻るボタン");
+            Assert.Equal("Xに戻る", collect.Bar.SiteReturnText.Text);
             await collect.RunAsync(Sources.X, "location.href = 'https://example.com/inner'"); // そのサイトの中は、自由に
             await ReadyAsync(Sources.X, "https://example.com/inner");
-            await CollectWindow.PressAsync(collect.Bar.ReturnButton, "X に戻る");
+            await CollectWindow.PressAsync(collect.Bar.SiteReturnButton, "X に戻る");
             await ReadyToPressAsync(home);
-            await CollectWindow.WaitAsync(() => collect.Bar.ReturnButton.Visibility != Visibility.Visible, "戻った");
+            await CollectWindow.WaitAsync(() => collect.Bar.SiteReturnButton.Visibility != Visibility.Visible, "戻った");
 
             await PressAsync("tab");
             await ReadyAsync(Sources.X, "https://example.com/tab");
@@ -209,8 +209,8 @@ public sealed class SiteLinksTests : IDisposable
             await PressAsync("art");
             await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["pixiv"]), "pixiv の画面");
             await ReadyAsync(Sources.Pixiv, "https://www.pixiv.net/artworks/123");
-            await CollectWindow.WaitAsync(() => collect.Bar.ReturnButton.Visibility == Visibility.Visible, "戻るボタン");
-            Assert.Equal(("Xに戻る", true), (collect.Bar.ReturnText.Text, collect.View.CanGoBack));
+            await CollectWindow.WaitAsync(() => collect.Bar.SiteReturnButton.Visibility == Visibility.Visible, "戻るボタン");
+            Assert.Equal(("Xに戻る", true), (collect.Bar.SiteReturnText.Text, collect.View.CanGoBack));
             Assert.Equal(home, Core().Source);
             collect.View.GoBack();
             Assert.Equal(["X"], collect.ShownPages);

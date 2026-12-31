@@ -80,6 +80,28 @@ public sealed class VideoOpeningTests : IDisposable
         factory.Forget();
     }
 
+    /// <summary>見ている動画も、閉じた直後の動画も、手放すのを待たずに動かせる（消す・移すは、次の動画を出しながら裏で動かす。使い回す再生部品は、閉じても残っている）。</summary>
+    [Fact]
+    public async Task WatchedVideo_CanBeMovedAndDeleted_WithoutWaiting()
+    {
+        var (first, moved) = (Video("見ている.mkv", 3), _temp.Combine("移した.mkv"));
+        var factory = new MpvPlayerFactory();
+        var one = factory.Create(Reused());
+        one.Load(first);
+        await WaitUntil(() => one.Position > 0.1, "1 本目");
+        File.Move(first, moved); // 流しているまま
+        one.Dispose();
+
+        var two = factory.Create(Reused());
+        two.Load(moved);
+        await WaitUntil(() => two.Position > 0.1, "移した先");
+        two.Dispose();
+        File.Delete(moved); // 閉じた直後
+        Assert.False(File.Exists(moved));
+        Assert.Equal(1, factory.Made);
+        factory.Forget();
+    }
+
     [Fact]
     public async Task PreparedPlayer_IsUsedForTheFirstVideo_AndIsReleasedAfterAWhile()
     {
