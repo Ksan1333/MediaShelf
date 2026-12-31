@@ -443,8 +443,10 @@ try {
   await check('起動し直す前に確かめる', await until(`document.querySelector('.ask [data-r="cancel"]')`)); await js(`document.querySelector('.ask [data-r="cancel"]').click()`); await sleep(300);
   await check('「やめる」なら、ゲームはそのまま', await js(`!document.querySelector('.ask') && document.querySelector('.pl-msg').hidden`));
   await js(`document.querySelector('.player [data-act="menu"]').click()`); await until(`document.querySelector('.ask .item')`); await item('起動し直す');
-  await until(`document.querySelector('.ask [data-r="ok"]')`); await js(`document.querySelector('.ask [data-r="ok"]').click()`);
-  await check('起動し直すと、もう一度読み込みから', await until(`document.querySelector('.pl-say')?.textContent.includes('読み込んでいます')`));
+  await until(`document.querySelector('.ask [data-r="ok"]')`);
+  // 次の絵が来るとすぐ消える文なので、出たことを覚えておく（PC が混むと、60 ミリ秒おきの見に行きでは間に合わない）
+  await js(`(() => { window.said = []; const say = document.querySelector('.pl-say'); new MutationObserver(() => window.said.push(say.textContent)).observe(say, { childList: true, characterData: true, subtree: true }); document.querySelector('.ask [data-r="ok"]').click(); })()`);
+  await check('起動し直すと、もう一度読み込みから', await until(`window.said.some((t) => t.includes('読み込んでいます'))`));
   await check('起動し直したゲームの絵が映る', await until(`document.querySelector('.pl-screen').width > 0 && document.querySelector('.pl-msg').hidden`, 8000));
   await js(`document.querySelector('.player [data-act="menu"]').click()`); await until(`document.querySelector('.ask .item')`);
   await item('ゲームを終わる');
