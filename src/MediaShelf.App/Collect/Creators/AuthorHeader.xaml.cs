@@ -141,6 +141,7 @@ internal sealed partial class AuthorHeader : UserControl
         Show(MemoText, memo.Length > 0);
 
         FillAccounts();
+        FillSame(c);
         IReadOnlyList<AccountRef> places = row is null ? [] : CreatorDesk.Collectable(row);
         Show(CollectButton, places.Count > 0);
         CollectButton.ToolTip = places.Count == 1 ? $"{CreatorDesk.SiteOf(places[0])} のこの作者の作品を、まとめて保存する" : "サイトを選んで、この作者の作品をまとめて保存する";
@@ -148,6 +149,37 @@ internal sealed partial class AuthorHeader : UserControl
         Show(MoreButton, row is not null);
         FillBackdrop();
         InvalidateMeasure(); // 印とボタンの数で、並べ方が変わる（MeasureOverride）
+    }
+
+    /// <summary>
+    /// 「この人のプロフィールの fantia.jp は、「〇〇」に登録してあります」。前は黙って足さなかったので、登録しても何も入らない理由が分からなかった（2026-12-31 ユーザー指摘）。
+    /// </summary>
+    private void FillSame(CreatorSummary? c)
+    {
+        Show(SameNote, c is { Elsewhere.Count: > 0 });
+        if (c?.Elsewhere is not [var first, ..])
+            return;
+        var more = c.Elsewhere.Select(t => t.OwnerId).Distinct().Count() - 1;
+        SameText.Text = $"プロフィールの {CreatorLookup.Names(c.Elsewhere.Where(t => t.OwnerId == first.OwnerId).Select(t => t.Account))} は「{first.Owner}」{(more > 0 ? $"など {more + 1:N0} 人" : "")}に登録してあります。同じ人ですか？";
+        SameOpen.ToolTip = $"「{first.Owner}」のページを開く";
+    }
+
+    private void OnSameOpen(object sender, RoutedEventArgs e)
+    {
+        if (row?.Data?.Elsewhere is [var first, ..])
+            shell?.OpenAuthorByName(first.Owner);
+    }
+
+    private void OnSameNo(object sender, RoutedEventArgs e)
+    {
+        if (row is { } person)
+            desk?.NotSame(person);
+    }
+
+    private void OnSameMerge(object sender, RoutedEventArgs e)
+    {
+        if (row is { Data.Elsewhere: [var first, ..] } person)
+            _ = desk?.MergeAsync(person, first.OwnerId);
     }
 
     /// <summary>札に出す催しの数（これから開かれるもの → 新しいもの）。</summary>

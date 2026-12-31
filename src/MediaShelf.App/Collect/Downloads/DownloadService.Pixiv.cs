@@ -24,6 +24,26 @@ public sealed partial class DownloadService
     /// </summary>
     Task<CoreWebView2Controller> OpenPixivAsync(CancellationToken ct) => OpenQuietAsync(Pixiv.BlankPage, Pixiv.Origin, ct);
 
+    /// <summary>pixiv の作者のプロフィールのアイコンとリンク（作者を登録したときに、ほかのサイトのアカウントを探す）。読めなければ空。</summary>
+    public async Task<CreatorPageInfo> ReadPixivProfileAsync(string userId, CancellationToken ct)
+    {
+        if (environment is null) return new(null, []);
+        CoreWebView2Controller? controller = null;
+        try
+        {
+            controller = await OpenPixivAsync(ct);
+            var (avatar, links) = Pixiv.ParseUser(await PixivGetAsync(controller.CoreWebView2, Pixiv.UserApi(userId), ct));
+            Log($"作者のページ pixiv users/{userId} → アイコン {(avatar is null ? "なし" : "あり")}・リンク {links.Count}件");
+            return new(CreatorAvatar.Normalize(avatar), links);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or PixivException or FormatException or JsonException or InvalidOperationException or TimeoutException or System.Runtime.InteropServices.COMException)
+        {
+            Log($"作者のページ pixiv users/{userId} 失敗：{ex.GetType().Name} {ex.Message}");
+            return new(null, []);
+        }
+        finally { controller?.Close(); }
+    }
+
     /// <summary>サイトの中から API を読むために、軽いページを見えないブラウザで開く。使い終わったら Close する。</summary>
     async Task<CoreWebView2Controller> OpenQuietAsync(string page, string origin, CancellationToken ct)
     {

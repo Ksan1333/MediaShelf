@@ -57,14 +57,29 @@ public class CreatorFace : INotifyPropertyChanged
     }
 }
 
-/// <summary>X のアカウントの「再読み込み」の結果（足したアカウントと、アイコンを取り直せたか）。</summary>
-public sealed record XReloadResult(List<AccountRef> Added, bool Avatar);
+/// <summary>X・pixiv のアカウントの「再読み込み」の結果（足したアカウントと、アイコンを取り直せたか、ほかの作者に登録してあったもの）。</summary>
+public sealed record XReloadResult(List<AccountRef> Added, bool Avatar, List<TakenAccount>? Elsewhere = null);
+
+/// <summary>作者のほかのサイトを調べた結果。</summary>
+/// <param name="Elsewhere">プロフィールに載っていたのに、ほかの作者に登録してあったもの。</param>
+public sealed record CreatorLookup(CreatorSummary Creator, List<AccountRef> Added, List<TakenAccount> Elsewhere)
+{
+    /// <summary>画面の下に出す文。</summary>
+    public string Text => (Added.Count > 0 ? $"作者「{Creator.Name}」に {Names(Added)} のアカウントを足しました。"
+            : Elsewhere.Count > 0 ? "" : $"作者「{Creator.Name}」のほかのサイトは見つかりませんでした。")
+        + (Elsewhere is [var first, ..]
+            ? $"「{Creator.Name}」のプロフィールの {Names(Elsewhere.Where(t => t.OwnerId == first.OwnerId).Select(t => t.Account))} は「{first.Owner}」に登録してあります。同じ人なら、作者のページで 1 人にまとめられます。" : "");
+
+    /// <summary>「pixiv・fantia.jp」（同じサイトは 1 つ）。</summary>
+    internal static string Names(IEnumerable<AccountRef> accounts) =>
+        string.Join("・", accounts.Select(a => CreatorAccounts.SiteName(a.Source) is "Web" ? new Uri(a.Url).Host : CreatorAccounts.SiteName(a.Source)).Distinct());
+}
 
 /// <summary>
 /// 作者の情報を自動で集める。まだ調べていない作者を 1 人ずつ、見えないブラウザで調べる。
 /// <list type="number">
-/// <item>X のプロフィール（自己紹介・ウェブサイト欄）のリンクと、そこから行けるリンク集（lit.link など）に載っている、
-/// 作者のほかのサイトのアカウント（pixiv・FANBOX・Fantia など）を足す。</item>
+/// <item>X・pixiv のプロフィール（自己紹介・ウェブサイト欄）のリンクと、そこから行けるリンク集（lit.link など）に載っている、
+/// 作者のほかのサイトのアカウント（pixiv・FANBOX・Fantia など）を足す。ほかの作者に登録してあって足せなかったものは、覚えて作者のページに出す。</item>
 /// <item>Pawchive の作者の一覧から、この作者のページを探して足す（pixiv・FANBOX・Patreon のアカウントか、名前が同じ作者）。</item>
 /// <item>アカウントのページからアイコン（プロフィール画像）を取り出し、データフォルダの creators に「作者の ID.img」で保存する。</item>
 /// </list>
@@ -84,8 +99,11 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
     readonly HashSet<long> queued = [];
     bool running;
 
-    /// <summary>リンクや Pawchive から作者のアカウントを足したとき（作者・足したアカウント）。</summary>
-    public event Action<CreatorSummary, List<AccountRef>>? AccountsAdded;
+    /// <summary>作者のほかのサイトを調べ終わったとき。</summary>
+    public event Action<CreatorLookup>? LookedUp;
+
+    /// <summary>ブラウザを起動する（登録したとき・読み直すとき。サイトの画面をまだ開いていなくても調べられるように）。</summary>
+    public Func<Task>? StartBrowser { get; set; }
 
     static HttpClient CreateClient()
     {
@@ -178,24 +196,53 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
     public void Refetch(CreatorSummary c)
     {
         store.ResetCreatorAvatar(c.Id);
+        startsBrowser = true;
         if (c.Accounts.Count > 0) Enqueue(c.Id);
     }
 
     /// <summary>
-    /// X のアカウントの「再読み込み」。そのプロフィールのリンクからアカウントを足し直し（すでにあるものは足さない）、
-    /// アイコンも取り直して上書きする（X で取れなければほかのアカウントのページから）。ほかの作者を調べている途中なら、その後に調べる。
+    /// X・pixiv のアカウントの「再読み込み」。そのプロフィールのリンクからアカウントを足し直し（すでにあるものは足さない）、
+    /// アイコンも取り直して上書きする（そこで取れなければほかのアカウントのページから）。ほかの作者を調べている途中なら、その後に調べる。
     /// </summary>
-    public Task<XReloadResult> ReloadX(CreatorSummary c, AccountRef x)
+    public Task<XReloadResult> Reload(CreatorSummary c, AccountRef account)
     {
         if (reloads.TryGetValue(c.Id, out var pending)) return pending.Done.Task;
-        var request = new XReload(x.Url, new TaskCompletionSource<XReloadResult>());
+        var request = new XReload(account, new TaskCompletionSource<XReloadResult>());
         reloads[c.Id] = request;
+        startsBrowser = true;
         Enqueue(c.Id);
         return request.Done.Task;
     }
 
-    sealed record XReload(string Url, TaskCompletionSource<XReloadResult> Done);
+    sealed record XReload(AccountRef Account, TaskCompletionSource<XReloadResult> Done);
     readonly Dictionary<long, XReload> reloads = [];
+
+    /// <summary>頼まれて調べる作者（調べ終わったら、見つからなかったときも知らせる）。</summary>
+    readonly HashSet<long> asked = [];
+    /// <summary>次に調べるとき、ブラウザがまだなら起動する（一覧に出ただけの作者のためには起動しない）。</summary>
+    bool startsBrowser;
+
+    /// <summary>
+    /// 登録した作者のほかのサイトを、すぐに調べる。前は、作者別の一覧に出るまで調べなかった
+    /// （2026-12-31 ユーザー指摘「作者を登録したときに、自動で関連サイトが登録されない」: 即売会から登録した 34 人は、翌日に作者別を開いてから調べていた）。
+    /// </summary>
+    /// <param name="ask">1 人を自分で登録した・足した（前に調べていても調べ、結果をいつも知らせる）。</param>
+    public void LookUp(IEnumerable<long> ids, bool ask = false)
+    {
+        foreach (var id in ids)
+        {
+            if (ask) asked.Add(id);
+            startsBrowser = true;
+            Enqueue(id);
+        }
+    }
+
+    /// <summary>登録したあと、調べる前に閉じた作者を調べる（ブラウザが使えるようになったとき）。</summary>
+    public async Task LookUpMissedAsync()
+    {
+        var missed = await Task.Run(() => store.GetCreators().Where(c => !c.LinksChecked).Select(c => c.Id).ToList());
+        foreach (var id in missed) Enqueue(id);
+    }
 
     /// <summary>作者を削除したとき、保存したアイコンも消す。</summary>
     public void Forget(long id)
@@ -222,15 +269,22 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         {
             // 起動直後はブラウザの準備ができていないので待つ。
             // 2026-11-19: 待つのは BrowserWaitLimit まで（前は上限がなく、ブラウザが用意できないと 2 秒ごとに起き続けた）。
-            // 間に合わなければ今回はやめ、頼まれていたものを忘れる（次に頼まれたときにまた待つ）
+            // 間に合わなければ今回はやめ、頼まれていたものを忘れる（ブラウザが使えるようになったら、調べていない作者から調べ直す）
             var waited = TimeSpan.Zero;
             while (!downloads.BrowserReady)
             {
+                if (startsBrowser)
+                {
+                    startsBrowser = false;
+                    if (StartBrowser is { } start) await start();
+                    if (downloads.BrowserReady) break;
+                }
                 if (waited >= BrowserWaitLimit)
                 {
                     downloads.Log("作者の自動調べ: ブラウザの準備ができないので、今回はやめた");
                     queue.Clear();
                     queued.Clear();
+                    asked.Clear();
                     foreach (var pending in reloads.Values)
                         pending.Done.TrySetResult(new([], false));
                     reloads.Clear();
@@ -239,6 +293,7 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
                 await Task.Delay(BrowserWaitStep);
                 waited += BrowserWaitStep;
             }
+            startsBrowser = false;
             while (queue.TryDequeue(out var id))
             {
                 try { await ProcessAsync(id); }
@@ -246,7 +301,7 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
                 {
                     downloads.Log($"作者 {id} の自動調べで失敗：{ex.GetType().Name} {ex.Message}");
                 }
-                finally { queued.Remove(id); }
+                finally { queued.Remove(id); asked.Remove(id); }
                 // 調べている途中に「再読み込み」が押されたら、もう一度調べる
                 if (reloads.ContainsKey(id)) Enqueue(id);
                 await Task.Delay(1500); // サイトに続けてアクセスしないよう、少し間をあける
@@ -272,50 +327,60 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
             var result = new XReloadResult([], false);
             try
             {
-                var info = await downloads.InspectCreatorPageAsync(reload.Url, wantAvatar: true, wantLinks: true, CancellationToken.None);
-                inspected.Add(reload.Url);
-                if (info.Avatar != null) (avatarUrl, avatarPage) = (info.Avatar, reload.Url);
-                var (added, paw) = await AddLinkedAccountsAsync(c, info.Links);
-                if (added.Count > 0) c = store.GetCreators().FirstOrDefault(x => x.Id == id) ?? c;
+                var links = await ReadProfilesAsync([reload.Account], true);
+                var (found, paw) = await AddLinkedAccountsAsync(c, links);
+                if (found.Added.Count > 0) c = store.GetCreators().FirstOrDefault(x => x.Id == id) ?? c;
                 if (paw) store.MarkCreatorLinksChecked(c.Id);
                 var image = await FetchAvatarAsync(c, avatarUrl, avatarPage, inspected);
-                result = new XReloadResult(added, image != null);
+                result = new XReloadResult(found.Added, image != null, found.Elsewhere);
+                if (found.Added.Count > 0 || found.Elsewhere.Count > 0) LookedUp?.Invoke(found);
             }
             finally { reload.Done.TrySetResult(result); }
             return;
         }
 
-        if (!c.LinksChecked)
+        var isAsked = asked.Contains(id);
+        if (!c.LinksChecked || isAsked)
         {
-            var links = new List<string>();
-            foreach (var x in c.Accounts.Where(a => a.Source == Sources.X))
-            {
-                var info = await downloads.InspectCreatorPageAsync(x.Url, wantAvatar && avatarUrl is null, wantLinks: true, CancellationToken.None);
-                inspected.Add(x.Url);
-                if (avatarUrl is null && info.Avatar != null) (avatarUrl, avatarPage) = (info.Avatar, x.Url);
-                links.AddRange(info.Links);
-            }
-            var (added, paw) = await AddLinkedAccountsAsync(c, links);
-            if (added.Count > 0) c = store.GetCreators().FirstOrDefault(x => x.Id == id) ?? c;
+            var links = await ReadProfilesAsync(c.Accounts, wantAvatar);
+            var (found, paw) = await AddLinkedAccountsAsync(c, links);
+            if (found.Added.Count > 0) c = store.GetCreators().FirstOrDefault(x => x.Id == id) ?? c;
             // Pawchive の一覧が取れなかったときは、次に起動したときにもう一度調べる
             if (paw) store.MarkCreatorLinksChecked(c.Id);
+            if (isAsked || found.Added.Count > 0 || found.Elsewhere.Count > 0) LookedUp?.Invoke(found);
         }
 
         if (wantAvatar && c.Accounts.Count > 0) await FetchAvatarAsync(c, avatarUrl, avatarPage, inspected);
+
+        // プロフィールのリンクを読む。アイコンも、いっしょに見つける
+        Task<List<string>> ReadProfilesAsync(IEnumerable<AccountRef> accounts, bool avatar)
+        {
+            var isFirst = true;
+            return CreatorProfiles.ReadAsync(accounts, async at =>
+            {
+                if (!isFirst) await Task.Delay(1500);
+                isFirst = false;
+                var info = at.Source == Sources.Pixiv
+                    ? await downloads.ReadPixivProfileAsync(at.AccountId, CancellationToken.None)
+                    : await downloads.InspectCreatorPageAsync(at.Url, avatar && avatarUrl is null, wantLinks: true, CancellationToken.None);
+                if (at.Source == Sources.X || info.Avatar != null) inspected.Add(at.Url);
+                if (avatarUrl is null && info.Avatar != null) (avatarUrl, avatarPage) = (info.Avatar, at.Url);
+                return info.Links;
+            }, ExpandAsync, a => store.IsOthersAccount(id, a));
+        }
     }
 
     /// <summary>
-    /// X のプロフィールのリンクと、そこから行けるリンク集・Pawchive の一覧から作者のアカウントを探して足す
-    /// （すでにある・利用者が外したアカウントは足さない）。足したアカウントと、Pawchive の一覧を見られたかを返す。
+    /// プロフィールのリンクと、そこから行けるリンク集・Pawchive の一覧から作者のアカウントを探して足す
+    /// （すでにある・利用者が外した・ほかの作者のアカウントは足さない）。見つけたものと、Pawchive の一覧を見られたかを返す。
     /// </summary>
-    async Task<(List<AccountRef> Added, bool Pawchive)> AddLinkedAccountsAsync(CreatorSummary c, IEnumerable<string> links)
+    async Task<(CreatorLookup Found, bool Pawchive)> AddLinkedAccountsAsync(CreatorSummary c, IEnumerable<string> links)
     {
         var found = new List<AccountRef>();
         var hubs = c.Accounts.Where(a => CreatorLinks.IsLinkHub(a.Url)).Select(a => a.Url).ToList();
-        foreach (var link in links.Distinct())
+        foreach (var url in links)
         {
-            // X のプロフィールのリンクは全部足す（別の X のアカウント・リンク集そのものも）
-            if (await ExpandAsync(link) is not { } url) continue;
+            // プロフィールのリンクは全部足す（別の X のアカウント・リンク集そのものも）
             if (CreatorLinks.IsLinkHub(url)) hubs.Add(url);
             if (CreatorLinks.ToProfileAccount(url) is { } a) found.Add(a);
         }
@@ -326,6 +391,7 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
             foreach (var link in info.Links.Distinct())
                 if (await ExpandAsync(link) is { } url && CreatorLinks.ToAccount(url) is { } a) found.Add(a);
         }
+        var elsewhere = store.NoteElsewhere(c.Id, found); // 本人のプロフィールに載っていたものだけ（名前で探したものは、同じ名前の別の人かもしれない）
         var paw = await pawchive.GetAsync(fresh: true);
         if (paw != null) found.AddRange(paw.Find(c.Name, c.Accounts.Concat(found)));
         // hitomi.la・Rule34Video を名前で検索し、検索結果の 1 ページ目に名前が同じ作者のページがあれば足す（2026-11-22 ユーザー希望）。
@@ -342,9 +408,10 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         if (added.Count > 0)
         {
             downloads.Log($"作者「{c.Name}」に {string.Join("・", added.Select(a => a.Url))} を足した");
-            AccountsAdded?.Invoke(c, added);
         }
-        return (added, paw != null);
+        if (elsewhere.Count > 0)
+            downloads.Log($"作者「{c.Name}」のプロフィールの {string.Join("・", elsewhere.Select(t => t.Account.Url))} は、ほかの作者に登録してある");
+        return (new(c, added, elsewhere), paw != null);
     }
 
     /// <summary>

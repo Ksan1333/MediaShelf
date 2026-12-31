@@ -175,7 +175,7 @@ internal sealed partial class CreatorDesk
         menu.Items.Add(Item("サイトで開く", "\uE774", () => OpenAccount(account), isBold: true));
         if (BulkCollect.IsUserUrl(account.Source, account.Url))
             menu.Items.Add(Item("このサイトの作品をまとめて保存", "\uE896", () => Collect(row, account)));
-        if (account.Source == Sources.X)
+        if (CreatorProfiles.CanRead(account))
             menu.Items.Add(Item("プロフィールを読み直す（リンクとアイコン）", "\uE895", () => _ = ReloadProfileAsync(row, account)));
         menu.Items.Add(Item("URL をコピー", "\uE8C8", () => CopyUrl(account)));
         return menu;
@@ -194,16 +194,15 @@ internal sealed partial class CreatorDesk
         }
     }
 
-    /// <summary>X のプロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）。</summary>
+    /// <summary>X・pixiv のプロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）。</summary>
     private async Task ReloadProfileAsync(ArtistRow row, AccountRef account)
     {
         if (row.Data is not { } c)
             return;
-        Say($"「{c.Name}」の X のプロフィールから、リンクとアイコンを読み直しています…（サイトの画面を一度開いておく必要があります）");
-        var result = await tools.Avatars.ReloadX(c, account);
-        var links = result.Added.Count > 0 ? $"{string.Join("・", result.Added.Select(SiteOf))} のアカウントを足しました" : "新しいリンクはありませんでした";
+        Say($"「{c.Name}」の {SiteOf(account)} のプロフィールから、リンクとアイコンを読み直しています…");
+        var result = await tools.Avatars.Reload(c, account);
+        var links = result.Added.Count > 0 ? $"{string.Join("・", result.Added.Select(SiteOf))} のアカウントを足しました"
+            : result.Elsewhere is [var first, ..] ? $"{CreatorLookup.Names([first.Account])} は「{first.Owner}」に登録してあります" : "新しいリンクはありませんでした";
         Say($"「{c.Name}」：{links}。{(result.Avatar ? "アイコンを取り直しました" : "アイコンは取れませんでした（いまのアイコンのまま）")}。");
-        if (result.Added.Count > 0)
-            tools.RaiseChanged();
     }
 }

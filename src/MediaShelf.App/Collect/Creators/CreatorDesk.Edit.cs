@@ -31,7 +31,8 @@ internal sealed partial class CreatorDesk
     {
         if (Store.GetCreators().Find(c => c.Id == saved.Id) is not { } c)
             return;
-        Say(saved.Joined ? $"「{c.Name}」に足しました。" : $"「{c.Name}」を作者に登録しました。");
+        Say((saved.Joined ? $"「{c.Name}」に足しました。" : $"「{c.Name}」を作者に登録しました。") + "ほかのサイトを探しています…");
+        tools.Avatars.LookUp([c.Id], ask: true);
         tools.Mover.Request(c.Id); // 集めるで保存した作品を、作者のフォルダーへ移す
         if (reveal)
             Revealed?.Invoke(c.Name);
@@ -80,6 +81,8 @@ internal sealed partial class CreatorDesk
         var name = Store.GetCreators().Find(x => x.Id == id)?.Name ?? c.Name;
         Say("作者の登録内容を保存しました。");
         tools.Mover.Request(id); // 名前やアカウントが変わったら、作品を作者のフォルダーへ移し直す
+        if (Store.GetCreators().Find(x => x.Id == id) is { LinksChecked: false }) // アカウントを変えた
+            tools.Avatars.LookUp([id], ask: true);
         if (name != c.Name)
         {
             _ = shell.MoveAuthorPlaceAsync(c.Name, name);
@@ -164,7 +167,7 @@ internal sealed partial class CreatorDesk
             return;
         }
         tools.Avatars.Refetch(c);
-        Say($"「{c.Name}」のアイコンを、アカウントのページから探しています…（見つかると変わります。サイトの画面を一度開いておく必要があります）");
+        Say($"「{c.Name}」のアイコンを、アカウントのページから探しています…（見つかると変わります）");
     }
 
     // ───────────── 統合（2026-11-13 ユーザー希望「アーティストを統合できるようにしたい。（アーティストの紐づけも統合。）」）─────────────
@@ -174,14 +177,15 @@ internal sealed partial class CreatorDesk
     /// ライブラリの「作者^名前」のフォルダー（中の作品のタグ・お気に入りなどはそのまま）、集めるの登録（アカウント・タグ・メモ）、
     /// 保存先にある保存済みの作品（作者のフォルダーへ移す）。
     /// </summary>
-    public async Task MergeAsync(ArtistRow row)
+    /// <param name="with">相手の作者（作者のページの「1 人にまとめる…」から）。</param>
+    public async Task MergeAsync(ArtistRow row, long? with = null)
     {
         var others = MergePartners(row);
         if (others.Count == 0)
             return;
         // 「同じ人かも」の絞り込みで見ていれば、同じまとまりの作者を相手の候補にする
-        ArtistRow? partner = null;
-        if (row.Data is { } mine && CreatorReview.SameGroups([.. Book.People.Where(r => r.IsRegistered).Select(r => r.Data!)]) is { } groups
+        var partner = with is null ? null : others.Find(r => r.Data?.Id == with);
+        if (partner is null && row.Data is { } mine && CreatorReview.SameGroups([.. Book.People.Where(r => r.IsRegistered).Select(r => r.Data!)]) is { } groups
             && groups.TryGetValue(mine.Id, out var group))
             partner = others.Find(r => r.Data is { } d && groups.TryGetValue(d.Id, out var g) && g == group);
         if (ArtistMergeDialog.Show(Owner(), row, others, partner, DescribeMerge) is not { } choice)
@@ -227,6 +231,16 @@ internal sealed partial class CreatorDesk
         if (problems.Count > 0)
             Ask("統合しましたが、次のことはできませんでした。\n\n" + string.Join("\n", problems.Take(20)),
                 "作者の統合", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>プロフィールのアカウントがほかの作者に登録してあったが、別の人だった（もう知らせない）。</summary>
+    public void NotSame(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        Store.DismissElsewhere(c.Id);
+        Say($"「{c.Name}」とは別の人にしました。");
+        tools.RaiseChanged();
     }
 
     private List<ArtistRow> MergePartners(ArtistRow row) => [.. Book.People.Where(r => r.Key != row.Key).OrderBy(r => r.Name, NaturalStringComparer.Instance)];

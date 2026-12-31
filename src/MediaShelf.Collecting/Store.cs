@@ -187,6 +187,9 @@ public sealed partial class Store
         CREATE TABLE IF NOT EXISTS creator_account_removed(
             creator_id INTEGER NOT NULL REFERENCES creator(id) ON DELETE CASCADE, source TEXT NOT NULL, account_id TEXT NOT NULL,
             PRIMARY KEY(creator_id, source, account_id));
+        CREATE TABLE IF NOT EXISTS creator_account_elsewhere(
+            creator_id INTEGER NOT NULL REFERENCES creator(id) ON DELETE CASCADE, source TEXT NOT NULL, account_id TEXT NOT NULL,
+            PRIMARY KEY(creator_id, source, account_id));
         CREATE TABLE IF NOT EXISTS item_account(
             source TEXT NOT NULL, external_id TEXT NOT NULL, account_id TEXT NOT NULL, title TEXT, url TEXT, seen_at TEXT NOT NULL,
             PRIMARY KEY(source, external_id, account_id));

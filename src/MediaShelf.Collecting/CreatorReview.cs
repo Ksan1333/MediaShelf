@@ -43,7 +43,7 @@ public static class CreatorReview
 
     /// <summary>
     /// 同じ人かもしれない作者の組。名前（かっこ・@ の前）を全角半角・大文字小文字・記号をそろえて比べ、同じか一方が他方を含む（短いほうが4文字以上）とき、
-    /// またはアカウント名（X の ID・FANBOX のサブドメインなど、4文字以上）が同じときに同じ組にする。
+    /// またはアカウント名（X の ID・FANBOX のサブドメインなど、4文字以上）が同じとき、プロフィールに相手のアカウントが載っているときに同じ組にする。
     /// 返すのは作者の ID から組の番号（組の中で一番小さい ID）への対応で、組にならない作者は入らない。
     /// </summary>
     public static Dictionary<long, long> SameGroups(IReadOnlyList<CreatorSummary> creators)
@@ -66,6 +66,10 @@ public static class CreatorReview
                 if (handles.TryGetValue(h, out var other)) { if (other != c.Id) Union(other, c.Id); }
                 else handles[h] = c.Id;
             }
+
+        foreach (var c in creators)
+            foreach (var other in c.Elsewhere)
+                if (parent.ContainsKey(other.OwnerId)) Union(c.Id, other.OwnerId);
 
         var groups = creators.GroupBy(c => Find(c.Id)).Where(g => g.Count() > 1);
         return groups.SelectMany(g => g.Select(c => (c.Id, Group: g.Key))).ToDictionary(t => t.Id, t => t.Group);

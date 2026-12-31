@@ -47,6 +47,7 @@ public static partial class Pixiv
     public static string PagesApi(string id) => $"/ajax/illust/{id}/pages?lang=ja";
     public static string UgoiraApi(string id) => $"/ajax/illust/{id}/ugoira_meta?lang=ja";
     public static string ProfileAllApi(string userId) => $"/ajax/user/{userId}/profile/all?lang=ja";
+    public static string UserApi(string userId) => $"/ajax/user/{userId}?full=1&lang=ja";
 
     /// <summary>作品のタイトル・サムネイルをまとめて読む（作者の作品一覧のページと同じ）。</summary>
     public static string WorksApi(string userId, IEnumerable<string> ids) =>
@@ -124,6 +125,32 @@ public static partial class Pixiv
             thumb = Str(urls, "small") ?? Str(urls, "thumb") ?? Str(urls, "regular");
         return new(string.IsNullOrWhiteSpace(title) ? id : title.Trim(), userId, Str(b, "userName")?.Trim(), date, type, pages, thumb);
     }
+
+    /// <summary>
+    /// 作者のプロフィールの、アイコンと載っているリンク（ウェブサイトの欄・X などの欄は全部。自己紹介の文の中は、作者のページと分かるものだけ）。
+    /// </summary>
+    public static (string? Avatar, List<string> Links) ParseUser(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var b = Body(doc);
+        var links = new List<string>();
+        if (b.ValueKind != JsonValueKind.Object) return (null, links);
+        void Add(string? url)
+        {
+            if (!string.IsNullOrWhiteSpace(url) && !links.Contains(url.Trim())) links.Add(url.Trim());
+        }
+        Add(Str(b, "webpage"));
+        if (b.TryGetProperty("social", out var social) && social.ValueKind == JsonValueKind.Object) // 何もなければ空の配列
+            foreach (var site in social.EnumerateObject())
+                if (site.Value.ValueKind == JsonValueKind.Object) Add(Str(site.Value, "url"));
+        foreach (Match m in CommentUrl().Matches(Str(b, "comment") ?? ""))
+            if (m.Value.TrimEnd('.', ',', ')') is var url && (CreatorLinks.ToAccount(url) is not null || CreatorLinks.IsLinkHub(url))) Add(url);
+        var avatar = Str(b, "imageBig") ?? Str(b, "image");
+        return (avatar?.Contains("/user-profile/", StringComparison.Ordinal) == true ? avatar : null, links);
+    }
+
+    [GeneratedRegex(@"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+")]
+    private static partial Regex CommentUrl();
 
     /// <summary>作品の全ページの原寸画像の URL（ログインしていないと見られない作品は空になる）。</summary>
     public static List<string> ParsePages(string json)

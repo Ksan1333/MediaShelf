@@ -25,6 +25,9 @@ public sealed record CreatorSummary(long Id, string Name, string? Memo, bool Fav
     /// <summary>別名義。</summary>
     public IReadOnlyList<string> Aliases { get; init; } = [];
 
+    /// <summary>この人のプロフィールに載っていたのに、ほかの作者に登録してあったアカウント（同じ人かもしれない）。</summary>
+    public IReadOnlyList<TakenAccount> Elsewhere { get; init; } = [];
+
     /// <summary>「サークル：架空の工房　別名義：架空堂」（なければ空）。</summary>
     public string OtherNamesText => string.Join("　", new[]
     {
@@ -300,8 +303,7 @@ public sealed partial class Store
             if (Scalar(c, "SELECT 1 FROM creator_account WHERE source=$s AND account_id=$a", ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
             if (chosen)
                 Exec(c, "DELETE FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a", ("$c", id), ("$s", a.Source), ("$a", a.AccountId));
-            else if (Scalar(c, "SELECT 1 FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a",
-                    ("$c", id), ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
+            else if (IsRemoved(c, id, a)) continue;
             Exec(c, "INSERT INTO creator_account(creator_id, source, account_id, url, position) VALUES($c, $s, $a, $u, $p)",
                 ("$c", id), ("$s", a.Source), ("$a", a.AccountId), ("$u", a.Url), ("$p", pos++));
             added.Add(a);
@@ -309,6 +311,43 @@ public sealed partial class Store
         tx.Commit();
         return added;
     }
+
+    /// <summary>
+    /// 作者のプロフィールに載っていたアカウントのうち、ほかの作者に登録してあって足せなかったものを覚え、それを返す（前に覚えたものは入れ替える）。
+    /// この作者から外したもの（別の人のもの）は除く。黙って飛ばすと、登録しても何も足されない理由が分からない（2026-12-31 ユーザー指摘）。
+    /// </summary>
+    public List<TakenAccount> NoteElsewhere(long id, IEnumerable<AccountRef> profile)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        if (Scalar(c, "SELECT id FROM creator WHERE id=$id", ("$id", id)) is null) return [];
+        var taken = Taken(c, id, profile.Where(a => !IsRemoved(c, id, a)));
+        Exec(c, "DELETE FROM creator_account_elsewhere WHERE creator_id=$id", ("$id", id));
+        foreach (var t in taken)
+            Exec(c, "INSERT INTO creator_account_elsewhere(creator_id, source, account_id) VALUES($c, $s, $a)", ("$c", id), ("$s", t.Account.Source), ("$a", t.Account.AccountId));
+        tx.Commit();
+        return taken;
+    }
+
+    /// <summary>「別の人」：ほかの作者に登録してあったアカウントは、この作者のものではない（もう知らせず、リンクからも足さない）。</summary>
+    public void DismissElsewhere(long id)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "INSERT OR IGNORE INTO creator_account_removed(creator_id, source, account_id) SELECT creator_id, source, account_id FROM creator_account_elsewhere WHERE creator_id=$id", ("$id", id));
+        Exec(c, "DELETE FROM creator_account_elsewhere WHERE creator_id=$id", ("$id", id));
+        tx.Commit();
+    }
+
+    /// <summary>ほかの作者のアカウントか、この作者から外したアカウントか。</summary>
+    public bool IsOthersAccount(long id, AccountRef account)
+    {
+        using var c = Open();
+        return Taken(c, id, [account]).Count > 0 || IsRemoved(c, id, account);
+    }
+
+    static bool IsRemoved(SqliteConnection c, long id, AccountRef a) =>
+        Scalar(c, "SELECT 1 FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a", ("$c", id), ("$s", a.Source), ("$a", a.AccountId)) != null;
 
     /// <summary>まだ付いていないタグだけを足す（大文字と小文字の違いは見ない）。</summary>
     static void AddTags(SqliteConnection c, long id, IEnumerable<string> tags)
@@ -372,6 +411,15 @@ public sealed partial class Store
         using (var cmd = Cmd(c, "SELECT creator_id, tag FROM creator_tag ORDER BY creator_id, tag"))
         using (var r = cmd.ExecuteReader())
             while (r.Read()) Add(tags, r.GetInt64(0), r.GetString(1));
+        // もう移した・まとめた・消したものは、持ち主が変わっているので出ない
+        var elsewhere = new Dictionary<long, List<TakenAccount>>();
+        using (var cmd = Cmd(c, """
+            SELECT e.creator_id, ca.source, ca.account_id, ca.url, cr.id, cr.name FROM creator_account_elsewhere e
+            JOIN creator_account ca ON ca.source = e.source AND ca.account_id = e.account_id AND ca.creator_id <> e.creator_id
+            JOIN creator cr ON cr.id = ca.creator_id ORDER BY e.creator_id, cr.id, ca.position
+            """))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) Add(elsewhere, r.GetInt64(0), new TakenAccount(new(r.GetString(1), r.GetString(2), r.GetString(3)), r.GetInt64(4), r.GetString(5)));
         var counts = new Dictionary<long, (int Saved, int Known, string? Last)>();
         using (var cmd = Cmd(c, """
             SELECT w.creator_id, COUNT(a.source), COUNT(*), MAX(a.completed_at) FROM (
@@ -395,7 +443,7 @@ public sealed partial class Store
                     r.GetInt32(5) != 0, !r.IsDBNull(6), !r.IsDBNull(7), Dto(r, 8),
                     n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 9))
                 {
-                    Circles = SplitNames(Str(r, 10)), Aliases = SplitNames(Str(r, 11)),
+                    Circles = SplitNames(Str(r, 10)), Aliases = SplitNames(Str(r, 11)), Elsewhere = elsewhere.GetValueOrDefault(id) ?? [],
                 });
             }
         return list;

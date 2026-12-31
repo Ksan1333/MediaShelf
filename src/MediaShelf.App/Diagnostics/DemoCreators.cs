@@ -28,6 +28,9 @@ internal static class DemoCreators
     /// <summary>作者のページの見本で、はじめに開く人。</summary>
     public const string Main = "架空作家G";
 
+    /// <summary>プロフィールのサイトが、ほかの人に登録してある人（作者のページの「同じ人ですか？」の見本）。</summary>
+    private const string Twin = "架空作家K";
+
     /// <param name="Pictures">絵の枚数。</param>
     /// <param name="Comics">漫画の冊数。</param>
     /// <param name="Sites">アカウントのあるサイト（pixiv は p、X は x、Pawchive は w、ほかは URL のアカウント）。</param>
@@ -134,6 +137,9 @@ internal static class DemoCreators
             if (accounts.FirstOrDefault(a => a.Source == Sources.Pixiv) is { } pixiv)
                 Record(store, pixiv, who, Math.Min(3, person.Pictures), i => Path.Combine(root, "60_picture", "作者^" + person.Name, $"架空の絵 {i + 1:00}.jpg"));
         }
+        // プロフィールの pixiv が、ほかの人に登録してある（同じ人かもしれない）
+        store.NoteElsewhere(store.FindCreatorByAccount(Sources.X, $"fic_artist_{Array.FindIndex(People, p => p.Name == Twin)}")!.Value.Id,
+            [CreatorAccounts.Parse(AccountUrl('p', Array.FindIndex(People, p => p.Name == "架空作家A")))!]);
         foreach (var (stranger, who) in Strangers.Select((s, i) => (s, i)))
             Record(store, CreatorAccounts.Parse(AccountUrl('p', 500 + who))!, 500 + who, stranger.Saved, i => StrangerPath(root, stranger.Name, Math.Min(i, stranger.Pictures - 1)));
     }

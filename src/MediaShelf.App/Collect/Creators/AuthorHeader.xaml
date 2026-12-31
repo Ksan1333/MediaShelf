@@ -98,6 +98,20 @@
             </Grid>
         </Grid>
 
+        <!-- プロフィールに載っているサイトが、ほかの作者に登録してあるとき（2026-12-31）。同じ人なら、ここから 1 人にまとめる -->
+        <Border x:Name="SameNote" Margin="0,12,0,0" Padding="14,7,8,7" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SameOpen" Style="{StaticResource BarButton}" Height="32" Padding="12,0" Margin="12,0,0,0" FontSize="13" Content="相手を見る" Click="OnSameOpen"/>
+                    <Button x:Name="SameNo" Style="{StaticResource BarButton}" Height="32" Padding="14,0" Margin="8,0,0,0" FontSize="13" Content="別の人" Click="OnSameNo"
+                            ToolTip="この知らせを消し、これからも足しません"/>
+                    <Button x:Name="SameMerge" Style="{StaticResource BarPrimary}" Height="32" Padding="14,0" Margin="8,0,0,0" FontSize="13" Content="1 人にまとめる…" Click="OnSameMerge"
+                            ToolTip="どちらの名前を残すかを選んで、アカウント・タグ・作品を 1 人にまとめます"/>
+                </StackPanel>
+                <TextBlock x:Name="SameText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
         <!-- メディアの札と、並べ方 -->
         <DockPanel x:Name="Bottom" Margin="0,12,0,12" MinHeight="32">
             <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="12,0,0,0" VerticalAlignment="Top" Height="32" Padding="12,0" Click="OnSort" ToolTip="並べ替え">

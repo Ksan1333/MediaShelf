@@ -21,6 +21,44 @@ public sealed class CreatorAvatarTests : IDisposable
         _temp.Dispose();
     }
 
+    /// <summary>
+    /// 登録した作者は、サイトの画面を開いていなくても、ブラウザを起動してすぐに調べる（2026-12-31 ユーザー指摘「作者を登録したときに、自動で関連サイトが登録されない」）。
+    /// </summary>
+    [Fact]
+    public void LookUp_StartsTheBrowserByItself() => UiThread.Run(async () =>
+    {
+        var folder = _temp.Combine("collect");
+        Directory.CreateDirectory(folder);
+        var store = new Store(Path.Combine(folder, "collect.db"));
+        var downloads = new DownloadService(store, System.Windows.Threading.Dispatcher.CurrentDispatcher, new ThumbnailCache(Path.Combine(folder, "thumbs")), folder);
+        var started = 0;
+        var avatars = new CreatorAutoFill(folder, store, downloads, new PawchiveDirectory(folder, _ => { }))
+        {
+            StartBrowser = () =>
+            {
+                started++;
+                downloads.Attach((Microsoft.Web.WebView2.Core.CoreWebView2Environment)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Microsoft.Web.WebView2.Core.CoreWebView2Environment)), IntPtr.Zero);
+                return Task.CompletedTask;
+            },
+        };
+        avatars.LookUp([999], ask: true); // もういない作者（外へは読みに行かない）
+        for (var i = 0; i < 100 && started == 0; i++)
+            await Task.Delay(20);
+        Assert.Equal(1, started);
+        Assert.True(downloads.BrowserReady);
+    });
+
+    [Fact]
+    public void LookupText_SaysWhatWasFound_AndWhoHasTheRest()
+    {
+        CreatorSummary c = new(1, "架空の作者", null, false, [], [], 0, 0, DateTimeOffset.Now);
+        AccountRef pixiv = CreatorAccounts.Parse("https://www.pixiv.net/users/9")!, fanbox = CreatorAccounts.Parse("https://fic-a.fanbox.cc/")!;
+        Assert.Equal("作者「架空の作者」のほかのサイトは見つかりませんでした。", new CreatorLookup(c, [], []).Text);
+        Assert.Equal("作者「架空の作者」に pixiv・fic-a.fanbox.cc のアカウントを足しました。", new CreatorLookup(c, [pixiv, fanbox], []).Text);
+        Assert.Equal("「架空の作者」のプロフィールの pixiv は「架空の絵師」に登録してあります。同じ人なら、作者のページで 1 人にまとめられます。",
+            new CreatorLookup(c, [], [new(pixiv, 2, "架空の絵師")]).Text);
+    }
+
     [Fact]
     public void 保存したアイコンは裏で読み_読めたら出す() => UiThread.Run(async () =>
     {

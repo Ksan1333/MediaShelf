@@ -248,12 +248,14 @@ public sealed partial class CollectView : UserControl
         var mover = new CreatorWorksMover(store, downloads, SetStatus);
         this.mover = mover;
         mover.PathsMoved += paths => Dispatcher.BeginInvoke(() => _ = shell.TakeInSavedAsync(paths));
-        avatars.AccountsAdded += (creator, added) => Dispatcher.BeginInvoke(() =>
+        avatars.StartBrowser = InitializeBrowsersAsync;
+        avatars.LookedUp += found => Dispatcher.BeginInvoke(() =>
         {
-            var names = string.Join("・", added.Select(a => CreatorAccounts.SiteName(a.Source) is "Web" ? new Uri(a.Url).Host : CreatorAccounts.SiteName(a.Source)));
-            SetStatus($"作者「{creator.Name}」に {names} のアカウントを足しました（X のプロフィールのリンク・Pawchive から）。");
-            creatorTools?.RaiseChanged();
-            mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
+            SetStatus(found.Text);
+            if (found.Added.Count > 0 || found.Elsewhere.Count > 0)
+                creatorTools?.RaiseChanged();
+            if (found.Added.Count > 0)
+                mover.Request(found.Creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
         creatorTools = new CreatorTools(store, avatars, new SiteIconLoader(icons), mover);
         createShoots = () => new ShootPage(shell, url => OpenFrom(shell, url, ShellViewModel.ShootLabel, () => shell.ShowNavPage(ShellViewModel.ShootLabel)),
@@ -268,6 +270,7 @@ public sealed partial class CollectView : UserControl
             {
                 foreach (var id in ids)
                     mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+                avatars.LookUp(store.GetCreators().Where(c => !c.LinksChecked && ids.Contains(c.Id)).Select(c => c.Id));
                 creatorTools.RaiseChanged();
                 shell.RestartShopNews(); // 登録した作者の店を探す
                 shell.RestartEvents();
@@ -520,6 +523,7 @@ public sealed partial class CollectView : UserControl
             Directory.CreateDirectory(browser);
             environment = await CreateEnvironmentAsync(browser, options);
             downloads.Attach(environment, BrowserOwner());
+            _ = creatorTools?.Avatars.LookUpMissedAsync();
             foreach (var page in created.Values.ToList())
                 StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する
         }
@@ -624,6 +628,7 @@ public sealed partial class CollectView : UserControl
         if (CreatorDialog.Add(owner, store, x is null ? posters : [.. posters, x], key, adult) is not { Id: var id })
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
+        creatorTools?.Avatars.LookUp([id], ask: true);
         creatorTools?.RaiseChanged();
         shell.RestartShopNews();
         registered.Add(id);

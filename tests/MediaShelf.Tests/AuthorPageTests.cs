@@ -382,6 +382,27 @@ public sealed class AuthorPageTests : IDisposable
         double Center(int index) => panel.PlaceOf(index).Left + panel.PlaceOf(index).Width / 2;
     });
 
+    /// <summary>プロフィールのサイトがほかの作者に登録してあれば、作者のページで知らせ、「別の人」で消える（2026-12-31 ユーザー指摘）。</summary>
+    [Fact]
+    public void Header_TellsWhenTheProfileBelongsToAnotherAuthor() => OnScreen(TwinShell(), "架空作家B", p =>
+    {
+        var note = Find<Border>(p.Header).Single(b => b.Name == "SameNote");
+        Assert.Equal(Visibility.Visible, note.Visibility);
+        Assert.Equal("プロフィールの pixiv は「架空作家A」に登録してあります。同じ人ですか？", Find<TextBlock>(note).Single(t => t.Name == "SameText").Text);
+        Press(Find<Button>(note).Single(b => b.Name == "SameNo"));
+        p.Desk.LoadAsync().GetAwaiter().GetResult();
+        Assert.Equal(Visibility.Collapsed, note.Visibility);
+        Assert.Empty(p.Desk.Book.FindByName("架空作家B")!.Data!.Elsewhere);
+    });
+
+    private ShellViewModel TwinShell()
+    {
+        var shell = Shell();
+        // 作者の一覧は、画面を作ったときに読む
+        _library.Store.NoteElsewhere(_library.Store.GetCreators().Single(c => c.Name == "架空作家B").Id, [CreatorAccounts.Parse(Pixiv)!]);
+        return shell;
+    }
+
     // ───────────── 作者別の画面 ─────────────
 
     /// <summary>札の人数・未登録の人の知らせ。知らせは閉じると、新しい人が増えるまで出ない。</summary>
