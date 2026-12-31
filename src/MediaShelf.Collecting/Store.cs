@@ -29,6 +29,7 @@ public sealed partial class Store
         Exec(c, ShootSchema);
         Exec(c, CreatorNameSchema);
         Exec(c, PageInfoSchema);
+        Exec(c, BoothSchema);
         Exec(c, PostSchema);
         Exec(c, VerdictSchema);
         // 後から追加した列（既存のデータベースにも足す）
@@ -52,6 +53,7 @@ public sealed partial class Store
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MoveWebAccounts(c, Sources.Dlsite, "%dlsite.com/%/maker_id/%");
         KnowMisskey(c, []);
+        MoveWebAccounts(c, Sources.Booth, "%.booth.pm%"); // 2026-12-31: 「Web」として登録していた BOOTH のショップ
         // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）
         if (Scalar(c, "SELECT value FROM meta WHERE key='hitomi_url_rule'") as string != "japanese")
         {

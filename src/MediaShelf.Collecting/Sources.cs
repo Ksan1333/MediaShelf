@@ -18,11 +18,13 @@ public static partial class Sources
     public const string AsmrOne = "asmrone";
     /// <summary>Misskey（misskey.io などの、たくさんのサーバー）のノート。</summary>
     public const string Misskey = "misskey";
+    /// <summary>BOOTH で買った商品（作者のアカウントはショップ。〇〇.booth.pm の〇〇）。</summary>
+    public const string Booth = "booth";
     /// <summary>対応していないサイト（作者のリンク先）。前の「URL から保存」で保存した動画の履歴にも残っている（2026-12-17 になくした）。</summary>
     public const string Web = "web";
 
     /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
-    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, AsmrOne, YouTube, Pixiv, X, Misskey, Dlsite];
+    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, AsmrOne, YouTube, Pixiv, X, Misskey, Dlsite, Booth];
 
     public static string DisplayName(string source) => source switch
     {
@@ -35,6 +37,7 @@ public static partial class Sources
         Dlsite => "DLsite",
         AsmrOne => "ASMR Online",
         Misskey => "Misskey",
+        Booth => "BOOTH",
         Web => "その他のサイト",
         _ => source,
     };
@@ -50,6 +53,7 @@ public static partial class Sources
         "dlsite" or "dlsite.com" => Dlsite,
         "asmrone" or "asmr.one" => AsmrOne,
         "misskey" or "misskey.io" => Misskey,
+        "booth" or "booth.pm" => Booth,
         _ => null,
     };
 
@@ -107,6 +111,13 @@ public static partial class Sources
             id = aid;
             return true;
         }
+        else if (MediaShelf.Collecting.Booth.IsHost(host))
+        {
+            if (MediaShelf.Collecting.Booth.IdFromUrl(uri) is not { } bid) return false;
+            source = Booth;
+            id = bid;
+            return true;
+        }
         else if (MediaShelf.Collecting.Misskey.IdFromUrl(uri) is { } note)
         {
             source = Misskey;
@@ -129,6 +140,7 @@ public static partial class Sources
         Dlsite => MediaShelf.Collecting.Dlsite.WorkUrl(id),
         AsmrOne => MediaShelf.Collecting.AsmrOne.WorkUrl(id),
         Misskey => MediaShelf.Collecting.Misskey.NoteUrl(id),
+        Booth => MediaShelf.Collecting.Booth.ItemUrl(id),
         _ => throw new ArgumentException($"未知の提供元です：{source}", nameof(source)),
     };
 
@@ -140,6 +152,7 @@ public static partial class Sources
         Dlsite => MediaShelf.Collecting.Dlsite.IsValidId(id),
         AsmrOne => MediaShelf.Collecting.AsmrOne.IsValidId(id),
         Misskey => MediaShelf.Collecting.Misskey.IsValidId(id),
+        Booth => MediaShelf.Collecting.Booth.IsValidId(id),
         Web => WebUrl.IsValidId(id),
         _ => false,
     };

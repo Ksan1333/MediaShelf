@@ -28,23 +28,23 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// fromKey の作者のフォルダーを、intoName の作者のフォルダーへまとめる計画。同じ場所（同じメディアのフォルダーの中）に
     /// 先の作者のフォルダーがあれば中身をまとめ、なければ名前を変える（名前は先の作者の今のフォルダーの名前、なければ「作者^名前」）。
-    /// Dlsite の中の「[名前] 作品名」（ADR 0011）は作品のフォルダーなので、ほかのフォルダーとまとめず、[ ] の中だけを先の作者の名前にする。
+    /// Dlsite・Booth の中の「[名前] 作品名」（ADR 0011・0027）は作品のフォルダーなので、ほかのフォルダーとまとめず、[ ] の中だけを先の作者の名前にする。
     /// </summary>
     public IReadOnlyList<AuthorFolderMerge> PlanAuthorFolderMerge(string? fromKey, string? intoKey, string intoName)
     {
         if (fromKey is null)
             return [];
-        // まとめる先は「作者^名前」のフォルダーだけ（Dlsite の中の作品のフォルダーには、ほかのフォルダーの中身を入れない）
-        var intoFolders = intoKey is null ? [] : AuthorFolderList(intoKey).Where(f => !IsDlsiteWorkFolder(f.Path)).ToList();
+        // まとめる先は「作者^名前」のフォルダーだけ（Dlsite・Booth の中の作品のフォルダーには、ほかのフォルダーの中身を入れない）
+        var intoFolders = intoKey is null ? [] : AuthorFolderList(intoKey).Where(f => !IsShopWorkFolder(f.Path)).ToList();
         var intoFolderName = intoFolders.Count > 0 ? Path.GetFileName(intoFolders[0].Path) : CreatorFolders.Prefix + CreatorFolders.Name(intoName);
         var plan = new List<AuthorFolderMerge>();
         foreach (var (rootId, path) in AuthorFolderList(fromKey).Distinct().OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
         {
             var parent = Path.GetDirectoryName(path) ?? "";
-            var existing = IsDlsiteWorkFolder(path) ? default : intoFolders.FirstOrDefault(f => f.RootId == rootId
+            var existing = IsShopWorkFolder(path) ? default : intoFolders.FirstOrDefault(f => f.RootId == rootId
                 && string.Equals(Path.GetDirectoryName(f.Path) ?? "", parent, StringComparison.OrdinalIgnoreCase));
             var name = Path.GetFileName(path);
-            var into = existing.Path ?? Path.Combine(parent, IsDlsiteWorkFolder(path)
+            var into = existing.Path ?? Path.Combine(parent, IsShopWorkFolder(path)
                 ? CreatorFolders.CircleWorkName(intoName, name[(name.IndexOf(']') + 1)..].TrimStart())
                 : intoFolderName);
             var rootPath = _roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } p } ? p : null;
@@ -53,10 +53,10 @@ public sealed partial class ShellViewModel
         return plan;
     }
 
-    /// <summary>作者のフォルダーが、Dlsite の中の「[名前] 作品名」（作品のフォルダーそのもの）か。</summary>
-    private static bool IsDlsiteWorkFolder(string authorFolderPath) =>
+    /// <summary>作者のフォルダーが、Dlsite・Booth の中の「[名前] 作品名」（作品のフォルダーそのもの）か。</summary>
+    private static bool IsShopWorkFolder(string authorFolderPath) =>
         AuthorFolders.CircleOf(Path.GetFileName(authorFolderPath)) is not null
-        && AuthorFolders.IsDlsiteFolder(Path.GetFileName(Path.GetDirectoryName(authorFolderPath) ?? ""));
+        && AuthorFolders.IsShopFolder(Path.GetFileName(Path.GetDirectoryName(authorFolderPath) ?? ""));
 
     /// <summary>計画どおりにフォルダーをまとめ、一覧を読み直す。うまくいかなかったことを返す（空なら全部できた）。</summary>
     public async Task<IReadOnlyList<string>> MergeAuthorFoldersAsync(IReadOnlyList<AuthorFolderMerge> plan)

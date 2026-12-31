@@ -17,6 +17,7 @@
   const known = Object.create(null);   // id -> { id, url, title }
 
   const idOf = (href) => {
+    if (cfg.mode === 'booth') return null;   // BOOTH はライブラリに並ぶ商品だけ（scanBooth）
     try {
       const u = new URL(href, location.href);
       if (!hostRe.test(u.hostname)) return null;
@@ -429,6 +430,20 @@
     }
   }
 
+  // BOOTH のライブラリ（買った商品・もらったギフト）：1 つの商品の欄ごとに 1 つ。中身（ショップ・ファイル）もアプリに送る（保存はその記録から始める）
+  let sentCards = '';
+  function scanBooth(fresh) {
+    if (!pageUser || !cfg.cards || document.readyState === 'loading') return;
+    const found = cfg.cards();
+    const cards = found.map(({ el, ...card }) => card);
+    const json = JSON.stringify(cards);
+    if (cards.length && json !== sentCards) { sentCards = json; send({ type: 'booth', cards }); }
+    for (const { el, id, title, thumb } of found) {
+      if (!known[id]) { known[id] = { id, url: `https://booth.pm/ja/items/${id}`, title, thumb }; fresh.push(known[id]); }
+      decorate(el, id);
+    }
+  }
+
   // ───── ユーザー（作者・モデル）ごとの「全部保存」 ─────
   // 作品ページにあるユーザーへのリンクの横に小さなボタンを置く。押すとアプリがユーザーのページを巡って作品を集め、件数を確かめてから保存する。
   const userRe = cfg.userPattern ? new RegExp(cfg.userPattern) : null;
@@ -548,6 +563,7 @@
     if (cfg.mode === 'x') scanX(fresh);
     if (cfg.mode === 'dlsite') scanDlsite(fresh);
     if (cfg.mode === 'misskey') scanMisskey(fresh);
+    if (cfg.mode === 'booth') scanBooth(fresh);
     if (cfg.mode !== 'x') for (const a of document.querySelectorAll('a[href]')) {
       // 画像のない投稿カード（Pawchive の article.post-card）も対象にする
       // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠
@@ -641,7 +657,7 @@
       seen: ids.filter((id) => seen.has(id) && !kept.has(id)).length,
       item: !own ? '' : own.s ? 'saved' : own.x ? 'stopped' : own.f ? 'failed' : own.p != null ? 'busy' : own.q ? 'queued' : 'none',
       percent: own && own.p != null ? own.p : -1,
-      bulk: pageUser ? 'このユーザー' : pageUserLink ? (pageUserLink.name || 'このユーザー').slice(0, 40) : '',
+      bulk: cfg.mode === 'booth' ? (pageUser ? 'ライブラリ' : '') : pageUser ? 'このユーザー' : pageUserLink ? (pageUserLink.name || 'このユーザー').slice(0, 40) : '',
       next: nextNumber,
       offers: periodLinks(),
     };

@@ -49,6 +49,7 @@ public sealed class AuthorTests : IDisposable
     // 2026-11-29 ADR 0011: DLsite で保存した作品の「Dlsite\[サークル名] 作品名」は、サークル名の作者
     [InlineData(@"6_voice\Dlsite\[架空サークル] 架空の作品\本編\01.mp3", @"6_voice\Dlsite\[架空サークル] 架空の作品", "架空サークル")]
     [InlineData(@"6_voice\dlsite\[ 架空サークル ] 架空の作品", @"6_voice\dlsite\[ 架空サークル ] 架空の作品", "架空サークル")]
+    [InlineData(@"2_manga\Booth\[架空の店] 架空の本\001.png", @"2_manga\Booth\[架空の店] 架空の本", "架空の店")] // BOOTH で買った商品（ADR 0027）
     [InlineData(@"Dlsite\[架空［サークル］] 架空の作品\01.mp3", @"Dlsite\[架空［サークル］] 架空の作品", "架空［サークル］")]
     public void Find_ReadsAuthorFolder(string path, string folder, string name)
     {
@@ -68,6 +69,7 @@ public sealed class AuthorTests : IDisposable
     [InlineData(@"6_voice\Dlsite\[] 架空の作品\01.mp3")]
     [InlineData(@"6_voice\Dlsite\別のフォルダー\[架空サークル] 架空の作品\01.mp3")]
     [InlineData(@"6_voice\Dlsite2\[架空サークル] 架空の作品\01.mp3")]
+    [InlineData(@"30_manga\Boothの本\[架空の店] 架空の本\01.png")]
     public void Find_IgnoresOtherFolders(string path) => Assert.Null(AuthorFolders.Find(path));
 
     [Theory]
@@ -75,7 +77,8 @@ public sealed class AuthorTests : IDisposable
     [InlineData(@"作者^架空作家", "")]
     [InlineData(@"6_voice\Dlsite\[架空サークル] 架空の作品", "6_voice")]
     [InlineData(@"Dlsite\[架空サークル] 架空の作品", "")]
-    public void HolderOf_SkipsTheDlsiteFolder(string folder, string holder) => Assert.Equal(holder, AuthorFolders.HolderOf(folder));
+    [InlineData(@"2_manga\Booth\[架空の店] 架空の本", "2_manga")]
+    public void HolderOf_SkipsTheFolderOfTheShop(string folder, string holder) => Assert.Equal(holder, AuthorFolders.HolderOf(folder));
 
     /// <summary>
     /// 2026-11-29 ユーザーの回答「サークルも作者として出す」（ADR 0011）: 各メディアのフォルダーの「Dlsite\[サークル名] 作品名」は、

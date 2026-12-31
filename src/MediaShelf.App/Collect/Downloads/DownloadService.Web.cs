@@ -439,12 +439,20 @@ public sealed partial class DownloadService
                 try { while (!result.IsSuccess) result = await results.Reader.ReadAsync(wait.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
             }
-            if (!result.IsSuccess) throw new InvalidOperationException("作品ページを開けませんでした（" + NavigationError(result) + "）");
+            if (!result.IsSuccess) throw new PageFailedException("作品ページを開けませんでした（" + NavigationError(result) + "）", StatusCode(result));
         }
         finally
         {
             core.NavigationCompleted -= Handler;
         }
+    }
+
+    /// <summary>ページを開けなかった。</summary>
+    /// <param name="status">サイトの返した HTTP の番号（つながらなかったら 0）。</param>
+    internal sealed class PageFailedException(string message, int status) : InvalidOperationException(message)
+    {
+        /// <summary>混み合っていると言われた（429・503）。</summary>
+        public bool Busy => status is 429 or 503;
     }
 
     /// <summary>

@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- 試験用の架空のページ（買った商品の一覧の形）。中身はすべて架空 -->
+<html lang="ja"><head><meta charset="utf-8"><title>架空のライブラリ</title>
+<style>body { margin: 0; font: 14px "Yu Gothic UI", sans-serif; } main { padding: 16px; } .mb-16 { margin-bottom: 16px; padding: 16px; border: 1px solid #ccc; } .flex { display: flex; gap: 8px; } .icon { width: 24px; height: 24px; }</style></head>
+<body><header><a href="https://booth.pm/ja/items/9999999">おすすめの架空の商品</a><nav><a href="/library">購入した商品</a><a href="/library/gifts">ギフト</a></nav></header><main></main>
+<script>
+  const SVG = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMjAiIGhlaWdodD0iMTgwIi8+';
+  const page = +(new URLSearchParams(location.search).get('page') || 1), path = location.pathname;
+  // [商品番号, 題名, ショップ, ショップのアドレス, [ダウンロードの番号, ファイルの名前]…]
+  const lists = {
+    '/library': [
+      [[1000001, '架空の漫画 1巻', '架空の絵描き', 'sample-artist', [501, 'kaku_manga_01.zip']], [1000002, '【VRChat想定】架空の3Dモデル', '架空の工房', 'sample-works', [502, 'model_v1.zip'], [503, 'texture.zip']]],
+      [[1000003, '架空の音声作品', '架空の声', 'sample-voice', [504, '本編.zip'], [505, '台本.pdf']]],
+    ],
+    '/library/gifts': [[[1000004, '架空の画集', '架空の絵描き', 'sample-artist', [506, '架空の画集 第2版.pdf']]]],
+  };
+  const row = ([id, name]) => `<div class="mt-16 flex"><div class="min-w-0 break-words whitespace-pre-line"><div class="typography-14">
+      ${name}
+    </div></div><div class="flex"><div class="js-download-button" data-href="https://booth.pm/downloadables/${id}?browse=1" data-test="browse">ブラウザで開く</div>
+    <div class="js-download-button" data-href="https://booth.pm/downloadables/${id}" data-test="downloadable"><button>ダウンロード</button></div></div></div>`;
+  const card = ([id, title, shop, sub, ...files]) => `<div class="mb-16"><div class="flex"><a target="_blank" href="https://booth.pm/ja/items/${id}"><img class="l-library-item-thumbnail" width="72" height="72" src="${SVG}"></a>
+    <div><a target="_blank" href="https://booth.pm/ja/items/${id}"><div class="font-bold">${title}</div></a>
+    <a target="_blank" href="https://${sub}.booth.pm/"><div class="flex"><img class="icon" src="${SVG}"><div class="text-text-gray600">${shop}</div></div></a></div></div>${files.map(row).join('')}</div>`;
+  const list = lists[path.replace(/\/$/, '')];
+  // ライブラリでないページ（ショップの商品の一覧など）には、買っていない商品が並ぶ
+  document.querySelector('main').innerHTML = !list ? [1, 2, 3].map((i) => `<div><a href="/items/20000${i}"><img width="200" height="200" src="${SVG}">架空の商品 ${i}</a></div>`).join('')
+    : `<div>${(list[page - 1] || []).map(card).join('')}</div>` + (list.length > 1 ? `<div class="pager">${list.map((_, i) => `<a href="${path}?page=${i + 1}">${i + 1}</a>`).join(' ')}</div>` : '');
+</script></body></html>

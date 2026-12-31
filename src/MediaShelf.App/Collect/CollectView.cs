@@ -27,7 +27,7 @@ namespace MediaShelf.App.Collect;
 /// </summary>
 public sealed partial class CollectView : UserControl
 {
-    /// <summary>サイトの一覧（提供元・名前・最初に開くページ）。MediaPick の並びから、あまり使わない pixiv・X・DLsite を後ろにした（2026-12-19 ユーザー決定）。</summary>
+    /// <summary>サイトの一覧（提供元・名前・最初に開くページ）。MediaPick の並びから、あまり使わない pixiv・X・DLsite・BOOTH を後ろにした（2026-12-19 ユーザー決定）。</summary>
     static readonly (string Source, string Name, string Home)[] SiteList =
     [
         (Sources.Rule34Video, "Rule34Video", "https://rule34video.com/?post_date_from=1&sort_by=video_viewed"),
@@ -38,6 +38,7 @@ public sealed partial class CollectView : UserControl
         (Sources.X, "X", "https://x.com/home"),
         (Sources.Misskey, "Misskey", Misskey.Home),
         (Sources.Dlsite, "DLsite", Dlsite.PlayHome),
+        (Sources.Booth, "BOOTH", Booth.Library),
     ];
 
     readonly ShellViewModel shell;
@@ -333,7 +334,7 @@ public sealed partial class CollectView : UserControl
     void CleanupPartialFiles(Store store, DownloadService downloads)
     {
         var started = DateTime.Now;
-        var sources = Sources.Downloadable.Concat([Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video)]);
+        var sources = Sources.Downloadable.Concat([Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video), Booth.SettingSource(Booth.Audio), Booth.SettingSource(Booth.Video)]);
         var folders = sources.Select(s => FileNames.OwnFolder(store, s)).Append(store.GetSetting(SettingKeys.SaveFolder)).OfType<string>().ToList();
         var youtube = FileNames.ResolveFolder(store, Sources.YouTube);
         var keepYouTube = youtube is not null && downloads.Jobs.Any(j => j.Source == Sources.YouTube && j.IsActive);

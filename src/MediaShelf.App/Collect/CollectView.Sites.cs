@@ -30,7 +30,7 @@ public sealed partial class CollectView : ISiteBrowser
     SiteRoute? route;
 
     /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ）。</summary>
-    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Misskey, Sources.Dlsite];
+    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Misskey, Sources.Dlsite, Sources.Booth];
 
     /// <summary>今出している画面の名前。</summary>
     string current = "";
@@ -196,7 +196,7 @@ public sealed partial class CollectView : ISiteBrowser
             {
                 "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),
                 "site-stopped" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Stopped),
-                "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: "架空の作者"),
+                "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: site.Source == Sources.Booth ? PageBarState.Library : "架空の作者"),
                 _ => new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
             });
         }

@@ -147,6 +147,7 @@ public sealed partial class ShellViewModel
         (Dlsite.SettingSource(Dlsite.Manga), "DLsite マンガ・CG", MediaKind.Manga),
         (Dlsite.SettingSource(Dlsite.Video), "DLsite 動画", MediaKind.Video),
         (Sources.AsmrOne, "ASMR Online", MediaKind.Audio),
+        (Sources.Booth, "BOOTH", MediaKind.Manga), // 音声・動画の商品は、中身に合うメディアへ（KindOfSource）
         (Sources.YouTube, "YouTube", MediaKind.Video),
     ];
 
@@ -162,12 +163,17 @@ public sealed partial class ShellViewModel
         var shown = _media.Where(m => !m.Hidden).ToList();
         if (source == Sources.Pawchive && shown.FirstOrDefault(m => m.BuiltinKey == BuiltinMedia.Fan) is { } fan)
             return fan;
-        if (SaveSources.FirstOrDefault(s => s.Source == source) is not { Name: not null } known)
+        if (KindOfSource(source) is not { } kind)
             return null;
-        return shown.Where(m => m.OpenAs == known.Kind && m.BuiltinKey != BuiltinMedia.Fan)
+        return shown.Where(m => m.OpenAs == kind && m.BuiltinKey != BuiltinMedia.Fan)
             .OrderBy(m => m.Folders.Count == 0).ThenBy(m => !m.IsBuiltin)
             .FirstOrDefault();
     }
+
+    private static MediaKind? KindOfSource(string source) =>
+        source == Booth.SettingSource(Booth.Audio) ? MediaKind.Audio
+        : source == Booth.SettingSource(Booth.Video) ? MediaKind.Video
+        : SaveSources.FirstOrDefault(s => s.Source == source) is { Name: not null } known ? known.Kind : null;
 
     /// <summary>
     /// 入れるメディアのフォルダー（Store.MediaFolder）。mediaId が null なら任せる。メディアがなければ null。
@@ -228,9 +234,11 @@ public sealed partial class ShellViewModel
         {
             if (FollowsDlsite(store, source))
                 source = Sources.Dlsite;
-            if (store.GetSetting(SettingKeys.SaveFolderFor(source)) is not null)
+            // BOOTH の設定は 1 つで、中身の種類は任せたときだけ見る
+            var setting = source.StartsWith(Sources.Booth + "_", StringComparison.Ordinal) ? Sources.Booth : source;
+            if (store.GetSetting(SettingKeys.SaveFolderFor(setting)) is not null)
                 return;
-            var chosen = store.GetSetting(SettingKeys.SaveMediaFor(source));
+            var chosen = store.GetSetting(SettingKeys.SaveMediaFor(setting));
             if (chosen is null && store.GetSetting(SettingKeys.SaveFolder) is not null)
                 return;
             var media = chosen is null or SettingKeys.AutoMedia ? AutoSaveMedia(source) : _media.FirstOrDefault(m => m.Id == chosen && !m.Hidden) ?? AutoSaveMedia(source);
@@ -267,7 +275,7 @@ public sealed partial class ShellViewModel
             return common;
         if (chosen is not (null or SettingKeys.AutoMedia) && _media.FirstOrDefault(m => m.Id == chosen && !m.Hidden) is { } media)
             return media.Name;
-        return AutoSaveMedia(source) is { } auto ? $"{auto.Name}（おまかせ）" : "";
+        return source == Sources.Booth ? "中身に合うメディア（おまかせ）" : AutoSaveMedia(source) is { } auto ? $"{auto.Name}（おまかせ）" : "";
     }
 
     /// <summary>

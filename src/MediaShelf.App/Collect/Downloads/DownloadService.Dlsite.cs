@@ -55,7 +55,7 @@ public sealed partial class DownloadService
             await CreateFolderAsync(folder);
             workFolder = folder;
 
-            using var client = await CreateDlsiteClientAsync();
+            using var client = await CreateCookieClientAsync(Dlsite.Origin, "https://download.dlsite.com", "https://login.dlsite.com");
             job.State = DownloadState.Downloading;
             Raise(job.Source, job.Id);
             var parts = Math.Max(1, work.SplitCount);
@@ -88,7 +88,7 @@ public sealed partial class DownloadService
                 var zip = saved[0];
                 await DiskAsync(() =>
                 {
-                    ExtractDlsiteZip(zip, folder, ct);
+                    ExtractShopZip(zip, folder, ct);
                     File.Delete(zip);
                 });
             }
@@ -138,11 +138,12 @@ public sealed partial class DownloadService
         }
     }
 
-    /// <summary>アプリ内のブラウザ（DLsite のタブ）でログインした cookie を持った、DLsite 用の HttpClient。</summary>
-    async Task<HttpClient> CreateDlsiteClientAsync()
+    /// <summary>アプリ内のブラウザ（サイトの画面）でログインした cookie を持った、買った作品を取るための HttpClient。</summary>
+    /// <param name="sites">cookie を渡すサイト。</param>
+    async Task<HttpClient> CreateCookieClientAsync(params string[] sites)
     {
         var jar = new System.Net.CookieContainer();
-        foreach (var url in new[] { Dlsite.Origin, "https://download.dlsite.com", "https://login.dlsite.com" })
+        foreach (var url in sites)
             foreach (var c in await GetCookiesAsync(url))
                 try
                 {
@@ -193,10 +194,10 @@ public sealed partial class DownloadService
     }
 
     /// <summary>
-    /// DLsite の zip を folder に展開する。ファイル名が UTF-8 の印のないものは Shift_JIS として読む。
+    /// DLsite・BOOTH の zip を folder に展開する。ファイル名が UTF-8 の印のないものは Shift_JIS として読む。
     /// 全部が1つのフォルダに入っていれば、そのフォルダは作らずに中身を置く。同じ名前のファイルがあれば番号を付ける。
     /// </summary>
-    static void ExtractDlsiteZip(string zip, string folder, CancellationToken ct)
+    static void ExtractShopZip(string zip, string folder, CancellationToken ct)
     {
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         using var archive = new System.IO.Compression.ZipArchive(File.OpenRead(zip), System.IO.Compression.ZipArchiveMode.Read, false,

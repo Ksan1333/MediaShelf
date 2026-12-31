@@ -197,6 +197,9 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
     /// <summary>自動で一時停止した理由と、止めた時刻・自動で再開する時刻。再起動しても保つ。</summary>
     sealed record PauseInfo(string Message, DateTimeOffset At, DateTimeOffset? ResumeAt);
 
+    /// <summary>自動で再開する時刻。利用者が再開するまで止めたままなら null。</summary>
+    internal DateTimeOffset? ResumesAt(string source) => pauseReasons.GetValueOrDefault(source)?.ResumeAt;
+
     /// <summary>
     /// 自動で一時停止した理由（容量不足など）と、止めた時刻・自動で再開する時刻。利用者が止めたときや、再開したあとは null。
     /// </summary>
@@ -417,6 +420,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
                 Sources.X when job.IsLight => IntervalBetweenJobs,
                 Sources.YouTube or Sources.X => IntervalBetweenYouTube,
                 Sources.Pixiv or Sources.Dlsite or Sources.AsmrOne => IntervalBetweenPixiv,
+                Sources.Booth => BoothGap,
                 _ => IntervalBetweenJobs,
             } + slowdown.GetValueOrDefault(job.Source));
         }
@@ -434,7 +438,8 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
     /// <summary>空き容量を調べる場所（保存先のフォルダ）。決まっていなければ null。</summary>
     string? TargetFolder(DownloadJob job)
     {
-        var folder = job.Source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store) : FileNames.ResolveFolder(store, job.Source);
+        var folder = job.Source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
+            : job.Source == Sources.Booth ? CreatorFolders.BoothFolder(store, BoothKind(job.Id)) : FileNames.ResolveFolder(store, job.Source);
         return job.Source == Sources.YouTube && folder != null ? YtDlpDownload.PlaylistFolder(folder, job.Folder) : folder;
     }
 
@@ -471,15 +476,21 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         }
         job.State = DownloadState.Canceled;
         job.PauseRequested = true; // RunSlotAsync が待機中に戻す
-        var already = paused.Contains(job.Source);
-        SetPaused(job.Source, true);
+        PauseSite(job.Source, message, resumeAfter);
+    }
+
+    /// <summary>サイトを自動で一時停止する（もう止まっていれば、そのまま）。</summary>
+    void PauseSite(string source, string message, TimeSpan? resumeAfter)
+    {
+        var already = paused.Contains(source);
+        SetPaused(source, true);
         if (already) return;
         var now = DateTimeOffset.Now;
-        pauseReasons[job.Source] = new(message, now, resumeAfter is { } wait ? now + wait : null);
+        pauseReasons[source] = new(message, now, resumeAfter is { } wait ? now + wait : null);
         SavePauseReasons();
-        Log($"一時停止 {job.Source}：{message}" + (resumeAfter is { } w ? $"（{w.TotalMinutes:0}分後に自動で再開）" : ""));
+        Log($"一時停止 {source}：{message}" + (resumeAfter is { } w ? $"（{w.TotalMinutes:0}分後に自動で再開）" : ""));
         EnsureResumeTimer();
-        AutoPaused?.Invoke(job.Source, PauseReason(job.Source) ?? message);
+        AutoPaused?.Invoke(source, PauseReason(source) ?? message);
     }
 
     async Task RunAsync(DownloadJob job)
@@ -491,7 +502,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         Raise(job.Source, job.Id);
         if (EnsureFolder is { } ensure)
         {
-            try { await ensure(job.Source); }
+            try { await ensure(job.Source == Sources.Booth ? Booth.SettingSource(BoothKind(job.Id)) : job.Source); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { Log($"入れ先の用意に失敗 {job.Source}：{ex.Message}"); }
         }
         if (await StopIfOutOfSpaceAsync(job, diskFull: false)) return;
@@ -547,6 +558,12 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         if (job.Source == Sources.Misskey)
         {
             await RunMisskeyAsync(job);
+            Raise(job.Source, job.Id);
+            return;
+        }
+        if (job.Source == Sources.Booth)
+        {
+            await RunBoothAsync(job);
             Raise(job.Source, job.Id);
             return;
         }

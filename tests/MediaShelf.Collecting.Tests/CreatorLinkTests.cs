@@ -10,7 +10,7 @@ public class CreatorLinkTests
     [InlineData("https://www.patreon.com/c/SampleA", Sources.Web, "patreon.com/samplea")]
     [InlineData("https://www.patreon.com/user?u=123&utm_source=x", Sources.Web, "patreon.com/user?u=123")]
     [InlineData("https://fantia.jp/fanclubs/42/posts", Sources.Web, "fantia.jp/fanclubs/42")]
-    [InlineData("https://sample.booth.pm/items/1", Sources.Web, "sample.booth.pm")]
+    [InlineData("https://sample.booth.pm/items/1", Sources.Booth, "sample")]
     [InlineData("https://skeb.jp/@sample", Sources.Web, "skeb.jp/@sample")]
     [InlineData("https://ci-en.dlsite.com/creator/77/article/1", Sources.Web, "ci-en.dlsite.com/creator/77")]
     [InlineData("https://www.youtube.com/@sample/videos", Sources.Web, "youtube.com/@sample")]

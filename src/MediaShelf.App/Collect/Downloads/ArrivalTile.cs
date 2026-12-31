@@ -235,7 +235,7 @@ internal sealed class ArrivalTile : FrameworkElement, Themes.IRepaint
         return new Rect((area.Width - width) / 2, (area.Height - height) * 0.35, width, height);
     }
 
-    private static bool IsAdult(string source) => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.Dlsite or Sources.AsmrOne;
+    private static bool IsAdult(string source) => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.Dlsite or Sources.AsmrOne or Sources.Booth;
 
     // ───────────── 絵に重ねるもの・題名 ─────────────
 

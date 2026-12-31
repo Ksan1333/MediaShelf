@@ -181,7 +181,7 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 作者のフォルダーを、作者の画面でどのメディアとして出すか: そのフォルダーを含む、いちばん深い対象フォルダーのメディアの名前
     /// （隠していないメディア・自分のメディアを先に）。ルート全体を対象にしたメディアしかなければ、作者のフォルダーの親のフォルダーの名前（例 5_fan。
-    /// Dlsite の中の「[サークル名] 作品名」は Dlsite の上のフォルダーの名前。例 6_voice）。
+    /// Dlsite・Booth の中の「[サークル名] 作品名」は、その上のフォルダーの名前。例 6_voice）。
     /// </summary>
     private static string AuthorMediaLabelOf(string rootId, AuthorFolder folder, IReadOnlyList<MediaDefinition> allMedia,
         IReadOnlyList<RootStatus> roots, Dictionary<(string RootId, string Path), string> labels)
@@ -201,7 +201,7 @@ public sealed partial class ShellViewModel
                     (best, bestLength) = (media, path.Length);
             }
         }
-        // 作者のフォルダーの親（Dlsite の中の「[サークル名] 作品名」は Dlsite の上。2026-11-29 ADR 0011）
+        // 作者のフォルダーの親（Dlsite・Booth の中の「[サークル名] 作品名」は、その上。ADR 0011・0027）
         var holder = AuthorFolders.HolderOf(folder.Path);
         var parent = holder.Length == 0 ? "" : System.IO.Path.GetFileName(holder);
         var label = best is not null && (bestLength > 0 || parent.Length == 0) ? best.Name

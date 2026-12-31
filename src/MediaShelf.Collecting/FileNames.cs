@@ -97,6 +97,7 @@ public static partial class FileNames
         Sources.Pixiv => "pixiv",
         Sources.Dlsite => "dlsite",
         Sources.Misskey => "misskey",
+        Sources.Booth => CreatorFolders.BoothFolderName,
         Sources.Web => "web",
         _ => null,
     };

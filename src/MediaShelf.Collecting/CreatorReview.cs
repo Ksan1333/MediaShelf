@@ -97,7 +97,7 @@ public static class CreatorReview
     {
         string? raw = a.Source switch
         {
-            Sources.X => a.AccountId,
+            Sources.X or Sources.Booth => a.AccountId,
             Sources.Web when Uri.TryCreate(a.Url, UriKind.Absolute, out var u) =>
                 u.Host.EndsWith(".fanbox.cc", StringComparison.OrdinalIgnoreCase) ? u.Host[..^".fanbox.cc".Length]
                 : u.Host.Contains("skeb.jp", StringComparison.OrdinalIgnoreCase) || u.Host.Contains("lit.link", StringComparison.OrdinalIgnoreCase)

@@ -91,7 +91,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             userPattern = BulkCollect.UserPattern(source),
         });
         await gate.AttachAsync(core); // ページのスクリプトより先に、押したリンクを見る
-        await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__mediaDeskConfig = {config};\n{OverlayScript}");
+        var cards = source == Sources.Booth ? $"window.__mediaDeskConfig.cards = {Booth.CardsFunction};\n" : "";
+        await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__mediaDeskConfig = {config};\n{cards}{OverlayScript}");
         // 他の画面に切り替えたら動画を止める（プレーヤーの枠の中も）
         await core.AddScriptToExecuteOnDocumentCreatedAsync(MediaPause.Script);
         WebPageMenu.Attach(view);
@@ -270,6 +271,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         Sources.AsmrOne => CreatorFolders.AsmrOneRoot(store),
         Sources.Dlsite => CreatorFolders.DlsiteRoot(store, Dlsite.Voice),
+        Sources.Booth => CreatorFolders.BoothFolder(store, Booth.Book),
         _ => FileNames.ResolveFolder(store, source),
     };
 
@@ -415,6 +417,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                     _ = RecordAuthorsAsync(picked); // 作者のページなら、頼む前に分かる（よく消す作者なら、すぐ止める）
                     foreach (var item in picked) StartDownload(item, picked.Count == 1);
                     break;
+                case "booth" when Booth.IsLibrary(e.Source):
+                    ReadCards(root.GetProperty("cards"));
+                    break;
                 case "bulk":
                     _ = BulkAsync(BulkUrl(root.GetProperty("url").GetString()), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
                     break;
@@ -523,6 +528,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// </summary>
     async Task BulkAsync(string? url, string? name)
     {
+        if (source == Sources.Booth) { await SaveLibraryAsync(); return; }
         if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
         var owner = Window.GetWindow(this);
         name = BulkCollect.UserName(source, url!, name);
@@ -972,6 +978,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             Sources.Pixiv => ["pixiv.net"],
             // ログインの画面（login.dlsite.com）・ダウンロード（download.dlsite.com）も含む
             Sources.Dlsite => ["dlsite.com"],
+            // ログインの画面（accounts.booth.pm から pixiv のアカウントへ）も含む
+            Sources.Booth => ["booth.pm", "pixiv.net"],
             // 本家とミラー
             Sources.AsmrOne => ["asmr.one", "asmr-100.com", "asmr-200.com", "asmr-300.com"],
             _ => [],
@@ -996,6 +1004,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Dlsite => @"^(www\.|play\.)?dlsite\.com$",
         Sources.AsmrOne => @"^(www\.)?(asmr\.one|asmr-[123]00\.com)$",
         Sources.Misskey => Misskey.HostPattern,
+        Sources.Booth => @"^(?:[a-z0-9-]+\.)?booth\.pm$",
         _ => "^$",
     };
 
@@ -1015,14 +1024,17 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.AsmrOne => @"^/work/(RJ(?:\d{6}|\d{8}))/?$",
         // ノート（overlay.js が「ノート@サーバー」にする）
         Sources.Misskey => @"^/notes/([0-9A-Za-z]{8,32})(?:/[a-z-]*)?/?$",
+        // 商品のページ。保存ボタンを付けるのはライブラリの商品だけなので、overlay.js はリンクからは探さない
+        Sources.Booth => @"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?items/(\d+)/?$",
         _ => "^$",
     };
 
     /// <summary>
     /// overlay.js の、作品の見つけ方。X と Misskey は投稿（article）ごとに探す（動画や絵がリンクの中にない）。
     /// DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す。
+    /// BOOTH はライブラリに並ぶ商品だけ（<see cref="Booth.CardsFunction"/>）。
     /// </summary>
-    static string ScriptMode(string source) => source switch { Sources.X => "x", Sources.Misskey => "misskey", Sources.Dlsite => "dlsite", _ => "links" };
+    static string ScriptMode(string source) => source switch { Sources.X => "x", Sources.Misskey => "misskey", Sources.Dlsite => "dlsite", Sources.Booth => "booth", _ => "links" };
 
     /// <summary>スマホの「集める」で、見えないブラウザに入れるスクリプト（作品の見つけ方はこの画面と同じ。隠す・薄くするはしない。<see cref="SiteReader"/>）。</summary>
     internal static string ReaderScript(string source)

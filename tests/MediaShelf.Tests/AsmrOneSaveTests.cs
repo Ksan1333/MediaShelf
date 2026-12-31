@@ -82,7 +82,10 @@ public sealed class AsmrOneSaveTests : IDisposable
         var failed = await SaveAsync(8, async (i, ct) =>
         {
             if (i == 5)
+            {
+                while (!Saved().Contains("03.wav")) await Task.Delay(5, ct); // 並んで取っている 3 が終わってから
                 throw new InvalidOperationException("架空の失敗");
+            }
             await Task.Delay(i < 4 ? 1 : 30_000, ct); // 5 が失敗したとき、4 はまだ途中
         });
         Assert.Equal(DownloadState.Failed, failed.State);

@@ -92,6 +92,7 @@ public static class DlsiteMoveDialog
         moveButton.Click += (_, _) => close(true);
         Refresh();
         var cancel = new Button { Content = "やめる", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(6, 0, 0, 0), IsCancel = true, FontSize = 14 };
+        cancel.SetResourceReference(FrameworkElement.StyleProperty, "BarButton");
         cancel.Click += (_, _) => close(false);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         buttons.Children.Add(moveButton);

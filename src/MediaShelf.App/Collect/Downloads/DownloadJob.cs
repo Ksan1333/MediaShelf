@@ -124,6 +124,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         Sources.Dlsite => "#2C6E8F",
         Sources.AsmrOne => "#5B6E3A",
         Sources.Misskey => "#5E7F13",
+        Sources.Booth => "#B03A3F",
         Sources.Web => "#6B5A42",
         Sources.YouTube => "#7A4E8C",
         _ => "#4A4136",

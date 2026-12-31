@@ -37,6 +37,9 @@ internal sealed record PageBarState(SitePageKind Kind, int Shown = 0, int Fresh 
     /// <summary>作者の名前が分からないときに、overlay.js が Bulk に入れる言葉。</summary>
     public const string ThisUser = "このユーザー";
 
+    /// <summary>自分のライブラリ（BOOTH で買った商品の一覧）のときの、同じ言葉。</summary>
+    public const string Library = "ライブラリ";
+
     /// <summary>ページにあった、サイト自身の期間のリンク（Pawchive）。</summary>
     public IReadOnlyList<MediaShelf.Collecting.SiteOffer> Offers { get; init; } = Array.Empty<MediaShelf.Collecting.SiteOffer>();
 

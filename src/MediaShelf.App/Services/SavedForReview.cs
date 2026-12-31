@@ -7,7 +7,7 @@ namespace MediaShelf.App.Services;
 /// <summary>
 /// 集めるで保存した音声作品のうち、確かめるまで新着の整理に出すもの（2026-11-29 ユーザー回答「音声に関しては1で」:
 /// 「集めるで保存した音声作品を、確かめるまで新着の整理に出す。ファイルは保存先に置いたまま」。ADR 0013）。
-/// DLsite・ASMR Online は @tmp を通さずに音声の保存先へ直接保存するので、新着の整理のフォルダーでは見分けられない。
+/// DLsite・ASMR Online・BOOTH は @tmp を通さずに音声の保存先へ直接保存するので、新着の整理のフォルダーでは見分けられない。
 /// 保存の記録（collect.db の asset）の保存先で見分ける（DB の形は変えない）。
 /// 出すのは <see cref="Since"/> から保存したものだけ（それより前の、集めるを引き継いだ 2026-11-11〜13 にまとめて保存した分は出さない）。
 /// </summary>
@@ -17,7 +17,7 @@ public sealed class SavedForReview
     public static readonly DateTimeOffset Since = new(2026, 11, 28, 0, 0, 0, TimeSpan.FromHours(9));
 
     /// <summary>新着の整理に出す保存元（音声を保存先へ直接保存するサイト。ASMR Online の保存は DLsite の作品としても覚えている）。</summary>
-    public static readonly IReadOnlyList<string> SiteSources = [Sources.Dlsite, Sources.AsmrOne];
+    public static readonly IReadOnlyList<string> SiteSources = [Sources.Dlsite, Sources.AsmrOne, Sources.Booth];
 
     public static readonly SavedForReview Empty = new(new Dictionary<string, HashSet<string>>(StringComparer.Ordinal));
 

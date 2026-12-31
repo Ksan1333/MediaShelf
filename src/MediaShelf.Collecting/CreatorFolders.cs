@@ -61,6 +61,33 @@ public static partial class CreatorFolders
         string.Equals(Path.GetFileName(root.TrimEnd('\\', '/')), DlsiteFolderName, StringComparison.OrdinalIgnoreCase)
             ? root : Path.Combine(root, DlsiteFolderName);
 
+    /// <summary>BOOTH で買った商品を入れるフォルダの名前（入れるメディアの中。ADR 0027）。</summary>
+    public const string BoothFolderName = "Booth";
+
+    /// <summary>
+    /// BOOTH の商品を入れるフォルダ「保存先\Booth」。保存先を決めていればそこ、おまかせなら中身の種類（<see cref="Booth.KindOf"/>）に合うメディア。
+    /// 保存先そのものが Booth のフォルダなら二重にしない。未設定なら null。
+    /// </summary>
+    public static string? BoothFolder(Store store, string kind)
+    {
+        var auto = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Booth)) is null && store.GetSetting(SettingKeys.SaveMediaFor(Sources.Booth)) is null or "" or SettingKeys.AutoMedia;
+        var root = !auto ? FileNames.OwnFolder(store, Sources.Booth)
+            : store.GetSetting(SettingKeys.SaveMediaFor(Sources.Booth)) == SettingKeys.AutoMedia ? FileNames.AutoFolder(store, Booth.SettingSource(kind))
+            : store.GetSetting(SettingKeys.SaveFolder) ?? FileNames.AutoFolder(store, Booth.SettingSource(kind));
+        return root is null ? null : FileNames.SiteFolder(root, Sources.Booth);
+    }
+
+    /// <summary>
+    /// BOOTH の商品のフォルダの名前「[ショップ名] 商品名」。その店を作者に登録していれば、[ ] の中は登録した作者の名前
+    /// （ライブラリの作者の画面は、この名前で人を見分ける）。ショップが分からなければ商品名だけ。
+    /// </summary>
+    public static string BoothWorkName(Store store, BoothItem item)
+    {
+        var name = FileNames.Sanitize(item.Title) is { Length: > 0 } title ? title : item.Id;
+        var maker = (item.ShopId is { } shop ? store.FindCreatorByAccount(Sources.Booth, shop)?.Name : null) ?? Blank(item.Shop);
+        return maker is null ? name : CircleWorkName(maker, name);
+    }
+
     /// <summary>
     /// DLsite の作品のフォルダの名前「[サークル名] 作品名」。サークル名は DLsite のサークル名（登録した作者の名前ではない。ユーザーの回答
     /// 「サークルも作者として出す」: ライブラリの作者の画面はこの名前でつなぐ）。サークルが分からなければ作品名だけ。

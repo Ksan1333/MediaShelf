@@ -399,7 +399,7 @@ internal sealed partial class RouteBar : UserControl
         AutomationProperties.SetName(PanelButton, v.Panel == true ? "右の欄を閉じる" : "右の欄を出す");
 
         Set(BulkButton, (item || site && page.Kind == SitePageKind.Creator) && page.Bulk.Length > 0);
-        BulkText.Text = item && page.Bulk != PageBarState.ThisUser ? $"「{page.Bulk}」を全部保存" : "この人の作品を全部保存";
+        BulkText.Text = page.Bulk == PageBarState.Library ? "買った商品を全部保存" : item && page.Bulk != PageBarState.ThisUser ? $"「{page.Bulk}」を全部保存" : "この人の作品を全部保存";
         BulkButton.IsEnabled = v.Page is not null;
 
         // 確認済みにする（自分で押す）→ 次のページ・次のサイト（2026-12-22: 前は「〇〇へ」が確認済みにして進むのを 1 度にしていた）

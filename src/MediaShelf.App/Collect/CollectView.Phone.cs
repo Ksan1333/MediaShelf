@@ -43,7 +43,7 @@ public sealed partial class CollectView
                 return Ok(PhoneSites(request.HideR18));
             case "site-open":
             {
-                if (request.HideR18 || SiteList.FirstOrDefault(s => s.Source == source) is not { Home: { } home })
+                if (request.HideR18 || source == Sources.Booth || SiteList.FirstOrDefault(s => s.Source == source) is not { Home: { } home })
                     return DeskChannel.Refuse("そのサイトは開けません");
                 var url = Text("url") is { Length: > 0 } asked ? asked : home;
                 // ほかのサイトは開かない（ログインしたブラウザなので、決まったサイトだけにする）
@@ -120,7 +120,8 @@ public sealed partial class CollectView
         var order = route?.Order ?? [];
         var sites = new JsonArray();
         if (!hideR18)
-            foreach (var site in SiteList.OrderBy(s => order.ToList().IndexOf(s.Source) is >= 0 and var i ? i : int.MaxValue))
+            foreach (var site in SiteList.Where(s => s.Source != Sources.Booth).OrderBy( // BOOTH は、買った商品を PC で選んで取り込む
+                s => order.ToList().IndexOf(s.Source) is >= 0 and var i ? i : int.MaxValue))
                 sites.Add(new JsonObject { ["source"] = site.Source, ["name"] = site.Name, ["home"] = site.Home });
         return new JsonObject { ["sites"] = sites, ["hidden"] = hideR18 };
     }

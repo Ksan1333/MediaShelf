@@ -63,7 +63,7 @@ internal static class SavePlaceMenu
         if (follows)
             items.Add(new MenuItem { Header = "DLsite と同じ", IsChecked = true });
         var automatic = !follows && common is null && chosen is null or SettingKeys.AutoMedia;
-        Add(shell.AutoSaveMedia(source) is { } auto ? $"おまかせ（{auto.Name}）" : "おまかせ", null, folder is null && automatic);
+        Add(source == Sources.Booth ? "おまかせ（中身に合うメディア）" : shell.AutoSaveMedia(source) is { } auto ? $"おまかせ（{auto.Name}）" : "おまかせ", null, folder is null && automatic);
         foreach (var media in shell.SaveMediaChoices)
             Add(media.Name, media.MediaId, folder is null && media.MediaId == chosen);
         items.Add(new Separator());

@@ -27,6 +27,8 @@ public static class BulkCollect
         Sources.X => $@"^/(?!(?:{CreatorAccounts.XReservedPaths})(?:/|$))[A-Za-z0-9_]{{1,15}}(?:/(?:media|with_replies|highlights))?/?$",
         // /@名前・/@名前@ほかのサーバー（後ろの /files なども。ノートは API からまとめて読む）
         Sources.Misskey => @"^/@[A-Za-z0-9_.-]+(?:@[A-Za-z0-9.-]+)?(?:/[a-z-]*)?/?$",
+        // 買った商品・もらったギフトの一覧（自分のライブラリだけ。ショップのページからは集めない）
+        Sources.Booth => Booth.LibraryPattern,
         _ => null,
     };
 

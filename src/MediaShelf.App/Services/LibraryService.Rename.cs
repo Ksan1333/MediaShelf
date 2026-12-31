@@ -120,8 +120,8 @@ public sealed partial class LibraryService
         try
         {
             RelocateFolderWorks(rootId, relativePath, toRelative, works, CreateNameParser());
-            // 作者のフォルダー（作者^名前・Dlsite）ではなくなったら、すぐ下の音声作品が作品と見分けられなくなる
-            if (AuthorFolders.NameOf(newName) is null && !AuthorFolders.IsDlsiteFolder(newName))
+            // 作者のフォルダー（作者^名前・Dlsite・Booth）ではなくなったら、すぐ下の音声作品が作品と見分けられなくなる
+            if (AuthorFolders.NameOf(newName) is null && !AuthorFolders.IsShopFolder(newName))
             {
                 foreach (var work in works.Where(w => w.Unit == WorkUnit.Folder && string.Equals(Path.GetDirectoryName(w.SourcePath), relativePath, StringComparison.OrdinalIgnoreCase)))
                     KeepAsOneWork(rootId, rootPath, toRelative + work.SourcePath[relativePath.Length..], work.Unit);

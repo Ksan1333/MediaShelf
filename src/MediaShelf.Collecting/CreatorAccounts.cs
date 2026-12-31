@@ -46,7 +46,7 @@ public static partial class CreatorAccounts
     /// </summary>
     public static string IconKey(AccountRef account)
     {
-        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube or Sources.Misskey) return account.Source;
+        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube or Sources.Misskey or Sources.Booth) return account.Source;
         var host = Uri.TryCreate(account.Url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant() : account.Source;
         if (host.StartsWith("www.")) host = host[4..];
         return "site-" + new string(host.Select(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' ? ch : '_').ToArray());
@@ -136,6 +136,8 @@ public static partial class CreatorAccounts
                 }
                 break;
         }
+        if (Shops.Find(u.AbsoluteUri) is (Shops.Booth, var shop))
+            return new(Sources.Booth, shop, Booth.ShopUrl(shop));
         if (Misskey.UserFromUrl(u) is { } onMisskey)
             return new(Sources.Misskey, onMisskey.AccountId, onMisskey.Url);
         // 対応していないページは、ホスト＋パス＋クエリで見分ける（# と末尾の / は無視）
@@ -159,6 +161,7 @@ public static partial class CreatorAccounts
             Sources.Rule34Video => $"https://rule34video.com/{accountId}/",
             Sources.Hitomi when slash > 0 => HitomiJapaneseUrl(accountId[..slash], accountId[(slash + 1)..]),
             Sources.Misskey => Misskey.UserUrl(accountId),
+            Sources.Booth => Booth.ShopUrl(accountId),
             Sources.Dlsite => accountId.StartsWith("creater/", StringComparison.Ordinal) ? Dlsite.CreatorUrl(accountId["creater/".Length..]) : Dlsite.CircleUrl(accountId),
             _ => null,
         };
@@ -169,7 +172,7 @@ public static partial class CreatorAccounts
     public static string NameInId(string source, string accountId)
     {
         var last = source is Sources.Rule34Video or Sources.Hitomi || accountId.StartsWith("creater/", StringComparison.Ordinal)
-            ? accountId[(accountId.IndexOf('/') + 1)..] : source == Sources.X ? accountId : source == Sources.Misskey ? accountId.Split('@')[0] : "";
+            ? accountId[(accountId.IndexOf('/') + 1)..] : source is Sources.X or Sources.Booth ? accountId : source == Sources.Misskey ? accountId.Split('@')[0] : "";
         last = Uri.UnescapeDataString(last).Replace('-', ' ').Trim();
         return last.All(char.IsAsciiDigit) ? "" : last;
     }
