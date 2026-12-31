@@ -70,11 +70,11 @@ public sealed class SiteFlowTests : IDisposable
     private static string Count(CollectWindow collect) => collect.Bar.CountText;
 
     /// <summary>
-    /// Rule34Video → hitomi.la → Pawchive と進む。確認済みにするのは「確認済みにする」を押したときだけ（次へ進むボタンではしない）。
-    /// 最後は「届いたものを確認する」で新着の整理へ。帯の右端の「届いたもの」は、ダウンロードの欄を右に出し入れする。
+    /// サイトは帯のアイコンで替え、次のページは「続きを読む」で足す。確認済みにするのは「確認済みにする」を押したときだけ。
+    /// 帯の右端の「届いたもの」は、ダウンロードの欄を右に出し入れする。
     /// </summary>
     [Fact]
-    public void TheRound_GoesFromSiteToSite_AndEndsWithWhatArrived() => UiThread.Run(async () =>
+    public void Sites_AreChosenFromTheBar_AndConfirmedByHand() => UiThread.Run(async () =>
     {
         var collect = Open();
         try
@@ -83,47 +83,51 @@ public sealed class SiteFlowTests : IDisposable
             collect.Shell.ShowNavPage(ShellViewModel.SitesLabel);
             collect.View.Show(ShellViewModel.SitesLabel);
             await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧の 24 件");
+            Assert.Equal(["Rule34Video", "hitomi.la", "nhentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"], bar.Shown.Select(s => s.Site));
             Assert.StartsWith("https://rule34video.com/", address.Text);
-            Assert.False(bar.NextPageButton.IsEnabled); // ページが出てすぐは押せない（続けて押して、見ていないページを確認済みにしないように）
-            Assert.Equal("2ページ目へ", bar.NextPageButton.Content);
-            Assert.Equal("hitomi.laへ", bar.NextSiteText.Text);
+            var home = address.Text;
+            Assert.False(bar.ConfirmButton.IsEnabled); // ページが出てすぐは押せない（続けて押して、見ていないページを確認済みにしないように）
             Assert.Equal("確認済みにする", bar.ConfirmButton.Content);
             Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(1)));
 
-            await CollectWindow.PressAsync(bar.NextPageButton, "2ページ目へ");
-            await CollectWindow.WaitAsync(() => bar.NextPageButton.Content is "3ページ目へ" && Count(collect) == "未確認 24件", "2 ページ目");
+            await CollectWindow.PressAsync(Page(collect, "Rule34Video").ItemsView!.MoreButton, "続きを読む");
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 48件", "2 ページ目");
             Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(1))); // 次のページへ進むだけでは、確認済みにしない
             Assert.Equal("https://rule34video.com/latest-updates/2/", address.Text);
 
             await CollectWindow.PressAsync(bar.ConfirmButton, "確認済みにする");
             await CollectWindow.WaitAsync(() => Count(collect) == "未確認なし" && bar.ConfirmButton.Content is "✓ 確認済み", "確認済み");
-            Assert.Equal(24, Reviewed(collect, Sources.Rule34Video, VideoIds(2)));
+            Assert.Equal(48, Reviewed(collect, Sources.Rule34Video, VideoIds(1).Concat(VideoIds(2))));
             Assert.False(bar.ConfirmButton.IsEnabled);
 
-            await CollectWindow.PressAsync(bar.NextSiteButton, "hitomi.la へ");
+            await CollectWindow.PressAsync(bar.ButtonOf("hitomi.la"), "hitomi.la");
             await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["hitomi.la"]) && Count(collect) == "未確認 25件", "hitomi.la の一覧");
-            Assert.Equal("Pawchiveへ", bar.NextSiteText.Text);
             Assert.All(Page(collect, "hitomi.la").ItemsView!.Items, i => Assert.Equal(($"架空の漫画 {i.Id}", "架空の作者"), (i.Name, i.Author))); // 絵のリンクの中は空白だけ
             Assert.Equal("https://hitomi.la/popular/today-japanese.html", address.Text);
 
-            await CollectWindow.PressAsync(bar.NextSiteButton, "Pawchive へ");
+            await CollectWindow.PressAsync(bar.ButtonOf("Pawchive"), "Pawchive");
             await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["Pawchive"]) && Count(collect) == "未確認 50件", "Pawchive の一覧");
-            Assert.Equal("届いたものを確認する", bar.NextSiteText.Text);
             await CollectWindow.PressAsync(bar.ConfirmButton, "確認済みにする");
             await CollectWindow.WaitAsync(() => Count(collect) == "未確認なし", "Pawchive を確認済みに");
             Assert.Equal(50, Reviewed(collect, Sources.Pawchive, Enumerable.Range(0, 50).Select(i => $"patreon.{100 + i}.{700100 + i}")));
-            await CollectWindow.PressAsync(bar.NextSiteButton, "届いたものを確認する");
-            await CollectWindow.WaitAsync(() => collect.Shell.SelectedNav.Label == "新着の整理", "巡り終わり → 新着の整理");
+
+            // さっき確認済みにしたサイトへ戻ると、見ていたページのまま。前の晩に確認済みにしたままなら、最初のページから
+            await CollectWindow.PressAsync(bar.ButtonOf("Rule34Video"), "Rule34Video");
+            await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["Rule34Video"]), "Rule34Video へ戻る");
+            Assert.Equal("https://rule34video.com/latest-updates/2/", address.Text);
+            await CollectWindow.PressAsync(bar.ButtonOf("Pawchive"), "Pawchive");
+            Page(collect, "Rule34Video").FinishedAt = DateTimeOffset.Now.AddHours(-10);
+            await CollectWindow.PressAsync(bar.ButtonOf("Rule34Video"), "Rule34Video");
+            await CollectWindow.WaitAsync(() => address.Text == home, "最初のページ");
+            Assert.Null(Page(collect, "Rule34Video").FinishedAt);
 
             // 右端の「届いたもの」: サイトの右に、ダウンロードの欄を出す・閉じる
             await CollectWindow.PressAsync(bar.ArrivedButton, "届いたもの");
             await CollectWindow.WaitAsync(() => bar.ArrivedButton.Tag is true && collect.View.IsArrivalPanelOpen, "ダウンロードの欄");
-            Assert.Equal(["Pawchive"], collect.ShownPages);
+            Assert.Equal(["Rule34Video"], collect.ShownPages);
             await CollectWindow.PressAsync(bar.ArrivedButton, "届いたもの");
             await CollectWindow.WaitAsync(() => bar.ArrivedButton.Tag is false && !collect.View.IsArrivalPanelOpen, "欄を閉じる");
-            var route = new SiteRoute(collect.Store.GetSetting, collect.Store.SetSetting, Sources.Downloadable);
-            Assert.All([Sources.Rule34Video, Sources.Hitomi, Sources.Pawchive], s => Assert.True(route.IsDone(s)));
-            Assert.Empty(collect.Downloads.Jobs); // 見終わっただけでは、何も保存しない
+            Assert.Empty(collect.Downloads.Jobs); // 確認済みにしただけでは、何も保存しない
         }
         finally
         {
@@ -304,7 +308,7 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
-    /// <summary>作品を開くと、帯のボタンは「最高画質で保存」になる。押すと予約し、もう一度押すと取りやめる。「見終わったら」は出さない。</summary>
+    /// <summary>作品を開くと、帯のボタンは「最高画質で保存」になる。押すと予約し、もう一度押すと取りやめる。「確認済みにする」は出さない。</summary>
     [Fact]
     public void AWorksPage_IsSavedFromTheBar() => UiThread.Run(async () =>
     {
@@ -319,7 +323,7 @@ public sealed class SiteFlowTests : IDisposable
             await collect.RunAsync(Sources.Rule34Video, "document.querySelector('a.th').click()"); // ページを読み直さずに、重ねて開く
             await CollectWindow.WaitAsync(() => bar.ItemButton.Visibility == Visibility.Visible, "作品のページ");
             Assert.Equal("最高画質で保存", bar.ItemButton.Content);
-            Assert.Equal((Visibility.Collapsed, Visibility.Collapsed), (bar.NextPageButton.Visibility, bar.NextSiteButton.Visibility));
+            Assert.Equal(Visibility.Collapsed, bar.ConfirmButton.Visibility);
             Assert.Equal("「架空の作者」を全部保存", bar.BulkText.Text);
 
             await CollectWindow.PressAsync(bar.ItemButton, "最高画質で保存");
@@ -332,7 +336,7 @@ public sealed class SiteFlowTests : IDisposable
             Assert.Empty(collect.Downloads.Jobs);
 
             await collect.RunAsync(Sources.Rule34Video, "document.querySelector('#close').click()");
-            await CollectWindow.WaitAsync(() => bar.NextSiteButton.Visibility == Visibility.Visible, "一覧に戻る");
+            await CollectWindow.WaitAsync(() => bar.ConfirmButton.Visibility == Visibility.Visible, "一覧に戻る");
         }
         finally
         {
@@ -642,12 +646,12 @@ public sealed class SiteFlowTests : IDisposable
             await CollectWindow.WaitAsync(() => items.Tiles.Count == 48, "2 ページ目を足す");
             Assert.Equal(VideoIds(1).Concat(VideoIds(2)), items.Tiles.Select(t => t.Item.Id));
             Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(1)));
-            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 48件" && collect.Bar.NextPageButton.Content is "3ページ目へ", "帯の数");
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 48件", "帯の数");
 
             await CollectWindow.PressAsync(collect.Bar.ConfirmButton, "確認済みにする");
             await CollectWindow.WaitAsync(() => Count(collect) == "未確認なし", "確認済み");
-            await CollectWindow.PressAsync(collect.Bar.NextPageButton, "3ページ目へ");
-            await CollectWindow.WaitAsync(() => items.Tiles.Count == 24 && items.Tiles[0].Item.Id == "3001", "3 ページ目");
+            await CollectWindow.PressAsync(items.MoreButton, "続きを読む"); // 確認済みにしたあとも、続きを足せる
+            await CollectWindow.WaitAsync(() => items.Tiles.Count == 72 && items.Tiles[48].Item.Id == "3001" && Count(collect) == "未確認 24件", "3 ページ目");
             Assert.Equal(48, Reviewed(collect, Sources.Rule34Video, VideoIds(1).Concat(VideoIds(2))));
             Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(3)));
         }

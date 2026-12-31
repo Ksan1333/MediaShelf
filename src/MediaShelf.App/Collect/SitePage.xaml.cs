@@ -179,7 +179,6 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         core.ContentLoading += (_, _) =>
         {
             Page = null;
-            loadedAt = DateTimeOffset.Now;
             HoldFinish(TimeSpan.FromSeconds(8));
             if (IsAway) ShowPage(new PageBarState(SitePageKind.None)); // ほかのサイトでは overlay.js が動かない
         };
@@ -329,7 +328,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         else Changed?.Invoke();
     }
 
-    /// <summary>ページが変わってから、「見終わったら」のボタンを押せるようにするまで。続けて押して、まだ見ていないページを確認済みにしないように。</summary>
+    /// <summary>ページが変わってから、「確認済みにする」を押せるようにするまで。続けて押して、まだ見ていないページを確認済みにしないように。</summary>
     static readonly TimeSpan Settle = TimeSpan.FromSeconds(1.2);
 
     readonly DispatcherTimer finishHold = new();
@@ -343,15 +342,14 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Changed?.Invoke();
     }
 
-    // ───────────── 見終わったら ─────────────
+    // ───────────── 確認済みにする ─────────────
 
     TaskCompletionSource? finishing;
 
-    /// <summary>いまのページを読み込んだ時刻と、見終わって次のサイトへ移った時刻。</summary>
-    DateTimeOffset loadedAt = DateTimeOffset.Now;
-    DateTimeOffset? finishedAt;
+    /// <summary>並んでいる作品を、最後に確認済みにした時刻。</summary>
+    internal DateTimeOffset? FinishedAt { get; set; }
 
-    /// <summary>これだけ前に開いたページは、巡回でまた来たら最初のページから見る。</summary>
+    /// <summary>これだけ前に確認済みにしたページは、また来たら最初のページから見る。</summary>
     static readonly TimeSpan Stale = TimeSpan.FromHours(3);
 
     /// <summary>いま並んでいる作品を全部、確認済みにする。ページが 1.5 秒答えなければ、待たずに戻る（あとから答えたら、そのとき確認済みになる）。</summary>
@@ -365,31 +363,23 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             await Task.WhenAny(finishing.Task, Task.Delay(1500));
             finishing = null;
         }
+        FinishedAt = DateTimeOffset.Now;
         HoldFinish(Settle);
     }
 
-    /// <summary>次のページを開く（次のページが届くまで、ボタンは押せない）。</summary>
-    public void GoNextPage()
+    /// <summary>「続きを読む」で、次のページを開く（次のページが届くまで、ボタンは押せない）。</summary>
+    void GoNextPage()
     {
         HoldFinish(TimeSpan.FromSeconds(6));
         BarAction("go-next");
     }
 
-    /// <summary>このサイトを見終わって、次のサイトへ移った。</summary>
-    public void MarkFinished() => finishedAt = DateTimeOffset.Now;
-
-    /// <summary>前の晩に見終わったまま残っているページか。</summary>
-    public bool IsLeftover => finishedAt is { } at && DateTimeOffset.Now - at > Stale;
-
-    /// <summary>
-    /// 巡回で来たとき・アイコンを押して出したとき。見終わったあとのサイトと、ずっと前に開いたままのページは、最初のページから見る。
-    /// </summary>
-    /// <param name="next">「〇〇へ」で来た（アイコンを押しただけなら、さっき見終わったページはそのまま見せる）。</param>
-    public void Enter(bool next)
+    /// <summary>帯のアイコンを押して出したとき・サイトの画面を開いたとき。前の晩に全部確認済みにしたまま残っているページなら、最初のページから見る。</summary>
+    public void Enter()
     {
         if (!started)
             return; // これから最初のページを開く
-        if (IsLeftover || next && (finishedAt is not null || DateTimeOffset.Now - loadedAt > Stale))
+        if (FinishedAt is { } at && DateTimeOffset.Now - at > Stale && Page is { Fresh: 0 })
             GoHome();
         else
             HoldFinish(Settle);
@@ -886,7 +876,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>サイトの最初のページ。</summary>
     public void GoHome()
     {
-        finishedAt = null;
+        FinishedAt = null;
         returnPoint.Clear();
         ShowSite();
         HoldFinish(TimeSpan.FromSeconds(6)); // 届くまでの間に押して、前のページの作品を確認済みにしないように

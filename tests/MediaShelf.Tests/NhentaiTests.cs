@@ -165,7 +165,7 @@ public sealed class NhentaiTests : IDisposable
             Assert.Equal(["popular-today", "japanese"], page.Filters.Select(f => f.Value));
             var first = page.ItemsView!.Tiles[0].Item;
             Assert.Equal(("100100", "架空の漫画 100100", "架空の作者"), (first.Id, first.Name, first.Author));
-            Assert.Equal("2ページ目へ", collect.Bar.NextPageButton.Content);
+            Assert.True(page.ItemsView!.HasNext);
 
             // 言語を選ぶと、その言語の一覧を開き、「全部保存」もその言語になる
             Assert.Equal("japanese", page.BulkLanguage);

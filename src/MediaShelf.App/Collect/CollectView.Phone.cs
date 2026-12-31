@@ -117,11 +117,9 @@ public sealed partial class CollectView
 
     JsonObject PhoneSites(bool hideR18)
     {
-        var order = route?.Order ?? [];
         var sites = new JsonArray();
         if (!hideR18)
-            foreach (var site in SiteList.Where(s => s.Source != Sources.Booth).OrderBy( // BOOTH は、買った商品を PC で選んで取り込む
-                s => order.ToList().IndexOf(s.Source) is >= 0 and var i ? i : int.MaxValue))
+            foreach (var site in SiteList.Where(s => s.Source != Sources.Booth)) // BOOTH は、買った商品を PC で選んで取り込む
                 sites.Add(new JsonObject { ["source"] = site.Source, ["name"] = site.Name, ["home"] = site.Home });
         return new JsonObject { ["sites"] = sites, ["hidden"] = hideR18 };
     }

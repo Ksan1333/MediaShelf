@@ -1,7 +1,7 @@
 // MediaShelf（集める）: 公式サイトの一覧・作品ページに、保存ボタンと確認状態を重ねて表示する。
 // 表示中のページの DOM を読むだけで、サイトへ独自のリクエストは送らない。
 // 2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」: まとめて選ぶ○をやめ（保存の 94% は 1 つずつだった）、
-// 開いたときにもう見ていた作品は隠し（隠せないサイトでは薄くし）、見終わったら次のページへ送る。
+// 開いたときにもう見ていた作品は隠し（隠せないサイトでは薄くし）、「続きを読む」で次のページへ送る。
 (() => {
   'use strict';
   if (window.top !== window || window.__mediaDesk) return;
@@ -519,7 +519,7 @@
     }
   }
 
-  // ───── 次のページ（「見終わったら」の「Nページ目へ」） ─────
+  // ───── 次のページ（「続きを読む」） ─────
   // 見つけ方は、作者の作品を全部集めるとき（BulkCollect.CollectScript）と同じ順に、URL のページ番号を足したもの
   const PAGER = '.pagination, .page-container, .pager, .paginator, .pagination-holder, [class*="paginat" i], [id*="paginat" i], nav';
   const textOf = (e) => (e.textContent || e.getAttribute('aria-label') || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();

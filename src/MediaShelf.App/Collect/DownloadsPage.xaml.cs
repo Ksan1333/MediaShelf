@@ -145,8 +145,6 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>この欄を閉じる。</summary>
     public Action? ClosePanel { get; init; }
 
-    /// <summary>日の見出しにサイトごとの件数を並べる順（巡回の順）。</summary>
-    public Func<IReadOnlyList<string>> SiteOrder { get; init; } = () => [];
 
     public TextBox Search => SearchBox;
 
@@ -222,10 +220,7 @@ internal sealed partial class DownloadsPage : UserControl
             Arrange(toTop);
     }
 
-    private List<ArrivalDay> Split() => ArrivalDay.Split(ArrivalDay.Filter(all, SearchBox.Text, site), DownloadDay.Now(), SitesInOrder);
-
-    /// <summary>サイトを並べる順: 巡回の順、そのあとにほかのサイト。</summary>
-    private List<string> SitesInOrder => [.. SiteOrder().Concat(Sources.Downloadable).Distinct()];
+    private List<ArrivalDay> Split() => ArrivalDay.Split(ArrivalDay.Filter(all, SearchBox.Text, site), DownloadDay.Now(), Sources.Downloadable);
 
     /// <summary>今並べるもの（上から順）。</summary>
     private IEnumerable<ArrivalItem> ShownItems => days.SelectMany(d => Wall.Shown(d, IsFolding));
@@ -531,7 +526,7 @@ internal sealed partial class DownloadsPage : UserControl
     {
         var menu = MenuAt(FilterButton);
         Add(menu, "すべて", () => SetSite(null), site is null && !showsProblems);
-        var order = SitesInOrder;
+        var order = Sources.Downloadable;
         foreach (var source in all.Select(i => i.Source).Distinct().OrderBy(s => order.IndexOf(s) is >= 0 and var at ? at : int.MaxValue))
             Add(menu, Sources.DisplayName(source), () => SetSite(source), site == source && !showsProblems);
         if (problems.Count > 0 || showsProblems)
@@ -675,7 +670,7 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>保存先を開く。サイトごとに違うときは、どれを開くか選ぶ。</summary>
     private void OnFolder(object sender, RoutedEventArgs e)
     {
-        var folders = SitesInOrder.Select(s => (Source: s, Folder: FileNames.ResolveFolder(store, s)))
+        var folders = Sources.Downloadable.Select(s => (Source: s, Folder: FileNames.ResolveFolder(store, s)))
             .Where(f => !string.IsNullOrEmpty(f.Folder)).DistinctBy(f => f.Folder!.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase).ToList();
         if (folders.Count <= 1)
         {

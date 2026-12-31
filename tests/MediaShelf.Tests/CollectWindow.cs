@@ -58,7 +58,7 @@ internal sealed class CollectWindow
 
     public Dictionary<string, FrameworkElement> Created => Private<Dictionary<string, FrameworkElement>>("created");
 
-    public RouteBar Bar => ((Grid)View.Content).Children.OfType<RouteBar>().Single();
+    public SiteBar Bar => ((Grid)View.Content).Children.OfType<SiteBar>().Single();
 
     /// <summary>ブラウザを起動した画面。</summary>
     public List<string> Started => [.. Browsers.Where(b => b.Browser.CoreWebView2 is not null).Select(b => b.Page)];

@@ -1,7 +1,7 @@
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// サイトの画面に出すブラウザのページ（<see cref="SitePage"/>・<see cref="LoginPage"/>）。上の段の ← → ⟳ と URL の欄・画面の上の帯（<see cref="RouteBar"/>）は、
+/// サイトの画面に出すブラウザのページ（<see cref="SitePage"/>・<see cref="LoginPage"/>）。上の段の ← → ⟳ と URL の欄・画面の上の帯（<see cref="SiteBar"/>）は、
 /// 今出しているページの状態をここから読み、押されたらここへ渡す（2026-12-16。前はページごとに、自分のボタンの段と URL の段を持っていた）。
 /// </summary>
 internal interface ISiteScreen
@@ -27,7 +27,7 @@ internal interface ISiteScreen
     /// <summary>取込リストを出しているか。</summary>
     bool IsList { get; }
 
-    /// <summary>「見終わったら」のボタンを押してよいか。</summary>
+    /// <summary>「確認済みにする」を押してよいか。</summary>
     bool CanFinish { get; }
 
     /// <summary>作品のページの保存のボタンの文。</summary>

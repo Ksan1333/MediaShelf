@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>サイトで開いているページの種類。窓の上の帯（<see cref="RouteBar"/>）に何を出すかを決める。</summary>
+/// <summary>サイトで開いているページの種類。窓の上の帯（<see cref="SiteBar"/>）に何を出すかを決める。</summary>
 internal enum SitePageKind
 {
     /// <summary>作品が 1 つもないページ（ログインの画面・お知らせなど）。</summary>

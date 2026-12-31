@@ -103,7 +103,7 @@ public sealed class ArrivalTests : IDisposable
         Assert.Equal(["12月16日 水曜日", "12月15日 火曜日", "月曜日", "水曜日"], days.Select(d => d.Subtitle));
         Assert.Equal(["今夜", "15", "14", "31"], days.Select(d => d.Short));
         Assert.Equal(["架空 900", "夜の動画", "夜中の本"], days[0].Items.Select(i => i.Title)); // 1 日の中では、古いものから
-        Assert.Equal([(Sources.Rule34Video, 1), (Sources.Hitomi, 2)], days[0].Sites); // 巡回の順
+        Assert.Equal([(Sources.Rule34Video, 1), (Sources.Hitomi, 2)], days[0].Sites); // サイトの並びの順
         Assert.Equal("今日", ArrivalDay.Split([Past(1, Sources.Hitomi, "昼の本", Local(2026, 12, 16, 12))], Local(2026, 12, 16, 13), [])[0].Title);
     }
 

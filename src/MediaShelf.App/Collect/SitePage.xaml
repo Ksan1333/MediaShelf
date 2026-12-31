@@ -2,7 +2,7 @@
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- サイトのページだけを、すき間なく出す（2026-12-16: 操作の段と URL の段は、画面の上の帯（RouteBar）と上の段へ移した） -->
+    <!-- サイトのページだけを、すき間なく出す（2026-12-16: 操作の段と URL の段は、画面の上の帯（SiteBar）と上の段へ移した） -->
     <!-- 2026-12-17: Rule34Video・hitomi.la・Pawchive では、ページの代わりに作品を並べる（SiteItemsView）。切り替えの段は、そのときだけ出す -->
     <DockPanel>
         <ContentControl x:Name="StripHost" DockPanel.Dock="Top" Focusable="False" Visibility="Collapsed"/>

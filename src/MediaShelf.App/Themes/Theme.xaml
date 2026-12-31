@@ -423,7 +423,7 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <!-- 画面の上の帯の中のボタン（2026-12-16。サイトの巡回の帯・ダウンロードの進み具合の帯） -->
+    <!-- 画面の上の帯の中のボタン（2026-12-16。サイトの画面の帯・ダウンロードの進み具合の帯） -->
     <Style x:Key="BarButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Background" Value="{DynamicResource Surface3Brush}" />

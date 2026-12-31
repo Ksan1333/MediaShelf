@@ -18,19 +18,15 @@ using MediaShelf.Core.Model;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// サイトの画面の帯・URL の欄・巡回（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
-/// 前は サイトのタブ・操作の段・URL の段 が 3 段あった。今は画面の上の帯（<see cref="RouteBar"/>）1 段で、
+/// サイトの画面の帯・URL の欄（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
+/// 前は サイトのタブ・操作の段・URL の段 が 3 段あった。今は画面の上の帯（<see cref="SiteBar"/>）1 段で、
 /// 戻る・進む・更新と URL は上の段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceParts"/>）。
 /// </summary>
 public sealed partial class CollectView : ISiteBrowser
 {
     const string YouTubePageName = "YouTube";
 
-    RouteBar? bar;
-    SiteRoute? route;
-
-    /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ）。</summary>
-    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Misskey, Sources.Dlsite, Sources.Booth];
+    SiteBar? bar;
 
     /// <summary>今出している画面の名前。</summary>
     string current = "";
@@ -54,9 +50,8 @@ public sealed partial class CollectView : ISiteBrowser
 
     // ───────────── 帯 ─────────────
 
-    RouteBar CreateBar(Store store, DownloadService downloads, SiteIcons icons)
+    SiteBar CreateBar(DownloadService downloads, SiteIcons icons)
     {
-        route = new SiteRoute(store.GetSetting, store.SetSetting, [.. SiteList.Select(s => s.Source)]);
         foreach (var source in SiteList.Select(s => s.Source).Append(Sources.YouTube).Concat(CreateSites.All.Select(s => s.Source)))
         {
             if (icons.Load(source) is { } image)
@@ -66,15 +61,13 @@ public sealed partial class CollectView : ISiteBrowser
             _ = DownloadYouTubeIconAsync(icons); // YouTube の画面はブラウザではないので、ここで読む
 
         SiteMark.Icon = source => siteIcons.GetValueOrDefault(source);
-        var made = new RouteBar { Margin = new Thickness(16, 0, 16, 10), Icon = SiteMark.Icon };
+        var made = new SiteBar { Margin = new Thickness(16, 0, 16, 10), Icon = SiteMark.Icon };
         made.SiteChosen += ChooseSite;
         made.SiteMenuRequested += ShowSiteMenu;
         made.ReturnChosen += origin.ReturnNow;
         made.SiteReturnChosen += () => Screen?.ReturnNow();
         origin.Changed += UpdateBar;
         made.ArrivedChosen += ShowArrived;
-        made.NextPageChosen += GoNextPage;
-        made.NextSiteChosen += GoNextSite;
         made.ConfirmChosen += () => _ = Site?.FinishAsync();
         made.ItemChosen += () => Screen?.PressItem();
         made.BulkChosen += () => Site?.PressBulk();
@@ -129,21 +122,17 @@ public sealed partial class CollectView : ISiteBrowser
 
     void UpdateBar()
     {
-        if (bar is null || route is null || downloads is null || current is "")
+        if (bar is null || downloads is null || current is "")
             return;
-        RouteStop Stop(string name) => new(name, SourceOf(name), SourceOf(name) is { Length: > 0 } source && route.IsDone(source));
         var (screen, site) = (Screen, Site);
         var today = DownloadDay.Today;
         var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
-        var rest = pages.Select(p => p.Name).Where(name => name != LoginPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
         // 作る › AIのサイトでは AI のサイトだけ、集める › サイトでは AI のサイトを出さない（2026-12-22）
         var ai = IsCreateSite(current);
         Holder.ListsModelDownloads = ai && (screen as CreateSitePage)?.ShowsDownloads == true;
-        bar.Show(new RouteBarView
+        bar.Show(new SiteBarView
         {
-            Route = ai ? [] : [.. route.Order.Select(source => Stop(NameOf(source)))],
-            Others = ai ? [.. pages.Select(p => p.Name).Where(IsCreateSite).Select(Stop)] : [.. rest[false].Select(Stop)],
-            Rare = ai ? [] : [.. rest[true].Select(Stop)],
+            Sites = [.. pages.Select(p => p.Name).Where(name => name != LoginPageName && IsCreateSite(name) == ai).Select(name => new SiteTab(name, SourceOf(name)))],
             Panel = (screen as CreateSitePage)?.IsPanelOpen,
             Current = current,
             Return = origin.Armed ? origin.Label : null,
@@ -159,7 +148,6 @@ public sealed partial class CollectView : ISiteBrowser
             ItemLabel = screen?.ItemLabel ?? "",
             ItemDone = screen?.ItemDone ?? "",
             SavesAgain = screen?.SavesAgain ?? false,
-            Next = !ai && site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
             // AI のサイトでは届いたものを出さず、同じ場所にモデルと参考画像の「ダウンロード」を出す（2026-12-22）
             IsModels = ai,
             Arrived = ai ? 0 : arrived.Count,
@@ -179,10 +167,8 @@ public sealed partial class CollectView : ISiteBrowser
             UpdateSites();
             return;
         }
-        if (Site is not { } site || route is null)
+        if (Site is not { } site)
             return;
-        foreach (var before in route.Order.TakeWhile(s => s != site.Source))
-            route.SetDone(before, true);
         if (kind == "site-list")
         {
             // 架空の、まだ見ていない作品
@@ -219,7 +205,7 @@ public sealed partial class CollectView : ISiteBrowser
             return;
         }
         Select(name);
-        Site?.Enter(next: false);
+        Site?.Enter();
     }
 
     /// <summary>帯の右端のボタン: 右の欄のダウンロードを出す・閉じる。</summary>
@@ -231,11 +217,6 @@ public sealed partial class CollectView : ISiteBrowser
             ShowArrivalPanel(!IsArrivalPanelOpen);
     }
 
-    /// <summary>「届いたものを確認する」: 新着の整理（保存した作品を確かめて、入れる先へ）。</summary>
-    void ShowInbox() => Holder.ShowNavPage(InboxLabel);
-
-    const string InboxLabel = "新着の整理";
-
     void SetHides(bool hide)
     {
         if (Site is not { } site)
@@ -244,34 +225,6 @@ public sealed partial class CollectView : ISiteBrowser
         foreach (var page in created.Values.OfType<SitePage>())
             page.PushMode();
         UpdateBar();
-    }
-
-    /// <summary>「Nページ目へ」: 次のページへ（確認済みにするのは「確認済みにする」を押したときだけ。2026-12-22）。</summary>
-    void GoNextPage()
-    {
-        if (Site is { CanFinish: true } site)
-            site.GoNextPage();
-    }
-
-    /// <summary>
-    /// 「〇〇へ」: このサイトに見終わった印を付けて、次のサイトへ。巡り終わったら「届いたものを確認する」で新着の整理へ。
-    /// 並んでいる作品は確認済みにしない（2026-12-22 ユーザー希望「自分で確認済みを押してから次のサイトへ行きたい」）。
-    /// </summary>
-    void GoNextSite()
-    {
-        if (route is null || Site is not { CanFinish: true } site)
-            return;
-        var next = route.Next(site.Source); // 印を付ける前に決める（押したボタンに書いてあるサイトへ行く）
-        site.MarkFinished();
-        route.SetDone(site.Source, true);
-        if (next is null)
-        {
-            UpdateBar();
-            ShowInbox();
-            return;
-        }
-        Select(NameOf(next));
-        Site?.Enter(next: true);
     }
 
     // ───────────── メニュー ─────────────
@@ -288,8 +241,7 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>サイトのアイコンの右クリック。</summary>
     void ShowSiteMenu(string name, FrameworkElement target)
     {
-        var source = SourceOf(name);
-        if (route is null || !route.Accepts(source))
+        if (!SiteList.Any(s => s.Name == name))
             return;
         var menu = MenuAt(target);
         Add(menu, "最初のページを開く", () =>
@@ -297,23 +249,13 @@ public sealed partial class CollectView : ISiteBrowser
             Select(name);
             Site?.GoHome();
         });
-        menu.Items.Add(new Separator());
-        AddRouteItem(menu, source);
-        var done = route.IsDone(source);
-        Add(menu, done ? "見終わった印を消す" : "見終わった印を付ける", () => { route.SetDone(source, !done); UpdateBar(); });
         menu.IsOpen = true;
-    }
-
-    void AddRouteItem(ContextMenu menu, string source)
-    {
-        var included = route!.Order.Contains(source);
-        Add(menu, "巡回に入れる", () => { route.Include(source, !included); UpdateBar(); }, included);
     }
 
     /// <summary>帯の「…」。</summary>
     void ShowMoreMenu(FrameworkElement target)
     {
-        if (Screen is not { } screen || route is null)
+        if (Screen is not { } screen)
             return;
         var menu = MenuAt(target);
         if (screen is CreateSitePage made)
@@ -356,11 +298,6 @@ public sealed partial class CollectView : ISiteBrowser
         }
         Add(menu, "入れ先のフォルダーを開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
         Add(menu, "Chrome の拡張機能を使う…", () => Holder.ShowSettings(ShellViewModel.ExtensionSettings));
-        if (Site is { } current)
-        {
-            menu.Items.Add(new Separator());
-            AddRouteItem(menu, current.Source);
-        }
         menu.IsOpen = true;
     }
 

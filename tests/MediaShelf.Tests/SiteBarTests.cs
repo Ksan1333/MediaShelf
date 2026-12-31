@@ -10,94 +10,9 @@ using MediaShelf.Collecting;
 
 namespace MediaShelf.Tests;
 
-/// <summary>サイトの巡回の決まり（2026-12-16）: 見終わったサイトを飛ばして次へ送り、巡り終わったら届いたものへ。</summary>
-public sealed class SiteRouteTests
+/// <summary>サイトの画面の上の帯に出す値・URL の欄・横一列の並び。</summary>
+public sealed class SiteBarTests
 {
-    private static readonly string[] Sites = [Sources.Rule34Video, Sources.Hitomi, Sources.Pawchive, Sources.X, Sources.Pixiv];
-
-    private readonly Dictionary<string, string?> _settings = [];
-    private DateTimeOffset _now = new(2026, 12, 16, 21, 0, 0, TimeSpan.FromHours(9));
-
-    private SiteRoute Route() => new(_settings.GetValueOrDefault, (key, value) => _settings[key] = value, Sites, () => _now);
-
-    [Fact]
-    public void Next_WalksTheRoute_AndEnds()
-    {
-        var route = Route();
-        Assert.Equal([Sources.Rule34Video, Sources.Hitomi, Sources.Pawchive], route.Order);
-        Assert.Equal(Sources.Hitomi, route.Next(Sources.Rule34Video));
-        route.SetDone(Sources.Rule34Video, true);
-        Assert.Equal(Sources.Pawchive, route.Next(Sources.Hitomi));
-        route.SetDone(Sources.Hitomi, true);
-        Assert.Null(route.Next(Sources.Pawchive)); // 巡り終わり → 届いたものへ
-    }
-
-    /// <summary>途中のサイトから始めても、まだ見ていないサイトへ戻る。</summary>
-    [Fact]
-    public void Next_ReturnsToSitesNotSeenYet()
-    {
-        var route = Route();
-        Assert.Equal(Sources.Pawchive, route.Next(Sources.Hitomi));
-        route.SetDone(Sources.Hitomi, true);
-        Assert.Equal(Sources.Rule34Video, route.Next(Sources.Pawchive));
-        route.SetDone(Sources.Pawchive, true);
-        Assert.Null(route.Next(Sources.Rule34Video));
-        Assert.Equal(Sources.Rule34Video, route.First);
-    }
-
-    /// <summary>全部見終わった晩に、もう 1 周するとき: 並びの次へ進み、最後のサイトで終わる（同じ所を回り続けない）。</summary>
-    [Fact]
-    public void Next_WalksAgain_WhenEverythingIsDone()
-    {
-        var route = Route();
-        foreach (var site in route.Order)
-            route.SetDone(site, true);
-        Assert.Equal(Sources.Hitomi, route.Next(Sources.Rule34Video));
-        Assert.Equal(Sources.Pawchive, route.Next(Sources.Hitomi));
-        Assert.Null(route.Next(Sources.Pawchive));
-        Assert.Equal(Sources.Rule34Video, route.First);
-    }
-
-    [Fact]
-    public void Done_IsRemembered_UntilTheNextDay()
-    {
-        Route().SetDone(Sources.Rule34Video, true);
-        Assert.True(Route().IsDone(Sources.Rule34Video)); // 起動し直しても
-        _now += TimeSpan.FromHours(5);
-        Assert.True(Route().IsDone(Sources.Rule34Video));
-        _now += TimeSpan.FromHours(2);
-        Assert.False(Route().IsDone(Sources.Rule34Video));
-        Route().SetDone(Sources.Hitomi, true);
-        Assert.DoesNotContain(Sources.Rule34Video, _settings[SettingKeys.RouteDone]); // 古い印は残さない
-        Route().SetDone(Sources.Hitomi, false);
-        Assert.Null(_settings[SettingKeys.RouteDone]);
-    }
-
-    [Fact]
-    public void Include_AddsAndRemovesSites()
-    {
-        var route = Route();
-        route.Include(Sources.Pixiv, true);
-        route.Include(Sources.Hitomi, false);
-        Assert.Equal([Sources.Rule34Video, Sources.Pawchive, Sources.Pixiv], Route().Order);
-        Assert.Null(route.Next(Sources.Hitomi)); // 巡回に入っていないサイト
-        foreach (var site in Route().Order)
-            route.Include(site, false);
-        Assert.Empty(Route().Order); // 空にもできる（次に開いたとき、既定に戻らない）
-        Assert.Null(Route().First);
-    }
-
-    /// <summary>設定が壊れていても・知らないサイトが入っていても読める。</summary>
-    [Fact]
-    public void BrokenSettings_AreIgnored()
-    {
-        _settings[SettingKeys.RouteOrder] = "hitomi,,nosuch,hitomi,rule34video";
-        _settings[SettingKeys.RouteDone] = "hitomi=abc,rule34video,=5,pawchive=99999999999999999";
-        var route = Route();
-        Assert.Equal([Sources.Hitomi, Sources.Rule34Video], route.Order);
-        Assert.False(route.IsDone(Sources.Hitomi) || route.IsDone(Sources.Rule34Video) || route.IsDone(Sources.Pawchive));
-    }
-
     // ───────────── 帯に出す値・URL の欄 ─────────────
 
     /// <summary>ページから来る値は信用しない（型が違う・大きすぎる・足りない）。</summary>
@@ -238,22 +153,37 @@ public sealed class SiteRouteTests
     [Collection(ViewCollection.Name)]
     public sealed class OnScreen
     {
-        /// <summary>帯: あまり使わないサイトは「ほかのサイト」の中。狭くなると、名前を省き、巡回しないサイトも中へ移す。今いるサイトは、どちらでも外に出す。</summary>
+        /// <summary>
+        /// 2027-01-01 ユーザー希望「全てのサイトを横一列に並べて」。どの幅でも全部のサイトを 1 列に出し、狭いときは名前だけを省く。
+        /// </summary>
         [Fact]
-        public void RouteBar_PutsRareSitesInTheMenu() => UiThread.Run(() =>
+        public void EverySite_StaysInOneRow_AtAnyWidth() => UiThread.Run(() =>
         {
-            static RouteStop Stop(string name) => new(name, name.ToLowerInvariant());
-            var bar = new RouteBar();
-            string[] Menu(double width, string current)
+            string[] names = ["Rule34Video", "hitomi.la", "nhentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"];
+            var bar = new SiteBar();
+            var chosen = new List<string>();
+            bar.SiteChosen += chosen.Add;
+            (bool Others, bool Current) At(double width)
             {
-                bar.Show(new RouteBarView { Route = [Stop("Hitomi")], Others = [Stop("Pixiv")], Create = [Stop("Civitai")], Rare = [Stop("X"), Stop("Dlsite")], Current = current, IsBrowser = true });
-                UiThread.Layout(bar, width, 100);
-                return [.. bar.InMenu().Select(s => s.Name)];
+                bar.Show(new SiteBarView
+                {
+                    Sites = [.. names.Select(n => new SiteTab(n, n.ToLowerInvariant()))], Current = "Pawchive", IsBrowser = true, CanFinish = true, CanHide = true,
+                    Page = new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
+                });
+                UiThread.Layout(bar, width, 200);
+                Assert.Equal(names, bar.Shown.Select(s => s.Site));
+                Assert.Single(names.Select(n => bar.ButtonOf(n)).Select(b => Math.Round(b.TranslatePoint(new Point(0, b.ActualHeight / 2), bar).Y)).Distinct()); // 同じ高さ
+                Assert.All(names, n => Assert.True(bar.ButtonOf(n).TranslatePoint(new Point(bar.ButtonOf(n).ActualWidth, 0), bar).X <= width, $"{n} が幅 {width} からはみ出す"));
+                return (bar.Shown.Where(s => s.Site != "Pawchive").Select(s => s.Named).Distinct().Single(), bar.Shown.Single(s => s.Site == "Pawchive").Named);
             }
-            Assert.Equal(["X", "Dlsite"], Menu(1600, "Hitomi"));
-            Assert.Equal(["X"], Menu(1600, "Dlsite"));
-            Assert.Equal(["Pixiv", "Civitai", "X", "Dlsite"], Menu(330, "Hitomi"));
-            Assert.Equal(["Pixiv", "X", "Dlsite"], Menu(330, "Civitai"));
+            Assert.Equal((true, true), At(2290)); // 2560 px の画面いっぱい
+            Assert.Equal((false, true), At(1010)); // 1280 px の窓
+            Assert.Equal((false, false), At(730)); // 1000 px の窓
+            Assert.Equal((false, true), At(530)); // いちばん狭い窓では、右のボタンが下の段へ回る
+            Assert.Equal((true, true), At(2290)); // 広げたら戻る
+            foreach (var name in names)
+                bar.ButtonOf(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal(names, chosen);
             return Task.CompletedTask;
         });
     }

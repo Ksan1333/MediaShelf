@@ -129,7 +129,7 @@ public sealed partial class CollectView : UserControl
         if (pending is not null && (page == ShellViewModel.CreateSitesLabel) != (pending == ShellViewModel.CreateSitesLabel))
             origin.Clear(); // 「サイト」と「AIのサイト」を行き来した
         pending = page;
-        if (bar is null || route is null)
+        if (bar is null)
             return;
         if (page == ShellViewModel.DownloadsLabel)
             ShowArrivalPanel(true);
@@ -140,13 +140,9 @@ public sealed partial class CollectView : UserControl
             return;
         }
         // 「サイト」は最後に見ていたサイト（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のサイトになっていた）。
-        // 起動して初めてのときと、前の晩に見終わったまま残っているときは、巡回のまだ見ていない最初のサイトから（2026-12-16）
-        var name = lastSite;
-        if (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true })
-            name = route.First is { } first ? NameOf(first) : name;
-        name ??= pages[0].Name;
-        Select(name);
-        Site?.Enter(next: false);
+        // 起動して初めてのときは、並びの最初のサイト
+        Select(lastSite ?? pages[0].Name);
+        Site?.Enter();
     }
 
     /// <summary>ほかの画面（作者別・即売会など）からサイトを開いたときの、戻り先。サイトを移っても残し、ほかの画面へ移ったら忘れる（<see cref="Leave"/>）。</summary>
@@ -306,13 +302,12 @@ public sealed partial class CollectView : UserControl
             ShowFolder = path => Holder.ShowFolder(path),
             ShowPlaceOf = path => Holder.ShowPlaceOf(path),
             ClosePanel = () => ShowArrivalPanel(false),
-            SiteOrder = () => route?.Order ?? [],
         };
 
         // 上: サイトの帯。下: 画面と、右にダウンロードの欄
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
-        bar = CreateBar(store, downloads, icons);
+        bar = CreateBar(downloads, icons);
         root.Children.Add(bar);
         var area = CreateArrivalPanel(store);
         Grid.SetRow(area, 1);

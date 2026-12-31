@@ -1172,7 +1172,7 @@ public static class SnapshotScenario
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
             {
                 if (options.SettingsTab is null)
-                    siteView.SelectTab("hitomi.la"); // 巡回の 2 つ目（1 つ目は見終わったところ）
+                    siteView.SelectTab("hitomi.la");
                 if (options.SettingsTab == "YouTube")
                     Wait(Task.Delay(500)); // 動画の一覧は裏で読む
                 siteView.ShowDemoPageBar(options.Dialog); // 上の帯と、並べた作品（サイトのページそのものは、ブラウザが別の窓に描くので写らない）

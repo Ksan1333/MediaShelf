@@ -4,7 +4,7 @@ using System.Windows.Controls;
 namespace MediaShelf.App.Views;
 
 /// <summary>
-/// 1 段に並べる帯（2026-12-16。サイトの画面の巡回の帯）。左のまとまりと、右端にそろえるまとまり（<see cref="IsEndProperty"/>）に分ける。
+/// 1 段に並べる帯（2026-12-16。サイトの画面の上の帯）。左のまとまりと、右端にそろえるまとまり（<see cref="IsEndProperty"/>）に分ける。
 /// 幅が足りないときは、段階を 1 つずつ上げて子を省き（<see cref="UntilProperty"/> の段階になったら省く・<see cref="FromProperty"/> の段階から代わりに出す）、
 /// それでも入らなければ、右のまとまりを下の段へ回す（そのときは、それぞれの段に入る分だけ省く）。
 /// </summary>

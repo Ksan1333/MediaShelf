@@ -1,18 +1,15 @@
-<UserControl x:Class="MediaShelf.App.Collect.RouteBar"
+<UserControl x:Class="MediaShelf.App.Collect.SiteBar"
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views">
     <!--
-        サイトの画面の上の帯（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
-        前は サイトのタブ・操作の段・URL の段 の 3 段だった。左に巡る順（見終わったら ✓）と届いたもの、ほかのサイト、右に「見終わったら」次へ送るボタンを 1 段に並べ、
-        戻る・進む・更新と URL は、ほかの画面と同じ上の段へ移した。サイトのボタンは RouteBar.xaml.cs が「〇〇に戻る」の後と、縦の線の後に入れる。
-        あまり使わないサイト（X・DLsite など）は「ほかのサイト」にまとめ、ほかは名前を付ける（2026-12-16 ユーザー希望「ダウンロード画面（サイト）を見直してほしい」。前は名前のない丸が 8 つ並んでいた）。
-        2026-12-22（ユーザー希望「自分で確認済みを押してから次のサイトへ行きたい」「ダウンロードはサイトの右端にタブとして」「届いたものを確認するで新着の整理へ」）:
-        確認済みにするのと次へ進むのを分けた（「〇〇へ」は確認済みにしてから青くなる）。「届いたもの」は右端で、右のダウンロードの欄を出し入れする（AI のサイトでは「ダウンロード」）。
-        巡り終わりの「届いたものを確認する」は新着の整理へ。
-        幅が足りないときに省く順は views:FitRow の段階（2: サイトの名前・「作る素材」 → 3: 「ほかのサイト」の字 → 4: 隠す切り替え（「…」の中にもある） →
-        5: 長い線 → 6: 巡回しないサイトを「ほかのサイト」の中へ）。
+        サイトの画面の上の帯。左に全部のサイトを横一列に並べ、右に確認済み・全部保存と「届いたもの」を置く。サイトのボタンは SiteBar.xaml.cs が「〇〇に戻る」の後に入れる。
+        前は、巡る順の 3 つを線でつなぎ、「〇〇へ」「Nページ目へ」で送っていた。ほかのサイトは「ほかのサイト」のメニューの中にあった
+        （2027-01-01 ユーザー希望「つながりを無くして、◎ページ目へもなくして。全てのサイトを横一列に並べて」）。次のページは、一覧の下の「続きを読む」で足す。
+        「届いたもの」は右端で、右のダウンロードの欄を出し入れする（AI のサイトでは「ダウンロード」）。
+        幅が足りないときに省く順は views:FitRow の段階（1: 「〇〇に戻る」の 2 つ目 → 2: サイトの名前 → 3: 隠す切り替え（「…」の中にもある） →
+        4: 広い間 → 5: 今いるサイトの名前）。サイトそのものは省かない。
     -->
     <UserControl.Resources>
         <ResourceDictionary>
@@ -71,7 +68,7 @@
     </UserControl.Resources>
     <Border CornerRadius="14" Padding="12,8,9,8" MinHeight="60" Background="{DynamicResource SurfaceBrush}" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
         <views:FitRow x:Name="Row">
-            <!-- 左。作者別などから開いたときと、ほかのサイトのリンクから来たときに「〇〇に戻る」を出す。その後に、巡る順のサイトのボタンを RouteBar.xaml.cs が入れる -->
+            <!-- 左。作者別などから開いたときと、ほかのサイトのリンクから来たときに「〇〇に戻る」を出す。その後に、サイトのボタンを SiteBar.xaml.cs が入れる -->
             <Button x:Name="ReturnButton" Style="{StaticResource BarButton}" Margin="0,0,12,0" Padding="12,0,14,0" Click="OnReturn">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
@@ -84,20 +81,9 @@
                     <TextBlock x:Name="SiteReturnText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <Border x:Name="Divider" Width="1" Height="24" Margin="18,0,16,0" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>
-            <!-- （ここに、ほかのサイトのボタン） -->
-            <Button x:Name="OthersTextButton" Style="{StaticResource BarButton}" Padding="13,0,11,0" Click="OnOthers" ToolTip="X・DLsite など" views:FitRow.Until="3">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="ほかのサイト" VerticalAlignment="Center"/>
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" Margin="8,1,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button x:Name="OthersButton" Style="{StaticResource NavButton}" Width="34" Height="34" FontSize="15" VerticalAlignment="Center" Content="&#xE774;"
-                    Click="OnOthers" ToolTip="ほかのサイト" AutomationProperties.Name="ほかのサイト" views:FitRow.From="3"/>
-
             <!-- 右 -->
-            <ToggleButton x:Name="HideToggle" views:FitRow.IsEnd="True" views:FitRow.Until="4" Style="{StaticResource Switch}" Click="OnHideToggle"/>
-            <TextBlock x:Name="HideText" views:FitRow.IsEnd="True" views:FitRow.Until="4" FontSize="14" Margin="8,0,0,0" VerticalAlignment="Center" Cursor="Hand" MouseLeftButtonUp="OnHideText"/>
+            <ToggleButton x:Name="HideToggle" views:FitRow.IsEnd="True" views:FitRow.Until="3" Style="{StaticResource Switch}" Click="OnHideToggle"/>
+            <TextBlock x:Name="HideText" views:FitRow.IsEnd="True" views:FitRow.Until="3" FontSize="14" Margin="8,0,0,0" VerticalAlignment="Center" Cursor="Hand" MouseLeftButtonUp="OnHideText"/>
             <Button x:Name="FolderButton" views:FitRow.IsEnd="True" Style="{StaticResource BarButton}" Click="OnFolder" ToolTip="このサイトの保存先がまだ決まっていません">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"/>
@@ -113,17 +99,9 @@
                 <TextBlock x:Name="BulkText" TextTrimming="CharacterEllipsis"/>
             </Button>
             <Button x:Name="ConfirmButton" views:FitRow.IsEnd="True" Style="{StaticResource BarPrimary}" Margin="10,0,0,0" Content="確認済みにする" Click="OnConfirm"/>
-            <Button x:Name="NextPageButton" views:FitRow.IsEnd="True" Style="{StaticResource BarButton}" Click="OnNextPage"/>
             <TextBlock x:Name="ItemText" views:FitRow.IsEnd="True" FontSize="14" Margin="14,0,4,0" VerticalAlignment="Center"/>
             <Button x:Name="ItemButton" views:FitRow.IsEnd="True" Style="{StaticResource BarPrimary}" Click="OnItem"/>
             <Button x:Name="SiteModeButton" views:FitRow.IsEnd="True" Style="{StaticResource BarPrimary}" Content="サイトに戻る" Click="OnSiteMode"/>
-            <Button x:Name="NextSiteButton" views:FitRow.IsEnd="True" Style="{StaticResource BarPrimary}" Padding="10,0,15,0" Click="OnNextSite">
-                <StackPanel Orientation="Horizontal">
-                    <ContentControl x:Name="NextSiteTile" Focusable="False" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="NextSiteText" Margin="9,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE72A;" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
             <!-- 右端: 届いたもの（右のダウンロードの欄を出し入れする）。開いている間は、今いるサイトと同じ青い札になる -->
             <Border x:Name="ArrivedLine" views:FitRow.IsEnd="True" Width="1" Height="24" Margin="14,0,10,0" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>
             <Button x:Name="ArrivedButton" views:FitRow.IsEnd="True" Style="{StaticResource SiteButton}" Click="OnArrived">
