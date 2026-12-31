@@ -63,7 +63,7 @@ public sealed partial class DownloadService
     }
 
     /// <summary>
-    /// ブラウザーに書かせる場所。PDF にするもの（<see cref="ChooseTargetAsync"/> が .pdf にした hitomi.la の作品）は、zip を別の名前で受け取り、
+    /// ブラウザーに書かせる場所。PDF にするもの（<see cref="ChooseTargetAsync"/> が .pdf にした hitomi.la・nhentai の作品）は、zip を別の名前で受け取り、
     /// 届いてから PDF にする（<see cref="FinishZipAsync"/>）。ほかは target のまま。
     /// </summary>
     async Task<string> ArrivingAsync(DownloadJob job, string target)
@@ -73,7 +73,10 @@ public sealed partial class DownloadService
         return await DiskAsync(() => FileNames.Unique(zip));
     }
 
-    static bool BecomesPdf(DownloadJob job, string target) => job.Source == Sources.Hitomi && target.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+    /// <summary>1 つの作品のページを、1 つの zip で保存するサイトか。</summary>
+    static bool ZipsPages(string source) => source is Sources.Hitomi or Sources.Nhentai;
+
+    static bool BecomesPdf(DownloadJob job, string target) => ZipsPages(job.Source) && target.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>届いた zip を PDF にして、保存したものの場所を返す。できなければ zip のまま残す。</summary>
     async Task<string> FinishZipAsync(DownloadJob job, string zip, string pdf)
@@ -343,8 +346,8 @@ public sealed partial class DownloadService
     /// </summary>
     async Task<string?> ChooseTargetAsync(DownloadJob job, string extension, string? suggested, string? author = null)
     {
-        if (string.IsNullOrEmpty(extension)) extension = job.Source == Sources.Hitomi ? ".zip" : ".mp4";
-        if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) && job.Source == Sources.Hitomi && PostPdf.IsOn(store, job.Source))
+        if (string.IsNullOrEmpty(extension)) extension = ZipsPages(job.Source) ? ".zip" : ".mp4";
+        if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) && ZipsPages(job.Source) && PostPdf.IsOn(store, job.Source))
         {
             extension = ".pdf"; // zip で届いたあと、PDF にする
             suggested = Path.ChangeExtension(suggested, extension);

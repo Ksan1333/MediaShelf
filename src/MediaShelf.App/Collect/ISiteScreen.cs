@@ -36,6 +36,9 @@ internal interface ISiteScreen
     /// <summary>保存してある作品のページに出す文。</summary>
     string ItemDone => "保存済み";
 
+    /// <summary>保存済みの作品も、手元のものと比べてからもう一度保存できるか。</summary>
+    bool SavesAgain => false;
+
     /// <summary>保存先がまだ決まっていない。</summary>
     bool NeedsFolder { get; }
 

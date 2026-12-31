@@ -536,12 +536,12 @@ public sealed class ComikePageTests : IDisposable
         Assert.All(companies, e => Assert.True(ComikeCompanies.IsCompany(e.Circle)));
         Assert.False(o.Find<Button>("HallButton").IsEnabled);
         Assert.Equal(Visibility.Collapsed, o.Find<Button>("ArtistButton").Visibility);
-        Assert.DoesNotContain(o.Page.LinkList, s => s.Label is "公式カタログ" or "コミケラボ");
+        Assert.DoesNotContain(o.Page.LinkList, s => s.Label is "公式カタログ");
 
         o.Page.ShowSample("company-map", null);
         o.Layout();
         Assert.Equal("企業ブースの地図はありません", o.Find<TextBlock>("EmptyTitle").Text);
-        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (o.Find<FrameworkElement>("EmptyPane").Visibility, o.Find<FrameworkElement>("EmptyFetch").Visibility));
+        Assert.Equal(Visibility.Visible, o.Find<FrameworkElement>("EmptyPane").Visibility);
     });
 
     [Fact]
@@ -768,7 +768,13 @@ public sealed class ComikePageTests : IDisposable
         // 回の名前（ほかの催しへの切り替え）だけは、いつも出す
         Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed),
             (o.Find<StackPanel>("EmptyPane").Visibility, o.Find<ListBox>("DayTabs").Visibility, o.Find<Border>("ModeButtons").Visibility, o.Find<Border>("DetailPane").Visibility, o.Find<WrapPanel>("FilterPanel").Visibility));
-        Assert.Equal(Visibility.Visible, o.Find<Button>("EmptyImport").Visibility);
+        // 一覧がないと、PDF は取り込めない。取りに行くボタンも出さず、入れ方を書く
+        Assert.Equal(Visibility.Collapsed, o.Find<Button>("EmptyImport").Visibility);
+        Assert.Contains("イベントを足す", o.Find<TextBlock>("EmptyText").Text);
+        var pdf = _temp.Combine("お気に入り.pdf");
+        WriteFavorites(pdf, ["東7ホール"], [101]);
+        await o.Page.ImportAsync([pdf]);
+        Assert.Contains("一覧がこの PC にない", Said(o).Status.Last());
     });
 
     [Fact]
@@ -1159,7 +1165,7 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal(named.Count, named.Select(s => (s.Account!.Source, s.Account.AccountId.ToLowerInvariant())).Distinct().Count()); // 同じアカウントを 2 度出さない
         Assert.Contains("X（fic_second）", named.Select(s => s.Label)); // 同じサイトに 2 つあれば、名前も付ける
         Assert.Contains("fic-artist.example", named.Select(s => s.Label));
-        Assert.Equal(["公式カタログ", "コミケラボ"], o.Page.LinkList.Where(s => s.Account is null).Select(s => s.Label)); // 回ごとのページは最後（見出しには出さず、「…」の中）
+        Assert.Equal(["公式カタログ"], o.Page.LinkList.Where(s => s.Account is null).Select(s => s.Label)); // 回ごとのページは最後（見出しには出さず、「…」の中）
         Assert.Equal(named.Count, o.Find<WrapPanel>("Links").Children.Count);
 
         // 開いたページの上の切り替えも同じ顔ぶれで、押したほうに印が付く

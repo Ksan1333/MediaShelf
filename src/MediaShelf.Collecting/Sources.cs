@@ -20,11 +20,16 @@ public static partial class Sources
     public const string Misskey = "misskey";
     /// <summary>BOOTH で買った商品（作者のアカウントはショップ。〇〇.booth.pm の〇〇）。</summary>
     public const string Booth = "booth";
+    /// <summary>nhentai の作品（作者のアカウントは作家とサークル。artist/名前）。</summary>
+    public const string Nhentai = "nhentai";
     /// <summary>対応していないサイト（作者のリンク先）。前の「URL から保存」で保存した動画の履歴にも残っている（2026-12-17 になくした）。</summary>
     public const string Web = "web";
 
     /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
-    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, AsmrOne, YouTube, Pixiv, X, Misskey, Dlsite, Booth];
+    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Nhentai, Pawchive, AsmrOne, YouTube, Pixiv, X, Misskey, Dlsite, Booth];
+
+    /// <summary>もう持っている作品を頼まれたら、手元のものと比べて、もう一度保存するか聞くサイト（ファイルが 1 作品 1 つで、名前がサイトの題名のもの）。</summary>
+    public static bool AsksWhenOwned(string source) => source is Rule34Video or Hitomi or Nhentai;
 
     public static string DisplayName(string source) => source switch
     {
@@ -38,6 +43,7 @@ public static partial class Sources
         AsmrOne => "ASMR Online",
         Misskey => "Misskey",
         Booth => "BOOTH",
+        Nhentai => "nhentai",
         Web => "その他のサイト",
         _ => source,
     };
@@ -54,6 +60,7 @@ public static partial class Sources
         "asmrone" or "asmr.one" => AsmrOne,
         "misskey" or "misskey.io" => Misskey,
         "booth" or "booth.pm" => Booth,
+        "nhentai" or "nhentai.net" => Nhentai,
         _ => null,
     };
 
@@ -76,6 +83,12 @@ public static partial class Sources
             m = HitomiPath().Match(uri.AbsolutePath);
             if (!m.Success) return false;
             source = Hitomi;
+        }
+        else if (MediaShelf.Collecting.Nhentai.IsHost(host))
+        {
+            m = MediaShelf.Collecting.Nhentai.GalleryPath().Match(uri.AbsolutePath);
+            if (!m.Success) return false;
+            source = Nhentai;
         }
         else if (host is "pawchive.pw" or "www.pawchive.pw")
         {
@@ -141,12 +154,13 @@ public static partial class Sources
         AsmrOne => MediaShelf.Collecting.AsmrOne.WorkUrl(id),
         Misskey => MediaShelf.Collecting.Misskey.NoteUrl(id),
         Booth => MediaShelf.Collecting.Booth.ItemUrl(id),
+        Nhentai => MediaShelf.Collecting.Nhentai.GalleryUrl(id),
         _ => throw new ArgumentException($"未知の提供元です：{source}", nameof(source)),
     };
 
     public static bool IsValidId(string source, string id) => source switch
     {
-        Rule34Video or Hitomi or X or Pixiv => Digits().IsMatch(id),
+        Rule34Video or Hitomi or Nhentai or X or Pixiv => Digits().IsMatch(id),
         YouTube => YouTubeId().IsMatch(id),
         Pawchive => MediaShelf.Collecting.Pawchive.IsValidId(id),
         Dlsite => MediaShelf.Collecting.Dlsite.IsValidId(id),

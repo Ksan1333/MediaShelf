@@ -85,7 +85,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             // Misskey のサーバーはあとから増えるので、スクリプトではどのサイトでも探す（知らないサーバーからの頼みごとは、OnWebMessage が受け付けない）
             source, host = source == Sources.Misskey ? "." : HostPattern(source), pattern = ItemPattern(source),
             dlHint = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
-            canHide = CanHide, hide = Hides, list = CanHide,
+            canHide = CanHide, hide = Hides, list = CanHide, again = SavesAgain,
             mode = ScriptMode(source),
             // ユーザーのページ（作者・モデル）。そのリンクの横に「全部保存」を出す
             userPattern = BulkCollect.UserPattern(source),
@@ -144,7 +144,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 // サイトの公式リンクを直接押した場合も、保存済みなら止める
                 a.Cancel = true;
                 var item = new SiteFound(own, core.Source, core.DocumentTitle);
-                Dispatcher.BeginInvoke(() => WarnAlreadySaved([item]));
+                if (SavesAgain) Dispatcher.BeginInvoke(() => _ = SaveAsync([item])); // 手元のものと比べて聞く
+                else Dispatcher.BeginInvoke(() => WarnAlreadySaved([item]));
                 return;
             }
             if (own != null)
@@ -282,7 +283,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public string FolderText => AsksFolder ? "保存のたびに選ぶ" : Folder ?? "";
 
     /// <summary>もう見た作品を隠せるサイトか（ほかのサイトでは、一覧の作りが決まっていないので薄くするだけ）。</summary>
-    public bool CanHide => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive;
+    public bool CanHide => source is Sources.Rule34Video or Sources.Hitomi or Sources.Nhentai or Sources.Pawchive;
 
     /// <summary>もう見た作品を隠すか（隠せないサイトでは薄くするか）。設定は別々に覚える。</summary>
     public bool Hides => store.GetSetting(CanHide ? SettingKeys.HideSeen : SettingKeys.DimSeen) != "false";
@@ -415,7 +416,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 case "download":
                     var picked = Items(root.GetProperty("items")).ToList();
                     _ = RecordAuthorsAsync(picked); // 作者のページなら、頼む前に分かる（よく消す作者なら、すぐ止める）
-                    foreach (var item in picked) StartDownload(item, picked.Count == 1);
+                    _ = SaveAsync(picked);
                     break;
                 case "booth" when Booth.IsLibrary(e.Source):
                     ReadCards(root.GetProperty("cards"));
@@ -470,11 +471,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     }
 
     /// <param name="single">1 件だけ頼んだ（止めてある作品をもう一度頼んだら、それでも保存する）。</param>
-    void StartDownload(SiteFound item, bool single = true)
+    /// <param name="again">保存済みでも、もう一度保存する（聞いて、そう決めた）。</param>
+    void StartDownload(SiteFound item, bool single = true, bool again = false)
     {
         // 保存ボタンを押した作品は、その時点で確認済みにする
         store.MarkReviewed(source, item.Id, item.Url, item.Title);
-        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb, evenIfStopped: single ? null : false);
+        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, force: again, thumbnailUrl: item.Thumb, evenIfStopped: single ? null : false);
         PushStates([item.Id]);
         review?.Reload();
         switch (result)
@@ -526,7 +528,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// 件数（保存済み・保存待ちを除いた数）を確かめてもらってから、通常の保存待ちに入れる。
     /// 別のユーザーの作品も同時に集められる。集めている途中のものは、ダウンロードの一覧の上に出す（そこから中止もできる）。
     /// </summary>
-    async Task BulkAsync(string? url, string? name)
+    internal async Task BulkAsync(string? url, string? name)
     {
         if (source == Sources.Booth) { await SaveLibraryAsync(); return; }
         if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
@@ -564,8 +566,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 // rule34video の投稿者（/members/123/）は、トップに「お気に入り」なども並ぶので、投稿した動画だけの一覧から集める
                 var preferred = source == Sources.Rule34Video && System.Text.RegularExpressions.Regex.IsMatch(new Uri(url!).AbsolutePath, @"^/members/\d+/?$")
                     ? new Uri(url!).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/videos/" : null;
-                found = await downloads.CollectItemsAsync(url!, HostPattern(source), ItemPattern(source),
-                    (page, count) => Dispatcher.BeginInvoke(() => task.Report(page, count)), task.Cancellation.Token, preferred);
+                found = CollectWorks is { } collect ? await collect(url!) : await downloads.CollectItemsAsync(url!, HostPattern(source), ItemPattern(source),
+                    (page, count) => Dispatcher.BeginInvoke(() => task.Report(page, count)), task.Cancellation.Token, preferred, BulkLanguage);
             }
             catch (OperationCanceledException)
             {
@@ -592,11 +594,15 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 if (!Sources.IsValidId(source, i.Id)) continue;
                 var itemUrl = Sources.TryParseUrl(i.Url, out var s, out var parsed) && s == source && parsed == i.Id ? i.Url : Sources.CanonicalUrl(source, i.Id);
                 var thumb = Uri.TryCreate(i.Thumb, UriKind.Absolute, out var tu) && tu.Scheme is "https" or "http" ? i.Thumb : null;
-                list.Add(new(i.Id, itemUrl, i.Title, thumb));
+                list.Add(new(i.Id, itemUrl, i.Title, thumb, Time: i.Time, Pages: i.Pages));
             }
             // 集めた作品は、このユーザーの作品として記録する（作者に登録すると「作者」の画面でつながる）
             if (CreatorAccounts.Parse(url) is { } author && author.Source == source)
                 store.RecordItemAccounts(source, list.Select(i => (i.Id, author.AccountId, i.Title, (string?)i.Url, i.Thumb)));
+
+            // もう持っているもの（保存済みと、同じ題名のもの）は、手元のものと比べて選んでもらう
+            var owned = await OwnedAsync(list);
+            var compared = owned.Count > 0 ? await CompareAsync(list, owned, picks: true) : [];
 
             // 確認の窓は 1 つずつ。ほかの確認を待つあいだも、一覧には「確認待ち」で残しておく
             task.Report(0, list.Count);
@@ -612,26 +618,40 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 if (list.Count == 0)
                 {
                     status($"「{name}」のページに作品{inLanguage}が見つかりませんでした。");
-                    MessageBox.Show(owner, $"「{name}」のページに作品{inLanguage}が見つかりませんでした。\nページの構成が変わったか、ログイン・確認画面が必要な可能性があります。",
+                    MessageBox.Show(owner, $"「{name}」のページに作品{inLanguage}が見つかりませんでした。\n{(found.Note is { } why ? why + "。" : "ページの構成が変わったか、ログイン・確認画面が必要な可能性があります。")}",
                         "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
                 var states = store.GetStates(source, list.Select(i => i.Id).ToList());
                 var saved = list.Count(i => states.TryGetValue(i.Id, out var st) && st.Saved);
                 var waiting = list.Count(i => downloads.Find(source, i.Id) is { IsActive: true });
-                var todo = list.Where(i => !(states.TryGetValue(i.Id, out var st) && st.Saved) && downloads.Find(source, i.Id) is not { IsActive: true }).ToList();
+                var todo = list.Where(i => !(states.TryGetValue(i.Id, out var st) && st.Saved) && !owned.ContainsKey(i.Id) && downloads.Find(source, i.Id) is not { IsActive: true }).ToList();
                 var detail = (saved > 0 ? $"保存済み {saved}件" : "") + (saved > 0 && waiting > 0 ? "・" : "") + (waiting > 0 ? $"保存待ち {waiting}件" : "");
                 var limit = (found.Note is { } note ? $"\n（{note}）" : "") + (list.Count >= BulkCollect.MaxItems ? $"\n（上限の{BulkCollect.MaxItems}件で集めるのを止めました）" : "");
-                if (todo.Count == 0)
+                HashSet<string> again = [];
+                if (compared.Count > 0)
+                {
+                    var header = (stop is null ? "" : stop.Reason + "。\n\n") + $"「{name}」の作品{inLanguage}が {list.Count:N0} 件見つかりました{(waiting > 0 ? $"（保存待ち {waiting:N0} 件）" : "")}。{limit}"
+                        + $"\nこのうち {compared.Count:N0} 件は、もう持っているか、同じ題名のものが手元にあります。もう一度保存するものだけ選んでください。";
+                    if (AskOwned(owner, new OwnedPanel(header, compared, todo.Count, picks: true, MeasureOnSite)) is not { } chosen || chosen.Count + todo.Count == 0)
+                    {
+                        status($"「{name}」の全部保存を取りやめました。");
+                        return;
+                    }
+                    again = [.. chosen.Where(r => r.Mine.SameNumber).Select(r => r.Item.Id)];
+                    var picked = chosen.Select(r => r.Item.Id).Concat(todo.Select(i => i.Id)).ToHashSet();
+                    todo = [.. list.Where(i => picked.Contains(i.Id))];
+                }
+                else if (todo.Count == 0)
                 {
                     status($"「{name}」の作品{inLanguage} {list.Count}件は、すべて保存済みか保存待ちです。");
                     MessageBox.Show(owner, $"「{name}」の作品{inLanguage}が {list.Count}件見つかりましたが、すべて保存済みか保存待ちです。{limit}",
                         "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                var message = (stop is null ? "" : stop.Reason + "。\n\n") + $"「{name}」の作品{inLanguage}が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
+                var message = compared.Count > 0 ? null : (stop is null ? "" : stop.Reason + "。\n\n") + $"「{name}」の作品{inLanguage}が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
                     + $"\n\n{todo.Count}件を保存しますか？\n保存はダウンロードの順番待ちに入り、サイトごとの一時停止もそのまま使えます。";
-                if (MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, stop is null ? MessageBoxImage.Question : MessageBoxImage.Warning) != System.Windows.MessageBoxResult.OK)
+                if (message is not null && MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, stop is null ? MessageBoxImage.Question : MessageBoxImage.Warning) != System.Windows.MessageBoxResult.OK)
                 {
                     status($"「{name}」の全部保存を取りやめました。");
                     return;
@@ -640,7 +660,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 // 共作でも、相手ではなくこの作者のフォルダーにまとめる
                 if (CreatorAccounts.Parse(url) is { } asked && asked.Source == source)
                     store.RecordBulkAuthor(source, asked.AccountId, folderName, todo.Select(i => i.Id));
-                var results = todo.Select(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb, evenIfStopped: stop is not null)).CountBy(r => r).ToDictionary();
+                var results = todo.Select(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, force: again.Contains(i.Id), thumbnailUrl: i.Thumb, evenIfStopped: stop is not null)).CountBy(r => r).ToDictionary();
                 var skipped = results.GetValueOrDefault(EnqueueResult.Stopped);
                 status($"「{name}」の作品 {results.GetValueOrDefault(EnqueueResult.Added)}件の保存を予約しました" + (skipped > 0 ? $"（整理でよく消す作者の {skipped}件は止めました）" : "")
                     + "。進み具合は右の「ダウンロード」の欄で確認できます。");
@@ -669,6 +689,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     /// <summary>作者の画面の「全部保存」から呼ぶ。</summary>
     public void StartBulk(string url, string name) => _ = BulkAsync(url, name);
+
+    /// <summary>作者のページから作品を集める（テストで差し替える。見えないブラウザは、架空のページにつながらない）。</summary>
+    internal Func<string, Task<DownloadService.Collected>>? CollectWorks { get; set; }
 
     /// <summary>
     /// 保存した作品の投稿者（作者）を記録する。作者のページで保存したならそのユーザー、作品のページで保存したなら
@@ -907,6 +930,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     internal static string? SearchUrl(string source, string words) => source switch
     {
         Sources.Rule34Video or Sources.Hitomi => CreatorSiteSearch.SearchUrl(source, words),
+        Sources.Nhentai => $"{Nhentai.Origin}/search/?q={Uri.EscapeDataString(words)}",
         Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
         Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
         Sources.Dlsite => $"https://www.dlsite.com/maniax/fsr/=/keyword/{Uri.EscapeDataString(words)}/",
@@ -972,6 +996,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         {
             Sources.Rule34Video => ["rule34video.com"],
             Sources.Hitomi => ["hitomi.la"],
+            Sources.Nhentai => ["nhentai.net"],
             Sources.Pawchive => ["pawchive.pw"],
             Sources.X => ["x.com", "twitter.com"],
             // ログインの画面（accounts.pixiv.net）も含む
@@ -998,6 +1023,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         Sources.Rule34Video => @"^(www\.)?rule34video\.com$",
         Sources.Hitomi => @"^(www\.)?hitomi\.la$",
+        Sources.Nhentai => @"^(www\.)?nhentai\.net$",
         Sources.Pawchive => @"^(www\.)?pawchive\.pw$",
         Sources.X => @"^((www|mobile)\.)?(x|twitter)\.com$",
         Sources.Pixiv => @"^(www\.)?pixiv\.net$",
@@ -1012,6 +1038,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         Sources.Rule34Video => @"^/videos?/(\d+)(?:/|$)",
         Sources.Hitomi => @"(?:^/(?:galleries|reader)/|-)(\d+)\.html$",
+        // 作品と、ページを見ている所（/g/123/4/）。作品のページに並ぶ、中のページへのリンクには、overlay.js がボタンを付けない
+        Sources.Nhentai => @"^/g/(\d+)(?:/\d+)?/?$",
         // service・作者・投稿の3つを overlay.js が「.」でつないで作品ID（patreon.123.456）にする
         Sources.Pawchive => @"^/([a-z]+)/user/([A-Za-z0-9_-]+)/post/([A-Za-z0-9_-]+)/?$",
         // 投稿ID だけを取る（ユーザー名の部分は (?:) でグループにしない）

@@ -142,7 +142,7 @@ public static partial class CreatorLinks
         string? canonical = null;
         switch (host)
         {
-            case "pixiv.net" or "dmm.co.jp" or "video.dmm.co.jp" or "pawchive.pw" or "rule34video.com" or "hitomi.la":
+            case "pixiv.net" or "dmm.co.jp" or "video.dmm.co.jp" or "pawchive.pw" or "rule34video.com" or "hitomi.la" or "nhentai.net":
                 return CreatorAccounts.Parse(u.AbsoluteUri) is { Source: not Sources.Web } a ? a : null;
             case "fanbox.cc":
                 if (first is { Length: > 1 } && first[0] == '@' && Name().IsMatch(first[1..])) canonical = $"https://{first[1..].ToLowerInvariant()}.fanbox.cc/";

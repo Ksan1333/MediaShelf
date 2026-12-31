@@ -109,7 +109,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
 
     /// <param name="thumbnailUrl">一覧で見えていたサムネイルの URL（任意）。</param>
     /// <param name="folder">保存先のサブフォルダ（YouTube の再生リスト名）。</param>
-    /// <param name="force">保存済み・取得できないと分かった作品も並べる。保存済みの YouTube の動画なら再ダウンロードになる。</param>
+    /// <param name="force">保存済み・取得できないと分かった作品も並べる。保存済みの YouTube の動画なら再ダウンロードになる（もう一度保存するか聞くサイトも。起動し直しても、保存済みとして捨てない）。</param>
     /// <param name="audioOnly">YouTube の音声だけを保存する。</param>
     /// <param name="redownload">
     /// YouTube の再ダウンロードにする（保存の記録がなく archive.txt にだけある動画も、履歴で飛ばさずに取り直す）。force と一緒に使う。
@@ -135,7 +135,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         if (!force && existing is { State: DownloadState.Unavailable }) return EnqueueResult.Unavailable;
         if (existing is { State: not DownloadState.Completed }) Jobs.Remove(existing);
         var options = (source == Sources.YouTube && audioOnly ? DownloadOptions.AudioOnly : DownloadOptions.None)
-            | (source == Sources.YouTube && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None)
+            | ((source == Sources.YouTube || Sources.AsksWhenOwned(source)) && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None)
             | ((evenIfStopped ?? existing?.State == DownloadState.Stopped) || existing is { EvenIfStopped: true } ? DownloadOptions.EvenIfStopped : DownloadOptions.None);
         var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title)
         {
@@ -421,6 +421,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
                 Sources.YouTube or Sources.X => IntervalBetweenYouTube,
                 Sources.Pixiv or Sources.Dlsite or Sources.AsmrOne => IntervalBetweenPixiv,
                 Sources.Booth => BoothGap,
+                Sources.Nhentai => Nhentai.Gap,
                 _ => IntervalBetweenJobs,
             } + slowdown.GetValueOrDefault(job.Source));
         }
@@ -558,6 +559,12 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         if (job.Source == Sources.Misskey)
         {
             await RunMisskeyAsync(job);
+            Raise(job.Source, job.Id);
+            return;
+        }
+        if (job.Source == Sources.Nhentai)
+        {
+            await RunNhentaiAsync(job);
             Raise(job.Source, job.Id);
             return;
         }

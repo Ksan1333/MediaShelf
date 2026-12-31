@@ -118,6 +118,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     {
         Sources.Rule34Video => "#B5412D",
         Sources.Hitomi => "#2E4A62",
+        Sources.Nhentai => "#A32A4A",
         Sources.Pawchive => "#8A6528",
         Sources.X => "#1F1B16",
         Sources.Pixiv => "#3A7CA5",

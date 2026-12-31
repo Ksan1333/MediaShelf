@@ -445,6 +445,7 @@ public sealed class SiteFlowTests : IDisposable
             var tile = items.Tiles[0];
             tile.Press(new Point(100, 100));
             tile.Press(new Point(100, 100)); // ダブルクリック
+            await CollectWindow.WaitAsync(() => collect.Downloads.Jobs.Count > 0, "保存の予約"); // もう持っていないか、裏で見てから
             var job = Assert.Single(collect.Downloads.Jobs);
             Assert.Equal(("1005", DownloadState.Waiting), (job.Id, job.State));
             Assert.Equal("待機中", tile.Item.StatusText);

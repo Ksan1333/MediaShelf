@@ -92,6 +92,7 @@ public static partial class FileNames
     {
         Sources.Rule34Video => "rule34video",
         Sources.Hitomi => "hitomi.la",
+        Sources.Nhentai => "nhentai",
         Sources.Pawchive => "pawchive",
         Sources.X => "x",
         Sources.Pixiv => "pixiv",

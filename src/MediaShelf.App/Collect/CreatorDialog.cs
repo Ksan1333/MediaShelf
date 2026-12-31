@@ -66,7 +66,7 @@ sealed class CreatorDialog
         adult = new System.Windows.Controls.CheckBox
         {
             Content = "R-18（成人向け）の作者", IsChecked = initial.Adult, Margin = new Thickness(0, 6, 0, 0),
-            ToolTip = "「名前で探す」で、FANZA・hitomi.la などの成人向けのサイトも探します",
+            ToolTip = "「名前で探す」で、FANZA・hitomi.la・nhentai などの成人向けのサイトも探します",
         };
         cosplay = new System.Windows.Controls.CheckBox
         {
@@ -88,7 +88,7 @@ sealed class CreatorDialog
         form.Children.Add(Pair("サークル名（あれば）", circles, "別名義（あれば。「、」で区切る）", aliases, 1));
         form.Children.Add(Label("タグ（空白かカンマで区切る）"));
         form.Children.Add(tags);
-        form.Children.Add(Label("アカウントの URL（1行に1つ。X・pixiv・FANZA・Pawchive・Rule34Video・hitomi.la のほか、どのサイトでも可）"));
+        form.Children.Add(Label("アカウントの URL（1行に1つ。X・pixiv・FANZA・Pawchive・Rule34Video・hitomi.la・nhentai のほか、どのサイトでも可）"));
         form.Children.Add(accounts);
         form.Children.Add(recognized);
         form.Children.Add(Label("メモ"));

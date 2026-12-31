@@ -114,7 +114,7 @@ internal sealed class ArrivalItem
 
     private static double TypicalRatio(string source) => source switch
     {
-        Sources.Hitomi => 0.71,
+        Sources.Hitomi or Sources.Nhentai => 0.71,
         Sources.Pixiv or Sources.Booth => 1,
         Sources.Dlsite or Sources.AsmrOne => 1.33,
         Sources.Pawchive => 1.9,

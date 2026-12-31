@@ -32,8 +32,14 @@
   // rule34video などは作品を開くとき、ページを読み直さずに URL だけ変える（重ねて表示する）ので、URL が変わったら付け直す
   let pageId = idOf(location.href);
 
+  // nhentai の題名は「(C99) [サークル (作者)] 題名 [日本語]」。前後の [ ] を外す（Nhentai.CleanTitle と同じ決まり）
+  const cleanTitle = (t) => {
+    if (cfg.source !== 'nhentai') return t;
+    return t.replace(/^(?:\s*(?:\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】))+/, '').replace(/(?:\s*(?:\[[^\[\]]*\]|\{[^{}]*\}))+\s*$/, '').trim() || t.trim();
+  };
+  const titleOf = (a) => cleanTitle(rawTitleOf(a));
   // 題名の候補を順に見て、空白だけでない最初のものを使う
-  const titleOf = (a) => {
+  const rawTitleOf = (a) => {
     const box = a.closest('[class*="gallery"], .dj, .manga, .acg, .cg, .anime, .imageset, .item, li, article');
     const inBox = (selector) => [...(box?.querySelectorAll(selector) || [])].map((e) => e.textContent);
     const found = [
@@ -42,7 +48,7 @@
       a.querySelector('img')?.getAttribute('alt')?.replace(/^Cover of /, ''),
       // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠に作品名を持つ
       a.querySelector('[role="img"]')?.getAttribute('aria-label')?.replace(/^Cover of /, ''),
-      ...inBox('h1, h2, h3'), ...inBox('.title, .lillie'), // hitomi.la の絵のリンクも .lillie（中は空白だけ）なので、見出しを先に見る
+      ...inBox('h1, h2, h3'), ...inBox('.title, .lillie, .caption'), // hitomi.la の絵のリンクも .lillie（中は空白だけ）なので、見出しを先に見る
       a.textContent,
     ];
     for (const t of found) { const name = (t || '').replace(/\s+/g, ' ').trim(); if (name) return name.slice(0, 200); }
@@ -75,6 +81,11 @@
   const timeOf = (a) => { const t = ((a.querySelector('.time') || a.closest('.item')?.querySelector('.time'))?.textContent || '').trim(); return /^\d{1,3}(:\d{2}){1,2}$/.test(t) ? t : ''; };
   // 作者（hitomi.la の一覧の作家。いなければサークル）
   const authorOf = (a) => {
+    if (cfg.source === 'nhentai') {
+      // 題名の「[サークル (作者)]」から（作者がなければサークル）
+      const by = rawTitleOf(a).match(/^(?:\s*\([^()]*\))*\s*\[([^\[\]]*)\]/)?.[1] || '';
+      return (by.match(/\(([^()]*)\)\s*$/)?.[1] || by).split(/\s*,\s*/).filter(Boolean).join('・').slice(0, 200);
+    }
     if (cfg.source !== 'hitomi') return '';
     const box = a.closest('.gallery-content > div');
     for (const kind of ['artist', 'group']) {
@@ -122,7 +133,7 @@
   .dl.busy.armed:hover { background: #48484A !important; }
   .dl.busy.armed:hover .t, .dl.busy.armed:hover svg { display: none; }
   .dl.busy.armed:hover .x { display: inline; }
-  .dl.saved, .dl.saved:hover { background: rgba(28,28,30,.92) !important; border-color: #30D158; color: #30D158; cursor: default; }
+  .dl.saved, .dl.saved:hover { background: rgba(28,28,30,.92) !important; border-color: #30D158; color: #30D158;${cfg.again ? '' : ' cursor: default;'} }
   .ov .dl.fail { background: #D70015 !important; }
   .ov .dl.stop { background: #8A5300 !important; }
   .dl.just .ck { stroke-dasharray: 20; stroke-dashoffset: 20; animation: md-draw .3s ease-out .05s forwards; }
@@ -174,7 +185,7 @@
     if (!known[id] || Date.now() - (pressedAt[id] || 0) < 800) return;
     const st = state[id];
     if (isBusy(st)) { pressedAt[id] = Date.now(); kept.delete(id); send({ type: 'cancel', items: [known[id]] }); return; }
-    if (st && st.s) return;
+    if (st && st.s && !cfg.again) return;
     pressedAt[id] = Date.now();
     kept.add(id);
     send({ type: 'download', items: [withThumb(id)] });
@@ -268,7 +279,7 @@
       dl.dataset.key = key;
       dl.className = 'btn dl' + (cls ? ` named ${cls}` : '') + (just ? ' just' : '') + (dl.classList.contains('armed') ? ' armed' : '');
       dl.innerHTML = (st.s ? ICON.saved : ICON.dl) + `<span class="t">${text}</span>` + (busy ? '<span class="x">取りやめる</span>' : '');
-      dl.title = st.s ? 'この作品は保存済みです' : busy ? 'もう一度押すと、保存を取りやめます' : st.x ? `${st.x}。押すと、それでも保存します` : st.f ? '保存できませんでした。押すと、もう一度保存します' : DL_HINT;
+      dl.title = st.s ? 'この作品は保存済みです' + (cfg.again ? '。押すと、手元のものと比べて、もう一度保存するか選べます' : '') : busy ? 'もう一度押すと、保存を取りやめます' : st.x ? `${st.x}。押すと、それでも保存します` : st.f ? '保存できませんでした。押すと、もう一度保存します' : DL_HINT;
     }
     ov.querySelector('.prog i').style.width = st.p > 0 ? `${st.p}%` : '0';
   }
@@ -573,11 +584,13 @@
       if (cfg.source === 'asmrone' && a.querySelector('a[href]')) continue;
       const id = idOf(a.getAttribute('href'));
       if (!id || !complete(a)) continue;
+      if (cfg.source === 'nhentai' && /^\/g\/\d+\/\d/.test(new URL(a.href).pathname)) continue;   // 作品のページに並ぶ、中のページ
       if (!known[id]) { known[id] = { id, url: a.href, title: titleOf(a) }; fresh.push(known[id]); }
       decorate(a, id);
     }
     if (pageId && !known[pageId] && document.readyState !== 'loading') {
-      known[pageId] = { id: pageId, url: location.href, title: document.title };
+      const named = cfg.source === 'nhentai' && [...document.querySelectorAll('h2.title'), ...document.querySelectorAll('h1.title')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()).find(Boolean);
+      known[pageId] = { id: pageId, url: location.href, title: named ? cleanTitle(named).slice(0, 200) : document.title };
       fresh.push(known[pageId]);
     }
     if (fresh.length) { askedAt = Date.now(); send({ type: 'scan', items: fresh }); }

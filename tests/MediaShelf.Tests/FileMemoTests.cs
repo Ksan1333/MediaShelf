@@ -391,6 +391,180 @@ public sealed class FileMemoTests : IDisposable
         Assert.Empty(_memos.Texts);
     }
 
+    // ---- 控えのファイル（NTFS でないドライブ。ADR 0028） ----
+
+    private string BookPath => _temp.Combine("E", MemoBookFile.Name);
+
+    /// <summary>名前付きストリームのないドライブ（控えは「E」の直下）。</summary>
+    private DriveFileMemos Books() => new(new FakeFileMemos { Unsupported = _temp.Combine() }, path => path.StartsWith(_temp.Combine("E"), StringComparison.OrdinalIgnoreCase) ? _temp.Combine("E") : null);
+
+    private static void Tag(LibraryService library, string path, params string[] tags) => library.SetWorkTags(Work(library, path), tags);
+
+    private static void Rescan(LibraryService library) => library.ScanRoot(library.GetRoots().Single());
+
+    private static (int Read, int Write) Pending(LibraryService library) =>
+        library.PendingMemos(library.ListWorks(), library.GetRoots(), LongAgo) is var (read, write) ? (read.Count, write.Count) : default;
+
+    /// <summary>ドライブの直下の 1 つのファイルに控え、データが消えても、そこから戻る。作品のファイルには触らない。</summary>
+    [Fact]
+    public async Task WithoutStreams_OneFileOnTheDrive_BringsItBack()
+    {
+        Put("架空の動画.mp4");
+        Put(@"音声\架空の音声\1.mp3");
+        Put(@"音声\架空の音声\特典\2.mp3");
+        var before = File.GetLastWriteTimeUtc(Full("架空の動画.mp4"));
+        using (var memos = Books())
+        {
+            var library = Library("data", memos);
+            var shell = Shell(library, "data");
+            library.KeepAuthors(new Dictionary<string, IReadOnlyList<string>> { [Work(library, "架空の動画.mp4").Id] = ["架空の投稿者"] });
+            Tag(library, "架空の動画.mp4", "長い髪");
+            foreach (var work in library.ListWorks().Where(w => w.SourcePath.StartsWith("音声", StringComparison.Ordinal)))
+                library.SetWorkTags(work, ["声優:架空の声"]);
+            shell.Reload();
+            await shell.SyncMemosAsync();
+            Assert.Equal([MemoBookFile.Name, "棚"], Directory.EnumerateFileSystemEntries(_temp.Combine("E")).Select(Path.GetFileName).Order(StringComparer.Ordinal)); // 書き終わったら 1 つだけ
+            Assert.Equal((0, 0), Pending(library));
+        }
+        Assert.Equal((3L, before), (new FileInfo(Full("架空の動画.mp4")).Length, File.GetLastWriteTimeUtc(Full("架空の動画.mp4"))));
+
+        using var fresh = Books();
+        var again = Library("新しいデータ", fresh);
+        await Shell(again, "新しいデータ").SyncMemosAsync();
+        Assert.Equal(["架空の投稿者"], Authors(Work(again, "架空の動画.mp4")));
+        Assert.Equal(["長い髪"], Work(again, "架空の動画.mp4").Tags);
+        Assert.All(again.ListWorks().Where(w => w.SourcePath.StartsWith("音声", StringComparison.Ordinal)), w => Assert.Equal(["声優:架空の声"], w.Tags));
+        Assert.DoesNotContain(again.ListWorks(), w => w.SourcePath.Contains("memos", StringComparison.Ordinal));
+    }
+
+    /// <summary>名前を変えたら書き直し、前の場所の控えは消す。書き直す前にデータが消えても、大きさと日時から見つける。</summary>
+    [Fact]
+    public void WithoutStreams_ARenamedFileIsFollowed()
+    {
+        Put("架空の動画.mp4");
+        using var memos = Books();
+        var library = Scanned(Library("data", memos));
+        var roots = library.GetRoots();
+        Tag(library, "架空の動画.mp4", "長い髪");
+        library.WriteMemos(library.ListWorks(), roots);
+        var text = memos.Read(Full("架空の動画.mp4"));
+        Assert.NotNull(text);
+
+        Directory.CreateDirectory(Full("ほか"));
+        File.Move(Full("架空の動画.mp4"), Full(@"ほか\新しい名前.mp4"));
+        Assert.Equal(text, memos.Read(Full(@"ほか\新しい名前.mp4"))); // まだ書き直していない
+        Rescan(library);
+        // 場所も名前も変わると、新しい作品として入る。控えから戻してから、新しい場所で書き直す
+        Assert.Equal((1, 0), Pending(library));
+        library.ReadMemos(library.PendingMemos(library.ListWorks(), roots, LongAgo).Read, roots, new List<string>());
+        Assert.Equal(["長い髪"], Work(library, @"ほか\新しい名前.mp4").Tags);
+        Assert.Equal((0, 1), Pending(library));
+        Assert.Equal(new MemoResult(1, 0, 0), library.WriteMemos(library.PendingMemos(library.ListWorks(), roots, LongAgo).Write, roots));
+        Assert.Equal((0, 0), Pending(library));
+
+        // 前の場所に別のファイルを置いても、前のファイルのメモは付かない
+        File.WriteAllBytes(Full("架空の動画.mp4"), [9, 9, 9, 9]);
+        Assert.Null(memos.Read(Full("架空の動画.mp4")));
+        Assert.Equal(text, memos.Read(Full(@"ほか\新しい名前.mp4")));
+    }
+
+    /// <summary>控えのあるファイルと同じ場所に、別のファイルが置かれた。</summary>
+    [Fact]
+    public void WithoutStreams_AnotherFileAtTheSamePlace_DoesNotTakeTheMemo()
+    {
+        Put("架空の動画.mp4");
+        using var memos = Books();
+        memos.Write(Full("架空の動画.mp4"), "前のファイルのメモ");
+        memos.Flush();
+        File.Move(Full("架空の動画.mp4"), _temp.Combine("別のドライブ.mp4"));
+        File.WriteAllBytes(Full("架空の動画.mp4"), [9, 9, 9, 9]);
+        File.SetCreationTimeUtc(Full("架空の動画.mp4"), DateTime.UtcNow.AddDays(1)); // 同じ名前で作り直すと、Windows は 15 秒のあいだ、前の作った日時を付ける
+        Assert.Null(memos.Read(Full("架空の動画.mp4")));
+
+        // 中身を直しただけなら、同じファイル
+        memos.Write(Full("架空の動画.mp4"), "今のメモ");
+        memos.Flush();
+        File.WriteAllBytes(Full("架空の動画.mp4"), [9, 9, 9, 9, 9]);
+        Assert.Equal("今のメモ", memos.Read(Full("架空の動画.mp4")));
+    }
+
+    /// <summary>大きさも日時も同じファイルが 2 つあって、メモが違うなら、どちらとも決めない。</summary>
+    [Fact]
+    public void WithoutStreams_TwoLookalikes_AreNotGuessed()
+    {
+        var at = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var name in new[] { "a.mp4", "b.mp4", "c.mp4", "c.mp3" })
+        {
+            Put(name);
+            File.SetLastWriteTimeUtc(Full(name), at);
+        }
+        using var memos = Books();
+        memos.Write(Full("a.mp4"), "メモ");
+        memos.Flush();
+        Assert.Equal((null, "メモ"), (memos.Read(Full("c.mp3")), memos.Read(Full("c.mp4")))); // 種類の違うものとは結び付けない
+        memos.Write(Full("b.mp4"), "違うメモ");
+        memos.Flush();
+        Assert.Null(memos.Read(Full("c.mp4")));
+    }
+
+    /// <summary>控えが壊れていたら、書いたことにしないで知らせる。消せば作り直す。</summary>
+    [Fact]
+    public void WithoutStreams_ABrokenBook_IsReported_AndWrittenAgainOnceRemoved()
+    {
+        Put("架空の動画.mp4");
+        using var memos = Books();
+        var library = Scanned(Library("data", memos));
+        var roots = library.GetRoots();
+        library.ReadMemos(library.ListWorks(), roots, new List<string>());
+        Tag(library, "架空の動画.mp4", "長い髪");
+        File.WriteAllText(BookPath, new string('x', 5000));
+
+        var result = library.WriteMemos(library.ListWorks(), roots);
+        Assert.Equal((0, 1), (result.Written, result.Failed));
+        Assert.Contains("壊れています", result.Error, StringComparison.Ordinal);
+        Assert.Equal((0, 1), Pending(library));
+        Assert.Equal(5000, new FileInfo(BookPath).Length); // 勝手に消さない
+
+        File.Delete(BookPath);
+        Assert.Equal(new MemoResult(1, 0, 0), library.WriteMemos(library.ListWorks(), roots));
+        Assert.Equal((0, 0), Pending(library));
+    }
+
+    /// <summary>使わなくなったら、書いて閉じる（外付けのドライブを外せるように）。</summary>
+    [Fact]
+    public async Task WithoutStreams_TheBookIsClosedWhenIdle()
+    {
+        Put("架空の動画.mp4");
+        using var memos = Books();
+        memos.Write(Full("架空の動画.mp4"), "メモ");
+        Assert.False(File.Exists(BookPath)); // ためている
+        for (var i = 0; i < 200 && !CanDelete(); i++)
+            await Task.Delay(100);
+        Assert.Equal("メモ", memos.Read(Full("架空の動画.mp4")));
+
+        bool CanDelete()
+        {
+            try
+            {
+                using var _ = new FileStream(BookPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return true;
+            }
+            catch (IOException) { return false; }
+        }
+    }
+
+    /// <summary>控えは作品にもバックアップにも数えない。この PC の C: ではストリームを使い、ネットワークの先には書かない。</summary>
+    [Fact]
+    public void TheBook_IsNotAFileOfTheLibrary()
+    {
+        Assert.Equal(FileCategory.Ignored, FileClassifier.Classify(MemoBookFile.Name));
+        Assert.Equal(FileCategory.Ignored, FileClassifier.Classify(MemoBookFile.Name + "-journal"));
+        using var memos = new DriveFileMemos(new FakeFileMemos { Unsupported = "" });
+        Assert.True(memos.CanWrite(_temp.Combine("E")));
+        Assert.False(memos.FollowsFile(_temp.Combine("E")));
+        Assert.False(memos.CanWrite(@"\\架空のサーバー\共有\絵.png"));
+    }
+
     // ---- 写すとき ----
 
     /// <summary>別のドライブへは中身だけを写すので、移しても、完全バックアップでも、メモを付け直す。</summary>

@@ -403,7 +403,7 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "new-folder" => new SnapshotDialogs("架空の新作"), // 2026-12-30: 入れる先の「新しいフォルダーを作って入れる…」
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "albums" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "booth-pick" or "creator" or "creator-taken" or "event" or "shoot" => new SnapshotDialogs(null),
+                "delete" or "albums" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "booth-pick" or "owned" or "owned-list" or "creator" or "creator-taken" or "event" or "shoot" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-compare" => new SnapshotDialogs(null),
                 "collection-pick" or "collection-rule" or "collection-lock" or "collection-pin" => new SnapshotDialogs(null),
@@ -1642,12 +1642,12 @@ public static class SnapshotScenario
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
         // 2026-11-13: 集めるの「作者を追加」（一時フォルダーの空のデータで作る）
-        if (options.Dialog is "creator" or "creator-taken" or "event" or "shoot" or "booth-pick")
+        if (options.Dialog is "creator" or "creator-taken" or "event" or "shoot" or "booth-pick" or "owned" or "owned-list")
         {
             var folder = Path.Combine(Path.GetTempPath(), "MediaShelf-snapshot-creator-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var store = new MediaShelf.Collecting.Store(Path.Combine(folder, "collect.db"));
-            var creator = options.Dialog == "booth-pick" ? MediaShelf.App.Collect.BoothPickDialog.CreateSample() : options.Dialog == "event" ? MediaShelf.App.Collect.EventDialog.CreateSample(folder) : options.Dialog == "shoot" ? MediaShelf.App.Collect.ShootDialog.CreateSample(folder) : MediaShelf.App.Collect.CreatorDialog.CreateSample(store, options.Dialog == "creator-taken");
+            var creator = options.Dialog is "owned" or "owned-list" ? MediaShelf.App.Collect.OwnedPanel.CreateSample(picks: options.Dialog == "owned-list") : options.Dialog == "booth-pick" ? MediaShelf.App.Collect.BoothPickDialog.CreateSample() : options.Dialog == "event" ? MediaShelf.App.Collect.EventDialog.CreateSample(folder) : options.Dialog == "shoot" ? MediaShelf.App.Collect.ShootDialog.CreateSample(folder) : MediaShelf.App.Collect.CreatorDialog.CreateSample(store, options.Dialog == "creator-taken");
             // 窓の中身を、窓と同じ地の色・文字の色で描く（窓の枠は描かない）
             var content = (System.Windows.UIElement)creator.Content;
             creator.Content = null;

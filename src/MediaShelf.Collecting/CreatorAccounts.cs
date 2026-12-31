@@ -30,7 +30,7 @@ public static partial class CreatorAccounts
     public static string HitomiJapaneseUrl(string kind, string name) => $"https://hitomi.la/{kind}/{name}-japanese.html";
 
     /// <summary>成人向けのサイトか（そのサイトのアカウントから作者を登録するとき、R-18 を初めから選んでおく）。</summary>
-    public static bool IsAdultSite(string source) => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Fanza;
+    public static bool IsAdultSite(string source) => source is Sources.Rule34Video or Sources.Hitomi or Sources.Nhentai or Sources.Pawchive or Fanza;
 
     /// <summary>DLsite のサークルのページ（どのフロアでも /maker_id/RG12345）。</summary>
     [GeneratedRegex(@"/circle/profile/=/maker_id/(RG\d+)(?:\.html)?/?$", RegexOptions.IgnoreCase)]
@@ -46,7 +46,7 @@ public static partial class CreatorAccounts
     /// </summary>
     public static string IconKey(AccountRef account)
     {
-        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube or Sources.Misskey or Sources.Booth) return account.Source;
+        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Nhentai or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube or Sources.Misskey or Sources.Booth) return account.Source;
         var host = Uri.TryCreate(account.Url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant() : account.Source;
         if (host.StartsWith("www.")) host = host[4..];
         return "site-" + new string(host.Select(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' ? ch : '_').ToArray());
@@ -125,6 +125,14 @@ public static partial class CreatorAccounts
                     return new(Sources.Rule34Video, $"{kind}/{name}", $"https://rule34video.com/{kind}/{name}/");
                 }
                 break;
+            case "nhentai.net":
+                m = NhentaiUser().Match(path);
+                if (m.Success)
+                {
+                    var (kind, name) = (m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value.ToLowerInvariant());
+                    return new(Sources.Nhentai, $"{kind}/{name}", $"{Nhentai.Origin}/{kind}/{name}/");
+                }
+                break;
             case "hitomi.la":
                 m = HitomiUser().Match(path);
                 if (m.Success)
@@ -160,6 +168,7 @@ public static partial class CreatorAccounts
             Sources.Pawchive when dot > 0 => $"https://pawchive.pw/{accountId[..dot]}/user/{accountId[(dot + 1)..]}",
             Sources.Rule34Video => $"https://rule34video.com/{accountId}/",
             Sources.Hitomi when slash > 0 => HitomiJapaneseUrl(accountId[..slash], accountId[(slash + 1)..]),
+            Sources.Nhentai => $"{Nhentai.Origin}/{accountId}/",
             Sources.Misskey => Misskey.UserUrl(accountId),
             Sources.Booth => Booth.ShopUrl(accountId),
             Sources.Dlsite => accountId.StartsWith("creater/", StringComparison.Ordinal) ? Dlsite.CreatorUrl(accountId["creater/".Length..]) : Dlsite.CircleUrl(accountId),
@@ -171,7 +180,7 @@ public static partial class CreatorAccounts
     /// <summary>識別子のうち、人が読む名前の部分（「models/some-name」→「some name」。番号だけのアカウントなら空）。</summary>
     public static string NameInId(string source, string accountId)
     {
-        var last = source is Sources.Rule34Video or Sources.Hitomi || accountId.StartsWith("creater/", StringComparison.Ordinal)
+        var last = source is Sources.Rule34Video or Sources.Hitomi or Sources.Nhentai || accountId.StartsWith("creater/", StringComparison.Ordinal)
             ? accountId[(accountId.IndexOf('/') + 1)..] : source is Sources.X or Sources.Booth ? accountId : source == Sources.Misskey ? accountId.Split('@')[0] : "";
         last = Uri.UnescapeDataString(last).Replace('-', ' ').Trim();
         return last.All(char.IsAsciiDigit) ? "" : last;
@@ -244,6 +253,10 @@ public static partial class CreatorAccounts
 
     [GeneratedRegex(@"^/(models|members|artists)/([^/?#]+)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex Rule34User();
+
+    // /artist/名前/、/group/名前/（後ろに並び順が付くこともある）
+    [GeneratedRegex(@"^/(artist|group)/([^/?#]+)(?:/popular[a-z-]*)?/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex NhentaiUser();
 
     // /artist/名前-all.html、/group/名前-japanese.html（最後の「-言語」を外したものが名前）
     [GeneratedRegex(@"^/(artist|group)/(.+)-([a-z]+)\.html$", RegexOptions.IgnoreCase)]

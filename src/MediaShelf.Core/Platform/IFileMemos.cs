@@ -11,6 +11,24 @@ public interface IFileMemos
 
     /// <summary>メモを書く（前のメモは置き換える）。ファイルの中身と更新日時は変えない。</summary>
     void Write(string path, string text);
+
+    /// <summary>そのドライブでは、名前を変えても移しても、メモがファイルに付いていくか。いかなければ（控えのファイル）、場所が変わったら書き直す。</summary>
+    bool FollowsFile(string path) => true;
+
+    /// <summary><see cref="Read"/> で読めるメモが、今の場所・今の中身で書いたものか（控えのファイルでは、移す前の場所のものを見つけて返すことがある）。</summary>
+    bool IsUpToDate(string path) => true;
+
+    /// <summary>ためてある分を書き終える。書けなければ <see cref="IOException"/>。</summary>
+    void Flush() { }
+}
+
+/// <summary>名前付きストリームのないドライブで、ドライブの直下に置くメモの控え（ADR 0028）。</summary>
+public static class MemoBookFile
+{
+    public const string Name = "MediaShelf-memos.db";
+
+    /// <summary>控えか、書いている間だけできるファイル（-journal）。</summary>
+    public static bool Is(string path) => Path.GetFileName(path).StartsWith(Name, StringComparison.OrdinalIgnoreCase);
 }
 
 public static class FileMemoCopies

@@ -26,7 +26,7 @@ public sealed partial class ShellViewModel
     private bool IsOwnChange => _library.OwnChanges.IsActiveOrRecent(OwnChangeGrace);
 
     /// <summary>ファイルのメモを書いただけの知らせか（拾わない。「ファイルの名前:メモの名前」で届くこともある）。</summary>
-    private bool IsMemoChange(string path) => Path.GetFileName(path).Contains(':') || _library.OwnChanges.IsChangedOnly(path, OwnChangeGrace);
+    private bool IsMemoChange(string path) => Path.GetFileName(path).Contains(':') || Core.Platform.MemoBookFile.Is(path) || _library.OwnChanges.IsChangedOnly(path, OwnChangeGrace);
 
     /// <summary>変わってから反映するまで待つ時間（続けて変わる間は待ち直す）。</summary>
     public TimeSpan WatchDelay { get; init; } = TimeSpan.FromSeconds(1.5);

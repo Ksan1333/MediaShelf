@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.Collecting;
 
 /// <summary>コミケモードのお気に入りのサークル 1 つ。</summary>
-/// <param name="Circle">登録・更新したときの一覧の中身（コミケラボのデータがなくても、一覧と作品を出せるように覚えておく）。</param>
+/// <param name="Circle">登録・更新したときの一覧の中身（一覧のデータがなくても、一覧と作品を出せるように覚えておく）。</param>
 /// <param name="CreatorId">作者別に登録した作者（まだなら null）。</param>
 public sealed record ComikeFavorite(string Event, ComikeCircle Circle, ComikePriority Priority, string? Memo, long? CreatorId, DateTimeOffset AddedAt)
 {
@@ -97,7 +97,7 @@ public sealed partial class Store
         return after - before;
     }
 
-    /// <summary>お気に入りのサークルの中身だけを新しくする（コミケラボのデータを取り直したとき）。</summary>
+    /// <summary>お気に入りのサークルの中身だけを新しくする（一覧を取り直したとき）。</summary>
     public void UpdateComikeCircles(string eventId, IEnumerable<ComikeCircle> circles)
     {
         using var c = Open();

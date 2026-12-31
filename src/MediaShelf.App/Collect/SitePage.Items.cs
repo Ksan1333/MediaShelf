@@ -71,7 +71,7 @@ internal sealed partial class SitePage
     {
         if (!CanHide)
             return;
-        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Pawchive, authors: source is Sources.Hitomi or Sources.Pawchive)
+        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Nhentai or Sources.Pawchive, authors: source is Sources.Hitomi or Sources.Nhentai or Sources.Pawchive)
         {
             Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
             FetchTeaser = source == Sources.Rule34Video ? (item, ct) => downloads.Thumbs.Browsing.FetchTeaserAsync(source, item.Id, item.Preview, RefererOf(item), ct) : null,
@@ -258,7 +258,7 @@ internal sealed partial class SitePage
         return page with { Shown = all.Count, Fresh = all.Count(i => i.IsFresh), Seen = all.Count(i => i.IsSeen && !i.IsTouched) };
     }
 
-    static SiteFound AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb, item.Preview);
+    static SiteFound AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb, item.Preview, item.Time, Pages: item.Pages);
 
     IEnumerable<SiteFound> ListedItems() => ShowsItems ? items!.Items.Select(AsPageItem) : [];
 
@@ -278,6 +278,11 @@ internal sealed partial class SitePage
         var now = Environment.TickCount64;
         if (item.PressedAt != long.MinValue && now - item.PressedAt < PressGap)
             return;
+        if (item.IsSaved && SavesAgain)
+        {
+            _ = SaveAsync([AsPageItem(item)]); // 手元のものと比べて聞く
+            return;
+        }
         if (item.IsSaved)
         {
             status($"もう保存してあります：{item.Name}");
@@ -291,7 +296,7 @@ internal sealed partial class SitePage
             return;
         }
         LearnAuthors(item);
-        StartDownload(AsPageItem(item));
+        _ = SaveAsync([AsPageItem(item)]);
     }
 
     /// <summary>作品の作者を、頼む前に分かる分だけ記録する（作者のページのユーザーと、hitomi.la の作品の記録）。よく消す作者なら、作品のページを開かずに止められる。</summary>

@@ -43,24 +43,24 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
 /// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
 public sealed record ComikeDayRow(string Text);
 
-/// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv など）。</summary>
+/// <summary>サークルのページ（公式カタログ・pixiv など）。</summary>
 public sealed record ComikeSite(string Kind, string Label, string Url, bool IsCurrent = false)
 {
-    /// <summary>作者のアカウントとしての形（見出しの丸い印になる）。公式カタログ・コミケラボ・お品書きを探すページは null。</summary>
+    /// <summary>作者のアカウントとしての形（見出しの丸い印になる）。公式カタログ・お品書きを探すページは null。</summary>
     public AccountRef? Account { get; init; }
 }
 
 /// <summary>
 /// 即売会（イベント › 即売会。2026-12-15 に「コミケモード」として作り、2026-12-23 にコミティア・例大祭など、どの催しも見られるようにした）。行く前に、行きたいサークルの場所・サークルカット・作品を見て準備する画面。
-/// サークルの一覧・配置図・作品はコミケラボ（非公式）の公開データ、サークルカットは公式の Web カタログを画面の中で開いて保存したもの。
-/// お気に入りは、コミケラボの「お気に入り（PDF 出力）」から取り込むか、この画面で ◎○△ を付けて入れる。
+/// サークルの一覧・配置図・作品は、この PC に取ってあるもの、サークルカットは公式の Web カタログを画面の中で開いて保存したもの。
+/// お気に入りは、コミケラボ（非公式。2026-12 になくなった）で書き出した PDF から取り込むか、この画面で ◎○△ を付けて入れる。
 /// </summary>
 public partial class ComikePage : UserControl
 {
     /// <summary>まだお気に入りがないときに見せる回。</summary>
     public const string DefaultEvent = "C109";
 
-    const string Catalog = "catalog", Labo = "labo", MenuSearch = "menu", Home = "home";
+    const string Catalog = "catalog", MenuSearch = "menu", Home = "home";
 
     /// <summary>絵の枠の縦横の比（公式のサークルカットの形）。</summary>
     const double CutRatio = 1.42;
@@ -558,7 +558,7 @@ public partial class ComikePage : UserControl
 
     // ───────────── 読み込み ─────────────
 
-    /// <summary>お気に入り・作者・コミケラボのデータを裏で読み、画面に出す。</summary>
+    /// <summary>お気に入り・作者・サークルのデータを裏で読み、画面に出す。</summary>
     public async Task ReloadAsync()
     {
         var written = SaveTexts(); // 書いている途中の文を、読み直した中身で消さない
@@ -877,10 +877,8 @@ public partial class ComikePage : UserControl
         HallPick.Visibility = comike.Halls.Count > 1 && !nothing && !Reviewing ? Visibility.Visible : Visibility.Collapsed;
         ShowPane();
         ShowOthersBar();
-        EmptyImport.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
-        EmptyFetch.Visibility = comike.IsComike && !nothing && needsMap && !companies ? Visibility.Visible : Visibility.Collapsed;
-        EmptyLabo.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
-        EmptyOfficial.Visibility = !comike.IsComike && (nothing || needsMap) && OfficialPage is not null ? Visibility.Visible : Visibility.Collapsed;
+        EmptyImport.Visibility = nothing && comike.IsComike && files.HasData ? Visibility.Visible : Visibility.Collapsed;
+        EmptyOfficial.Visibility = (comike.IsComike ? !files.HasData : nothing || needsMap) && OfficialPage is not null ? Visibility.Visible : Visibility.Collapsed;
         ShowJumps(loaded && shown.Count == 0 && !nothing && !needsMap && !noCompanies && mode is View.Cuts or View.Map); // 前に探した言葉の数を、下の文に使わないように、先に
         (EmptyTitle.Text, EmptyText.Text) =
             nothing && !comike.IsComike ? ("サークルの一覧は、まだありません", comike.Series is null ? "右上の「…」の「このイベントを直す」で、一覧のページの URL か、写した文字を入れてください。"
@@ -888,9 +886,9 @@ public partial class ComikePage : UserControl
                 : "主催者のページに公開されたら、自動で取ります。\n開催の 100 日前から、1 日に 1 回調べます。")
             : companies ? ("企業ブースの地図はありません", "場所のデータがありません。ブース番号は一覧に出しています。\n場所は、公式の配置図で確かめてください。")
             : noPlaces ? ("場所は、まだ決まっていません", "一覧に場所（A01a など）が入ったら、地図を描きます。")
-            : nothing && comike.Series is not null && !files.HasData ? ("サークルの一覧は、まだ取れていません", "コミケラボ（非公式）に出たら、自動で取ります。1 日に 1 回調べます。\n近くなっても出ないときは、上の回の名前の「イベントを足す…」で、写した一覧からも入れられます。")
-            : nothing ? ("行きたいサークルを取り込みます", "コミケラボ（非公式）で入れたお気に入りの PDF を選ぶと、日とホールごとに並べ、配置図に場所を出します。")
-            : needsMap ? ("配置図のデータがまだありません", "コミケラボから、配置図とサークルの一覧を取ります。1 回だけで、あとはこの PC のものを使います。")
+            : nothing && !files.HasData ? ("サークルの一覧はありません", "コミケの一覧は、ログインの要るカタログにだけ載るので、自動では取れません。\n上の回の名前の「イベントを足す…」で、写した一覧を入れると、ここに並びます。")
+            : nothing ? ("行きたいサークルを選びます", "「すべて」に切り替えて、サークルに ◎○△ を付けてください。お気に入りの PDF があれば、取り込めます。")
+            : needsMap ? ("配置図のデータがありません", "この回の配置図は、この PC に取ってありません。")
             : noCompanies ? ("企業ブースの一覧がまだありません", "「お役立ち情報」の「探す」で企業ブース一覧のページを読むと、ここに並びます。")
             : NoneText();
     }
@@ -1536,7 +1534,7 @@ public partial class ComikePage : UserControl
 
     /// <summary>
     /// そのサークルのページ。作者別に登録した人なら、そのアカウントを登録した順に全部（作者別のページと同じ。2026-12-31 ユーザー希望「即売会ででるサイトは作者別と同じにしたい」）、
-    /// 続けて一覧に載っているもののうち重ならないもの。お品書きを探すページと、回ごとのページ（公式カタログ・コミケラボ）は最後。スマホから見る画面（MediaShelf Go）にも同じ並びで出す。
+    /// 続けて一覧に載っているもののうち重ならないもの。お品書きを探すページと、回ごとのページ（公式カタログ）は最後。スマホから見る画面（MediaShelf Go）にも同じ並びで出す。
     /// </summary>
     internal static List<ComikeSite> SitesOf(string eventId, ComikeCircle c, CreatorSummary? creator = null)
     {
@@ -1555,7 +1553,6 @@ public partial class ComikePage : UserControl
                 new(Home, "出展の内容", isCompany ? c.Url ?? "" : ""),
                 new(MenuSearch, "お品書き（X）", Comike.MenuSearchUrl(eventId, c)),
                 new(Catalog, "公式カタログ", Comike.IsComike(eventId) && !isCompany ? Comike.CatalogPage(c.Id) : ""),
-                new(Labo, "コミケラボ", Comike.IsComike(eventId) && !isCompany ? Comike.CirclePage(eventId, c.Id) : ""),
             }.Where(s => s.Url.Length > 0),
         ];
     }
@@ -1581,7 +1578,7 @@ public partial class ComikePage : UserControl
     /// <summary>ページを「サイト」で開く。</summary>
     internal void OpenPage(ComikeSite site)
     {
-        if (site.Account is not null || new[] { Catalog, Labo, Sources.Pixiv, Sources.X, MenuSearch, Sources.Dlsite, CreatorAccounts.Fanza }.Contains(site.Kind) || site is { Kind: Home, Label.Length: > 0 })
+        if (site.Account is not null || new[] { Catalog, Sources.Pixiv, Sources.X, MenuSearch, Sources.Dlsite, CreatorAccounts.Fanza }.Contains(site.Kind) || site is { Kind: Home, Label.Length: > 0 })
             siteKind = site.Kind;
         EndTweets();
         ShowLarge(null);
@@ -1711,9 +1708,7 @@ public partial class ComikePage : UserControl
         menu.Items.Add(Item("お気に入りの PDF を取り込む…", Import));
         menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
         AddPostsItem(menu);
-        menu.Items.Add(Item(files.FetchedAt is { } at ? $"コミケラボのデータを取り直す（前回 {at:M/d H:mm}）" : "コミケラボからデータを取る", () => _ = FetchAsync(refresh: true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("コミケラボを開く", () => OpenPage(new(Labo, "", $"{Comike.SiteRoot}/{comike.Id.ToLowerInvariant()}/"))));
         menu.Items.Add(Item("公式カタログを開く", () => OpenPage(new(Catalog, "", Comike.CatalogRoot))));
         menu.IsOpen = true;
     }
@@ -1802,18 +1797,16 @@ public partial class ComikePage : UserControl
         FilterChanged();
     }
 
-    void OnOpenLabo(object sender, RoutedEventArgs e) => OpenPage(new(Labo, "", $"{Comike.SiteRoot}/{comike.Id.ToLowerInvariant()}/"));
-
     void OnImport(object sender, RoutedEventArgs e) => Import();
 
     void Import()
     {
-        var dialog = new OpenFileDialog { Title = "コミケラボのお気に入りの PDF を選ぶ（複数選べます）", Filter = "PDF|*.pdf", Multiselect = true };
+        var dialog = new OpenFileDialog { Title = "お気に入りの PDF を選ぶ（複数選べます）", Filter = "PDF|*.pdf", Multiselect = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
             _ = ImportAsync(dialog.FileNames);
     }
 
-    /// <summary>コミケラボのお気に入りの PDF を読み、お気に入りに入れる（データがまだなら先に取る）。</summary>
+    /// <summary>コミケラボで書き出したお気に入りの PDF を読み、お気に入りに入れる。</summary>
     internal async Task ImportAsync(IReadOnlyList<string> paths)
     {
         Loading.Text = "PDF を読んでいます…";
@@ -1828,8 +1821,11 @@ public partial class ComikePage : UserControl
             }
             if (list.Event is { } id && id != comike.Id)
                 SwitchTo(id);
-            if (!files.HasData && !await FetchAsync(refresh: false))
+            if (!files.HasData)
+            {
+                status($"{comike.Id} のサークルの一覧がこの PC にないので、取り込めません。");
                 return;
+            }
             if (circles.Count == 0)
             {
                 var current = files;
@@ -1886,57 +1882,6 @@ public partial class ComikePage : UserControl
         ShowEventParts();
         ShowDetail();
         ShowBulkCount();
-    }
-
-    void OnFetch(object sender, RoutedEventArgs e) => _ = FetchAsync(refresh: false);
-
-    bool fetching;
-
-    /// <summary>コミケラボから配置図とサークルの一覧を取る。取れたら true。</summary>
-    async Task<bool> FetchAsync(bool refresh)
-    {
-        if (fetching)
-            return false;
-        fetching = true;
-        var current = files;
-        Loading.Text = "コミケラボからデータを取っています…";
-        Loading.IsActive = true;
-        try
-        {
-            var progress = new Progress<(int Done, int Total)>(p => Loading.Text = $"コミケラボからデータを取っています… {p.Done} / {p.Total}");
-            await current.FetchAsync(refresh, progress, CancellationToken.None);
-            if (!ReferenceEquals(current, files))
-                return false;
-            maps.Clear();
-            if (current.Info != comike)
-            {
-                comike = current.Info; // 使うホールは、取って初めて分かる
-                ShowEventParts();
-                loaded = false;
-            }
-            (circles, circlesAt) = await Run(() => (current.LoadCircles(), current.ChangedAt));
-            HasGenres = circles.Any(c => c.Genre.Length > 0);
-            byId = circles.ToDictionary(c => c.Id);
-            byPlaceText = null;
-            // 前から入っているお気に入りの中身（作品・お品書き・場所）も新しくする
-            var updated = circles.Where(c => entries.ContainsKey(c.Id)).ToList();
-            store.UpdateComikeCircles(comike.Id, updated);
-            foreach (var circle in updated)
-                entries[circle.Id].Update(circle);
-            await ReloadAsync();
-            status($"コミケラボから {comike.Id} のデータを取りました（{circles.Count:N0} サークル）。");
-            return true;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or FormatException or IOException or UnauthorizedAccessException or TaskCanceledException)
-        {
-            status("コミケラボのデータを取れませんでした：" + ex.Message);
-            return false;
-        }
-        finally
-        {
-            fetching = false;
-            Loading.IsActive = false;
-        }
     }
 
     // ───────────── 作者別への登録 ─────────────

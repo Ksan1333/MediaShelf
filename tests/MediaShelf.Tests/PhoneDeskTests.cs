@@ -599,7 +599,7 @@ public sealed class PhoneCollectTests : IDisposable
         }
         try
         {
-            Assert.Equal(8, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
+            Assert.Equal(9, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
             Assert.Empty((JsonArray)(await Ask("sites", hide: true)).Json["sites"]!); // 「R18 を出さない」
             await CollectWindow.WaitAsync(() => collect.Environment is not null, "ブラウザの準備");
 
@@ -665,6 +665,12 @@ public sealed class PhoneCollectTests : IDisposable
             Assert.Equal(("架空の投稿 700100", "架空の作者 100", "2019/3/1"), (posts[0]["title"]!.GetValue<string>(), posts[0]["author"]!.GetValue<string>(), posts[0]["posted"]!.GetValue<string>()));
             Assert.Equal((null, "2019/3/3"), (posts[2]["author"]?.GetValue<string>(), posts[2]["posted"]!.GetValue<string>())); // 控えに載っていない作者は、日付だけ
             Assert.Equal((true, false), (posts[0]["picture"]!.GetValue<bool>(), posts[6]["picture"]!.GetValue<bool>()));
+
+            // nhentai も、前後の［ ］を外した題名と作者で並ぶ（2027-01-01）
+            html = File.ReadAllText(Path.Combine(Folder(), "nhentai.html"));
+            var books = ((JsonArray)(await Ask("site-open", new JsonObject { ["source"] = Sources.Nhentai })).Json["items"]!).Cast<JsonObject>().ToList();
+            Assert.Equal((25, "100100", "架空の漫画 100100"), (books.Count, books[0]["id"]!.GetValue<string>(), books[0]["title"]!.GetValue<string>()));
+            Assert.Equal(Nhentai.Home, opened[^1]);
         }
         finally
         {

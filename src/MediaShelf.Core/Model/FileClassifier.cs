@@ -40,7 +40,7 @@ public static class FileClassifier
 
     public static FileCategory Classify(string fileName)
     {
-        if (IgnoredNames.Contains(fileName))
+        if (IgnoredNames.Contains(fileName) || Platform.MemoBookFile.Is(fileName))
             return FileCategory.Ignored;
         var category = ByExtension.GetValueOrDefault(Path.GetExtension(fileName), FileCategory.Other);
         // 分割された RAR の一部（「名前.part2.rar」）は 1 つだけでは読めないので、書庫にしない（作品にもしない）

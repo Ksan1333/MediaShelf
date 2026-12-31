@@ -94,14 +94,14 @@ public partial class ComikePage
 
     /// <summary>
     /// その人のサイトの丸い印（作者別の見出しと同じ並び・同じ形で、開くのは即売会の中）。登録した人なら、右クリックのメニューと、アカウントを足す「＋」も同じ。
-    /// 公式カタログ・コミケラボは「…」の中（<see cref="OnCircleMore"/>）。
+    /// 公式カタログは「…」の中（<see cref="OnCircleMore"/>）。
     /// </summary>
     void ShowLinks(ComikeEntry entry)
     {
         LinkList = [.. SitesOf(entry).Where(s => s.Kind != MenuSearch)]; // お品書きは、下の「X で探す」から
         Links.Children.Clear();
         var (desk, row) = (shell.Creators, entry.Creator is { } creator ? new ArtistRow(new Services.Artist("", creator.Name, creator, null), null) : null);
-        foreach (var site in LinkList.Where(s => s.Kind is not (Catalog or Labo)))
+        foreach (var site in LinkList.Where(s => s.Kind != Catalog))
         {
             var button = site.Account is { } dot
                 ? new Button { Style = (Style)FindResource("AccountButton"), Content = new AccountDot(dot, desk) }
@@ -131,7 +131,7 @@ public partial class ComikePage
         Links.Children.Add(add);
     }
 
-    /// <summary>「…」：右クリックと同じメニュー（公式カタログ・コミケラボ・お品書きを探す・絵を入れる など）。</summary>
+    /// <summary>「…」：右クリックと同じメニュー（公式カタログ・お品書きを探す・絵を入れる など）。</summary>
     void OnCircleMore(object sender, RoutedEventArgs e)
     {
         if (selected is { } entry)

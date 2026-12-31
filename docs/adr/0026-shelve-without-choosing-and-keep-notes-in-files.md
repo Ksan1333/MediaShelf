@@ -2,7 +2,7 @@
 
 - 状態: 採用（次の版）
 - 日付: 2026-12-31
-- 関連: docs/spec/inbox.md（しまう）、docs/spec/overview.md（ファイルのメモ）、ADR 0014
+- 関連: docs/spec/inbox.md（しまう）、docs/spec/overview.md（ファイルのメモ）、ADR 0014、ADR 0028（NTFS でないドライブ）
 
 ## 背景
 

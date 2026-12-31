@@ -19,6 +19,8 @@ public static class BulkCollect
         Sources.Rule34Video => @"^/(?:models|members|artists)/[^/?#]+/?$",
         // /artist/名前-all.html・/group/名前-japanese.html
         Sources.Hitomi => @"^/(?:artist|group)/[^/?#]+\.html$",
+        // /artist/名前/・/group/名前/（作品は API の一覧からまとめて読む）
+        Sources.Nhentai => @"^/(?:artist|group)/[^/?#]+/?$",
         // /patreon/user/123（作品は /patreon/user/123/post/456）
         Sources.Pawchive => @"^/[a-z]+/user/[A-Za-z0-9_-]+/?$",
         // /users/123・/en/users/123・/users/123/artworks など（作品は作者の作品一覧の API からまとめて読む）
@@ -43,7 +45,7 @@ public static class BulkCollect
     public static string UserName(string source, string url, string? onPage)
     {
         var name = onPage?.Trim() ?? "";
-        if ((name.Length == 0 || source is Sources.Hitomi or Sources.X or Sources.Misskey) && CreatorAccounts.Parse(url) is { } account
+        if ((name.Length == 0 || source is Sources.Hitomi or Sources.Nhentai or Sources.X or Sources.Misskey) && CreatorAccounts.Parse(url) is { } account
             && CreatorAccounts.NameInId(account.Source, account.AccountId) is { Length: > 0 } inUrl)
             name = inUrl;
         return name.Length > 0 ? name : Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimEnd('/').Split('/')[^1]);
@@ -91,7 +93,8 @@ public static class BulkCollect
             const id = idOf(a.getAttribute('href'));
             if (!id || seen.has(id)) continue;
             seen.add(id);
-            items.push({ id, url: a.href, title: titleOf(a), thumb: thumbOf(a) });
+            const time = ((a.querySelector('.time') || a.closest('.item')?.querySelector('.time'))?.textContent || '').trim();
+            items.push({ id, url: a.href, title: titleOf(a), thumb: thumbOf(a), time: /^\d{1,3}(:\d{2}){1,2}$/.test(time) ? time : '' });
           }
           // 次のページ：rel=next → 「次へ」の印 → ページ番号の並びで今のページの次の番号
           const here = location.href.split('#')[0];

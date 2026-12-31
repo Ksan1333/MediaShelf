@@ -134,7 +134,7 @@ public sealed partial class ShellViewModel
         await RunMemosAsync("ファイルのメモを書く", targets.Count, each => result = _library.WriteMemos(targets, roots, SavedOriginsOf(targets, roots), each), quiet: false);
         StatusText = result is not { } r ? "メモを書くのを途中でやめました（書いた分は残っています）"
             : (r.Written > 0 ? $"{r.Written:N0} 件の作品のメモを書きました" : "新しく書くメモはありませんでした")
-                + (r.Unsupported > 0 ? $"。{r.Unsupported:N0} 件は、メモを書けない形式（exFAT など）のドライブにあります" : "")
+                + (r.Unsupported > 0 ? $"。{r.Unsupported:N0} 件は、メモを書けないドライブ（ネットワークの先など）にあります" : "")
                 + (r.Failed > 0 ? $"。{r.Failed:N0} 件は書けませんでした（{r.Error}）" : "");
     }
 

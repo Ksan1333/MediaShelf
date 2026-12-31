@@ -17,7 +17,7 @@ public sealed record ComikeBoardDay(int Day, DateOnly? Date);
 /// <param name="HasMap">配置図がある（企業ブースにはない）。</param>
 public sealed record ComikeBoardHall(string Id, string Name, bool HasMap = true);
 
-/// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv・X など）。</summary>
+/// <summary>サークルのページ（公式カタログ・pixiv・X など）。</summary>
 public sealed record ComikeBoardLink(string Site, string Name, string Url);
 
 /// <summary>サークルの作品・商品 1 つ。</summary>

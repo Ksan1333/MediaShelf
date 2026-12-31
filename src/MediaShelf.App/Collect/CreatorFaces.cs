@@ -426,8 +426,8 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         {
             if (image != null) break;
             if (inspected.Contains(account.Url)) continue;
-            // hitomi.la の作者のページにはアイコンがなく、広告が強いので開かない（2026-11-13 アーティストの設定中に広告のタブが出た）
-            if (account.Source == Sources.Hitomi) continue;
+            // hitomi.la・nhentai の作者のページにはアイコンがなく、広告が強いので開かない（2026-11-13 アーティストの設定中に広告のタブが出た）
+            if (account.Source is Sources.Hitomi or Sources.Nhentai) continue;
             var info = await downloads.InspectCreatorPageAsync(account.Url, wantAvatar: true, wantLinks: false, CancellationToken.None);
             if (info.Avatar is { } url) image = await SaveAsync(c.Id, url, account.Url);
         }

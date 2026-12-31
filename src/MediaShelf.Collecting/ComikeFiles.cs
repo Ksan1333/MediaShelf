@@ -15,19 +15,13 @@ public enum ComikePictureKind
     Sample,
 }
 
-/// <summary>コミケラボに、その回のデータがまだない（か、もう次の回に替わった）。</summary>
-public sealed class ComikeNotReadyException(string message) : HttpRequestException(message);
-
 /// <summary>
-/// 即売会 1 回分のデータの置き場所（…\collect\comike\C109）。コミケはコミケラボの配置図とサークルの一覧（JSON）と、保存したサークルカット。
+/// 即売会 1 回分のデータの置き場所（…\collect\comike\C109）。コミケは、ホールごとの配置図とサークルの一覧（JSON。2026-12-15 に取ったもの）と、保存したサークルカット。
 /// ほかの催しは event.json（名前・日付・会場・一覧のページ）と、読んだサークルの一覧（data\circles.json）。
-/// コミケラボの URL には回の番号がなく、次の回で中身が変わるので、取ったものをここに残して使う。
+/// コミケの一覧と配置図を配っていた所（非公式の「コミケラボ」）はなくなったので、新しくは取らない。取ってあるものを消さない。
 /// </summary>
-public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler? handler = null)
+public sealed class ComikeFiles(string root, string eventId)
 {
-    /// <summary>続けて取りに行くときの間（小さなサイトなので、詰めて取りに行かない）。</summary>
-    static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
-
     public string EventId { get; } = eventId;
 
     public string Folder { get; } = Path.Combine(root, eventId);
@@ -291,10 +285,10 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
         ?? sorted.FirstOrDefault(e => hasFavorites(e) || hasData(e));
 
     /// <summary>サークルの一覧（コミケは配置図も）がそろっているか。</summary>
-    public bool HasData => Comike.IsComike(EventId) ? KnowsHalls && Comike.DataFiles(Info).All(f => File.Exists(FileOf(f.File))) : File.Exists(FileOf(ListFile));
+    public bool HasData => Comike.IsComike(EventId) ? KnowsHalls && Comike.DataFiles(Info).All(f => File.Exists(FileOf(f))) : File.Exists(FileOf(ListFile));
 
     /// <summary>一覧を取った日時（まだなら null）。</summary>
-    public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles(Info).Min(f => File.GetLastWriteTime(FileOf(f.File))) : File.GetLastWriteTime(FileOf(ListFile));
+    public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles(Info).Min(f => File.GetLastWriteTime(FileOf(f))) : File.GetLastWriteTime(FileOf(ListFile));
 
     /// <summary>一覧の中身が変わった日時（自分で入れた X・pixiv・投稿も。コミケは企業ブースのページを読み直したときも）。</summary>
     public DateTime? ChangedAt => Latest(CompaniesPath, AccountsPath, PostsPath);
@@ -312,126 +306,8 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
 
     EventGuideFiles Guide => new(Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root)) ?? root, "event-guide"));
 
-    /// <summary>使うホールが決まっている回か（C109 と、一度取った回）。ほかの回は、どのホールの配置図があるかから調べる。</summary>
+    /// <summary>使うホールが決まっている回か（C109 と、一度取った回）。ほかの回は event.json にある。</summary>
     bool KnowsHalls => EventId.Equals("C109", StringComparison.OrdinalIgnoreCase) || Info.HallKeys is { Length: > 0 };
-
-    /// <summary>
-    /// コミケラボから、足りないファイル（<paramref name="refresh"/> なら全部）を 1 つずつ取る。コミケラボの URL には回の番号がないので、
-    /// 全部を読んで、ほかの回のものでないか確かめてから、まとめて置き換える（途中で失敗しても、前のファイルは残る）。
-    /// </summary>
-    /// <exception cref="ComikeNotReadyException">この回のデータは、まだない（か、もうない）。</exception>
-    /// <exception cref="HttpRequestException">つながらない・サイトがエラーを返した。</exception>
-    /// <exception cref="FormatException">中身の形が変わっていて読めない。</exception>
-    public async Task FetchAsync(bool refresh, IProgress<(int Done, int Total)>? progress, CancellationToken ct)
-    {
-        if (!refresh && HasData) return;
-        if (Info.Days.Count == 0) throw new ComikeNotReadyException($"{EventId} の開催日が、まだ分かりません。");
-        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
-        http.Timeout = TimeSpan.FromSeconds(60);
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("MediaShelf/1.0");
-        var fixedHalls = EventId.Equals("C109", StringComparison.OrdinalIgnoreCase);
-        var got = new Dictionary<string, string>();
-        var (asked, total) = (0, 0);
-
-        async Task<string?> ReadAsync(string url)
-        {
-            progress?.Report((asked, Math.Max(total, asked + 1)));
-            if (asked++ > 0 && handler is null) await Task.Delay(Pause, ct);
-            using var response = await http.GetAsync(url, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadAsStringAsync(ct);
-        }
-
-        if (fixedHalls)
-        {
-            var files = Comike.DataFiles(Info).Where(f => refresh || !File.Exists(FileOf(f.File))).ToList();
-            total = files.Count;
-            foreach (var (file, url) in files)
-            {
-                got[file] = await ReadAsync(url) ?? throw new ComikeNotReadyException($"コミケラボにデータがありません（{file}）。次の回の準備中かもしれません。");
-                Check(file, got[file]);
-            }
-        }
-        else
-        {
-            // 使うホールは回ごとに違う。配置図のあるホールを、この回のホールとする
-            total = Comike.AllHalls.Count;
-            var halls = new List<string>();
-            foreach (var hall in Comike.AllHalls)
-                if (await ReadAsync(Comike.MapUrl(hall.Key)) is { } map && map.AsSpan().TrimStart().StartsWith("{"))
-                {
-                    Check(Comike.MapFile(hall.Key), map);
-                    got[Comike.MapFile(hall.Key)] = map;
-                    halls.Add(hall.Key);
-                }
-            total = asked + halls.Count * Info.DayCount;
-            foreach (var hall in halls)
-                foreach (var day in Enumerable.Range(1, Info.DayCount))
-                {
-                    var file = Comike.CirclesFile(hall, day);
-                    got[file] = await ReadAsync(Comike.CirclesUrl(hall, day)) is { } json && json.AsSpan().TrimStart().StartsWith("{") ? json : NoCircles; // その日は使わないホール
-                    Check(file, got[file]);
-                }
-        }
-        var keys = await Task.Run(() => HallsOfThisEvent(got, fixedHalls), ct);
-        Directory.CreateDirectory(Path.Combine(Folder, "data"));
-        foreach (var (file, json) in got)
-            await File.WriteAllTextAsync(FileOf(file) + ".new", json, ct);
-        foreach (var file in got.Keys)
-            File.Move(FileOf(file) + ".new", FileOf(file), overwrite: true);
-        if (!fixedHalls)
-            SaveInfo(Info with { HallKeys = string.Join(',', keys) });
-        progress?.Report((total, total));
-    }
-
-    const string NoCircles = """{"genres":[],"origins":[],"rows":[]}""";
-
-    /// <summary>取ったものが、本当にこの回のものか確かめ、ほかの回のまま残っているホールを除く。</summary>
-    List<string> HallsOfThisEvent(Dictionary<string, string> got, bool fixedHalls)
-    {
-        static HashSet<(long, int, string)> Places(IEnumerable<ComikeCircle> circles) => [.. circles.Select(c => (c.Id, c.Day, c.Place))];
-        static double Same(HashSet<(long, int, string)> list, HashSet<(long, int, string)> other) => list.Count == 0 ? 0 : (double)list.Count(other.Contains) / list.Count;
-        var others = !Directory.Exists(root) ? [] : new DirectoryInfo(root).EnumerateDirectories()
-            .Where(d => Comike.IsComike(d.Name) && !d.Name.Equals(EventId, StringComparison.OrdinalIgnoreCase)).Select(d => new ComikeFiles(root, d.Name)).Where(f => f.HasData).Select(f => Places(f.ReadCircles())).ToList();
-        var before = Places(ReadCircles().Where(c => !ComikeCompanies.IsCompany(c)));
-        var halls = new List<string>();
-        var now = new HashSet<(long, int, string)>();
-        foreach (var hall in Comike.AllHalls.Select(h => h.Key))
-        {
-            var mine = Places(Enumerable.Range(1, Info.DayCount).SelectMany(day => got.TryGetValue(Comike.CirclesFile(hall, day), out var json) ? Comike.ParseCircles(json, hall, day) : []));
-            if (mine.Count == 0 || others.Exists(o => Same(mine, o) > 0.5))
-            {
-                if (fixedHalls && mine.Count > 0)
-                    throw new ComikeNotReadyException($"コミケラボは、{EventId} ではない回のデータを出しています。");
-                if (!fixedHalls)
-                    foreach (var file in got.Keys.Where(f => f == Comike.MapFile(hall) || f.StartsWith($"circles-{hall}-d", StringComparison.Ordinal)).ToList())
-                        got.Remove(file);
-                continue;
-            }
-            halls.Add(hall);
-            now.UnionWith(mine);
-        }
-        if (!fixedHalls && halls.Count == 0)
-            throw new ComikeNotReadyException($"{EventId} のサークルの一覧は、まだコミケラボに出ていません。");
-        // 取り直したら別の回になっていた・作りかけで半分より減ったときは、前の一覧を残す
-        if (HasData && before.Count > 0 && now.Count > 0 && got.Count >= Comike.DataFiles(Info).Count && (Same(now, before) < 0.3 || now.Count * 2 < before.Count))
-            throw new ComikeNotReadyException($"コミケラボのデータは、もう {EventId} のものではないようです。前に取ったものを残しました。");
-        return halls;
-    }
-
-    static void Check(string file, string json)
-    {
-        try
-        {
-            if (file.StartsWith("map-", StringComparison.Ordinal)) _ = ComikeMap.Parse(json);
-            else _ = Comike.ParseCircles(json, "", 1);
-        }
-        catch (System.Text.Json.JsonException ex)
-        {
-            throw new FormatException($"コミケラボのデータの形が変わったため、読めません（{file}）。", ex);
-        }
-    }
 
     /// <summary>ホールの配置図（まだ取っていなければ null）。コミケ以外は、場所の番号から描く。</summary>
     public ComikeMap? LoadMap(string hall) => !Comike.IsComike(EventId) ? hall == ComikeEvent.Whole.Key ? EventMap.Of(LoadCircles()) : null : File.Exists(FileOf(Comike.MapFile(hall))) ? ComikeMap.Parse(File.ReadAllText(FileOf(Comike.MapFile(hall)))) : null;

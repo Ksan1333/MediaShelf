@@ -139,6 +139,7 @@ public sealed partial class ShellViewModel
     [
         (Sources.Rule34Video, "Rule34Video", MediaKind.Video),
         (Sources.Hitomi, "hitomi.la", MediaKind.Manga),
+        (Sources.Nhentai, "nhentai", MediaKind.Manga),
         (Sources.Pawchive, "Pawchive", MediaKind.Image),
         (Sources.Pixiv, "pixiv", MediaKind.Image),
         (Sources.X, "X", MediaKind.Image),

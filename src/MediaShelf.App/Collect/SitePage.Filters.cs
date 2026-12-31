@@ -99,7 +99,7 @@ internal sealed partial class SitePage
         if (filters.FirstOrDefault(f => f.Key == key) is not { } filter || filter.Value == value || filter.Choices.FirstOrDefault(c => c.Value == value) is not { } choice)
             return;
         if (key == SiteFilters.Language)
-            store.SetSetting(SettingKeys.HitomiLanguage, value);
+            store.SetSetting(SettingKeys.LanguageOf(source), value);
         Navigate(choice.Url);
     }
 
@@ -114,7 +114,10 @@ internal sealed partial class SitePage
         status(undo ? $"次から、{Sources.DisplayName(source)} は、はじめの条件で開きます。" : $"次から、{Sources.DisplayName(source)} はこの条件で開きます。");
     }
 
-    // ───────────── 「全部保存」の言語（hitomi.la） ─────────────
+    // ───────────── 「全部保存」の言語（hitomi.la・nhentai） ─────────────
+
+    /// <summary>「全部保存」で集める言語のうち、作者のページの URL では決まらないもの（nhentai。選んだことがなければ日本語）。ほかのサイトは null。</summary>
+    internal string? BulkLanguage => source == Sources.Nhentai ? store.GetSetting(SettingKeys.LanguageOf(source)) ?? "japanese" : null;
 
     /// <summary>
     /// 「全部保存」で集める作者のページ。作品のページにある作者のリンクは、いつも全部の言語（「-all.html」）なので、選んでいる言語に替える。
@@ -129,5 +132,5 @@ internal sealed partial class SitePage
     }
 
     /// <summary>確かめる窓に出す言語（「日本語」など。言語のないサイトでは空）。</summary>
-    string LanguageNote(string url) => SiteFilters.LanguageOf(source, url) is { } language ? SiteFilters.LanguageName(language) : "";
+    string LanguageNote(string url) => (BulkLanguage ?? SiteFilters.LanguageOf(source, url)) is { } language ? SiteFilters.LanguageName(language) : "";
 }

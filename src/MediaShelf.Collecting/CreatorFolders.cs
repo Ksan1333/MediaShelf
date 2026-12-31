@@ -12,7 +12,7 @@ public sealed record BulkAuthor(string AccountId, string Name);
 public sealed record CreatorMove(CreatorAsset Asset, IReadOnlyList<(string From, string To)> Files, string NewPath);
 
 /// <summary>
-/// 作者ごとのフォルダ。Pawchive・X・Misskey・pixiv・hitomi.la・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
+/// 作者ごとのフォルダ。Pawchive・X・Misskey・pixiv・hitomi.la・nhentai・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
 /// 登録した作者につながる作品は「保存先\作者名」、ほかは「保存先\@tmp\サイトでの作者の表示名」（分からなければ「保存先\@tmp\サイト名」）。
 /// 保存先はそのサイトの保存先（なければ共通の保存先）。YouTube（再生リストのフォルダ）は対象にしない。
 /// </summary>
@@ -20,10 +20,10 @@ public static partial class CreatorFolders
 {
     /// <summary>作者ごとのフォルダに分けるサイト。</summary>
     public static bool Applies(string source) =>
-        source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X or Sources.Misskey;
+        source is Sources.Hitomi or Sources.Nhentai or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X or Sources.Misskey;
 
     /// <summary>まとめて保存したときの作者を覚えるサイト（1 つの作品に作者が何人もいるサイトと、名前が読めないことのある Pawchive）。</summary>
-    public static bool TakesBulkAuthor(string source) => source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive;
+    public static bool TakesBulkAuthor(string source) => source is Sources.Hitomi or Sources.Nhentai or Sources.Rule34Video or Sources.Pawchive;
 
     /// <summary>作者ごとのフォルダを置く場所（そのサイトの保存先。なければ共通の保存先）。</summary>
     public static string? Root(Store store, string source) => FileNames.ResolveFolder(store, source);
@@ -175,7 +175,7 @@ public static partial class CreatorFolders
     {
         string[] order = source switch
         {
-            Sources.Hitomi => ["artist/", "group/"],
+            Sources.Hitomi or Sources.Nhentai => ["artist/", "group/"],
             Sources.Rule34Video => ["artists/", "models/", "members/"],
             _ => [""],
         };

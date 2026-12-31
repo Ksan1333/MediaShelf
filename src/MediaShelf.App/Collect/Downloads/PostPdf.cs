@@ -7,13 +7,13 @@ using MediaShelf.Reading;
 namespace MediaShelf.App.Collect.Downloads;
 
 /// <summary>
-/// 保存した 1 つの投稿（hitomi.la の作品・Pawchive の投稿）を 1 つの PDF にまとめる
+/// 保存した 1 つの投稿（hitomi.la・nhentai の作品・Pawchive の投稿）を 1 つの PDF にまとめる
 /// （2026-12-16 ユーザー希望「pdfにそろえよう。これは設定から有効にした人だけの機能にしよう。デフォルトではオフ」）。
 /// できた PDF を開けると確かめるまで、元のファイルには触らない。どれも画面のスレッドの外で呼ぶ。
 /// </summary>
 internal static class PostPdf
 {
-    public static bool Applies(string source) => source is Sources.Hitomi or Sources.Pawchive;
+    public static bool Applies(string source) => source is Sources.Hitomi or Sources.Nhentai or Sources.Pawchive;
 
     public static bool IsOn(Store store, string source) => Applies(source) && store.GetSetting(SettingKeys.SaveAsPdf) == "true";
 

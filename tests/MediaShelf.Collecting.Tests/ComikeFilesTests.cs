@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace MediaShelf.Collecting.Tests;
 
 /// <summary>コミケの配置図と、データの置き場所（2026-12-15）。配置図・サークルは架空。</summary>
@@ -41,48 +39,38 @@ public class ComikeFilesTests
         Assert.Null(At("東イ01a", 1));
     }
 
-    sealed class Site(Func<string, (HttpStatusCode, string)> answer) : HttpMessageHandler
-    {
-        public List<string> Urls { get; } = [];
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            Urls.Add(request.RequestUri!.ToString());
-            var (code, body) = answer(request.RequestUri.AbsolutePath);
-            return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body) });
-        }
-    }
-
     static string Circles(string place, int id) => $$"""{"genres":["東方Project"],"origins":[],"rows":[[{{id}},"架空の店","","{{place}}",0,0,0,[],0,0]]}""";
 
-    static (HttpStatusCode, string) Answer(string path) => path.Contains("/maps/") ? (HttpStatusCode.OK, Map)
-        : (HttpStatusCode.OK, Circles("東ア01a", Math.Abs(path.GetHashCode()) % 100_000 + 1));
+    /// <summary>取ってある 1 回分（配置図 4 枚と、3 日 × 4 ホールの一覧）を置く。</summary>
+    static ComikeFiles Saved(string root)
+    {
+        var files = new ComikeFiles(root, "C109");
+        var data = Directory.CreateDirectory(Path.Combine(files.Folder, "data")).FullName;
+        foreach (var (file, i) in Comike.DataFiles(files.Info).Select((f, i) => (f, i)))
+            File.WriteAllText(Path.Combine(data, file), file.StartsWith("map-", StringComparison.Ordinal) ? Map : Circles("東ア01a", i + 1));
+        return files;
+    }
 
+    /// <summary>コミケの一覧と配置図は、この PC に取ってあるものだけを使う（配っていたサイトは、2026-12 になくなった）。</summary>
     [Fact]
-    public async Task コミケラボから1回だけ取って置いておく()
+    public void 取ってある一覧と配置図を読む_1つでも欠けていれば使わない()
     {
         using var db = new TestDb();
-        var site = new Site(Answer);
-        var files = new ComikeFiles(Path.Combine(db.Folder, "comike"), "C109", site);
+        var root = Path.Combine(db.Folder, "comike");
+        var files = new ComikeFiles(root, "C109");
         Assert.False(files.HasData);
         Assert.Null(files.FetchedAt);
         Assert.Null(files.LoadMap("east123"));
         Assert.Empty(files.LoadCircles());
 
-        await files.FetchAsync(refresh: false, null, CancellationToken.None);
-
+        Assert.Equal(4 + 12, Directory.GetFiles(Path.Combine(Saved(root).Folder, "data")).Length);
         Assert.True(files.HasData);
         Assert.NotNull(files.FetchedAt);
-        Assert.Equal(4 + 12, site.Urls.Count); // 配置図 4 枚と、3 日 × 4 ホールの一覧
-        Assert.All(site.Urls, u => Assert.StartsWith("https://comicmarket-labo.com/data/", u));
         Assert.Equal(2, files.LoadMap("east123")!.Desks.Count);
-        Assert.Equal(12, files.LoadCircles().Count);
         Assert.Equal([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3], files.LoadCircles().Select(c => c.Day));
 
-        // 2 回目は取りに行かない。取り直すときだけ全部
-        await files.FetchAsync(refresh: false, null, CancellationToken.None);
-        Assert.Equal(16, site.Urls.Count);
-        await files.FetchAsync(refresh: true, null, CancellationToken.None);
-        Assert.Equal(32, site.Urls.Count);
+        File.Delete(Path.Combine(files.Folder, "data", Comike.CirclesFile("west12", 2)));
+        Assert.False(files.HasData);
     }
 
     [Theory]
@@ -102,11 +90,10 @@ public class ComikeFilesTests
     public void アカウントのページでなければ読まない(string? text) => Assert.Null(ComikeAccounts.Find(text));
 
     [Fact]
-    public async Task 自分で入れた_X_と_pixiv_は取り直しても残り_外せば一覧のものに戻る()
+    public void 自分で入れた_X_と_pixiv_は取り直しても残り_外せば一覧のものに戻る()
     {
         using var db = new TestDb();
-        var files = new ComikeFiles(Path.Combine(db.Folder, "comike"), "C109", new Site(Answer));
-        await files.FetchAsync(false, null, CancellationToken.None);
+        var files = Saved(Path.Combine(db.Folder, "comike"));
         var (circle, at) = (files.LoadCircles()[0], files.ChangedAt);
         ComikeCircle Now() => files.LoadCircles().Single(c => c.Id == circle.Id && c.Day == circle.Day && c.Hall == circle.Hall);
 
@@ -114,7 +101,7 @@ public class ComikeFilesTests
         files.SetAccounts(circle.Id, new(Pixiv: "12345")); // もう片方は残る
         Assert.Equal(("fic_artist", "12345"), (Now().X, Now().Pixiv));
         Assert.True(files.ChangedAt >= at);
-        await files.FetchAsync(true, null, CancellationToken.None);
+        Saved(Path.Combine(db.Folder, "comike"));
         Assert.Equal("https://x.com/fic_artist", Now().XUrl);
 
         files.SetAccounts(circle.Id, null);
@@ -132,22 +119,6 @@ public class ComikeFilesTests
         Assert.Equal(list, files.ListChangedAt); // 自分で入れたもので、スマホに一覧を取り直させない
         files.RemovePosts(circle.Id);
         Assert.Equal(circle.Menus, Now().Menus);
-    }
-
-    [Fact]
-    public async Task 取り直しに失敗しても前のファイルを残す()
-    {
-        using var db = new TestDb();
-        var root = Path.Combine(db.Folder, "comike");
-        await new ComikeFiles(root, "C109", new Site(Answer)).FetchAsync(false, null, CancellationToken.None);
-
-        await Assert.ThrowsAsync<FormatException>(() => new ComikeFiles(root, "C109", new Site(_ => (HttpStatusCode.OK, "<html>"))).FetchAsync(true, null, CancellationToken.None));
-        await Assert.ThrowsAsync<ComikeNotReadyException>(() => new ComikeFiles(root, "C109", new Site(_ => (HttpStatusCode.NotFound, ""))).FetchAsync(true, null, CancellationToken.None));
-
-        var files = new ComikeFiles(root, "C109");
-        Assert.True(files.HasData);
-        Assert.Equal(2, files.LoadMap("east123")!.Desks.Count);
-        Assert.Equal(12, files.LoadCircles().Count);
     }
 
     [Fact]

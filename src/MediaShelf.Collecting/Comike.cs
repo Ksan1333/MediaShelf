@@ -120,7 +120,7 @@ public sealed record ComikeEvent(string Id, IReadOnlyList<DateOnly> Days)
 
 /// <summary>
 /// コミケモード（2026-12-15 ユーザー希望「コミケモードが欲しいんだ」「https://comicmarket-labo.com/ このサイトを使うのはどうだ？」）の、
-/// コミケラボ（非公式）のデータの読み方。サークルの一覧・作品・配置図の座標を JSON で配っている（robots.txt は全部許可）。
+/// コミケラボ（非公式。2026-12 にサイトがなくなった）から取ってあるデータの読み方。サークルの一覧・作品・配置図の座標の JSON。
 /// サークルカットは載っていないので、公式の Web カタログの画面で利用者が開いたものを保存する。
 /// </summary>
 public static partial class Comike
@@ -131,9 +131,7 @@ public static partial class Comike
     /// <summary>同人誌の通販（新刊の表紙が出る）。</summary>
     public static bool IsShop(string site) => site is Melon or Toranoana;
 
-    public const string SiteRoot = "https://comicmarket-labo.com";
-
-    /// <summary>コミケラボが使いそうなホールの全部（並べる順）。新しい回では、このうち配置図のあるものを使う。</summary>
+    /// <summary>ホールの全部（並べる順）。</summary>
     public static IReadOnlyList<ComikeHall> AllHalls { get; } = [.. new[] { "east123", "east456", "east7", "east78", "east8", "west12", "west34", "south12", "south34" }.Select(HallOf)];
 
     /// <summary>「east123」→「東1・2・3ホール」。</summary>
@@ -143,7 +141,7 @@ public static partial class Comike
         return new(key, $"{area}{string.Join("・", key.Where(char.IsAsciiDigit))}ホール", area);
     }
 
-    /// <summary>C109 の、配置図のあるホール（コミケラボの並び）。</summary>
+    /// <summary>C109 の、配置図のあるホール。</summary>
     public static IReadOnlyList<ComikeHall> Halls { get; } =
     [
         new("east123", "東1・2・3ホール", "東"),
@@ -190,9 +188,6 @@ public static partial class Comike
         _ => CreatorAccounts.SiteName(site),
     };
 
-    /// <summary>コミケラボのサークルのページ。</summary>
-    public static string CirclePage(string eventId, long id) => $"{SiteRoot}/{eventId.ToLowerInvariant()}/circle/{id}/";
-
     /// <summary>公式の Web カタログのサークルのページ（見るには Circle.ms のログインが要る）。</summary>
     public static string CatalogPage(long id) => $"{CatalogRoot}/Circle/{id}";
 
@@ -203,17 +198,14 @@ public static partial class Comike
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Host.Equals("webcatalog.circle.ms", StringComparison.OrdinalIgnoreCase)
         && CatalogPath().Match(u.AbsolutePath) is { Success: true } m && long.TryParse(m.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 
-    // ───────────── 配っているファイル ─────────────
+    // ───────────── 取ってあるファイル ─────────────
 
-    /// <summary>その回の、取ってくるファイル（しまう名前と URL）。ホールごとの配置図と、ホール・日ごとのサークルの一覧。</summary>
-    public static IReadOnlyList<(string File, string Url)> DataFiles(ComikeEvent info) =>
+    /// <summary>その回のデータのファイルの名前。ホールごとの配置図と、ホール・日ごとのサークルの一覧。</summary>
+    public static IReadOnlyList<string> DataFiles(ComikeEvent info) =>
     [
-        .. info.ListedHalls.Select(h => (MapFile(h.Key), MapUrl(h.Key))),
-        .. from day in Enumerable.Range(1, info.DayCount) from h in info.ListedHalls select (CirclesFile(h.Key, day), CirclesUrl(h.Key, day)),
+        .. info.ListedHalls.Select(h => MapFile(h.Key)),
+        .. from day in Enumerable.Range(1, info.DayCount) from h in info.ListedHalls select CirclesFile(h.Key, day),
     ];
-
-    public static string MapUrl(string hall) => $"{SiteRoot}/data/maps/{hall}.json";
-    public static string CirclesUrl(string hall, int day) => $"{SiteRoot}/data/gallery/{hall}-d{day}.json";
 
     public static string MapFile(string hall) => $"map-{hall}.json";
     public static string CirclesFile(string hall, int day) => $"circles-{hall}-d{day}.json";

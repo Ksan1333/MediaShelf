@@ -60,7 +60,7 @@ public sealed class PhoneComikeTests : IDisposable
 
         var one = favorites.First(f => f.Circle is { Works.Count: > 0, Pixiv: not null, Dlsite: not null });
         var circle = phone.Circle(Event, one.Circle.Id)!;
-        Assert.Equal(["pixiv", "X", "DLsite", "お品書き（X）", "公式カタログ", "コミケラボ"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
+        Assert.Equal(["pixiv", "X", "DLsite", "お品書き（X）", "公式カタログ"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
         Assert.Equal(one.Circle.Works.Select(w => w.Url), circle.Works.Select(w => w.Url));
         Assert.Null(phone.Circle(Event, 1));
         return Task.CompletedTask;

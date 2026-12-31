@@ -25,7 +25,7 @@ public sealed record SiteOffer(string Value, string Url);
 public sealed record SiteStep(string Name, bool IsBack, string? Url);
 
 /// <summary>
-/// 作品を並べるサイト（hitomi.la・Rule34Video・Pawchive）の一覧の絞り込み（2026-12-30 ユーザー希望）。
+/// 作品を並べるサイト（hitomi.la・nhentai・Rule34Video・Pawchive）の一覧の絞り込み（2026-12-30 ユーザー希望）。
 /// どれも URL で決まるので、今の URL から選ばれているものを読み、選んだときの URL を作るだけにする。一覧でないページ（作品・ログインなど）では空。
 /// </summary>
 public static partial class SiteFilters
@@ -36,6 +36,7 @@ public static partial class SiteFilters
         !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") ? [] : source switch
         {
             Sources.Hitomi => HitomiList.Read(uri)?.Filters() ?? [],
+            Sources.Nhentai => NhentaiList.Read(uri)?.Filters() ?? [],
             Sources.Rule34Video => Rule34(uri),
             Sources.Pawchive => Pawchive(uri, offers ?? []),
             _ => [],
@@ -153,6 +154,70 @@ public static partial class SiteFilters
 
     [GeneratedRegex(@"^/(?:(?<area>artist|group|series|character|tag|type)/)?(?:(?:popular|date)/(?<sort>[a-z]+)(?:/(?=[^/]+$)|(?=-[a-z]+\.html$)))?(?<name>[^/]*)-(?<language>[a-z]+)\.html$", RegexOptions.IgnoreCase)]
     private static partial Regex HitomiPath();
+
+    // ───────────── nhentai ─────────────
+
+    static readonly (string Value, string Name)[] NhentaiSorts =
+        [("", "新しい順"), ("popular-today", "人気（今日）"), ("popular-week", "人気（今週）"), ("popular-month", "人気（今月）"), ("popular", "人気（全期間）")];
+
+    /// <summary>
+    /// nhentai の一覧。「/」「/language/言語/」「/分け方/名前/」と、言葉で探す「/search/?q=artist:"名前" language:japanese」。並び順は「?sort=popular-week」。
+    /// </summary>
+    /// <param name="Area">分け方（artist・group・tag・character・parody・category）。全体と検索は空。</param>
+    /// <param name="Words">検索の言葉（言語のほか）。検索のページでなければ null。</param>
+    sealed record NhentaiList(string Area, string Name, string Language, string Sort, string? Words)
+    {
+        const string All = "all", Everything = "*";
+
+        public static NhentaiList? Read(Uri uri)
+        {
+            if (!MediaShelf.Collecting.Nhentai.IsHost(uri.Host))
+                return null;
+            var (path, query) = (uri.AbsolutePath, ReadQuery(uri));
+            string Value(string name) => query.FirstOrDefault(q => q.Name == name).Value ?? "";
+            var sort = Value("sort") is "date" ? "" : Value("sort");
+            if (path == "/")
+                return new("", "", All, sort, null);
+            if (path.TrimEnd('/') == "/search")
+            {
+                var words = Value("q").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+                var language = words.FirstOrDefault(w => w.StartsWith("language:", StringComparison.Ordinal))?["language:".Length..].Trim('"') ?? All;
+                var rest = string.Join(' ', words.Where(w => !w.StartsWith("language:", StringComparison.Ordinal)));
+                return words.Count == 0 ? null : new("", "", language, sort, rest is "" or Everything ? null : rest);
+            }
+            if (NhentaiPath().Match(path) is not { Success: true } m)
+                return null;
+            var (area, name) = (m.Groups["area"].Value, m.Groups["name"].Value);
+            if (sort.Length == 0) sort = m.Groups["sort"].Value;
+            return area == "language" ? new("", "", name, sort, null) : new(area, name, All, sort, null);
+        }
+
+        public IReadOnlyList<SiteFilter> Filters() =>
+        [
+            Make(SiteFilters.Sort, "並び順", Sort, NhentaiSorts, v => (this with { Sort = v }).Url),
+            Make(SiteFilters.Language, "言語", Language, [(All, "すべての言語"), .. MediaShelf.Collecting.Nhentai.Languages.Select(l => (l.Value, l.Name))], v => (this with { Language = v }).Url),
+        ];
+
+        /// <summary>1 つのページで表せない組（作者と言語など）は、検索のページにする。</summary>
+        string Url
+        {
+            get
+            {
+                var order = Sort.Length > 0 ? "sort=" + Sort : "";
+                var page = Words is not null ? null
+                    : Area.Length > 0 ? (Language == All ? $"/{Area}/{Name}/" : null)
+                    : Language != All ? $"/language/{Language}/" : Sort.Length == 0 ? "/" : null; // 全部の言語の人気の一覧は、検索のページにしかない
+                if (page is not null)
+                    return MediaShelf.Collecting.Nhentai.Origin + page + (order.Length > 0 ? "?" + order : "");
+                string[] words = [Words ?? (Area.Length > 0 ? $"{Area}:\"{Name.Replace('-', ' ')}\"" : ""), Language != All ? $"language:{Language}" : ""];
+                var q = string.Join(' ', words.Where(w => w.Length > 0));
+                return $"{MediaShelf.Collecting.Nhentai.Origin}/search/?q={Uri.EscapeDataString(q.Length > 0 ? q : Everything)}" + (order.Length > 0 ? "&" + order : "");
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^/(?<area>language|artist|group|tag|character|parody|category)/(?<name>[^/]+)(?:/(?<sort>popular(?:-today|-week|-month)?))?/?$")]
+    private static partial Regex NhentaiPath();
 
     // ───────────── Rule34Video ─────────────
 

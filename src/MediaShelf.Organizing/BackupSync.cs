@@ -472,6 +472,7 @@ public static class BackupSync
     private static bool IsIgnored(FileSystemInfo entry) =>
         entry.Attributes.HasFlag(FileAttributes.System)
         || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+        || Core.Platform.MemoBookFile.Is(entry.Name) // メモの控えは、ドライブごとのもの（写したファイルの分は、写すときに書く）
         || IsPartial(entry);
 
     internal static string Join(string relative, string name) => relative.Length == 0 ? name : relative + "\\" + name;

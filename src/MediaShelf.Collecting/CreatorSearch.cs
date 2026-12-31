@@ -16,7 +16,7 @@ public static class CreatorSearch
     static readonly string[] GeneralSites = ["x.com", "pixiv.net", "fantia.jp", "booth.pm", "youtube.com", "dlsite.com"];
 
     /// <summary>R-18 の作者のときに足すサイト。</summary>
-    static readonly string[] AdultSites = ["dmm.co.jp", "hitomi.la", "rule34video.com"];
+    static readonly string[] AdultSites = ["dmm.co.jp", "hitomi.la", "nhentai.net", "rule34video.com"];
 
     public static IReadOnlyList<SearchLink> Links(string name, bool adult)
     {
@@ -37,6 +37,7 @@ public static class CreatorSearch
             new("DLsite", adult ? $"https://www.dlsite.com/maniax/fsr/=/keyword/{q}/" : $"https://www.dlsite.com/home/fsr/=/keyword/{q}/"),
             new("FANZA", $"https://www.dmm.co.jp/search/=/searchstr={q}/", Adult: true),
             new("hitomi.la", $"https://hitomi.la/search.html?{q}", Adult: true),
+            new("nhentai", $"{Nhentai.Origin}/search/?q={q}", Adult: true),
             new("Rule34Video", $"https://rule34video.com/search/{Uri.EscapeDataString(name.Replace(' ', '-').Replace('　', '-'))}/", Adult: true),
         };
         return adult ? list : list.Where(l => !l.Adult).ToList();

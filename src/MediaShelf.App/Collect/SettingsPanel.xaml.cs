@@ -240,7 +240,7 @@ public partial class SettingsPanel : UserControl
         if (loading) return;
         var on = PdfToggle.IsChecked == true;
         store.SetSetting(SettingKeys.SaveAsPdf, on ? "true" : null);
-        status(on ? "これから保存する hitomi.la と Pawchive の作品を、PDF にまとめるようにしました。" : "hitomi.la と Pawchive の作品を、届いたままの形で保存するようにしました。");
+        status(on ? "これから保存する hitomi.la・nhentai・Pawchive の作品を、PDF にまとめるようにしました。" : "hitomi.la・nhentai・Pawchive の作品を、届いたままの形で保存するようにしました。");
     }
 
     async void OnOpenData(object sender, RoutedEventArgs e) => await OpenAsync(dataFolder);

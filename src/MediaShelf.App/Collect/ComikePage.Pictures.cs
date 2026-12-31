@@ -87,7 +87,7 @@ public partial class ComikePage
         }
         if (StandIn(circle, kind) is not { } work)
         {
-            // コミケラボに作品がない人は、手元の作品で代わりをする
+            // 一覧に作品がない人は、手元の作品で代わりをする
             if (kind == ComikePictureKind.New && slot.Entry.Creator is { } creator && (await OwnOf(creator)).Newest is [var own, ..]
                 && await shell.OwnPictureAsync(own) is { } mine && slot.Version == version && ReferenceEquals(from, files))
             {

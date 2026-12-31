@@ -158,6 +158,7 @@ public sealed partial class CollectView : ISiteBrowser
             NeedsFolder = screen?.NeedsFolder == true,
             ItemLabel = screen?.ItemLabel ?? "",
             ItemDone = screen?.ItemDone ?? "",
+            SavesAgain = screen?.SavesAgain ?? false,
             Next = !ai && site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
             // AI のサイトでは届いたものを出さず、同じ場所にモデルと参考画像の「ダウンロード」を出す（2026-12-22）
             IsModels = ai,

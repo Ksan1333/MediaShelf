@@ -28,7 +28,7 @@ public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<Comike
 public sealed record ComikeTweetPhoto(int Number, BitmapSource? Image, bool Failed, string? Large = null);
 
 /// <summary>
-/// 即売会の「サイト」：公式の Web カタログ・コミケラボ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
+/// 即売会の「サイト」：公式の Web カタログ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
 /// ログインは「集める」のサイトと同じものを使う（同じプロフィール）。
 /// サークルカットは、公式の Web カタログの利用規約が「Web ブラウザ以外のプログラムから」のアクセスと、サーバーに負荷をかけることを禁じているので、
 /// 自動では取りに行かない。利用者が自分でログインしてこの画面で開いたページに、今出ている絵だけを、ボタンを押したときに保存する（もう一度取りにも行かない）。
@@ -36,7 +36,7 @@ public sealed record ComikeTweetPhoto(int Number, BitmapSource? Image, bool Fail
 public sealed partial class ComikeBrowser : UserControl
 {
     /// <summary>ページが自分で移ってよい別のサイト（ログインの画面など）。ほかは、利用者が押したときだけ。</summary>
-    static readonly string[] OwnSites = ["circle.ms", "comicmarket-labo.com", "pixiv.net", "x.com", "twitter.com", "dlsite.com", "dmm.co.jp", "dmm.com"];
+    static readonly string[] OwnSites = ["circle.ms", "pixiv.net", "x.com", "twitter.com", "dlsite.com", "dmm.co.jp", "dmm.com"];
 
     readonly WebView2 view = new();
     readonly Action<string> status;
@@ -203,7 +203,7 @@ public sealed partial class ComikeBrowser : UserControl
                 await MarkFirstAsync();
         };
         ExternalLaunch.OnlyWhenClicked(core);
-        // 新しい窓で開くリンク（コミケラボから pixiv・X など）は、押したときだけ、この画面で開く
+        // 新しい窓で開くリンク（カタログから pixiv・X など）は、押したときだけ、この画面で開く
         core.NewWindowRequested += (_, a) =>
         {
             if (a.IsUserInitiated || WebUrl.IsSameSite(a.Uri, core.Source))

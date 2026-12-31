@@ -35,7 +35,7 @@ public sealed partial class DownloadService
     }
 
     /// <summary>一括保存で集めた作品 1 件。</summary>
-    public sealed record CollectedItem(string Id, string Url, string? Title, string? Thumb);
+    public sealed record CollectedItem(string Id, string Url, string? Title, string? Thumb, string? Time = null, int Pages = 0);
 
     /// <summary>作者のページから集めたもの。Note は、確かめる窓に添えること（途中で止めた理由・画像の枚数など）。</summary>
     public sealed record Collected(IReadOnlyList<CollectedItem> Items, string? Note = null);
@@ -48,11 +48,12 @@ public sealed partial class DownloadService
     /// サイトに負担をかけないよう、ページの間は少し待つ。
     /// </summary>
     public async Task<Collected> CollectItemsAsync(string startUrl, string hostPattern, string itemPattern,
-        Action<int, int> progress, CancellationToken ct, string? preferredUrl = null)
+        Action<int, int> progress, CancellationToken ct, string? preferredUrl = null, string? language = null)
     {
         // pixiv の作者のページは、ページを巡らずに作品一覧の API からまとめて読む
         if (Pixiv.UserIdFromUrl(startUrl) is { } pixivUser) return await CollectPixivAsync(pixivUser, progress, ct);
         if (CreatorAccounts.Parse(startUrl) is { Source: Sources.X } onX) return await CollectXAsync(onX.AccountId, progress, ct);
+        if (CreatorAccounts.Parse(startUrl) is { Source: Sources.Nhentai } onNhentai) return await CollectNhentaiAsync(onNhentai.AccountId, language, progress, ct);
         if (Misskey.UserFromUrl(new Uri(startUrl)) is { } onMisskey) return await CollectMisskeyAsync(onMisskey, progress, ct);
         Log($"一括 開始 {Short(startUrl)}");
         if (environment is null) throw new InvalidOperationException("ブラウザの準備ができていません。");
@@ -82,7 +83,7 @@ public sealed partial class DownloadService
                 {
                     string? S(string name) => x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                     if (S("id") is { Length: > 0 } id && S("url") is { Length: > 0 } url)
-                        list.Add(new(id, url, S("title") is { Length: > 0 } t ? t : null, S("thumb") is { Length: > 0 } th ? th : null));
+                        list.Add(new(id, url, S("title") is { Length: > 0 } t ? t : null, S("thumb") is { Length: > 0 } th ? th : null, S("time") is { Length: > 0 } time ? time : null));
                 }
                 var next = root.TryGetProperty("next", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
                 return new(list, next, root.TryGetProperty("click", out var c) && c.ValueKind == JsonValueKind.True);

@@ -66,7 +66,7 @@ public sealed class ComikeCompaniesTests : IDisposable
         Assert.Null(files.ChangedAt);
 
         var data = Directory.CreateDirectory(Path.Combine(files.Folder, "data")).FullName;
-        foreach (var ((file, _), i) in Comike.DataFiles(files.Info).Select((f, i) => (f, i)))
+        foreach (var (file, i) in Comike.DataFiles(files.Info).Select((f, i) => (f, i)))
             File.WriteAllText(Path.Combine(data, file), $$"""{"genres":["架空のジャンル"],"origins":[],"rows":[[{{i + 1}},"架空の店","","東ア01a",0,0,0,[],0,0]]}""");
         var list = files.LoadCircles();
         Assert.Equal(3, list.Count(ComikeCompanies.IsCompany));

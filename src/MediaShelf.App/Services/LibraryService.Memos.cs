@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
@@ -43,6 +45,12 @@ public sealed partial class LibraryService
         : work.Unit == WorkUnit.Folder && files is [_, var inside] && FileMemo.FromText(memos.Read(inside)) is { ForFolder: true } copy ? copy
         : null;
 
+    /// <summary>
+    /// 書いたときの印（<see cref="MemoMark.Stamp"/>）。控えのファイルは場所と大きさで覚えるので、それも印に入れる（移した・名前を変えた・中身を直したら、書き直す）。
+    /// </summary>
+    private static string StampOf(IFileMemos memos, WorkSummary work, FileMemo memo, string root) => memos.FollowsFile(root) ? memo.Stamp
+        : memo.Stamp + "@" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{work.SourcePath}|{work.SizeBytes}")), 0, 8);
+
     /// <summary>名前や場所からは読み直せないもの（付けた作者・タグ・お気に入り・★・手で決めた年齢区分）があるか。</summary>
     private static bool HasOwnInfo(WorkSummary work) =>
         work.Tags.Count > 0 || work.IsFavorite || work.Rating > 0 || work.AgeRatingIsManual || work.Facts.Any(RegisteredAuthors.IsAttached);
@@ -80,7 +88,7 @@ public sealed partial class LibraryService
                     else
                         each(files[0], () => changed = Write());
                     written += changed ? 1 : 0;
-                    marks.Add(new(work.Id, work.RootId, memo.Stamp));
+                    marks.Add(new(work.Id, work.RootId, StampOf(memos, work, memo, root)));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -99,9 +107,12 @@ public sealed partial class LibraryService
                         if (old is null && memo.IsEmpty || isCopy && before is { ForFolder: false }) // 中のファイルに、そのファイルのメモがあれば残す
                             continue;
                         var text = (memo with { Page = origin?.Page ?? before?.Page, AuthorPages = origin?.AuthorPages ?? before?.AuthorPages ?? [], ForFolder = isCopy }).ToText();
-                        if (text == old)
+                        if (text == old && memos.IsUpToDate(file))
                             continue;
-                        OwnChanges.ChangeOnly(file, () => memos.Write(file, text));
+                        if (memos.FollowsFile(root))
+                            OwnChanges.ChangeOnly(file, () => memos.Write(file, text));
+                        else
+                            memos.Write(file, text); // ファイルには触らない
                         wrote = true;
                     }
                     return wrote;
@@ -110,6 +121,16 @@ public sealed partial class LibraryService
         }
         finally
         {
+            try
+            {
+                memos.Flush();
+            }
+            catch (IOException ex)
+            {
+                // どこまで書けたか分からないので、書いたことにしない（次のときに、また書く）
+                marks.Clear();
+                (failed, written, error) = (failed + written, 0, ex.Message);
+            }
             _index.Value.SaveMemoMarks(marks); // 途中で止めても、書いた分は覚える
         }
         return new(written, unsupported, failed, error);
@@ -182,17 +203,17 @@ public sealed partial class LibraryService
     {
         if (Memos is not { } memos)
             return ([], []);
-        var ready = roots.Where(r => r is { State: RootState.Online, CurrentPath: { } path } && memos.CanWrite(path)).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
+        var ready = roots.Where(r => r is { State: RootState.Online, CurrentPath: { } path } && memos.CanWrite(path)).ToDictionary(r => r.Root.Id, r => r.CurrentPath!, StringComparer.Ordinal);
         var marks = _index.Value.GetMemoMarks();
         var (read, write) = (new List<WorkSummary>(), new List<WorkSummary>());
         foreach (var work in works)
         {
             var mark = marks.GetValueOrDefault(work.Id);
-            if (work.Availability != Availability.Online || !ready.Contains(work.RootId) || mark is null && work.CreatedAt < since)
+            if (work.Availability != Availability.Online || !ready.TryGetValue(work.RootId, out var root) || mark is null && work.CreatedAt < since)
                 continue;
             if (mark is null)
                 read.Add(work);
-            else if (!work.IsInInbox && (mark.Stamp.Length > 0 ? mark.RootId != work.RootId || mark.Stamp != MemoOf(work).Stamp : work.CreatedAt >= since && HasOwnInfo(work)))
+            else if (!work.IsInInbox && (mark.Stamp.Length > 0 ? mark.RootId != work.RootId || mark.Stamp != StampOf(memos, work, MemoOf(work), root) : work.CreatedAt >= since && HasOwnInfo(work)))
                 write.Add(work);
         }
         return (read, write);

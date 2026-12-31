@@ -115,7 +115,7 @@ public static class SettingKeys
     public const string SaveFolder = "save_folder";
     /// <summary>true なら保存のたびに保存先を選ぶ。</summary>
     public const string AskSavePath = "ask_save_path";
-    /// <summary>true なら、hitomi.la の作品と Pawchive の投稿を 1 つの PDF にまとめて保存する（既定はしない。2026-12-16）。</summary>
+    /// <summary>true なら、hitomi.la・nhentai の作品と Pawchive の投稿を 1 つの PDF にまとめて保存する（既定はしない。2026-12-16）。</summary>
     public const string SaveAsPdf = "save_as_pdf";
     /// <summary>提供元ごとの保存先（空なら共通の保存先）。</summary>
     public static string SaveFolderFor(string source) => "save_folder_" + source;
@@ -170,6 +170,8 @@ public static class SettingKeys
     public static string SiteHome(string source) => "site_home_" + source;
     /// <summary>hitomi.la の絞り込みで、最後に選んだ言語（なければ日本語）。作品のページから作者の作品を全部保存するときに使う。</summary>
     public const string HitomiLanguage = "hitomi_language";
+    /// <summary>そのサイトの絞り込みで、最後に選んだ言語（なければ日本語）。nhentai は作者のページに言語の分け方がないので、「全部保存」はいつもこの言語。</summary>
+    public static string LanguageOf(string source) => source == Sources.Nhentai ? "nhentai_language" : HitomiLanguage;
     /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string ArrivalSize = "arrival_size";
 
@@ -205,7 +207,7 @@ public sealed record QueuedDownload(string Source, string ExternalId, string Url
 public enum DownloadOptions
 {
     None = 0,
-    /// <summary>保存済みの作品をもう一度ダウンロードする（YouTube：保存履歴で飛ばさず、同じ名前の前のファイルはごみ箱へ移して置き換える）。</summary>
+    /// <summary>保存済みの作品をもう一度ダウンロードする（ほかのサイトでは、手元のものを残して別のファイルにする。YouTube：保存履歴で飛ばさず、同じ名前の前のファイルはごみ箱へ移して置き換える）。</summary>
     Redownload = 1,
     /// <summary>YouTube の音声だけを、YouTube が出している最高音質のまま（再エンコードせずに）保存する。</summary>
     AudioOnly = 2,

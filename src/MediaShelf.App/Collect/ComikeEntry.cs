@@ -144,7 +144,7 @@ public sealed partial class ComikeEntry : ObservableObject
         Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : IsKnown ? "作者別に登録している作者" : "",
     }.Where(t => t.Length > 0));
 
-    /// <summary>中身を新しくする（コミケラボのデータを取り直したとき）。</summary>
+    /// <summary>中身を新しくする（一覧を取り直したとき）。</summary>
     internal void Update(ComikeCircle circle)
     {
         Circle = circle;

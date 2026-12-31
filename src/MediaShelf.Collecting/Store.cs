@@ -54,6 +54,7 @@ public sealed partial class Store
         MoveWebAccounts(c, Sources.Dlsite, "%dlsite.com/%/maker_id/%");
         KnowMisskey(c, []);
         MoveWebAccounts(c, Sources.Booth, "%.booth.pm%"); // 2026-12-31: 「Web」として登録していた BOOTH のショップ
+        MoveWebAccounts(c, Sources.Nhentai, "%nhentai.net/%"); // 2027-01-01: 同じく nhentai の作者
         // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）
         if (Scalar(c, "SELECT value FROM meta WHERE key='hitomi_url_rule'") as string != "japanese")
         {

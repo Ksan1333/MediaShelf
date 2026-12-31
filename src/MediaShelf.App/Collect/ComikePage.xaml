@@ -622,9 +622,7 @@
                 <TextBlock x:Name="EmptyText" Style="{StaticResource Sub}" FontSize="14" Margin="0,10,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
                 <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
                     <ui:Button x:Name="EmptyImport" Content="PDF を取り込む…" Appearance="Primary" Icon="{ui:SymbolIcon DocumentArrowUp20}" Padding="14,7" Margin="0,0,8,0" Click="OnImport"/>
-                    <ui:Button x:Name="EmptyFetch" Content="コミケラボから取る" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="14,7" Margin="0,0,8,0" Click="OnFetch"/>
                     <ui:Button x:Name="EmptyOfficial" Content="公式のページを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOfficialMap"/>
-                    <ui:Button x:Name="EmptyLabo" Content="コミケラボを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOpenLabo"/>
                 </StackPanel>
                 <ItemsControl x:Name="EmptyJumps" ItemTemplate="{StaticResource Jump}" Focusable="False" HorizontalAlignment="Center">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -868,7 +866,7 @@
                                                 <TextBlock x:Name="ArtistText" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="CircleMore" Style="{StaticResource GlassButton}" Padding="11,0" Click="OnCircleMore" ToolTip="公式カタログ・コミケラボで開くなど" AutomationProperties.Name="このサークルの操作">
+                                        <Button x:Name="CircleMore" Style="{StaticResource GlassButton}" Padding="11,0" Click="OnCircleMore" ToolTip="公式カタログで開くなど" AutomationProperties.Name="このサークルの操作">
                                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE712;" FontSize="14"/>
                                         </Button>
                                     </StackPanel>

@@ -68,6 +68,9 @@ internal sealed record RouteBarView
     /// <summary>保存してある作品のページに出す文。</summary>
     public string ItemDone { get; init; } = "保存済み";
 
+    /// <summary>保存済みの作品も、もう一度保存できるか。</summary>
+    public bool SavesAgain { get; init; }
+
     /// <summary>次に行くサイト（null なら、巡り終わりで「届いたものを確認する」＝新着の整理へ）。</summary>
     public RouteStop? Next { get; init; }
 
@@ -440,9 +443,9 @@ internal sealed partial class RouteBar : UserControl
         };
         Set(ItemText, ItemText.Text.Length > 0);
         ItemText.Foreground = (Brush)FindResource(page.Item switch { SiteItemState.Saved => "SuccessBrush", SiteItemState.Failed => "DangerTextBrush", SiteItemState.Stopped => "WarningBrush", _ => "Accent2Brush" });
-        Set(ItemButton, item && page.Item != SiteItemState.Saved);
-        ItemButton.Content = busy ? "取りやめる" : page.Item switch { SiteItemState.Failed => "もう一度保存", SiteItemState.Stopped => "それでも保存", _ => v.ItemLabel };
-        ItemButton.Style = (Style)FindResource(busy ? "BarButton" : "BarPrimary");
+        Set(ItemButton, item && (page.Item != SiteItemState.Saved || v.SavesAgain));
+        ItemButton.Content = busy ? "取りやめる" : page.Item switch { SiteItemState.Failed => "もう一度保存", SiteItemState.Stopped => "それでも保存", SiteItemState.Saved => "もう一度保存…", _ => v.ItemLabel };
+        ItemButton.Style = (Style)FindResource(busy || page.Item == SiteItemState.Saved ? "BarButton" : "BarPrimary");
         ItemButton.IsEnabled = v.Page is not null;
 
         Set(SiteModeButton, v is { IsBrowser: true, IsList: true });

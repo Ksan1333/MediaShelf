@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- 試験用の架空のページ（漫画サイトの形。ページを読み直さずに、URL と中身だけを替える）。中身はすべて架空 -->
+<html lang="en"><head><meta charset="utf-8"><title>Fictional list</title>
+<style>
+  body { margin: 0; background: #1f1f1f; color: #ddd; font: 14px sans-serif; } nav { padding: 12px; background: #333; } a { color: #ddd; }
+  .index-container { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px; } .gallery { width: 200px; } .gallery img { width: 200px; height: 280px; display: block; background: #444; }
+  .thumb-container { display: inline-block; } .thumb-container img { width: 120px; height: 170px; background: #444; } .pagination { text-align: center; padding: 12px; }
+</style></head><body><nav><a href="/">LOGO</a></nav><div id="content"></div>
+<script>
+  const PER = 25, PIC = '/thumbs/${id}.svg'.replace('$' + '{id}', 'x');
+  const card = (id) => `<div class="gallery"><a class="cover" href="/g/${id}/"><img data-src="${PIC}" src="${PIC}"><div class="caption">(C99) [架空サークル (架空の作者)] 架空の漫画 ${id} [Japanese]</div></a></div>`;
+  function show() {
+    const work = location.pathname.match(/^\/g\/(\d+)/), n = +(new URLSearchParams(location.search).get('page') || 1), next = new URL(location.href);
+    next.searchParams.set('page', n + 1);
+    document.querySelector('#content').innerHTML = work
+      ? `<div id="info"><h1 class="title"><span>[Sample Circle (Sample Artist)]</span> <span class="pretty">Sample Book</span> <span>[Japanese]</span></h1><h2 class="title"><span>[架空サークル (架空の作者)]</span> <span class="pretty">架空の漫画 ${work[1]}</span></h2>
+         <section id="tags"><a class="tag" href="/artist/sample-artist/"><span class="name">sample artist</span><span class="count">12</span></a><a class="tag" href="/language/japanese/"><span class="name">japanese</span></a></section></div>
+         <div class="thumbs">${[1, 2, 3].map((p) => `<div class="thumb-container"><a class="gallerythumb" href="/g/${work[1]}/${p}/"><img src="${PIC}"></a></div>`).join('')}</div>
+         <div id="related-container">${card(900001)}${card(900002)}</div>`
+      : `<div class="index-container">${Array.from({ length: PER }, (_, i) => card(100000 + n * 100 + i)).join('')}</div>
+         <section class="pagination"><a class="page current" href="?page=${n}">${n}</a>${n < 3 ? `<a class="page" href="${next.search}">${n + 1}</a><a class="next" href="${next.search}"><i></i></a>` : ''}</section>`;
+  }
+  addEventListener('popstate', show);
+  document.addEventListener('click', (e) => { const a = e.target.closest('a.cover'); if (a && !e.defaultPrevented) { e.preventDefault(); history.pushState({}, '', a.href); show(); } });
+  setTimeout(show, 100);
+</script></body></html>

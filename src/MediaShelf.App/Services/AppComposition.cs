@@ -89,12 +89,14 @@ public static class AppComposition
     /// <summary>移し終えた DB でライブラリを作る（アプリは、版を上げるときの窓を出して裏で移してから呼ぶ。2026-11-22）。</summary>
     public static LibraryService CreateLibrary(string dataDirectory, CatalogDatabase database)
     {
+        var memos = new DriveFileMemos(new StreamFileMemos());
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => memos.Dispose(); // ためてある控えを書いてから終わる
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector(cacheFile: Path.Combine(dataDirectory, "archives.cache"))),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")))
         {
             VideoReaderFactory = () => LibraryService.FfmpegOf(dataDirectory) is { } ffmpeg ? new FfmpegVideoReader(ffmpeg) : null,
             FileIds = new WindowsFileIdReader(), // 2026-11-20 完全バックアップの改善の段階④（規則 2）
-            Memos = new StreamFileMemos(),
+            Memos = memos,
         };
     }
 

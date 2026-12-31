@@ -1,8 +1,11 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -40,6 +43,70 @@ public sealed partial class ShellViewModel
         static bool IsSameOrInside(string work, string place) =>
             work.Equals(place, StringComparison.OrdinalIgnoreCase)
             || work.StartsWith(place + "\\", StringComparison.OrdinalIgnoreCase) || place.StartsWith(work + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>名前（文字と数字だけにしたもの）→ その名前の作品。作品の一覧が入れ替わったら作り直す。</summary>
+    private (IReadOnlyList<WorkSummary> Works, bool Video, ILookup<string, WorkSummary> Names)? _namesOfWorks;
+
+    /// <summary>これより短い題名は、たまたま同じになりやすいので比べない。</summary>
+    private const int ShortestTitle = 4;
+
+    [GeneratedRegex(@"\s*\(\d{1,3}\)$")]
+    private static partial Regex Numbered();
+
+    internal static string TitleKey(string name) => LocalLibrary.Normalize(Numbered().Replace(name, ""));
+
+    /// <summary>
+    /// サイトの作品のうち、もう持っているもの（作品の番号 → 手元のもの）。同じ番号を前に保存したか、題名と同じ名前の作品があるもの
+    /// （保存するときの名前はサイトの題名なので、記録のないものも名前で分かる）。手元の記録とファイルだけを見て、サイトへは読みに行かない。
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<string, OwnedCopy>> FindOwnedAsync(Store store, string source, IReadOnlyList<(string Id, string? Title)> items)
+    {
+        var (works, roots, video) = (_allWorks, _roots, source == Sources.Rule34Video);
+        return await Task.Run(() =>
+        {
+            if (_namesOfWorks is not { } names || !ReferenceEquals(names.Works, works) || names.Video != video)
+                _namesOfWorks = names = (works, video, works
+                    .Where(w => video ? w.Kind == MediaKind.Video : w.Kind is not (MediaKind.Video or MediaKind.Audio))
+                    .ToLookup(w => TitleKey(w.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(w.SourcePath) : Path.GetFileName(w.SourcePath)), StringComparer.Ordinal));
+            var states = store.GetStates(source, items.Select(i => i.Id));
+            var found = new Dictionary<string, OwnedCopy>(StringComparer.Ordinal);
+            foreach (var (id, title) in items)
+            {
+                var saved = states.TryGetValue(id, out var state) && state.Saved;
+                var place = saved ? store.GetSavedPath(source, id) : null;
+                if (place is { Length: > 0 } && (File.Exists(place) || Directory.Exists(place)))
+                {
+                    found[id] = Measure(place) with { SameNumber = true };
+                    continue;
+                }
+                // 移したものは、保存したときの名前か、サイトの題名で探す
+                var same = new[] { place is null ? null : Path.GetFileNameWithoutExtension(place), title }.OfType<string>().Select(TitleKey).Where(k => k.Length >= ShortestTitle).Distinct()
+                    .SelectMany(k => names.Names[k]).DistinctBy(w => w.Id).OrderByDescending(w => w.SizeBytes).ToList();
+                if (same.Count > 0)
+                {
+                    var (pages, length) = _library.LengthOf(same[0], roots);
+                    found[id] = new(_library.FullPathOf(same[0], roots) ?? same[0].SourcePath, saved, same[0].SizeBytes, length, pages, same.Count - 1);
+                }
+                else if (saved)
+                    found[id] = new(null, true);
+            }
+            return (IReadOnlyDictionary<string, OwnedCopy>)found;
+        });
+
+        OwnedCopy Measure(string path)
+        {
+            if (Directory.Exists(path))
+                return new(path, true);
+            try
+            {
+                return new(path, true, new FileInfo(path).Length, video ? MediaLength.OfVideo(path) : null, video ? null : MediaLength.PagesOf(path));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return new(path, true);
+            }
+        }
     }
 
     private async Task LoadOwnedRowsAsync((string Source, string Id, string Url) code, int version)
