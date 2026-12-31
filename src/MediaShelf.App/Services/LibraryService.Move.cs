@@ -25,16 +25,17 @@ public sealed partial class LibraryService
 
     /// <summary>
     /// 入れる先へ移すときの移し方を作って検査する（§5.11 ①②。ファイルは変えない）。newFolder は「新しいフォルダーを作って入れる」の名前
-    /// （入れる先の中に作る。名前に使えない文字は止める）。
+    /// （入れる先の中に作る。名前に使えない文字は止める）。numbered なら、同じ名前のものがあるときに番号を付ける。name は、移した先での名前（null なら今のまま）。
     /// </summary>
-    public MovePreview PreviewMoveTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots, string? newFolder = null)
+    public MovePreview PreviewMoveTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots, string? newFolder = null,
+        bool numbered = false, string? name = null)
     {
         if (MoveBlockReason(work) is { } blocked)
             return MovePreview.Invalid(blocked);
         var root = roots.FirstOrDefault(r => r.Root.Id == rootId);
         var folder = root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, relativePath) : null;
         return MovePlanner.Plan(RootPathOf(work, roots), work.SourcePath, work.Unit, AssetPaths(work), folder, newFolder,
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase), numbered, name);
     }
 
     /// <summary>移す処理の部品（テストで空き容量・同じドライブかを差し替える）。</summary>
@@ -42,6 +43,9 @@ public sealed partial class LibraryService
 
     /// <summary>テスト用: 別ドライブへのコピーで 1 ファイルを書き終えるたびに呼ぶ。</summary>
     public Action<string>? AfterFileCopied { get; init; }
+
+    private MoveExecutor ExecutorOf(OperationJournal journal, Action<Action>? turn = null) =>
+        new(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied, Memos = Memos, Turn = turn };
 
     /// <summary>
     /// 完全バックアップでバックアップ元のファイル ID を読む部品（2026-11-20 段階④。null なら読まない。アプリでは NTFS のファイル ID、テストでは差し替える）。
@@ -51,24 +55,24 @@ public sealed partial class LibraryService
     /// <summary>
     /// 作品を入れる先のフォルダー（ルートと相対パス。newFolder があればその中に作るフォルダー）へすぐ移す（§5.11 ③〜⑥）。
     /// 直前に検査し（保管・ゲーム・衝突・ドライブ）、ジャーナルに残して移し、成功したら DB を移動先のルート・パスに付け替える
-    /// （作品 ID・タグ・手動の値は保つ）。上書きはしない。busy は再生中・表示中の作品（延期する）。結果の Error が null なら成功。
+    /// （作品 ID・タグ・手動の値は保つ）。上書きはしない（numbered・name は <see cref="PreviewMoveTo"/> と同じ）。
+    /// busy は再生中・表示中の作品（延期する）。結果の Error が null なら成功。
     /// </summary>
     public MoveResult MoveWorkTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
-        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null) =>
-        ChangingFiles(() => MoveWorkToCore(work, rootId, relativePath, roots, busy, progress, newFolder, cancellationToken));
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null, bool numbered = false, string? name = null) =>
+        ChangingFiles(() => MoveWorkToCore(work, rootId, relativePath, roots, busy, progress, newFolder, numbered, name, cancellationToken));
 
     private MoveResult MoveWorkToCore(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
-        bool busy, IProgress<long>? progress, string? newFolder, CancellationToken cancellationToken)
+        bool busy, IProgress<long>? progress, string? newFolder, bool numbered, string? name, CancellationToken cancellationToken)
     {
         if (journal is null)
             return new MoveResult("ファイル操作の記録先が設定されていません");
         if (busy)
             return new MoveResult("再生中・表示中のため延期しました（閉じてからもう一度実行してください）");
-        var preview = PreviewMoveTo(work, rootId, relativePath, roots, newFolder);
+        var preview = PreviewMoveTo(work, rootId, relativePath, roots, newFolder, numbered, name);
         if (!preview.IsValid)
             return new MoveResult(preview.Error);
-        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
-        var result = executor.ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
+        var result = ExecutorOf(journal).ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
         if (!result.Succeeded)
             return result;
         NoteMoved(work, preview.Moves, rootId, relativePath);
@@ -76,10 +80,8 @@ public sealed partial class LibraryService
         var sourceRoot = RootPathOf(work, roots)!;
         var targetRoot = roots.First(r => r.Root.Id == rootId).CurrentPath!;
         var moves = preview.Moves.Select(m => (Path.GetRelativePath(sourceRoot, m.From), Path.GetRelativePath(targetRoot, m.To))).ToList();
-        // ファイルの束は束の名前のファイルが無いので、移した先のフォルダーと束の名前から作る
-        var newSource = work.Unit == WorkUnit.Group
-            ? Path.Combine(Path.GetDirectoryName(moves[0].Item2) ?? "", Path.GetFileName(work.SourcePath))
-            : moves[0].Item2;
+        // ファイルの束は束の名前のファイルが無いので、移した先の束の名前から作る
+        var newSource = work.Unit == WorkUnit.Group ? Path.GetRelativePath(targetRoot, preview.To!) : moves[0].Item2;
         var parsed = ReadName(CreateNameParser(), work, newSource);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
@@ -121,7 +123,7 @@ public sealed partial class LibraryService
             var preview = MovePlanner.PlanContents(RootPathOf(work, roots), work.SourcePath, folder, newFolder, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             if (!preview.IsValid)
                 return new MoveResult(preview.Error);
-            var result = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied }.ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
+            var result = ExecutorOf(journal).ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
             if (!result.Succeeded)
                 return result;
             var source = Path.Combine(RootPathOf(work, roots)!, work.SourcePath);

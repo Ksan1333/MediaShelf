@@ -573,7 +573,7 @@ public sealed partial class ShellViewModel
     // ---- 入れる先 ----
 
     /// <summary>
-    /// 入れる先: 何も付けなければ、ids の作品の作者のフォルダー（own。何件もあれば、全部に共通のもの）と、最近使った先とメディアのフォルダー。
+    /// 入れる先: 何も付けなければ、ids の作品をしまうメディアの名前（shelf。新着の整理の作品だけ）と作者のフォルダー（own。何件もあれば、全部に共通のもの）と、最近使った先とメディアのフォルダー。
     /// root・path ならその中のフォルダー。q なら名前で探す。作者のフォルダーは、own と名前で探したときだけ出す（新着の整理と同じ）。
     /// </summary>
     private async Task<DeskReply> PhonePlacesAsync(JsonObject args)
@@ -604,6 +604,7 @@ public sealed partial class ShellViewModel
         }
         var own = new JsonArray();
         var ids = Strings(args["ids"]).ToHashSet(StringComparer.Ordinal);
+        var shelves = ids.Count == 0 ? [] : _allWorks.Where(w => ids.Contains(w.Id) && w.IsInInbox).Select(ShelfPlaceOf).OfType<MoveDestination>().Select(p => p.Header).Distinct().ToList();
         if (ids.Count > 0 && _allWorks.Where(w => ids.Contains(w.Id)).Select(w => AuthorFoldersOf(RowFor(w), MoveToCommand)).ToList() is [var first, .. var others])
         {
             var shared = first.Where(f => others.All(o => o.Any(x => string.Equals(x.FullPath, f.FullPath, StringComparison.OrdinalIgnoreCase)))).ToList();
@@ -616,7 +617,7 @@ public sealed partial class ShellViewModel
                 recent.Add(Place(r.RootId, r.Path, d.PathText, null));
         foreach (var top in tops)
             places.Add(Place(top.RootId, top.RelativePath, top.Header, true));
-        return Answer(new JsonObject { ["own"] = own, ["recent"] = recent, ["places"] = places });
+        return Answer(new JsonObject { ["shelf"] = shelves switch { [] => null, [var one] => one, _ => "それぞれのメディア" }, ["own"] = own, ["recent"] = recent, ["places"] = places });
 
         static JsonObject Place(string root, string path, string text, bool? more) => new() { ["root"] = root, ["path"] = path, ["text"] = text, ["more"] = more };
     }
@@ -635,18 +636,23 @@ public sealed partial class ShellViewModel
     private async Task<DeskReply> MoveForPhoneAsync(IReadOnlyList<WorkSummary> works, JsonObject args)
     {
         var (rootId, path) = (Text(args, "root"), Text(args, "path").Trim('\\'));
-        var tops = MakeTops(MoveToCommand, everyMedia: true);
-        if (DescribeSafely(tops, rootId, path) is not { } place || FullPathOf(rootId, path) is not { } full)
-            return Failed("そのフォルダーには入れられません");
-        if (!await Task.Run(() => Directory.Exists(full)))
-            return Failed("入れる先のフォルダーが見つかりません");
+        var destination = ShelfDestination;
+        if (rootId != PhoneShelf)
+        {
+            var tops = MakeTops(MoveToCommand, everyMedia: true);
+            if (DescribeSafely(tops, rootId, path) is not { } place || FullPathOf(rootId, path) is not { } full)
+                return Failed("そのフォルダーには入れられません");
+            if (!await Task.Run(() => Directory.Exists(full)))
+                return Failed("入れる先のフォルダーが見つかりません");
+            destination = MoveDestination.Leaf(DestinationKind.Found, place.PathText, rootId, path, place.FolderText, MoveToCommand);
+        }
         var blocked = await Task.Run(() => works.Select(_library.MoveBlockReason).ToList());
         var allowed = works.Where((_, i) => blocked[i] is null).ToList();
         if (allowed.Count == 0)
             return Failed(blocked.First(b => b is not null)!);
-        var text = await RunMovesAsync(allowed, MoveDestination.Leaf(DestinationKind.Found, place.PathText, rootId, path, place.FolderText, MoveToCommand), -1, works.Count - allowed.Count);
+        var text = await RunMovesAsync(allowed, destination, -1, works.Count - allowed.Count);
         var old = allowed.ToDictionary(w => w.Id);
-        var left = await Task.Run(() => _library.ListWorks(Ids(allowed)).Count(w => old[w.Id].RootId == w.RootId && old[w.Id].SourcePath == w.SourcePath));
+        var left = await Task.Run(() => _library.ListWorks(Ids(allowed)).Count(w => old[w.Id] is var o && (o.RootId, o.SourcePath, o.ReviewedAt) == (w.RootId, w.SourcePath, w.ReviewedAt)));
         return left < allowed.Count ? Undoable(ForPhone(text)) : Failed(ForPhone(text));
     }
 

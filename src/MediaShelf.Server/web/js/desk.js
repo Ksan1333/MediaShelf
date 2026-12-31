@@ -320,6 +320,10 @@ function runOn(works, op, args, after, leaves, words = WORDS[op]) {
   if (S.select) after?.();   // 選ぶのをやめる
 }
 
+/** しまう：場所は PC が作品ごとに決める（ShellViewModel.Shelf。ADR 0026）。SHELF は、場所の代わりに送る印 */
+const SHELF = '*shelf*';
+const shelve = (works, after, leaves) => runOn(works, 'move', { ids: works.map((w) => w.id), root: SHELF, path: '' }, after, leaves, ['しまっています', 'しまった']);
+
 /** leaves(op) は、その操作をすると、今の一覧から出るか */
 function workMenu(works, after, selectMore = null, collection = '', leaves = null) {
   const one = works.length === 1 ? works[0] : null;
@@ -332,6 +336,7 @@ function workMenu(works, after, selectMore = null, collection = '', leaves = nul
   if (one && canOpenWork(one)) actions.push({ icon: kindIcon(one.kind), label: '開く', run: () => openWork(one, S.items.includes(one) ? S.items : [one]) });
   actions.push(...offlineAction(works));
   if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
+  if (all((w) => w.inbox && !w.kept && w.kind !== 'game')) actions.push({ icon: icon.inbox(20), label: 'しまう（メディアのフォルダーへ）', run: () => shelve(works, after, leaves) });
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after, leaves) });
   if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
   actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) });
@@ -460,7 +465,7 @@ function movePicker(works, after, leaves = null) {
   let asked = 0;
   const go = (p) => { close(); const to = `「${(p.text ?? '').split(' › ').at(-1)}」へ`; runOn(works, 'move', { ids: works.map((w) => w.id), root: p.root, path: p.path }, after, leaves, [`${to}移しています`, `${to}移した`]); };
   const rows = (list, kind) => list.map((p, i) => `<button class="item" style="width:100%;text-align:left" data-k="${kind}" data-i="${i}">${icon.folder(22)}<span class="grow fr-name">${esc(p.text)}</span>${p.more ? icon.chevron(18) : ''}</button>`).join('');
-  const first = { ids: works.map((w) => w.id) };   // その作品の作者のフォルダーも先頭に
+  const first = { ids: works.map((w) => w.id) };   // 「しまう」とその作品の作者のフォルダーも先頭に
   const open = (p) => load(p ? { root: p.root, path: p.path } : first, p);
   async function load(args, here = null) {
     const n = ++asked;
@@ -469,12 +474,14 @@ function movePicker(works, after, leaves = null) {
     if (n !== asked) return;
     const own = r.own ?? [], recent = r.recent ?? [], direct = own.length + recent.length > 0;
     box.innerHTML = `${here ? `<div class="place-here"><button class="icon-btn" data-up aria-label="1 つ上へ">${icon.back()}</button><span class="grow">${esc(r.here)}</span></div><button class="btn primary block" data-here style="margin-bottom:12px">ここに入れる</button>` : ''}
+      ${r.shelf ? `<button class="btn primary block" data-shelf style="margin-bottom:14px">しまう → ${esc(r.shelf)}</button>` : ''}
       ${own.length ? `<p class="note" style="margin:0 4px 6px">この作者のフォルダー（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(own, 'own')}</div>` : ''}${recent.length ? `<p class="note" style="margin:0 4px 6px">最近使った先（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(recent, 'recent')}</div>` : ''}${direct ? `<p class="note" style="margin:0 4px 6px">メディアのフォルダー</p>` : ''}
       ${r.places.length ? `<div class="list">${rows(r.places, 'places')}</div>` : `<p class="note" style="margin:0 4px">${here ? 'この中にフォルダーはありません' : args.q ? '見つかりません' : 'メディアのフォルダーがまだありません。PC の MediaShelf でメディアを足してください'}</p>`}`;
     box.scrollTop = 0;
     // 中へ入った直後：続けて押した 2 回目が、同じ所に出た別のフォルダーに当たって、そこへ移してしまわないように
     const from = Date.now(), calm = (e) => e.detail === 0 || Date.now() - from > 400;
     box.querySelector('[data-here]')?.addEventListener('click', (e) => { if (calm(e)) go(here); });
+    box.querySelector('[data-shelf]')?.addEventListener('click', (e) => { if (calm(e)) { close(); shelve(works, after, leaves); } });
     box.querySelector('[data-up]')?.addEventListener('click', (e) => { if (calm(e)) { stack.pop(); open(stack.at(-1)); } });
     box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', (e) => {
       if (!calm(e)) return;

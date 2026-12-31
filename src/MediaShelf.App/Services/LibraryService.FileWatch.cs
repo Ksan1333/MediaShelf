@@ -252,7 +252,7 @@ public sealed partial class LibraryService
             return "バックアップに正しいコピーが見つかりません（つながっていないか、中身が記録と違います）";
         if (recycleBin.CheckFits(file.Path, file.Size) is { } unfit)
             return unfit;
-        var result = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied }.Replace(new PlannedMove(copy, file.Path),
+        var result = ExecutorOf(journal).Replace(new PlannedMove(copy, file.Path),
             () => recycleBin.MoveToRecycleBin([file.Path]) ?? (File.Exists(file.Path) ? "ごみ箱へ移せませんでした" : null), LettingOthersGo(null), cancellationToken);
         if (!result.Succeeded)
             return result.Error;

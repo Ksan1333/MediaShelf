@@ -1,6 +1,7 @@
 using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Data;
 
 namespace MediaShelf.App.Services;
 
@@ -8,6 +9,7 @@ namespace MediaShelf.App.Services;
 /// 作者のフォルダー（作者^名前）に入っていない作品を、登録した作者につなぐ（2026-12-29 ユーザー指摘「作者の作品が出てないのがある」）。
 /// 同人誌のフォルダー「サークル名 (作者名)」・「作者名 (サークル名)」は、登録した名前とサークル名の両方が合うときだけ。
 /// サークルの分からない作品は、読み取った作者の名前が合うとき。どちらも、合う人が 2 人いればつながない。
+/// 作品に付けた作者（<see cref="IsAttached"/>）は、登録していない人もつなぐ。
 /// </summary>
 internal sealed class RegisteredAuthors
 {
@@ -34,11 +36,33 @@ internal sealed class RegisteredAuthors
 
     public static RegisteredAuthors Of(IReadOnlyList<CreatorSummary> creators) => new(creators);
 
+    /// <summary>作品に付けた作者か（手で直した作者・しまうときに残した名前・保存したページの作者。名前や場所から読んだものは違う）。</summary>
+    public static bool IsAttached(NameFact fact) => fact is { Field: NameFields.Author, Pattern: CatalogStore.PagePattern or NameFields.ManualPattern };
+
     /// <summary>名前・別名義・サークル名がどれも同じ（つなぎ直さなくてよい）。</summary>
     public bool IsSameAs(RegisteredAuthors other) => _signature == other._signature;
 
+    /// <summary>作者のフォルダーに入っていない作品の作者。登録した作者の作品と言い切れればその人、そうでなければ作品に付けた作者（何人でも）。</summary>
+    public IReadOnlyList<AuthorFolder> AuthorsOf(WorkSummary work)
+    {
+        if (Find(work) is { } one)
+            return [one];
+        List<AuthorFolder>? found = null;
+        foreach (var fact in work.Facts)
+        {
+            if (!IsAttached(fact))
+                continue;
+            // 登録した人の別名義なら、その人にする
+            var name = _byName.GetValueOrDefault(ComikeCreators.Key(fact.Value)) is [var person] ? person.Name : CreatorFolders.Name(fact.Value);
+            var author = PlaceOf(work, []) with { Name = name };
+            if (found?.Exists(f => f.Key == author.Key) != true)
+                (found ??= []).Add(author);
+        }
+        return found ?? [];
+    }
+
     /// <summary>作品の作者（フォルダーは、その作品の入っている「サークル名 (作者名)」など）。登録した作者の作品と言い切れなければ null。</summary>
-    public AuthorFolder? Find(WorkSummary work)
+    private AuthorFolder? Find(WorkSummary work)
     {
         if (_byName.Count == 0)
             return null;
@@ -60,11 +84,11 @@ internal sealed class RegisteredAuthors
                   from person in _byName.GetValueOrDefault(pair.Name) ?? []
                   where person.Circles.Contains(pair.Circle)
                   select person];
-        return found.Distinct().ToList() is [var one] && FolderOf(work, circles is null ? [] : [.. authors, .. circles]) is { Length: > 0 } folder ? new(folder, one.Name) : null;
+        return found.Distinct().ToList() is [var one] ? PlaceOf(work, circles is null ? [] : [.. authors, .. circles]) with { Name = one.Name } : null;
     }
 
-    /// <summary>名前の両方が書いてある、いちばん近いフォルダー。なければ、作品のフォルダーそのものか、ファイルの入っているフォルダー。</summary>
-    private static string FolderOf(WorkSummary work, IReadOnlyList<string> names)
+    /// <summary>名前の両方が書いてある、いちばん近いフォルダー。なければ、作品のフォルダーそのものか、ファイルの入っているフォルダー（作者のフォルダーではない）。</summary>
+    private static AuthorFolder PlaceOf(WorkSummary work, IReadOnlyList<string> names)
     {
         var path = work.SourcePath.Replace('/', '\\');
         var slash = path.LastIndexOf('\\');
@@ -72,8 +96,8 @@ internal sealed class RegisteredAuthors
         {
             var key = ComikeCreators.Key(path[(path.LastIndexOf('\\', at - 1) + 1)..at]);
             if (names.All(key.Contains))
-                return path[..at];
+                return new(path[..at], "");
         }
-        return work.Unit != WorkUnit.File ? path : slash < 0 ? "" : path[..slash];
+        return new(work.Unit == WorkUnit.Folder ? path : slash < 0 ? "" : path[..slash], "") { IsShared = true };
     }
 }

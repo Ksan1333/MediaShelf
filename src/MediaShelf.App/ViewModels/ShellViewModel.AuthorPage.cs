@@ -66,9 +66,9 @@ public sealed partial class ShellViewModel
     internal static IReadOnlyList<string> AuthorKeysOf(string name) =>
         [.. new[] { AuthorFolders.Key(name), AuthorFolders.Key(CreatorFolders.Name(name)) }.Distinct(StringComparer.Ordinal)];
 
-    /// <summary>その人の作品か: 「作者^名前」のフォルダーの中か、どの作者のフォルダーにも入っていない「@tmp\名前」の中。</summary>
+    /// <summary>その人の作品か: 「作者^名前」のフォルダーの中か、その人を作者に付けた作品か、どの作者のフォルダーにも入っていない「@tmp\名前」の中。</summary>
     private bool IsWorkOf(WorkSummary work, IReadOnlyList<string> keys) =>
-        AuthorFolderOf(work, _registered) is { } folder ? keys.Contains(folder.Key)
+        AuthorsOf(work, _registered) is { Count: > 0 } authors ? authors.Any(a => keys.Contains(a.Key))
         : TmpAuthorFolder(work.SourcePath) is { } tmp && keys.Contains(AuthorFolders.Key(tmp.Name));
 
     private IReadOnlyList<AuthorWork> WorksOfAuthor(string key) => WorksOfAuthor([key]);
@@ -81,7 +81,7 @@ public sealed partial class ShellViewModel
         if (!HasCurrentAuthorIndex)
         {
             var labels = new Dictionary<(string RootId, string Path), string>();
-            return [.. FilterWorks(_allWorks, w => IsWorkOf(w, keys)).Select(w => AuthorWorkOf(w, _media, _roots, _registered, labels)!.Value.Work)];
+            return [.. FilterWorks(_allWorks, w => IsWorkOf(w, keys)).Select(w => AuthorWorksOf(w, _media, _roots, _registered, labels).First(a => keys.Contains(FolderAuthorKey(a.Key))).Work)];
         }
         var found = keys.SelectMany(k => new[] { k, TmpAuthorPrefix + k }).Select(k => _authorIndex!.GetValueOrDefault(k)).OfType<List<AuthorWork>>().ToList();
         return found.Count == 1 ? found[0] : [.. found.SelectMany(w => w).Order(Comparer<AuthorWork>.Create((a, b) => MediaShelf.Data.CatalogStore.WorkOrder.Compare(a.Work, b.Work)))];

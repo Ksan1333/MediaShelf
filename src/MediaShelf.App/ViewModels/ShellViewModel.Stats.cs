@@ -228,7 +228,8 @@ public partial class ShellViewModel
         var media = new Dictionary<string, (MediaDefinition Media, long Seconds)>(StringComparer.Ordinal);
         foreach (var (work, seconds) in all)
         {
-            if ((AuthorFolders.Find(work.SourcePath)?.Name ?? TmpAuthorFolder(work.SourcePath)?.Name) is { } author)
+            if ((AuthorFolders.Find(work.SourcePath)?.Name ?? TmpAuthorFolder(work.SourcePath)?.Name
+                ?? work.Facts.FirstOrDefault(Services.RegisteredAuthors.IsAttached)?.Value) is { } author)
             {
                 var key = AuthorFolders.Key(author);
                 authors[key] = authors.TryGetValue(key, out var known) ? (known.Name, known.Seconds + seconds) : (author, seconds);

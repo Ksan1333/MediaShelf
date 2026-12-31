@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace MediaShelf.App.Services;
 
 /// <summary>
@@ -29,6 +31,41 @@ public sealed class OwnFileChanges(TimeProvider? clock = null)
     public bool IsActiveOrRecent(TimeSpan grace) =>
         Volatile.Read(ref _active) > 0
         || _clock.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastEndTicks) < grace.Ticks;
+
+    private readonly ConcurrentDictionary<string, long> _only = new(StringComparer.OrdinalIgnoreCase);
+    private long _nextTidy;
+
+    /// <summary>
+    /// path だけを変える（ファイルのメモを書くなど、中身は変わらないもの）。何万件も続くことがあるので、その間もほかのファイルの変更は見張りが拾えるよう、
+    /// 変えたファイルだけを覚える。
+    /// </summary>
+    public void ChangeOnly(string path, Action change)
+    {
+        Note();
+        try
+        {
+            change();
+        }
+        finally
+        {
+            Note();
+        }
+
+        void Note()
+        {
+            var now = _clock.GetUtcNow().UtcTicks;
+            _only[path] = now;
+            if (now < Interlocked.Read(ref _nextTidy))
+                return;
+            Interlocked.Exchange(ref _nextTidy, now + TimeSpan.TicksPerMinute);
+            foreach (var (old, at) in _only)
+                if (now - at > TimeSpan.TicksPerMinute)
+                    _only.TryRemove(old, out _);
+        }
+    }
+
+    /// <summary>path を <see cref="ChangeOnly"/> で変えている途中か、終わってから grace 以内か。</summary>
+    public bool IsChangedOnly(string path, TimeSpan grace) => _only.TryGetValue(path, out var at) && _clock.GetUtcNow().UtcTicks - at < grace.Ticks;
 
     private void End()
     {

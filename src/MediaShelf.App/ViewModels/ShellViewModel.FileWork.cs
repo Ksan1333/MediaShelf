@@ -10,15 +10,15 @@ namespace MediaShelf.App.ViewModels;
 // フォルダー画面はディスクの中身を並べているので、動かし終えてから直す（ShellViewModel.ViewedOrganize の ChangeViewedAsync）。
 public sealed partial class ShellViewModel
 {
-    /// <summary>一覧から先に外した、まだファイルを動かし終わっていない操作。movedTo は入れる先（null なら、ごみ箱へ）。</summary>
-    private sealed class PendingChange(IReadOnlyList<WorkRow> rows, long order, string? movedTo = null)
+    /// <summary>一覧から先に外した、まだファイルを動かし終わっていない操作。to は入れる先（null なら、ごみ箱へ）。</summary>
+    private sealed class PendingChange(IReadOnlyList<WorkRow> rows, long order, MoveDestination? to = null)
     {
         public IReadOnlyList<WorkRow> Rows { get; } = rows;
 
         /// <summary>押した順（「元に戻す」は新しいものから）。</summary>
         public long Order { get; } = order;
 
-        public bool IsDelete => movedTo is null;
+        public bool IsDelete => to is null;
 
         /// <summary>外す前のビューアの左の一覧（絞っていたとき。戻したら元の並びに戻す）。</summary>
         public (IReadOnlyList<WorkRow>? List, string Label) ViewerBefore { get; init; }
@@ -47,7 +47,10 @@ public sealed partial class ShellViewModel
         public string What => Rows is [var one] ? $"「{UndoName(one.Title)}」" : $"{Rows.Count:N0} 件";
 
         /// <summary>「元に戻す」に添える文（覚えた操作の Label と同じ形）。</summary>
-        public string Label => What + (movedTo is null ? "をごみ箱へ移した" : $"を{UndoName($"「{movedTo}」")}へ移した");
+        public string Label => What + (to is null ? "をごみ箱へ移した" : to.Kind == DestinationKind.Shelf ? "をしまった" : $"を{UndoName($"「{to.FolderText}」")}へ移した");
+
+        /// <summary>「〇〇のをやめました」に入れる言葉。</summary>
+        public string Doing => to is null ? "消す" : to.Kind == DestinationKind.Shelf ? "しまう" : "移す";
     }
 
     /// <summary>押した順。</summary>
@@ -138,7 +141,7 @@ public sealed partial class ShellViewModel
     {
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = ""; // 続けて次の作品の先を探せるように、移し終わるのを待たない
-        var pending = new PendingChange(leaving, ++_undoOrder, destination.FolderText) { ViewerBefore = (_viewerList, _viewerListLabel) };
+        var pending = new PendingChange(leaving, ++_undoOrder, destination) { ViewerBefore = (_viewerList, _viewerListLabel) };
         return RunPendingAsync(pending, () => RunMovesAsync([.. leaving.Select(r => r.Work)], destination, -1, skipped, pending: pending));
     }
 
@@ -195,7 +198,7 @@ public sealed partial class ShellViewModel
         pending.Cancelled = true;
         StayOnViewed(IdsOf(pending.Rows));
         ShowAgain(pending);
-        StatusText = $"{pending.What}を{(pending.IsDelete ? "消す" : "移す")}のをやめました";
+        StatusText = $"{pending.What}を{pending.Doing}のをやめました";
         NotifyUndo();
     }
 

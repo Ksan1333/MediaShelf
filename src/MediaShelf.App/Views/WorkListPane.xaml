@@ -29,10 +29,20 @@
              一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
         <Border x:Name="InboxPane" Grid.Column="2" Width="380" Margin="0,0,16,8" CornerRadius="16" Padding="16"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
+                Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}" SizeChanged="OnInboxPaneSizeChanged">
             <DockPanel>
             <!-- 押すものは、作品の名前の長さで動かないよう、下の端から積む -->
-            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel x:Name="PaneActions" DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <!-- 2026-12-31 ユーザー希望「移動先の指定もしなくていいかも。…ワンクリックで移動できるので楽なはず」（ADR 0026）: いちばん押すものなので、いちばん上に大きく -->
+                <Button x:Name="ShelfButton" Style="{StaticResource PrimaryButton}" Height="38" Margin="0,0,0,10" Padding="12,0" IsEnabled="{Binding HasSelectedWork}"
+                        Command="{Binding MoveToCommand}" CommandParameter="{Binding ShelfDestination}" AutomationProperties.Name="しまう"
+                        ToolTip="選んだ作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" FontSize="15" VerticalAlignment="Center" />
+                        <TextBlock Margin="10,0,0,0" Text="しまう" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Margin="8,0,0,0" Text="{Binding ShelfPlaceText}" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                    </StackPanel>
+                </Button>
                 <DockPanel Margin="0,0,0,6">
                     <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="0" Command="{Binding MoveToCommand}" CommandParameter="{Binding NewFolderDestination}"
                             Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding HasSelectedWork}"

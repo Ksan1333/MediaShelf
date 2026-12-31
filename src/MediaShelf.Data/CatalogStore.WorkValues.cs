@@ -41,10 +41,12 @@ public sealed partial class CatalogStore
             return 0;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
+        // 名前から読めた作者と同じでも、付けた作者にする（名前を変えたり場所を移したりしても残るように）
         using var insert = Command(connection, transaction, """
-            INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern)
+            INSERT INTO work_facts (work_id, field, value, pattern)
             SELECT $id, 'author', $value, $pattern
-            WHERE EXISTS (SELECT 1 FROM works WHERE id = $id) AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author');
+            WHERE EXISTS (SELECT 1 FROM works WHERE id = $id) AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author')
+            ON CONFLICT (work_id, field, value) DO UPDATE SET pattern = excluded.pattern WHERE pattern NOT IN ('manual', excluded.pattern);
             """);
         var (pId, pValue) = (insert.Parameters.Add("$id", SqliteType.Text), insert.Parameters.Add("$value", SqliteType.Text));
         insert.Parameters.AddWithValue("$pattern", PagePattern);
@@ -63,6 +65,39 @@ public sealed partial class CatalogStore
         if (changed > 0)
             transaction.Commit();
         return changed;
+    }
+
+    /// <summary>作品に付けた作者（<see cref="SetPageAuthors"/>）の名前を変える（作者の名前の変更・統合）。変わった作品の ID を返す。</summary>
+    public IReadOnlyList<string> RenamePageAuthor(string from, string to)
+    {
+        var key = AuthorFolders.Key(from);
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var found = new List<(string WorkId, string Value)>();
+        using (var read = Command(connection, transaction, "SELECT work_id, value FROM work_facts WHERE field = 'author' AND pattern = $pattern AND value <> $to;"))
+        {
+            read.Parameters.AddWithValue("$pattern", PagePattern);
+            read.Parameters.AddWithValue("$to", to);
+            using var reader = read.ExecuteReader();
+            while (reader.Read())
+                if (AuthorFolders.Key(reader.GetString(1)) == key)
+                    found.Add((reader.GetString(0), reader.GetString(1)));
+        }
+        using var rename = Command(connection, transaction, """
+            INSERT INTO work_facts (work_id, field, value, pattern) VALUES ($id, 'author', $to, $pattern)
+            ON CONFLICT (work_id, field, value) DO UPDATE SET pattern = excluded.pattern WHERE pattern NOT IN ('manual', excluded.pattern);
+            DELETE FROM work_facts WHERE work_id = $id AND field = 'author' AND value = $value AND pattern = $pattern;
+            """);
+        var (pId, pValue) = (rename.Parameters.Add("$id", SqliteType.Text), rename.Parameters.Add("$value", SqliteType.Text));
+        rename.Parameters.AddWithValue("$to", to);
+        rename.Parameters.AddWithValue("$pattern", PagePattern);
+        foreach (var (id, value) in found)
+        {
+            (pId.Value, pValue.Value) = (id, value);
+            rename.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return [.. found.Select(f => f.WorkId).Distinct()];
     }
 
     /// <summary>項目の値を手動で置き換える（空なら値なし）。以後の再走査で自動検出値に戻さない。</summary>

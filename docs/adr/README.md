@@ -29,3 +29,4 @@
 | [0023](0023-read-raw-disks-in-an-elevated-helper.md) | データの救出では、生のディスクを管理者の小さな Helper だけが読み取り専用で読み、NTFS は自前で読む | 採用（次の版） |
 | [0024](0024-one-zip-per-volume-in-a-work-folder.md) | まとめた漫画は、1 つの zip ではなく、作品のフォルダーに 1 巻 1 zip で置く | 採用（次の版） |
 | [0025](0025-chrome-extensions-in-the-app-browser.md) | アプリの中のブラウザーで Chrome の拡張機能を使うときは、選んだものだけを写して WebView2 に入れる | 採用（次の版） |
+| [0026](0026-shelve-without-choosing-and-keep-notes-in-files.md) | 新着の整理では場所を選ばずに「しまう」。作者は MediaShelf が持ち、ファイルのメモ（NTFS の名前付きストリーム）にも書く | 採用（次の版） |

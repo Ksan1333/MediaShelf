@@ -432,7 +432,7 @@ public sealed partial class LibraryService
         string Target(string relative) => Locate(relative) is var (m, local) && m >= 0 ? Path.Combine(members[m].TargetFolder!, local) : relative;
         List<string> folders = [.. members.SelectMany(m => new[] { m.SourceFolder!, m.TargetFolder! })];
         Action<Action>? turn = reads is null ? null : copy => reads.Read(folders, copy);
-        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied, Turn = turn };
+        var executor = ExecutorOf(journal, turn);
         var startedAt = UtcNow().ToLocalTime();
         var trashes = members.Select(m => new BackupTrash(m.TargetFolder!, startedAt, journal)).ToList();
         (string? Error, string? TrashPath) TrashIn(string relative) => Locate(relative) is var (m, local) && m >= 0 ? trashes[m].MoveIn(local) : ("パスが正しくありません", null);

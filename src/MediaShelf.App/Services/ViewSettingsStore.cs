@@ -149,6 +149,8 @@ public sealed record ViewSettings(
     bool AskFeatures = false, // 2026-12-19: 新しく入れた人が、使う機能の型をまだ選んでいない（ホームの「ようこそ」）
     bool PhoneAutostart = false, // 2026-12-19: 「スマホから見る」を切る前に「Windows の起動時に起動」を入れていた
     bool DateRail = true, // 2026-12-16: 日付の順の一覧で、スクロールバーの代わりに日付の列を出す
+    bool WritesFileMemos = true, // 2026-12-31: 作者とタグを、ファイルのメモにも書く
+    DateTime? MemosSince = null, // 2026-12-31: これよりあとにライブラリに入った作品のメモを、読み書きする
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
     /// <summary>見た目（テーマ・色の組・背景の画像）。</summary>

@@ -10,6 +10,9 @@ public sealed record AuthorFolder(string Path, string Name)
 {
     /// <summary>同じ作者か比べるキー（大文字小文字・全角半角を区別しない）。</summary>
     public string Key => AuthorFolders.Key(Name);
+
+    /// <summary>作者のフォルダーではなく、作品の置いてある所（ほかの作者の作品もあるので、名前を変えたり、まとめて移したりしない）。</summary>
+    public bool IsShared { get; init; }
 }
 
 /// <summary>

@@ -273,12 +273,15 @@ public sealed partial class ShellViewModel
         return slash < 0 ? "" : sourcePath[..slash];
     }
 
-    /// <summary>作者のフォルダー（key が null ならすべての作者。@tmp のまだ登録していない人は、すべての作者には入れない）。</summary>
-    private IEnumerable<(string RootId, string Path)> AuthorFolderList(string? key) =>
+    /// <summary>
+    /// 作者のフォルダー（key が null ならすべての作者。@tmp のまだ登録していない人は、すべての作者には入れない）。
+    /// shared なら、作者のフォルダーに入っていない作品の、置いてある所も（ほかの作者の作品もある）。
+    /// </summary>
+    private IEnumerable<(string RootId, string Path)> AuthorFolderList(string? key, bool shared = false) =>
         (key is not null ? WorksOfAuthor(FolderAuthorKey(key))
             : HasCurrentAuthorIndex ? _authorIndex!.Where(a => !IsTmpAuthorKey(a.Key)).SelectMany(a => a.Value)
             : _allWorks.Select(w => AuthorFolders.Find(w.SourcePath) is { } folder ? new AuthorWork(w, "", folder.Path) : default).Where(w => w.Work is not null))
-        .Select(w => (w.Work.RootId, w.FolderPath)).Distinct();
+        .Where(w => shared || !w.IsShared).Select(w => (w.Work.RootId, w.FolderPath)).Distinct();
 
     /// <summary>再走査のボタンを出すか（走査できる画面で、走査中でない）。</summary>
     public bool ShowRescanMedia => !IsScanning && RescanScope(few: true) is not null;

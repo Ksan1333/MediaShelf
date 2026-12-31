@@ -3,7 +3,9 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
@@ -46,7 +48,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。
-    /// 1 件でも移せたら、最近使った先に覚える。viewerBefore は移す前のビューアの左の一覧（絞っていたとき）。
+    /// 1 件でも移せたら、最近使った先に覚える。「しまう」なら、入れる先は作品ごとに決める。viewerBefore は移す前のビューアの左の一覧（絞っていたとき）。
     /// pending は、もう一覧から外した操作（<see cref="MoveAtOnceAsync"/>。一覧を直すのは、そちらでする）。
     /// </summary>
     private async Task<string> RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped,
@@ -55,24 +57,29 @@ public sealed partial class ShellViewModel
         IsExecuting = true;
         var roots = _roots;
         var busy = BusyWorkIds();
-        // 2026-11-29 ユーザー希望「親フォルダに入れた場合のみ作者^フォルダごとうつしてほしい」・回答「メディアのフォルダーだけ」「投稿のフォルダーのまま」:
-        // メディアの対象フォルダーそのものへ移すときは、@tmp の作者の作品を「作者^名前」に入れる（InboxAuthorFolders）
-        var intoMedia = IsMediaFolder(destination.RootId, destination.RelativePath);
-        var destinationPath = roots.FirstOrDefault(r => r.Root.Id == destination.RootId) is { State: RootState.Online, CurrentPath: { } rootPath }
-            ? Path.Combine(rootPath, destination.RelativePath)
-            : null;
-        var authorFolders = new Dictionary<string, string>(StringComparer.Ordinal); // 作者のキー → 入れる先の中の作者のフォルダーの名前
+        var shelving = destination.Kind == DestinationKind.Shelf;
+        var places = works.Select(w => shelving ? ShelfPlaceOf(w) : destination).ToList();
+        var authorFolders = new Dictionary<(string, string, string), string>(); // 入れる先と作者のキー → 入れる先の中の作者のフォルダーの名前
+        IReadOnlyDictionary<string, SavedOrigin> origins = new Dictionary<string, SavedOrigin>(); // 作品の ID → 保存したページ（移すと、保存の記録の場所と合わなくなるので先に引く）
+        var registered = new Dictionary<string, string>(_registeredAuthors, StringComparer.OrdinalIgnoreCase); // 裏で使う分
         // 進み具合の報告はあとから届くことがあるので、終わったあとの報告は捨てる（結果の文を上書きしない）
         var finished = false;
         var status = new ThrottledProgress<string>(text => { if (!Volatile.Read(ref finished)) StatusText = text; });
-        var results = new List<(WorkSummary Work, MoveResult Result, string? AuthorFolder)>();
+        var results = new List<(WorkSummary Work, MoveResult Result, MoveDestination? To, string? AuthorFolder)>();
+        var stayed = new List<WorkSummary>(); // しまうとき、もう自分の場所にあった作品（集めるで保存した音声など）
         try
         {
             await Task.Run(() =>
             {
+                origins = SavedOriginsOf([.. works.Where(w => w.IsInInbox)], roots);
                 for (var i = 0; i < works.Count; i++)
                 {
-                    var work = works[i];
+                    var (work, to) = (works[i], places[i]);
+                    if (shelving && work.Policy.Handling != FolderHandling.Inbox)
+                    {
+                        stayed.Add(work);
+                        continue;
+                    }
                     var label = $"移動中 {i + 1:N0} / {works.Count:N0}: {work.Title}";
                     ((IProgress<string>)status).Report(label);
                     var bytes = new Progress<long>(done => ((IProgress<string>)status).Report($"{label}（{MoveExecutor.FormatBytes(done)}）"));
@@ -80,26 +87,36 @@ public sealed partial class ShellViewModel
                     string? authorFolder = null;
                     try
                     {
-                        if (intoMedia && InboxAuthorFolders.PlaceOf(work) is { } place)
+                        // 2026-11-29 ユーザー希望「親フォルダに入れた場合のみ作者^フォルダごとうつしてほしい」・回答「メディアのフォルダーだけ」「投稿のフォルダーのまま」:
+                        // メディアの対象フォルダーそのものへ移すときは、@tmp の作者の作品を「作者^名前」に入れる（InboxAuthorFolders）
+                        var place = to is not null && IsMediaFolder(to.RootId, to.RelativePath) ? InboxAuthorFolders.PlaceOf(work) : null;
+                        if (to is null)
+                            result = new MoveResult("しまう先のメディアのフォルダーがありません（メディア別の「メディアを足す」で作れます）");
+                        else if (shelving && !KeepsWorksByFolder(to) && (place is null ? !LibraryService.MovesContents(work, roots) : place is { Inside: "", IsWholeFolder: false }))
+                        {
+                            // しまう: 作者のフォルダーを作らずに、そのまま入れる。作者は作品に付けて残し、同じ名前のものがあれば番号を付ける。
+                            // 投稿のフォルダーの中のファイルと、作者のフォルダーごと 1 つの作品と、フォルダーの階層で作品を決めているメディアは、作品の分かれ方が変わらないように、
+                            // 今までどおり作者のフォルダーに入れる
+                            result = _library.MoveWorkTo(work, to.RootId, to.RelativePath, roots, busy.Contains(work.Id), bytes, numbered: true);
+                        }
+                        else if (place is not null)
                         {
                             // メディアのフォルダーそのものへ: 「作者^名前」（同じ名前の作者のフォルダーがあればその中）に、投稿のフォルダーのまま入れる。
                             // 作者のフォルダーの中の場所（下のフォルダー）も保つ。作者のフォルダーごと 1 つの作品なら、その中身を「作者^名前」に入れる
-                            var key = AuthorFolders.Key(place.Name);
+                            var key = (to.RootId, to.RelativePath, AuthorFolders.Key(place.Name));
                             if (!authorFolders.TryGetValue(key, out authorFolder))
-                                authorFolders[key] = authorFolder = InboxAuthorFolders.FolderNameIn(destinationPath, place.Name);
+                                authorFolders[key] = authorFolder = InboxAuthorFolders.FolderNameIn(FullPathOf(to.RootId, to.RelativePath), place.Name);
                             result = place.IsWholeFolder
-                                ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes,
-                                    newFolder: authorFolder)
-                                : _library.MoveWorkTo(work, destination.RootId, Path.Combine(destination.RelativePath, authorFolder, place.Inside), roots,
-                                    busy.Contains(work.Id), bytes);
+                                ? _library.MoveFolderContentsTo(work, to.RootId, to.RelativePath, roots, busy.Contains(work.Id), bytes, newFolder: authorFolder)
+                                : _library.MoveWorkTo(work, to.RootId, Path.Combine(to.RelativePath, authorFolder, place.Inside), roots, busy.Contains(work.Id), bytes);
                         }
                         else
                         {
                             // 2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。中身のファイルだけを移動してほしい」・回答「新着の整理の移動だけ・本はそのまま」:
                             // 新着の整理のフォルダーの作品は、中身だけを入れる先へ移す（画像だけのフォルダー＝1 冊の本はフォルダーのまま）
                             result = LibraryService.MovesContents(work, roots)
-                                ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)
-                                : _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
+                                ? _library.MoveFolderContentsTo(work, to.RootId, to.RelativePath, roots, busy.Contains(work.Id), bytes)
+                                : _library.MoveWorkTo(work, to.RootId, to.RelativePath, roots, busy.Contains(work.Id), bytes);
                         }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -108,8 +125,11 @@ public sealed partial class ShellViewModel
                         // （前は例外がそのまま抜けて、先に移せた作品も一覧では古い場所のままになり、何も知らせなかった）
                         result = new MoveResult($"移動できませんでした: {ex.Message}");
                     }
-                    results.Add((work, result, result.Succeeded ? authorFolder : null));
+                    results.Add((work, result, to, result.Succeeded ? authorFolder : null));
                 }
+                KeepAuthorsOf([.. results.Where(r => r.Result is { Succeeded: true, ContentsMovedTo: null } && r.AuthorFolder is null && AuthorFolders.Find(r.To!.RelativePath) is null).Select(r => r.Work)], origins, registered);
+                if (stayed.Count > 0)
+                    _library.SetReviewed(stayed, _library.UtcNow(), roots);
             });
         }
         finally
@@ -122,15 +142,21 @@ public sealed partial class ShellViewModel
         var notes = results.Select(r => r.Result.Leftover).OfType<string>().ToList();
         // 作者のフォルダーに入れたときは、入れたフォルダーまで出す（すべて同じ作者のフォルダーのとき。2026-11-29）
         var oneAuthor = moved.Select(m => m.AuthorFolder).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [{ } only] ? only : null;
-        var where = oneAuthor is null ? $"「{destination.FolderText}」" : $"「{destination.FolderText}\\{oneAuthor}」";
+        var folderText = moved.Select(m => m.To!.FolderText).Distinct(StringComparer.Ordinal).ToList() is [var one] ? one : null; // しまう先がいくつかに分かれたら null
+        var where = folderText is null ? "それぞれのメディア" : oneAuthor is null ? $"「{folderText}」" : $"「{folderText}\\{oneAuthor}」";
+        var done = shelving ? "にしまいました" : "へ移しました";
         var text = moved.Count switch
         {
             0 => "",
-            1 => $"「{moved[0].Work.Title}」を{where}へ移しました",
-            _ => $"{moved.Count:N0} 件を{where}へ移しました",
+            1 => $"「{moved[0].Work.Title}」を{where}{done}",
+            _ => $"{moved.Count:N0} 件を{where}{done}",
         };
         if (oneAuthor is null && moved.Count(m => m.AuthorFolder is not null) is > 0 and var intoAuthors)
             text += $"（{intoAuthors:N0} 件は作者のフォルダーに入れました）";
+        if (stayed.Count > 0)
+            text += (text.Length > 0 ? "。" : "") + (stayed.Count == 1 && moved.Count == 0
+                ? $"「{stayed[0].Title}」は、もうメディアのフォルダーにあるので、そのまま確認済みにしました"
+                : $"{stayed.Count:N0} 件は、もうメディアのフォルダーにあるので、そのまま確認済みにしました");
         if (failed.Count > 0)
         {
             text += (text.Length > 0 ? "。" : "") + (failed.Count == 1 && moved.Count == 0
@@ -144,50 +170,53 @@ public sealed partial class ShellViewModel
         // 2026-12-01 ユーザー指摘「Ctrl+Z を押しても戻せなかった」: 入れる先へ移した作品も、ドラッグで移したときと同じく Ctrl+Z で元の場所へ戻せるようにする
         // （中身だけを移したフォルダーの作品は、作品がなくなるので戻さない）
         var undoable = moved.Where(m => m.Result.ContentsMovedTo is null).Select(m => m.Work).ToList();
-        _library.EndRemoval([.. moved.Select(m => m.Work.Id)]); // 一覧から先に外していたもの: 新しい場所で出してよい
-        if (undoable.Count > 0)
+        _library.EndRemoval([.. moved.Select(m => m.Work.Id), .. stayed.Select(w => w.Id)]); // 一覧から先に外していたもの: 新しい場所で出してよい
+        if (undoable.Count + stayed.Count > 0)
         {
             text += "（Ctrl+Z で元に戻せます）";
+            List<WorkSummary> all = [.. undoable, .. stayed];
+            var what = all.Count == 1 ? $"「{UndoName(all[0].Title)}」" : $"{all.Count:N0} 件";
             Remember(new UndoStep(
-                undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を{UndoName(where)}へ移した" : $"{undoable.Count:N0} 件を{UndoName(where)}へ移した",
-                undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を元の場所へ戻しました" : $"{undoable.Count:N0} 件を元の場所へ戻しました",
+                what + (!shelving ? $"を{UndoName(where)}へ移した" : undoable.Count > 0 ? "をしまった" : "を確認済みにした"),
+                what + (undoable.Count > 0 ? "を元の場所へ戻しました" : "を新着の整理に戻しました"),
                 async () =>
                 {
                     var undoRoots = _roots;
                     var errors = await Task.Run(() =>
                     {
+                        if (stayed.Count > 0)
+                            _library.SetReviewed(stayed, null, undoRoots);
                         var current = _library.ListWorks([.. undoable.Select(w => w.Id)]).ToDictionary(w => w.Id);
                         return undoable.Select(w => current.TryGetValue(w.Id, out var now)
-                            ? _library.MoveWorkTo(now, w.RootId, Path.GetDirectoryName(w.SourcePath) ?? "", undoRoots).Error
+                            ? _library.MoveWorkTo(now, w.RootId, Path.GetDirectoryName(w.SourcePath) ?? "", undoRoots, name: Path.GetFileName(w.SourcePath)).Error
                             : $"「{w.Title}」が見つかりません").ToList();
                     });
                     return errors.FirstOrDefault(e => e is not null);
                 })
                 {
-                    Shows = undoable,
+                    Shows = all,
                     ViewerBefore = pending?.ViewerBefore ?? viewerBefore,
                 }, pending);
         }
         if (pending is not { Undone: true })
             StatusText = text;
-        if (moved.Count > 0)
+        if (moved.Count > 0 && !shelving)
             RememberDestination(destination.RootId, destination.RelativePath);
         var contents = moved.Where(m => m.Result.ContentsMovedTo is not null).ToList();
         if (pending is null)
-            await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
+            await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work), .. stayed], failed.Count > 0);
         else
         {
-            _rootCountsStale |= moved.Exists(m => m.Work.RootId != destination.RootId);
+            _rootCountsStale |= moved.Exists(m => m.Work.RootId != m.To!.RootId);
             ForgetDestinationFolders();
             await LoadInterruptedAsync();
         }
+        MemosWritten = WriteMemosInTurnAsync([.. undoable.Concat(stayed).Select(w => w.Id)], origins);
         if (contents.Count > 0)
         {
             // 中身だけを移したフォルダーの作品はなくなった（DB から外した）。入れる先を走査して、移した中身を作品にする
-            var folders = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-            {
-                [destination.RootId] = Collapse(contents.Select(m => m.Result.ContentsMovedTo!)),
-            };
+            var folders = contents.GroupBy(m => m.To!.RootId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)Collapse(g.Select(m => m.Result.ContentsMovedTo!)), StringComparer.Ordinal);
             if (pending is null)
                 await ScanAsWorksAsync();
             else

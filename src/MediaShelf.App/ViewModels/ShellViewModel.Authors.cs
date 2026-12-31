@@ -197,7 +197,7 @@ public sealed partial class ShellViewModel
                 var path = target.RelativePath.Trim('\\', '/');
                 if (target.RootId != rootId || path.Length <= bestLength)
                     continue;
-                if (path.Length == 0 || folder.Path.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase))
+                if (path.Length == 0 || folder.Path.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase) || folder.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
                     (best, bestLength) = (media, path.Length);
             }
         }
@@ -246,7 +246,7 @@ public sealed partial class ShellViewModel
         if (author is null || IsScanning)
             return;
         var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
-        var folders = AuthorFolderList(author.Key).Where(f => online.Contains(f.RootId))
+        var folders = AuthorFolderList(author.Key, shared: true).Where(f => online.Contains(f.RootId))
             .GroupBy(f => f.RootId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.Path)], StringComparer.Ordinal);
         if (folders.Count == 0)

@@ -171,6 +171,13 @@
                       Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </MenuItem>
         <Separator />
+        <MenuItem Header="しまう（メディアのフォルダーへ）" CommandParameter="{Binding PlacementTarget.Tag.ShelfDestination, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.MoveToCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
         <MenuItem Header="作者を登録…" CommandParameter="{Binding}"
                   Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
@@ -341,6 +348,12 @@
             <MenuItem Header="R18" IsChecked="{Binding ActionSingle.IsAgeR18, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
         </MenuItem>
         <Separator />
+        <MenuItem Header="しまう（メディアのフォルダーへ）" Command="{Binding ActionMoveToCommand}" CommandParameter="{Binding ActionShelfDestination}"
+                  Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
         <MenuItem Header="作者を登録…" Command="{Binding RegisterAuthorCommand}"
                   Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
@@ -722,6 +735,13 @@
                       Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </MenuItem>
         <Separator />
+        <MenuItem Header="しまう（メディアのフォルダーへ）" CommandParameter="{Binding PlacementTarget.Tag.ShelfDestination, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.MoveToCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
                   ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                   Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">

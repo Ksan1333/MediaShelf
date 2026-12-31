@@ -343,6 +343,41 @@ public sealed class FileWorkTests : IDisposable
         Assert.Equal(1, shell.UndoCount);
     });
 
+    /// <summary>「しまう」（ADR 0026）も、写している間にすぐ一覧から外れ、続けて次をしまえる。始める前ならやめられ、戻すと、番号を付けた名前も元に戻る。</summary>
+    [Fact]
+    public void Shelve_LeavesTheListAtOnce_AndCanBeCalledOffOrUndone() => UiThread.Run(async () =>
+    {
+        var (shell, rows, _) = MoveShell();
+        string[] all = Ids(shell);
+        File.WriteAllText(Moved(rows[0]), "先にある別のファイル");
+        var numbered = Path.Combine(RootPath, "80_sorted", Path.GetFileNameWithoutExtension(Moved(rows[0])) + " (2)" + Path.GetExtension(Moved(rows[0])));
+        shell.SelectCommand.Execute(rows[0]);
+        _copy.Open.Reset();
+
+        var first = shell.MoveToCommand.ExecuteAsync(shell.ShelfDestination);
+        Assert.Equal(all.Where(id => id != rows[0].Work.Id), Ids(shell));
+        Assert.EndsWith("をしまった", shell.UndoText, StringComparison.Ordinal);
+        await Until(() => _copy.IsWaiting);
+        var second = shell.MoveToCommand.ExecuteAsync(shell.ShelfDestination);
+        Assert.Equal(all.Where(id => id != rows[0].Work.Id && id != rows[1].Work.Id), Ids(shell));
+        var undoing = shell.UndoCommand.ExecuteAsync(null); // まだ始めていないほうを、やめる
+        Assert.Contains("しまうのをやめました", shell.StatusText, StringComparison.Ordinal);
+        Assert.Equal(all.Where(id => id != rows[0].Work.Id), Ids(shell));
+
+        _copy.Open.Set();
+        await Task.WhenAll(first, second, undoing);
+        Assert.True(File.Exists(numbered), shell.StatusText);
+        Assert.False(IsOnDisk(rows[0]));
+        Assert.True(IsOnDisk(rows[1]));
+        Assert.EndsWith("をしまった", shell.UndoText, StringComparison.Ordinal);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(IsOnDisk(rows[0]));
+        Assert.False(File.Exists(numbered));
+        Assert.Equal("先にある別のファイル", File.ReadAllText(Moved(rows[0])));
+        Assert.Equal(all, Ids(shell));
+    });
+
     /// <summary>名前で探して移したら欄がすぐ空き、前の移動が終わっても、探している途中の候補は消えない。</summary>
     [Fact]
     public void Move_ToASearchedFolder_FreesTheBoxAtOnce() => UiThread.Run(async () =>

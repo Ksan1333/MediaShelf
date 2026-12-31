@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
 using Microsoft.Data.Sqlite;
@@ -270,6 +271,7 @@ public sealed partial class LibraryService
         try
         {
             file.Refresh();
+            Memos?.Carry(path, made);
             File.SetCreationTimeUtc(made, file.CreationTimeUtc);
             File.SetLastWriteTimeUtc(made, file.LastWriteTimeUtc);
             return ChangingFiles<(ShrinkJob?, string?)>(() =>

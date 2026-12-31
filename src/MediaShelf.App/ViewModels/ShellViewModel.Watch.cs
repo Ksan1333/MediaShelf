@@ -25,6 +25,9 @@ public sealed partial class ShellViewModel
     /// <summary>MediaShelf 自身の変更の知らせか（拾わない）。</summary>
     private bool IsOwnChange => _library.OwnChanges.IsActiveOrRecent(OwnChangeGrace);
 
+    /// <summary>ファイルのメモを書いただけの知らせか（拾わない。「ファイルの名前:メモの名前」で届くこともある）。</summary>
+    private bool IsMemoChange(string path) => Path.GetFileName(path).Contains(':') || _library.OwnChanges.IsChangedOnly(path, OwnChangeGrace);
+
     /// <summary>変わってから反映するまで待つ時間（続けて変わる間は待ち直す）。</summary>
     public TimeSpan WatchDelay { get; init; } = TimeSpan.FromSeconds(1.5);
 
@@ -197,7 +200,7 @@ public sealed partial class ShellViewModel
 
     private void OnFolderChanged(string folder, string changed)
     {
-        if (IsTemporary(changed) || IsOwnChange)
+        if (IsTemporary(changed) || IsOwnChange || IsMemoChange(changed))
             return;
         var delay = Restart(ref _folderWatchDelay);
         _ = Task.Delay(WatchDelay, delay.Token).ContinueWith(t =>
@@ -209,7 +212,7 @@ public sealed partial class ShellViewModel
 
     private void OnRootChanged(string rootId, string rootPath, FileSystemEventArgs e)
     {
-        if (IsTemporary(e.FullPath) || IsOwnChange)
+        if (IsTemporary(e.FullPath) || IsOwnChange || IsMemoChange(e.FullPath))
             return;
         // 変わったもののフォルダーを走査する（足されたフォルダー・名前を変えたフォルダーはそのフォルダー）。
         // 登録したフォルダーそのもの（全体）は走査しない（20 万件では重い。全体は「再走査」で）

@@ -90,6 +90,13 @@
                 <TextBlock VerticalAlignment="Center" Margin="0,0,0,4" FontSize="13" Foreground="{DynamicResource MutedBrush}"
                            Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
                            Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
+                <Button Style="{StaticResource PrimaryButton}" Height="38" Margin="0,0,6,4" Padding="14,0" Command="{Binding ActionMoveToCommand}" CommandParameter="{Binding ActionShelfDestination}"
+                        ToolTip="見ている作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource BarIcon}" Text="&#xE7B8;" FontSize="13" />
+                        <TextBlock Text="しまう" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <!-- 見ている作品の作者のフォルダー（作品のメディアの「作者^名前」。押すとすぐ移す）・タグと同じ名前のフォルダーと「作者を登録」 -->
                 <ItemsControl ItemsSource="{Binding ActionAuthorDestinations}" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel>

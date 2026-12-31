@@ -284,6 +284,8 @@ public sealed partial class ShellViewModel : ObservableObject
         DetailsPaneOn = view.ShowDetailsPane; // 2026-11-22: 詳細ペイン
         AutoNextWork = view.AutoNextWork;
         AiTagWhenRegistered = view.AiTagWhenRegistered;
+        (WritesFileMemos, _memosSince) = (view.WritesFileMemos, view.MemosSince);
+        WorksChanged += SyncMemosSoon;
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
         _duplicateOffFolders.UnionWith((view.DuplicateOffFolders ?? []).Intersect(_duplicateFolders, StringComparer.OrdinalIgnoreCase));
@@ -412,6 +414,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarCollapsed: IsSidebarCollapsed,
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
+            WritesFileMemos: WritesFileMemos, MemosSince: _memosSince,
             CheckNewReleases: CheckNewReleases,
             CheckShoots: CheckShoots, CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,

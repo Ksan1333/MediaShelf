@@ -48,7 +48,7 @@ public sealed partial class IndexStore
     private void Prepare()
     {
         using var connection = Open();
-        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables + TranscriptTables + LengthTables + TraitTables + "DROP TABLE IF EXISTS photo_facts;"); // photo_facts: 4.4.0 の写真の流れ（削除した）
+        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables + TranscriptTables + LengthTables + TraitTables + MemoTables + "DROP TABLE IF EXISTS photo_facts;"); // photo_facts: 4.4.0 の写真の流れ（削除した）
         command.ExecuteNonQuery();
         // 2026-12-24: 前の版が作った表に、言葉ごとの時刻の列を足す
         using var has = Command(connection, null, "SELECT count(*) FROM pragma_table_info('transcripts') WHERE name = 'words';");

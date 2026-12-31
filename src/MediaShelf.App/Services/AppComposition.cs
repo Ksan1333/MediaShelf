@@ -94,6 +94,7 @@ public static class AppComposition
         {
             VideoReaderFactory = () => LibraryService.FfmpegOf(dataDirectory) is { } ffmpeg ? new FfmpegVideoReader(ffmpeg) : null,
             FileIds = new WindowsFileIdReader(), // 2026-11-20 完全バックアップの改善の段階④（規則 2）
+            Memos = new StreamFileMemos(),
         };
     }
 

@@ -186,8 +186,16 @@ public static partial class CreatorFolders
     {
         if (!File.Exists(path)) return [];
         var dir = System.IO.Path.GetDirectoryName(path);
-        var name = System.IO.Path.GetFileName(path);
-        Regex? sibling = source switch
+        if (SiblingsOf(source, id, System.IO.Path.GetFileName(path)) is not { } sibling || dir is null) return [path];
+        var files = Directory.EnumerateFiles(dir).Where(f => sibling.IsMatch(System.IO.Path.GetFileName(f)) && !f.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (!files.Contains(path, StringComparer.OrdinalIgnoreCase)) files.Insert(0, path);
+        return files;
+    }
+
+    /// <summary>何枚かに分かれる作品の、ほかのファイルの名前の形（name は最初のファイルの名前）。1 つだけの作品なら null。</summary>
+    internal static Regex? SiblingsOf(string source, string id, string name) =>
+        source switch
         {
             // 前の名前「… [pixiv-ID]…」と、今の名前「元_p番号.拡張子」
             Sources.Pixiv when name.Contains($"[pixiv-{id}]", StringComparison.OrdinalIgnoreCase) => new($@"\[pixiv-{Regex.Escape(id)}\]", RegexOptions.IgnoreCase),
@@ -199,12 +207,6 @@ public static partial class CreatorFolders
                 new($@"^{Regex.Escape(m.Groups[1].Value)}_\d{{{m.Groups[2].Length}}}(?:\.[^.]+)?$", RegexOptions.IgnoreCase),
             _ => null,
         };
-        if (sibling is null || dir is null) return [path];
-        var files = Directory.EnumerateFiles(dir).Where(f => sibling.IsMatch(System.IO.Path.GetFileName(f)) && !f.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-            .Order(StringComparer.OrdinalIgnoreCase).ToList();
-        if (!files.Contains(path, StringComparer.OrdinalIgnoreCase)) files.Insert(0, path);
-        return files;
-    }
 
     /// <summary>
     /// 作者ごとのフォルダへの移動の計画。すでに作者のフォルダにあるもの・ファイルがないもの・保存先の外に

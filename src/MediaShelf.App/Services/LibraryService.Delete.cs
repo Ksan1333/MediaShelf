@@ -194,7 +194,7 @@ public sealed partial class LibraryService
         {
             if (journal is null)
                 return new MoveResult("ファイル操作の記録先が設定されていません");
-            var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+            var executor = ExecutorOf(journal);
             PlannedMove[] moves = [new(from, to)];
             return move ? executor.ExecuteInPhases(moves, progress, cancellationToken) : executor.Copy(moves, progress, cancellationToken);
         }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
 
 namespace MediaShelf.Organizing;
 
@@ -99,6 +100,9 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     /// <summary>テスト用: 1 ファイルをコピーし終えるたびに呼ぶ（一時のコピーのパス）。中断・照合の失敗を再現する。</summary>
     public Action<string>? AfterFileCopied { get; init; }
+
+    /// <summary>ファイルのメモ。写すのは中身だけなので、写したあとに元のメモを付ける（null なら付けない）。</summary>
+    public IFileMemos? Memos { get; init; }
 
     /// <summary><see cref="CopyFiles"/> で、まとめた分を写す前に順番を待つもの（写す処理を受け取る。裏の作業の列）。待つ間に止めたら OperationCanceledException。</summary>
     public Action<Action>? Turn { get; init; }
@@ -354,6 +358,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "failed", moves, message));
                 return (new MoveResult(message), id);
             }
+            Memos?.Carry(move.From, move.To);
             FileMarks.CopyTo(move.From, move.To);
         }
         return (null, id);
@@ -594,6 +599,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                     Failed(index, $"コピーは照合できましたが、確定できませんでした: {ex.Message}");
                     continue;
                 }
+                Memos?.Carry(move.From, move.To);
                 outcomes[index] = new FileCopyOutcome(true, null, length, hash);
                 meter.Done(index);
             }

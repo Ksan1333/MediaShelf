@@ -123,7 +123,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
         var local = shell.AuthorItems.ToDictionary(a => a.Key, StringComparer.Ordinal);
         var waiting = shell.TmpAuthors([]).ToDictionary(a => a.Key, StringComparer.Ordinal); // 「@tmp\名前」のフォルダーだけの人
         People = [.. ArtistLinks.Merge(records.Creators, local.Values.Select(a => a.Name))
-            .Select(a => new ArtistRow(a, local.GetValueOrDefault(a.Key) ?? TakeWaiting(a.Name), a.Creator is null ? records.Saved.GetValueOrDefault(a.Key) : null))];
+            .Select(a => new ArtistRow(a, local.GetValueOrDefault(a.Key) ?? TakeWaiting(a.Name), a.Creator is null ? SavedFrom(a.Key) : null))];
         foreach (var person in People)
         {
             var seen = ShellViewModel.AuthorKeysOf(person.Name).Select(k => records.Opened.TryGetValue(k, out var at) ? at : (DateTime?)null).Append(person.Data?.ViewedAt?.UtcDateTime);
@@ -139,6 +139,9 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
             Filter = Filter with { Tag = null }; // なくなったタグで絞ったままにしない
         SetEvents(shell.EventState);
         Arrange();
+
+        // しまった作品は作者のフォルダーに入っていないが、保存の記録は「@tmp\名前」のまま
+        FoundAccount? SavedFrom(string key) => records.Saved.GetValueOrDefault(key) ?? records.Saved.GetValueOrDefault(ShellViewModel.TmpAuthorPrefix + key);
 
         // 登録したばかりで、作品がまだ「@tmp\名前」にある人（作者のページと同じ作品にする）
         AuthorItem? TakeWaiting(string name)

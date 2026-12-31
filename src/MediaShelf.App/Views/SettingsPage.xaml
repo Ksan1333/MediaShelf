@@ -721,6 +721,19 @@
                             </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
+                    <views:SettingsGroup Header="ファイルのメモ" Words="作者 タグ ジャンル 控え データが消えた 読み戻す 復元 代替データストリーム NTFS">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch x:Name="WritesFileMemosCheck" Content="作者とタグを、ファイルのメモにも書く" IsChecked="{Binding WritesFileMemos}"
+                                                  Note="MediaShelf のデータが消えても、ファイルから読み戻せます。新しく入った作品から書きます"
+                                                  Help="作者・タグ・年齢区分・お気に入り・★と、保存したページを、ファイルの中身とは別の所（NTFS の代替データストリーム）に書きます。ファイルの中身と更新日時は変わらず、エクスプローラーには出ません。NTFS でないドライブ（USB メモリーなど）には書けず、メモのあるファイルをエクスプローラーでそこへ写すと、Windows が「プロパティを付けずにコピーしますか」と聞きます。" />
+                            <views:SettingsRow Header="今ある作品にも書く" Note="作者かタグなどの付いている作品すべてに書きます。多いと時間がかかるので、裏で進めます">
+                                <Button Style="{StaticResource GhostButton}" Content="書く" Command="{Binding WriteAllMemosCommand}" AutomationProperties.Name="今ある作品にもメモを書く" />
+                            </views:SettingsRow>
+                            <views:SettingsRow Header="メモから読み戻す" Note="足りない作者・タグなどだけを足します。手で決めたものは変えません">
+                                <Button Style="{StaticResource GhostButton}" Content="読み戻す" Command="{Binding ReadAllMemosCommand}" AutomationProperties.Name="メモから作者とタグを読み戻す" />
+                            </views:SettingsRow>
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
                 </views:PageColumns>
             </StackPanel>
         </StackPanel>

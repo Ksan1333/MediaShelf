@@ -17,6 +17,16 @@ public partial class WorkListPane : ShellPage
         PrepareMarquee();
     }
 
+    /// <summary>新着の整理の右の欄: 窓が低いときは入れる先の行を減らして、選んだ作品の絵と、下の「確認済みにする」「ごみ箱へ」が隠れないようにする。</summary>
+    private void OnInboxPaneSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        const double row = 41, picture = 120; // 入れる先 1 行の高さ（間も入れて）と、絵に残す高さ
+        if (DataContext is not ShellViewModel shell || InboxPane.Child is not FrameworkElement inside)
+            return;
+        var others = PaneActions.Margin.Top + PaneActions.Children.OfType<UIElement>().Where(c => c != PaneDestinationList).Sum(c => c.DesiredSize.Height);
+        shell.PaneDestinationCount = Math.Clamp((int)((inside.ActualHeight - others - picture) / row), 1, ShellViewModel.PaneDestinationLimit);
+    }
+
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
         [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size)];

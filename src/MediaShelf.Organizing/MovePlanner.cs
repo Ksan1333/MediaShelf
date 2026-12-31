@@ -22,9 +22,11 @@ public static class MovePlanner
     /// <summary>
     /// 作品 1 件の移動を計画する。destFolder は入れる先のフォルダーのフルパス、subfolder はその中に作るフォルダーの名前（作らないなら null。v0.81.0 の「新しいフォルダーを作って入れる」）。
     /// claimed は計画のほかの作品の移動先（大文字小文字を区別しない集合）。問題がなければ、この作品の移動先を加える。
+    /// numbered なら、同じ名前のものが先にあるとき、止めずに「名前 (2)」のように番号を付ける（付属ファイル・束のファイルも同じ番号）。
+    /// name は、移した先での作品の名前（番号を付けた作品を、元の場所へ元の名前で戻すとき。null なら今の名前のまま）。
     /// </summary>
     public static MovePreview Plan(string? sourceRoot, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths,
-        string? destFolder, string? subfolder, ISet<string> claimed)
+        string? destFolder, string? subfolder, ISet<string> claimed, bool numbered = false, string? name = null)
     {
         if (sourceRoot is null)
             return MovePreview.Invalid("作品のドライブが接続されていません");
@@ -53,27 +55,43 @@ public static class MovePlanner
             var sourceDir = Path.GetDirectoryName(sourcePath) ?? "";
             foreach (var asset in assetPaths)
             {
-                var name = Path.GetFileName(asset);
+                var file = Path.GetFileName(asset);
                 if (string.Equals(asset, sourcePath, StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(Path.GetDirectoryName(asset) ?? "", sourceDir, StringComparison.OrdinalIgnoreCase)
-                    || !name.StartsWith(baseName, StringComparison.OrdinalIgnoreCase)
+                    || !file.StartsWith(baseName, StringComparison.OrdinalIgnoreCase)
                     || !File.Exists(Path.Combine(sourceRoot, asset)))
                     continue;
-                moves.Add(new PlannedMove(Path.Combine(sourceRoot, asset), Path.Combine(folder, name)));
+                moves.Add(new PlannedMove(Path.Combine(sourceRoot, asset), Path.Combine(folder, file)));
             }
             if (moves.Count == 0)
                 return MovePreview.Invalid("作品が見つかりません。再走査してください", to);
         }
 
+        if (numbered || name is not null)
+        {
+            // 付属ファイル・束のファイルも、本体の名前の部分だけを同じに変える
+            string StemOf(string path) => unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path);
+            var (stem, plainMoves, plainTo) = (StemOf(sourcePath), moves, to);
+            var newStem = StemOf(name ?? sourcePath);
+            void NameAll(string value)
+            {
+                string Named(string path) => Path.Combine(folder, value + Path.GetFileName(path)[stem.Length..]);
+                (moves, to) = ([.. plainMoves.Select(m => m with { To = Named(m.To) })], Named(plainTo));
+            }
+            NameAll(newStem);
+            for (var n = 2; numbered && moves.Any(m => File.Exists(m.To) || Directory.Exists(m.To) || claimed.Contains(m.To)); n++)
+                NameAll($"{newStem} ({n})");
+        }
+
         foreach (var move in moves)
         {
-            var name = Path.GetFileName(move.To);
+            var file = Path.GetFileName(move.To);
             if (move.To.Length >= 260)
                 return MovePreview.Invalid("移動先のパスが長すぎます（260 文字以上になるとほかのアプリで開けないことがあります）", to);
             if (File.Exists(move.To) || Directory.Exists(move.To))
-                return MovePreview.Invalid($"移動先に同じ名前の「{name}」があります（上書きしません）", to);
+                return MovePreview.Invalid($"移動先に同じ名前の「{file}」があります（上書きしません）", to);
             if (claimed.Contains(move.To))
-                return MovePreview.Invalid($"計画のほかの作品と移動先の「{name}」が重なります", to);
+                return MovePreview.Invalid($"計画のほかの作品と移動先の「{file}」が重なります", to);
         }
         foreach (var move in moves)
             claimed.Add(move.To);

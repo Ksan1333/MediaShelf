@@ -127,6 +127,9 @@
                                 <TextBlock Margin="8,0,0,0" Text="確認済みにする" />
                             </StackPanel>
                         </Button>
+                        <Button Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding MoveToCommand}" CommandParameter="{Binding ShelfDestination}"
+                                IsEnabled="{Binding HasSelectedWork}" Visibility="{Binding IsInboxPaneClosed, Converter={StaticResource BoolToVisibility}}" Content="しまう"
+                                ToolTip="選んだ作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます" />
                     </WrapPanel>
                 </DockPanel>
                 <!-- 2026-11-13 ユーザー希望「新着の整理の上部の入れる先、各メディアボタンは削除してください」: 入れる先の段（最近使った先・メディアごとの ▾）をなくした。

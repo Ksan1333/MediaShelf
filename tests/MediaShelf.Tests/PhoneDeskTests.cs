@@ -348,11 +348,19 @@ public sealed class PhoneDeskTests : IDisposable
 
         var first = (await AskAsync(shell, "places", new JsonObject { ["ids"] = new JsonArray(id) })).Json;
         Assert.Equal(["作者^架空の本人"], Paths(first["own"]));
+        Assert.Equal("動画", (string)first["shelf"]!); // 「しまう」で入るメディア
         var inside = (await AskAsync(shell, "places", new JsonObject { ["root"] = _rootId, ["path"] = "10_video" })).Json;
         Assert.Contains(@"10_video\シリーズ", Paths(inside["places"]));
         Assert.DoesNotContain(Paths(inside["places"]), p => p.Contains("作者^", StringComparison.Ordinal));
         var found = (await AskAsync(shell, "places", new JsonObject { ["q"] = "別人" })).Json;
         Assert.Contains(@"10_video\作者^架空の別人", Paths(found["places"]));
+
+        // しまう: 作者のフォルダーを作らずにメディアのフォルダーへ。作者は作品に付けて残す
+        var moved = await AskAsync(shell, "move", For(id, ("root", "*shelf*"), ("path", "")));
+        Assert.True(moved.Status == 200, Message(moved));
+        Assert.True(File.Exists(Path.Combine(_root, "架空の作者の動画.mp4")));
+        Assert.Contains(_library.ListWorks([id]).Single().Facts, f => f is { Field: "author", Value: "架空の本人" });
+        Assert.Null((await AskAsync(shell, "places", new JsonObject { ["ids"] = new JsonArray(id) })).Json["shelf"]); // もう新着ではない
 
         static string[] Paths(JsonNode? list) => [.. ((JsonArray)list!).Select(p => (string)p!["path"]!)];
     });

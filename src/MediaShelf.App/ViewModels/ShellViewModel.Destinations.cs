@@ -33,6 +33,8 @@ public enum DestinationKind
     Tag,
     /// <summary>「新しいフォルダーを作って入れる…」（作る場所と名前を聞き、作ったフォルダーへ移す）。</summary>
     NewFolder,
+    /// <summary>「しまう」（場所は作品ごとに MediaShelf が決める。<see cref="ShellViewModel.ShelfPlaceOf"/>）。</summary>
+    Shelf,
 }
 
 /// <summary>
@@ -128,6 +130,9 @@ public sealed partial class MoveDestination : ObservableObject
 
     private const string NewFolderHeader = "新しいフォルダーを作って入れる…";
 
+    /// <summary>「しまう」。</summary>
+    public static MoveDestination Shelf(ICommand command) => new(DestinationKind.Shelf, "しまう", "", "", "", "", command, null);
+
     public DestinationKind Kind { get; }
 
     /// <summary>
@@ -178,7 +183,8 @@ public sealed partial class MoveDestination : ObservableObject
     public bool IsLeaf => _leaf;
 
     /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
-    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author or DestinationKind.Tag or DestinationKind.NewFolder || _leaf;
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author or DestinationKind.Tag or DestinationKind.NewFolder
+        or DestinationKind.Shelf || _leaf;
 
     public bool IsEnabled => !IsPlaceholder;
 

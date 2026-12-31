@@ -64,8 +64,8 @@ public sealed partial class ShellViewModel
 
     private void RaiseAuthorsRebuilt() => AuthorsRebuilt?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>作者の作品 1 件（作者の索引の中身）。</summary>
-    private readonly record struct AuthorWork(WorkSummary Work, string Label, string FolderPath);
+    /// <summary>作者の作品 1 件（作者の索引の中身）。IsShared は、FolderPath が作者のフォルダーではなく、作品の置いてある所のとき。</summary>
+    private readonly record struct AuthorWork(WorkSummary Work, string Label, string FolderPath, bool IsShared = false);
 
     /// <summary>
     /// 作者の名前（キー）→ その作者の作品。作品を読み直すまで使い回す
@@ -157,22 +157,22 @@ public sealed partial class ShellViewModel
         public static DateTime ArrivedAt(WorkSummary work) => work.ModifiedAt is { } modified && (modified < work.CreatedAt || work.CreatedAt == default) ? modified : work.CreatedAt;
     }
 
-    /// <summary>作者の作品なら、作者のキー・名前と作品（メディアの名前つき）。</summary>
-    private static (string Key, string Name, AuthorWork Work)? AuthorWorkOf(WorkSummary work, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots,
+    /// <summary>作者の作品なら、作者のキー・名前と作品（メディアの名前つき）。作品に付けた作者が何人もいれば、その人数分。</summary>
+    private static IReadOnlyList<(string Key, string Name, AuthorWork Work)> AuthorWorksOf(WorkSummary work, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots,
         RegisteredAuthors registered, Dictionary<(string RootId, string Path), string> labels)
     {
-        if (AuthorFolderOf(work, registered) is { } folder)
-            return (folder.Key, folder.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, folder, media, roots, labels), folder.Path));
+        if (AuthorsOf(work, registered) is { Count: > 0 } authors)
+            return [.. authors.Select(a => (a.Key, a.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, a, media, roots, labels), a.Path, a.IsShared)))];
         if (TmpAuthorFolder(work.SourcePath) is not { } tmp)
-            return null;
+            return [];
         // メディアの名前は @tmp のフォルダーで決める（どのメディアにも入らなければ @tmp の上のフォルダーの名前。例 65_fan）
         var place = new AuthorFolder(tmp.Path[..tmp.Path.LastIndexOf('\\')], tmp.Name);
-        return (TmpAuthorKey(tmp.Name), tmp.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, place, media, roots, labels), tmp.Path));
+        return [(TmpAuthorKey(tmp.Name), tmp.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, place, media, roots, labels), tmp.Path))];
     }
 
-    /// <summary>作者のフォルダー（作者^名前など）。なければ、登録した作者の作品と分かるときの、その作品のフォルダー。</summary>
-    private static AuthorFolder? AuthorFolderOf(WorkSummary work, RegisteredAuthors registered) =>
-        AuthorFolders.Find(work.SourcePath) ?? (TmpAuthorFolder(work.SourcePath) is null ? registered.Find(work) : null);
+    /// <summary>作者のフォルダー（作者^名前など）の作者。なければ、登録した作者と、作品に付けた作者（フォルダーは、その作品のある所）。</summary>
+    private static IReadOnlyList<AuthorFolder> AuthorsOf(WorkSummary work, RegisteredAuthors registered) =>
+        AuthorFolders.Find(work.SourcePath) is { } folder ? [folder] : TmpAuthorFolder(work.SourcePath) is null ? registered.AuthorsOf(work) : [];
 
     /// <summary>作品の一覧 1 つから作った作者の索引・作者のカードの中身・未登録の作者のカードの中身。</summary>
     private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media, RegisteredAuthors Registered,
@@ -180,7 +180,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 作品の一覧から作者の索引などを作る（2026-11-20 フリーズ対策 #2: 裏のスレッドで作れるよう、画面の状態は読まない）。
-    /// 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）。
+    /// 作者のフォルダー（作者^名前）か、作品に付けた作者。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）。
     /// 2026-12-16: 同じ名前なら 1 人とみなし、@tmp に残っている作品も作者のフォルダーの作品と一緒にする（登録した直後や、あとから届いたものが分かれて見えないように）。
     /// </summary>
     private static AuthorsSnapshot AuthorsSnapshotOf(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots, RegisteredAuthors registered)
@@ -190,14 +190,15 @@ public sealed partial class ShellViewModel
         var names = new Dictionary<string, string>(StringComparer.Ordinal); // 作者の名前（最初に見つけた表記）
         foreach (var work in works)
         {
-            if (AuthorWorkOf(work, media, roots, registered, labels) is not var (key, name, found))
-                continue;
-            if (!index.TryGetValue(key, out var list))
+            foreach (var (key, name, found) in AuthorWorksOf(work, media, roots, registered, labels))
             {
-                index[key] = list = [];
-                names[key] = name;
+                if (!index.TryGetValue(key, out var list))
+                {
+                    index[key] = list = [];
+                    names[key] = name;
+                }
+                list.Add(found);
             }
-            list.Add(found);
         }
         // 作品は作品の一覧の並び（CatalogStore.WorkOrder: フォルダーが先・名前はエクスプローラーと同じ順）のまま（作者のページの名前順・カードの絵がこの順）。
         // 一覧を頭から読んで足したので並べ直さない（2026-11-20。前はパスの自然順に並べ直していて、ギャラリーの名前順と違った）

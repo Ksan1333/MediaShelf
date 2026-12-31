@@ -47,7 +47,7 @@ public sealed partial class ShellViewModel
         var places = new List<(string RootId, string RelativePath, string FolderText, string PathText)>();
         if (asked.RootId.Length > 0)
             places.Add((asked.RootId, asked.RelativePath, asked.FolderText, asked.PathText));
-        if (AuthorFolderTarget(row) is { } own)
+        if (AuthorFolderTarget(row.Work) is { } own)
             Add(own.RootId, own.RelativePath);
         foreach (var recent in _recentDestinations)
         {

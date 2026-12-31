@@ -162,6 +162,15 @@ try {
     await check('フォルダーへ移しても、すぐ外れる', (await cards())[1] === fresh[2] && (await notice()).includes('へ移しています'), notice);
     await check('PC で移せなければ、元の位置に戻して理由を出す', await until(`document.querySelector('.ask')?.textContent.includes('同じ名前のファイル')`) && (await cards())[1] === fresh[1], () => text('.ask'));
     await js(`[...document.querySelectorAll('.ask button')].at(-1).click()`);
+    await mock('slow=700&clear=1');
+    await menu(`.dwork[data-id="${fresh[1]}"]`); await until(`!!document.querySelector('.ask .item')`); await item('しまう');
+    await check('「しまう」は、場所を聞かずにすぐ外れる', (await cards())[1] === fresh[2] && (await notice()).includes('をしまっています') && !(await js(`!!document.querySelector('.ask')`)), notice);
+    await check('PC が終えたら、しまった所を知らせる', await onPc(fresh[1], false) && await until(`document.querySelector('.note-toast')?.textContent.includes('「漫画」にしまいました')`), notice);
+    await takeBack(); await check('「しまう」も元に戻せる', await onPc(fresh[1], true) && (await cards())[1] === fresh[1]); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
+    await menu(`.dwork[data-id="${fresh[1]}"]`); await until(`!!document.querySelector('.ask .item')`); await item('フォルダーへ移す');
+    await check('移す先のいちばん上にも「しまう」', await until(`document.querySelector('.places-box button')?.textContent === 'しまう → 漫画'`));
+    await sleep(450); await js(`document.querySelector('.places-box [data-shelf]').click()`);
+    await check('そこから押しても、すぐ外れて、しまわれる', (await cards())[1] === fresh[2] && await onPc(fresh[1], false)); await takeBack(); await onPc(fresh[1], true); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
     await mock('slow=0&drop=1&clear=1');
     await trash(fresh[2]);
     await check('返事が届かなくても、頼み直して 1 回だけ消す', await onPc(fresh[2], false) && await until(`document.querySelector('.note-toast')?.textContent.includes('ごみ箱へ移しました')`, 8000) && (await mock()).asked.join() === 'delete' && !(await js(`!!document.querySelector('.ask')`)), notice);
