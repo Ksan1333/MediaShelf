@@ -44,6 +44,8 @@ public sealed class DlsiteShelfTests : IDisposable
     {
         public List<string> Asked { get; } = [];
         public bool IsBusy { get; set; }
+        /// <summary>この言葉の入った検索だけを断る。</summary>
+        public string? Refuses { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -51,7 +53,7 @@ public sealed class DlsiteShelfTests : IDisposable
             lock (Asked) Asked.Add(url);
             if (IsBusy)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
-            if (request.RequestUri.AbsoluteUri.Contains("%20", StringComparison.Ordinal))
+            if (request.RequestUri.AbsoluteUri.Contains("%20", StringComparison.Ordinal) || Refuses is { } word && url.Contains("/keyword/" + word, StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)); // 本物も、空白を %20 で書いた検索を断る
             if (request.RequestUri.Host == "img.dlsite.jp")
             {
@@ -121,7 +123,7 @@ public sealed class DlsiteShelfTests : IDisposable
                 entry.Write([0xFF, 0xFB, 0x90, 0x00]);
     }
 
-    private Shelf Open()
+    private Shelf Open(Func<DateTimeOffset>? now = null)
     {
         var root = _temp.Combine("E", "棚");
         WriteTrack(Path.Combine(root, ById, "01.mp3"));
@@ -146,7 +148,7 @@ public sealed class DlsiteShelfTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs, settings: new ViewSettingsStore(Path.Combine(data, "view.json")), dataDirectory: data));
         shell.Reload();
         var site = new FakeDlsite();
-        var info = new DlsiteInfoWatcher(data, new ShopNewsWatcher(data, site, gap: TimeSpan.Zero));
+        var info = new DlsiteInfoWatcher(data, new ShopNewsWatcher(data, site, now, gap: TimeSpan.Zero), now);
         shell.StartDlsiteLookup(TimeSpan.FromHours(1), info);
         return new(library, shell, site, info, dialogs, collect, catalog);
     }
@@ -323,6 +325,29 @@ public sealed class DlsiteShelfTests : IDisposable
         shelf.Shell.Reload();
         await shelf.RoundAsync();
         Assert.Equal(asked, shelf.Site.Asked.Count);
+    }
+
+    [Fact]
+    public async Task ATitleThatIsRefused_IsSkippedTheNextDay()
+    {
+        var now = new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.FromHours(9));
+        var shelf = Open(() => now);
+        shelf.Site.Refuses = "架空の海の子守歌";
+        Assert.False(await shelf.RoundAsync());
+        Assert.True(shelf.Info.IsResting);
+        Assert.Equal((DlsiteInfoState.NotFound, now), (shelf.Info.Get(DlsiteLookup.KeyOf("架空の海の子守歌")!)!.State, shelf.Info.Get(DlsiteLookup.KeyOf("架空の海の子守歌")!)!.CheckedAt));
+
+        // 休んでいる間は聞かず、ほかの作品を「見つからない」にもしない
+        var asked = shelf.Site.Asked.Count;
+        Assert.False(await shelf.RoundAsync());
+        Assert.Equal(asked, shelf.Site.Asked.Count);
+        Assert.Null(shelf.Info.Get(DlsiteLookup.KeyOf("架空の森のささやく声")!));
+
+        // 次の日は、その次の作品から最後まで進む
+        now += TimeSpan.FromDays(1);
+        Assert.True(await shelf.RoundAsync());
+        Assert.Single(shelf.Site.Asked, u => u.Contains("/keyword/架空の海の子守歌", StringComparison.Ordinal));
+        Assert.Equal((1, 1), (shelf.Shell.UndecidedDlsite, shelf.Shell.GroupableAlbums));
     }
 
     [Fact]

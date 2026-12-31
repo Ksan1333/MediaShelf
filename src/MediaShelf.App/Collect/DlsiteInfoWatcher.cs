@@ -123,7 +123,10 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
 
     // ---- 調べる ----
 
-    /// <summary>1 つ調べて、覚える。持ち主が決めたものは変えない。つながらない・混んでいるときは null（覚えない）。</summary>
+    /// <summary>
+    /// 1 つ調べて、覚える。持ち主が決めたものは変えない。つながらない・混んでいるときは null（覚えない）。
+    /// 題名の検索を断られたときは、見つからないと覚える（覚えないと、次の日も同じ作品から始まり、残りが進まない）。
+    /// </summary>
     public async Task<DlsiteInfo?> LookUpAsync(DlsiteSubject subject, bool adult, CancellationToken ct)
     {
         if (await FindAsync(subject, adult, ct) is not { } found)
@@ -153,7 +156,10 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
         foreach (var floor in adult ? new[] { "maniax", "home" } : ["home"])
         {
             var page = DlsiteLookup.SearchPage(query, floor);
-            if (await shops.Reader.ReadAsync(page, ct) is not { } html)
+            var answer = await shops.Reader.AskAsync(page, ct);
+            if (answer.IsRefused)
+                break;
+            if (answer.Text is not { } html)
                 return null;
             if (!Shops.AsksAge(page, html))
                 candidates.AddRange(Shops.DlsiteWorksOn(html));
