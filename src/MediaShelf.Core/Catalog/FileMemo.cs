@@ -30,6 +30,11 @@ public sealed record FileMemo
     /// <summary>作者のページ（保存したサイトのもの）。</summary>
     public IReadOnlyList<string> AuthorPages { get; init; } = [];
 
+    /// <summary>
+    /// フォルダーの作品のメモの控えで、中のファイルに書いたもの。Windows は、エクスプローラーでフォルダーを写すとき、中のファイルのメモは写すが、フォルダーのメモは写さない。
+    /// </summary>
+    public bool ForFolder { get; init; }
+
     /// <summary>メモに残すものがない（作者もタグも付いていない作品には書かない）。</summary>
     [JsonIgnore]
     public bool IsEmpty => Authors.Count == 0 && Tags.Count == 0 && Age is null && !Favorite && Rating == 0;
@@ -64,5 +69,5 @@ public sealed record FileMemo
 
     /// <summary>ライブラリの側の中身（作者・タグ・年齢区分・お気に入り・★）を縮めたもの。変わったら書き直す。</summary>
     [JsonIgnore]
-    public string Stamp => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((this with { Page = null, AuthorPages = [] }).ToText())), 0, 8);
+    public string Stamp => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((this with { Page = null, AuthorPages = [], ForFolder = false }).ToText())), 0, 8);
 }

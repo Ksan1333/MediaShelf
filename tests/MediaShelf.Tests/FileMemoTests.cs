@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
@@ -42,15 +43,15 @@ public sealed class FileMemoTests : IDisposable
     }
 
     /// <summary>data のフォルダーにデータを置くライブラリ（別の名前にすると、データのない始まり）。</summary>
-    private LibraryService Library(string data)
+    private LibraryService Library(string data, IFileMemos? memos = null, string? root = null)
     {
         var database = new CatalogDatabase(_temp.Combine(data, "library.db"));
         database.Migrate();
         var library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(), new OperationJournal(_temp.Combine(data, "journal", "operations.jsonl")))
         {
-            Memos = _memos,
+            Memos = memos ?? _memos,
         };
-        library.AddRoot(_root);
+        library.AddRoot(root ?? _root);
         return library;
     }
 
@@ -136,6 +137,90 @@ public sealed class FileMemoTests : IDisposable
         Assert.Null(memos.Read(_temp.Combine("無いファイル.png")));
     }
 
+    /// <summary>ほかのアプリが開いているファイルにも書ける（書き込みを断っていても、ひとり占めにしていても）。開いている側の読み書きも、更新日時も変わらない。</summary>
+    [Theory]
+    [InlineData(FileAccess.Read, FileShare.Read)]
+    [InlineData(FileAccess.Read, FileShare.None)]
+    [InlineData(FileAccess.ReadWrite, FileShare.None)]
+    public void AFileOpenInAnotherApp_TakesAMemo(FileAccess access, FileShare share)
+    {
+        var file = _temp.WriteFile("見ている動画.mp4", "中身");
+        File.SetLastWriteTimeUtc(file, LongAgo);
+        var memos = new StreamFileMemos();
+        using (var app = new FileStream(file, FileMode.Open, access, share)) // 断り方はファイルを開いたもの（ハンドル）ごとに決まるので、同じプロセスで開いても、ほかのアプリと同じ
+        {
+            Assert.Throws<IOException>(() => File.WriteAllText(file, "中身には書けない"));
+            memos.Write(file, "はじめのメモ");
+            memos.Write(file, "開いている間のメモ");
+            Assert.Equal("開いている間のメモ", memos.Read(file));
+            Assert.Equal("中身", new StreamReader(app).ReadToEnd());
+        }
+        Assert.Equal(("開いている間のメモ", "中身", LongAgo), (memos.Read(file), File.ReadAllText(file), File.GetLastWriteTimeUtc(file)));
+    }
+
+    /// <summary>名前を変えても、移しても、写しても、メモは付いていく。エクスプローラーでも、MediaShelf が別のドライブへ写すときも。</summary>
+    [Fact]
+    public void RenamingMovingAndCopying_KeepTheMemo()
+    {
+        var memos = new StreamFileMemos();
+        Put(@"元\架空の動画.mp4");
+        Put(@"元\架空の本\001.png");
+        memos.Write(Full(@"元\架空の動画.mp4"), "動画");
+        memos.Write(Full(@"元\架空の本"), "本");
+        memos.Write(Full(@"元\架空の本\001.png"), "ページ");
+        (string?, string?, string?) At(string folder, string video = "架空の動画.mp4", string book = "架空の本") =>
+            (memos.Read(Full(Path.Combine(folder, video))), memos.Read(Full(Path.Combine(folder, book))), memos.Read(Full(Path.Combine(folder, book, "001.png"))));
+
+        // 名前を変えて、別のフォルダーへ
+        Directory.CreateDirectory(Full("棚"));
+        File.Move(Full(@"元\架空の動画.mp4"), Full(@"元\新しい名前.mp4"));
+        Directory.Move(Full(@"元\架空の本"), Full(@"元\新しい本"));
+        Assert.Equal(("動画", "本", "ページ"), At("元", "新しい名前.mp4", "新しい本"));
+        File.Move(Full(@"元\新しい名前.mp4"), Full(@"棚\架空の動画.mp4"));
+        Directory.Move(Full(@"元\新しい本"), Full(@"棚\架空の本"));
+        Assert.Equal(("動画", "本", "ページ"), At("棚"));
+
+        // エクスプローラーと同じ道具で写す（フォルダーのメモは、Windows が写さない。中のファイルの控えから読む。下の AFolderCopiedInExplorer_BringsItsMemo）
+        Directory.CreateDirectory(Full("写し"));
+        ShellCopy([Full(@"棚\架空の動画.mp4"), Full(@"棚\架空の本")], Full("写し"));
+        var (video, _, page) = At("写し");
+        Assert.Equal(("動画", "ページ"), (video, page));
+
+        // MediaShelf が別のドライブへ写す・移す
+        var executor = new MoveExecutor(new OperationJournal(_temp.Combine("journal", "operations.jsonl")), new OtherDrive()) { Memos = memos };
+        Directory.CreateDirectory(Full(@"別のドライブ\控え"));
+        Assert.True(executor.Execute([new PlannedMove(Full(@"棚\架空の本"), Full(@"別のドライブ\架空の本"))]).Succeeded);
+        Assert.True(executor.Execute([new PlannedMove(Full(@"棚\架空の動画.mp4"), Full(@"別のドライブ\架空の動画.mp4"))]).Succeeded);
+        Assert.Equal(("動画", "本", "ページ"), At("別のドライブ"));
+        Assert.All(executor.CopyFiles([new PlannedMove(Full(@"別のドライブ\架空の動画.mp4"), Full(@"別のドライブ\控え\架空の動画.mp4"))]).Outcomes, o => Assert.True(o.Copied, o.Error));
+        Assert.Equal("動画", memos.Read(Full(@"別のドライブ\控え\架空の動画.mp4")));
+    }
+
+    /// <summary>エクスプローラーと同じ道具（シェル）で、窓を出さずに写す。</summary>
+    private static void ShellCopy(string[] from, string to)
+    {
+        var operation = new ShellOperation { Function = 2, From = string.Join('\0', from) + "\0\0", To = to + "\0\0", Flags = 0x0614 }; // FO_COPY、FOF_NO_UI
+        Assert.Equal(0, SHFileOperationW(ref operation));
+        Assert.False(operation.Aborted);
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShellOperation
+    {
+        public IntPtr Window;
+        public uint Function;
+        public string From;
+        public string To;
+        public ushort Flags;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool Aborted;
+        public IntPtr Names;
+        public string? Title;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHFileOperationW(ref ShellOperation operation);
+
     // ---- 作品のメモ ----
 
     /// <summary>データが全部消えても、ファイルのメモから作者・タグ・お気に入り・★・年齢区分が戻る。</summary>
@@ -168,6 +253,61 @@ public sealed class FileMemoTests : IDisposable
         Assert.Equal((true, 4, AgeRating.R15), (restored.IsFavorite, restored.Rating, restored.EffectiveAgeRating));
         Assert.Equal(1, _memos.Writes); // 同じ中身なので、書き直さない
         Assert.Contains(fresh.Works, w => w.Work.Id == restored.Id && w.Author == "架空の投稿者"); // 一覧にも出す
+    }
+
+    /// <summary>
+    /// フォルダーの作品（音声作品など）を、エクスプローラーで新しいドライブへ写して、データもない所から始めても、作者・タグが戻る。
+    /// Windows はフォルダーのメモを写さないので、中のはじめのファイルに書いた控えから読む。
+    /// </summary>
+    [Fact]
+    public void AFolderCopiedInExplorer_BringsItsMemo()
+    {
+        const string album = @"Dlsite\[架空サークル] 架空の音声作品";
+        Put(album + @"\本編\01_はじめ.mp3");
+        Put(album + @"\本編\02_おわり.mp3");
+        var memos = new StreamFileMemos();
+        var library = Scanned(Library("data", memos));
+        var work = Work(library, album);
+        Assert.Equal(WorkUnit.Folder, work.Unit);
+        library.KeepAuthors(new Dictionary<string, IReadOnlyList<string>> { [work.Id] = ["架空の声優"] });
+        library.SetWorkTags(work, ["耳かき"]);
+        Assert.Equal(1, library.WriteMemos(library.ListWorks(), library.GetRoots()).Written);
+        Assert.Equal(0, library.WriteMemos(library.ListWorks(), library.GetRoots()).Written); // 同じ中身なので、書き直さない
+
+        var next = _temp.Combine("E", "新しい棚");
+        Directory.CreateDirectory(next);
+        ShellCopy([Full("Dlsite")], next);
+        Assert.Null(memos.Read(Path.Combine(next, album))); // Windows が写すようになったら、控えは要らない
+        var again = Scanned(Library("新しいデータ", memos, next));
+        again.ReadMemos(again.ListWorks(), again.GetRoots(), new List<string>());
+
+        var copied = Work(again, album);
+        Assert.Contains("架空の声優", Authors(copied));
+        Assert.Equal(["耳かき"], copied.Tags);
+        Assert.Empty(again.PendingMemos(again.ListWorks(), again.GetRoots(), LongAgo).Write); // 読んだばかりのものは、書き直さない
+    }
+
+    /// <summary>中のファイルの控えは、フォルダーの作品だけが使う。中のファイルに、そのファイルのメモがあれば、控えで消さない。</summary>
+    [Fact]
+    public void TheFoldersCopy_IsNotTakenAsAFilesMemo()
+    {
+        const string album = @"Dlsite\[架空サークル] 架空の音声作品";
+        Put(album + @"\01_はじめ.mp3");
+        Put(album + @"\02_おわり.mp3");
+        Put("架空の動画.mp4");
+        var library = Scanned(Library("data"));
+        var roots = library.GetRoots();
+        var first = Full(album + @"\01_はじめ.mp3");
+        _memos.Texts[Full("架空の動画.mp4")] = new FileMemo { Tags = ["長い髪"], ForFolder = true }.ToText();
+        _memos.Texts[first] = new FileMemo { Tags = ["この曲だけ"] }.ToText();
+
+        library.ReadMemos(library.ListWorks(), roots, new List<string>());
+        Assert.All(library.ListWorks(), w => Assert.Empty(w.Tags));
+
+        library.SetWorkTags(Work(library, album), ["耳かき"]);
+        library.WriteMemos([Work(library, album)], roots);
+        Assert.Equal(["耳かき"], FileMemo.FromText(_memos.Read(Full(album)))!.Tags);
+        Assert.Equal(["この曲だけ"], FileMemo.FromText(_memos.Read(first))!.Tags);
     }
 
     /// <summary>設定のボタン: 前からある作品にもまとめて書き、データが消えたあとでも、押せば読み戻す。どちらも裏の作業の列に並ぶ。</summary>

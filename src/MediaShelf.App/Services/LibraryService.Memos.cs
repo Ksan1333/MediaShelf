@@ -28,9 +28,20 @@ public sealed partial class LibraryService
         Rating = work.Rating,
     };
 
-    /// <summary>メモを書くファイル: 1 ファイルの作品はそのファイル、フォルダーの作品はフォルダー、束は中のファイル全部。</summary>
-    private IReadOnlyList<string> MemoFiles(WorkSummary work, string root) =>
-        work.Unit == WorkUnit.Group ? [.. AssetPaths(work).Order(NaturalStringComparer.Instance).Select(p => Path.Combine(root, p))] : [Path.Combine(root, work.SourcePath)];
+    /// <summary>メモを書くファイル: 1 ファイルの作品はそのファイル、フォルダーの作品はフォルダーと、中のはじめのファイル（控え。<see cref="FileMemo.ForFolder"/>）、束は中のファイル全部。</summary>
+    private IReadOnlyList<string> MemoFiles(WorkSummary work, string root)
+    {
+        if (work.Unit == WorkUnit.File)
+            return [Path.Combine(root, work.SourcePath)];
+        var inside = AssetPaths(work).Order(NaturalStringComparer.Instance).Select(p => Path.Combine(root, p));
+        return work.Unit == WorkUnit.Group ? [.. inside] : [Path.Combine(root, work.SourcePath), .. inside.Take(1)];
+    }
+
+    /// <summary>作品のメモを読む。フォルダーの作品は、フォルダーになければ、中のファイルの控えを使う（控えは、そのファイルだけの作品には使わない）。</summary>
+    private static FileMemo? MemoIn(IFileMemos memos, WorkSummary work, IReadOnlyList<string> files) =>
+        FileMemo.FromText(memos.Read(files[0])) is { ForFolder: false } memo ? memo
+        : work.Unit == WorkUnit.Folder && files is [_, var inside] && FileMemo.FromText(memos.Read(inside)) is { ForFolder: true } copy ? copy
+        : null;
 
     /// <summary>名前や場所からは読み直せないもの（付けた作者・タグ・お気に入り・★・手で決めた年齢区分）があるか。</summary>
     private static bool HasOwnInfo(WorkSummary work) =>
@@ -50,15 +61,17 @@ public sealed partial class LibraryService
         {
             foreach (var work in works)
             {
-                if (RootPathOf(work, roots) is not { } root || MemoFiles(work, root) is not { Count: > 0 } files)
+                if (RootPathOf(work, roots) is not { } root)
                     continue;
                 var memo = MemoOf(work);
-                if (!memos.CanWrite(files[0]))
+                if (!memos.CanWrite(root))
                 {
                     unsupported++;
                     marks.Add(new(work.Id, work.RootId, memo.Stamp)); // メモを書けるドライブへ移したら書く（ルートが変わったと分かるように）
                     continue;
                 }
+                if (MemoFiles(work, root) is not { Count: > 0 } files)
+                    continue;
                 try
                 {
                     var changed = false;
@@ -81,10 +94,11 @@ public sealed partial class LibraryService
                     foreach (var file in files)
                     {
                         var old = memos.Read(file);
-                        if (old is null && memo.IsEmpty)
-                            continue;
                         var before = FileMemo.FromText(old);
-                        var text = (memo with { Page = origin?.Page ?? before?.Page, AuthorPages = origin?.AuthorPages ?? before?.AuthorPages ?? [] }).ToText();
+                        var isCopy = work.Unit == WorkUnit.Folder && file != files[0];
+                        if (old is null && memo.IsEmpty || isCopy && before is { ForFolder: false }) // 中のファイルに、そのファイルのメモがあれば残す
+                            continue;
+                        var text = (memo with { Page = origin?.Page ?? before?.Page, AuthorPages = origin?.AuthorPages ?? before?.AuthorPages ?? [], ForFolder = isCopy }).ToText();
                         if (text == old)
                             continue;
                         OwnChanges.ChangeOnly(file, () => memos.Write(file, text));
@@ -115,17 +129,17 @@ public sealed partial class LibraryService
         {
             foreach (var work in works)
             {
-                if (RootPathOf(work, roots) is not { } root || MemoFiles(work, root) is not [var file, ..])
+                if (RootPathOf(work, roots) is not { } root)
                     continue;
                 try
                 {
                     FileMemo? memo = null;
-                    if (memos.CanWrite(file))
+                    if (memos.CanWrite(root) && MemoFiles(work, root) is { Count: > 0 } files)
                     {
                         if (each is null)
-                            memo = FileMemo.FromText(memos.Read(file));
+                            memo = MemoIn(memos, work, files);
                         else
-                            each(file, () => memo = FileMemo.FromText(memos.Read(file)));
+                            each(files[0], () => memo = MemoIn(memos, work, files));
                     }
                     if (memo is not null)
                         found.Add((work, memo));
