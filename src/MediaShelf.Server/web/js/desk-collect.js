@@ -113,12 +113,13 @@ export async function showCollect() {
 }
 
 // ---------- サイトの一覧 ----------
-let site = null;   // { source, url, session, items, more, touched }
+let site = null;   // { source, from, url, session, items, more, touched }
 export function closeSite() { site = null; }
 
 export async function showSite(params) {
   const t = newTurn();
   const source = params.get('s') ?? '', url = params.get('u') ?? '';
+  let from = source;   // 作品の提供元（e-hentai の作品は hitomi。PC が答える）
   const hide = store.get('desk.hideSeen', true);
   const el = setScreen(`<div class="top"><a class="back" href="#/desk/collect" aria-label="集めるへ戻る">${icon.back()}</a><h1 class="h-folder" data-name>サイトの新着</h1>
       <button class="icon-btn" data-act="reload" aria-label="はじめから読み直す">${icon.reload()}</button></div>
@@ -135,7 +136,7 @@ export async function showSite(params) {
   const stateOf = (i) => (i.saved ? ['done', '保存済み'] : waits(i) ? ['wait', '保存します'] : i.job === 'stopped' ? ['bad', '止めました'] : i.job ? ['bad', '取れません'] : i.seen ? ['seen', '確認済み'] : null);
   const tile = (i) => {
     const s = stateOf(i);
-    return `<div class="dwork${s ? ` s-${s[0]}` : ''}" role="button" tabindex="0" data-id="${esc(i.id)}" aria-label="${esc(i.title ?? i.id)}${s ? `（${s[1]}）` : ''}"><span class="dpic tall"><span class="ph">${icon.image(26)}</span>${i.picture ? `<img src="${esc(pic(source, i.id))}" alt="" loading="lazy" decoding="async" draggable="false">` : ''}
+    return `<div class="dwork${s ? ` s-${s[0]}` : ''}" role="button" tabindex="0" data-id="${esc(i.id)}" aria-label="${esc(i.title ?? i.id)}${s ? `（${s[1]}）` : ''}"><span class="dpic tall"><span class="ph">${icon.image(26)}</span>${i.picture ? `<img src="${esc(pic(from, i.id))}" alt="" loading="lazy" decoding="async" draggable="false">` : ''}
       ${s ? `<span class="dmarks">${s[0] === 'seen' ? '' : icon.download(13)}${s[1]}</span>` : ''}</span><span class="t">${esc(i.title ?? `ID ${i.id}`)}</span>${i.author || i.posted ? `<span class="a">${esc([i.posted, i.author].filter(Boolean).join('・'))}</span>` : ''}</div>`;
   };
   function draw() {
@@ -149,7 +150,7 @@ export async function showSite(params) {
     body.querySelector('[data-act="more"]')?.addEventListener('click', more);
     body.querySelector('[data-act="seen"]')?.addEventListener('click', async () => {
       const here = site, todo = shown().filter((i) => !i.seen);
-      if (!await tell('site-seen', { source, ids: todo.map((i) => i.id) })) return;
+      if (!await tell('site-seen', { source: from, ids: todo.map((i) => i.id) })) return;
       for (const i of todo) i.seen = true;
       here.touched.clear();
       if (!isTurn(t)) return;
@@ -170,20 +171,20 @@ export async function showSite(params) {
     site?.touched.add(i.id);
     i.job = 'waiting'; redraw(i);
     try {
-      const r = await desk('save', { source, ids: [i.id] });
+      const r = await desk('save', { source: from, ids: [i.id] });
       say(r.message);
       i.seen = true;
-      if (r.job === 'stopped') i.job = 'stopped'; else want({ type: 'collect', source, id: i.id });   // 止めたもの：もう一度押すと、それでも保存する
+      if (r.job === 'stopped') i.job = 'stopped'; else want({ type: 'collect', source: from, id: i.id });   // 止めたもの：もう一度押すと、それでも保存する
     } catch (e) { i.job = null; say(e.message); }
     redraw(i);
   });
   const cancel = once(async (i) => {
-    try { say((await desk('cancel', { source, id: i.id })).message); } catch (e) {
+    try { say((await desk('cancel', { source: from, id: i.id })).message); } catch (e) {
       say(e.message);
       if (!e.status || e.status === 401 || e.status >= 500) return;   // 頼めなかった：保存は続いている
       i.saved = true;   // 「もう終わっています」
     }
-    if (!i.saved) unwant(source, i.id);
+    if (!i.saved) unwant(from, i.id);
     i.job = null;
     redraw(i);
   });
@@ -195,7 +196,7 @@ export async function showSite(params) {
     const i = itemOf(x);
     actionSheet({ title: i.title ?? `ID ${i.id}`, sub: stateOf(i)?.[1] ?? '' }, [
       waits(i) ? { icon: icon.close(20), label: '保存を取りやめる', run: () => cancel(i) } : { icon: icon.download(20), label: i.job === 'stopped' ? 'それでも PC に保存する' : 'PC に保存する', run: () => save(i) },
-      ...(i.seen ? [] : [{ icon: icon.check(20), label: '確認済みにする', run: async () => { if (await tell('site-seen', { source, ids: [i.id] })) { i.seen = true; if (isTurn(t)) draw(); } } }]),
+      ...(i.seen ? [] : [{ icon: icon.check(20), label: '確認済みにする', run: async () => { if (await tell('site-seen', { source: from, ids: [i.id] })) { i.seen = true; if (isTurn(t)) draw(); } } }]),
     ]);
   }
   async function more() {
@@ -211,11 +212,12 @@ export async function showSite(params) {
     if (isTurn(t)) draw();
   }
 
-  if (site && site.source === source && site.url === url) { draw(); applyPendingScroll(); return; }
+  if (site && site.source === source && site.url === url) { from = site.from; draw(); applyPendingScroll(); return; }
   try {
     const r = await desk('site-open', { source, url }, { waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) });
     if (!isTurn(t)) return;
-    site = { source, url, session: r.session, items: r.items, more: r.more, touched: new Set() };
+    from = r.source ?? source;
+    site = { source, from, url, session: r.session, items: r.items, more: r.more, touched: new Set() };
     draw();
   } catch (e) {
     if (!isTurn(t)) return;

@@ -671,6 +671,10 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         {
             Fail(job, "時間内にダウンロードが始まりませんでした。", retry: true);
         }
+        catch (PageFailedException ex) when (ex.Missing && job.Source == Sources.Hitomi)
+        {
+            Fail(job, "hitomi.la にこの作品がありません（消えたか、まだ載っていません）。e-hentai で見つけた作品なら、作品のページの「Archive Download」から保存できます。");
+        }
         catch (Exception ex)
         {
             Fail(job, ex.Message, ex);

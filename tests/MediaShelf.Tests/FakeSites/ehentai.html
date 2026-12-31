@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- 試験用の架空のページ（漫画サイトの形。表の 1 行が 1 作品で、絵・題名・タグが別の欄に分かれている）。中身はすべて架空 -->
+<html lang="en"><head><meta charset="utf-8"><title>Fictional galleries</title>
+<style>
+  body { margin: 0; background: #e3e0d1; color: #5c0d11; font: 13px sans-serif; } a { color: #5c0d11; } table { width: 100%; } td { padding: 4px; }
+  .glthumb { visibility: hidden; position: absolute; } .gt { display: inline-block; border: 1px solid #888; margin: 2px; } #gd1 div { width: 200px; height: 280px; }
+</style></head><body><p id="nb"><a href="https://e-hentai.org/">Front Page</a></p><div id="content"></div>
+<script>
+  const HOST = 'https://e-hentai.org', PER = 25, dot = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const gallery = location.pathname.match(/^\/g\/(\d+)/), after = +(new URLSearchParams(location.search).get('next') || 0), page = after ? 2 : 1;
+  const url = (id) => `${HOST}/g/${id}/0123abcdef/`, title = (id) => `(C99) [Sample Circle (Sample Artist)] Sample Book ${id} [Japanese] [Digital]`;
+  // 上の方の絵だけがすぐ読まれ、下の方は data-src
+  const image = (id, i) => i < 10 ? `<img alt="${title(id)}" title="${title(id)}" src="https://thumbs.invalid/${id}.webp">` : `<img alt="${title(id)}" title="${title(id)}" src="${dot}" data-src="https://thumbs.invalid/${id}.webp">`;
+  const row = (id, i) => `<tr><td class="gl1c glcat"><div class="cn ct2">Doujinshi</div></td>
+    <td class="gl2c"><div class="glthumb" id="it${id}"><div>${image(id, i)}</div><div><div id="postedpop_${id}">2019-03-01 20:27</div><div>51 pages</div></div></div>
+      <div><div id="posted_${id}">2019-03-01 20:27</div><div class="gldown"><a href="${HOST}/gallerytorrents.php?gid=${id}&amp;t=0123abcdef"><img src="${dot}" alt="T"></a></div></div></td>
+    <td class="gl3c glname"><a href="${url(id)}"><div class="glink">${title(id)}</div><div><div class="gt" title="language:japanese">japanese</div><div class="gt" title="group:sample circle">sample circle</div><div class="gt" title="artist:sample artist">sample artist</div></div></a></td>
+    <td class="gl4c glhide"><div><a href="${HOST}/uploader/sample">sample</a></div><div>51 pages</div></td></tr>`;
+  const step = (id) => page < 3 ? `<a id="${id}" href="${HOST}${location.pathname}?next=${page * 100 + 100000}">Next &gt;</a>` : `<span id="${id}">Next &gt;</span>`;
+  document.querySelector('#content').innerHTML = gallery
+    ? `<div class="gm"><div id="gleft"><div id="gd1"><div style="background:transparent url(https://thumbs.invalid/${gallery[1]}.webp) 0 0 no-repeat"></div></div></div>
+       <div id="gd2"><h1 id="gn">${title(gallery[1])}</h1><h1 id="gj">(C99) [架空サークル (架空の作者)] 架空の題名 ${gallery[1]} [DL版]</h1></div>
+       <div id="taglist"><table><tr><td class="tc">group:</td><td><div class="gt"><a id="ta_group:sample_circle" href="${HOST}/tag/group:sample+circle">sample circle</a></div></td></tr>
+         <tr><td class="tc">artist:</td><td><div class="gt"><a id="ta_artist:sample_artist" href="${HOST}/tag/artist:sample+artist">sample artist</a></div></td></tr></table></div></div>
+       <div id="gnd">There are newer versions of this gallery available: <a href="${url(900001)}">newer</a></div>`
+    : `<div class="searchnav">${step('unext')}</div><table class="itg gltc"><tbody><tr><th></th><th>Published</th><th>Title</th><th>Uploader</th></tr>${Array.from({ length: PER }, (_, i) => row(100000 + page * 100 + i + 1, i)).join('')}</tbody></table><div class="searchnav">${step('dnext')}</div>`;
+</script></body></html>

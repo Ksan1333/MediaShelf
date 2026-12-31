@@ -35,6 +35,7 @@ internal sealed partial class SitePage
         var items = picked.Where(i => asking.Add(i.Id)).ToList();
         try
         {
+            items = await NamedAsync(items);
             var owned = await OwnedAsync(items);
             foreach (var item in items.Where(i => !owned.ContainsKey(i.Id))) StartDownload(item, single);
             if (owned.Count == 0) return;
@@ -63,6 +64,15 @@ internal sealed partial class SitePage
         {
             foreach (var item in items) asking.Remove(item.Id);
         }
+    }
+
+    /// <summary>e-hentai のページの題名はローマ字なので、hitomi.la の題名にする（ファイルの名前と、同じ題名のものを探すのに使う）。</summary>
+    async Task<List<SiteFound>> NamedAsync(List<SiteFound> found)
+    {
+        if (site != Sources.EHentai) return found;
+        var known = items?.Items.Where(i => i.Gallery is not null).DistinctBy(i => i.Id).ToDictionary(i => i.Id, i => i.Title) ?? []; // 並べたときに読んである
+        var names = await downloads.ReadHitomiTitlesAsync(found.Select(i => i.Id).Where(id => !known.ContainsKey(id)));
+        return [.. found.Select(i => i with { Title = known.GetValueOrDefault(i.Id) ?? names.GetValueOrDefault(i.Id) ?? i.Title })];
     }
 
     /// <summary>もう持っているもの（保存を待っている・しているものは除く）。</summary>

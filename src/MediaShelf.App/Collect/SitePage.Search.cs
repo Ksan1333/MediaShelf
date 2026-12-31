@@ -59,7 +59,7 @@ internal sealed partial class SitePage
 
     void FindTitles()
     {
-        if (WordsToFind() is { } words && SearchUrl(source, words) is { } url)
+        if (WordsToFind() is { } words && SearchUrl(site, words) is { } url)
             Navigate(url);
     }
 

@@ -599,7 +599,7 @@ public sealed class PhoneCollectTests : IDisposable
         }
         try
         {
-            Assert.Equal(9, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
+            Assert.Equal(10, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
             Assert.Empty((JsonArray)(await Ask("sites", hide: true)).Json["sites"]!); // 「R18 を出さない」
             await CollectWindow.WaitAsync(() => collect.Environment is not null, "ブラウザの準備");
 
@@ -671,6 +671,18 @@ public sealed class PhoneCollectTests : IDisposable
             var books = ((JsonArray)(await Ask("site-open", new JsonObject { ["source"] = Sources.Nhentai })).Json["items"]!).Cast<JsonObject>().ToList();
             Assert.Equal((25, "100100", "架空の漫画 100100"), (books.Count, books[0]["id"]!.GetValue<string>(), books[0]["title"]!.GetValue<string>()));
             Assert.Equal(Nhentai.Home, opened[^1]);
+
+            // e-hentai の作品は、hitomi.la の同じ番号の作品として、hitomi.la の題名で並ぶ（2027-01-01）。hitomi.la にない作品は、ページの題名のまま
+            html = File.ReadAllText(Path.Combine(Folder(), "ehentai.html"));
+            collect.Downloads.HitomiGetter = (url, _) => Task.FromResult(url.Contains("/100102.js") ? null : $$"""var galleryinfo = {"files":[],"japanese_title":"架空の本 {{Path.GetFileNameWithoutExtension(url)}}"}""");
+            var shelf = (await Ask("site-open", new JsonObject { ["source"] = Sources.EHentai })).Json;
+            var works = ((JsonArray)shelf["items"]!).Cast<JsonObject>().ToList();
+            Assert.Equal((EHentai.Home, Sources.Hitomi, 25), (opened[^1], shelf["source"]!.GetValue<string>(), works.Count));
+            Assert.Equal(["架空の本 100101", "Sample Book 100102", "架空の本 100103"], works.Take(3).Select(w => w["title"]!.GetValue<string>()));
+            Assert.Equal(("sample artist", "2019/3/1"), (works[0]["author"]!.GetValue<string>(), works[0]["posted"]!.GetValue<string>()));
+            Assert.Equal("waiting", (await Ask("save", new JsonObject { ["source"] = Sources.Hitomi, ["ids"] = new JsonArray("100101") })).Json["job"]!.GetValue<string>());
+            var asked = collect.Downloads.Find(Sources.Hitomi, "100101")!;
+            Assert.Equal(("https://hitomi.la/galleries/100101.html", "架空の本 100101"), (asked.Url, asked.Title));
         }
         finally
         {

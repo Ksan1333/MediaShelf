@@ -25,7 +25,7 @@ public sealed record SiteOffer(string Value, string Url);
 public sealed record SiteStep(string Name, bool IsBack, string? Url);
 
 /// <summary>
-/// 作品を並べるサイト（hitomi.la・nhentai・Rule34Video・Pawchive）の一覧の絞り込み（2026-12-30 ユーザー希望）。
+/// 作品を並べるサイト（hitomi.la・nhentai・e-hentai・Rule34Video・Pawchive）の一覧の絞り込み（2026-12-30 ユーザー希望）。
 /// どれも URL で決まるので、今の URL から選ばれているものを読み、選んだときの URL を作るだけにする。一覧でないページ（作品・ログインなど）では空。
 /// </summary>
 public static partial class SiteFilters
@@ -37,6 +37,7 @@ public static partial class SiteFilters
         {
             Sources.Hitomi => HitomiList.Read(uri)?.Filters() ?? [],
             Sources.Nhentai => NhentaiList.Read(uri)?.Filters() ?? [],
+            Sources.EHentai => EHentaiList.Read(uri)?.Filters() ?? [],
             Sources.Rule34Video => Rule34(uri),
             Sources.Pawchive => Pawchive(uri, offers ?? []),
             _ => [],
@@ -218,6 +219,83 @@ public static partial class SiteFilters
 
     [GeneratedRegex(@"^/(?<area>language|artist|group|tag|character|parody|category)/(?<name>[^/]+)(?:/(?<sort>popular(?:-today|-week|-month)?))?/?$")]
     private static partial Regex NhentaiPath();
+
+    // ───────────── e-hentai ─────────────
+
+    /// <summary>種類。値はサイトの f_cats（出さない種類の合計。0 はすべて）。</summary>
+    static readonly (string Value, string Name)[] EHentaiKinds =
+        [(EHentai.Savable, "保存できる種類"), ("1021", "同人誌"), ("1019", "漫画"), ("1015", "イラスト集（CG）"), ("1007", "ゲーム CG"), ("991", "画像集"), ("0", "すべての種類")];
+
+    /// <summary>種類のページ（/doujinshi など）と、同じ意味の f_cats。</summary>
+    static readonly Dictionary<string, string> EHentaiKindPages = new(StringComparer.Ordinal)
+    {
+        ["misc"] = "1022", ["doujinshi"] = "1021", ["manga"] = "1019", ["artistcg"] = "1015", ["gamecg"] = "1007", ["imageset"] = "991", ["cosplay"] = "959", ["asianporn"] = "895", ["non-h"] = "767", ["western"] = "511",
+    };
+
+    /// <summary>
+    /// e-hentai の一覧。「/」と「/popular」（人気）、「/tag/artist:some+name」、言葉で探す「/?f_search=artist:"some name$" language:japanese」。種類は「f_cats=出さない種類の合計」。
+    /// 人気の一覧は、サイトが言語では絞れない。
+    /// </summary>
+    /// <param name="Tag">作家・サークル・タグのページ（「artist:some name」）。検索の言葉がそれだけのときも。なければ空。</param>
+    sealed partial record EHentaiList(bool IsPopular, string Tag, string Words, string Language, string Kind)
+    {
+        const string All = "all";
+
+        public static EHentaiList? Read(Uri uri)
+        {
+            if (!EHentai.IsHost(uri.Host))
+                return null;
+            var (path, query) = (uri.AbsolutePath.Trim('/'), ReadQuery(uri));
+            string Value(string name) => query.FirstOrDefault(q => q.Name == name).Value ?? "";
+            var kind = Value("f_cats") is { Length: > 0 and <= 4 } cats && cats.All(char.IsAsciiDigit) ? cats : "0";
+            if (path == "popular")
+                return new(true, "", "", All, kind);
+            if (path.StartsWith("tag/", StringComparison.Ordinal))
+                return new(false, EHentai.NameOf(path["tag/".Length..]), "", All, kind);
+            if (EHentaiKindPages.TryGetValue(path, out var only))
+                return new(false, "", "", All, only);
+            if (path.Length > 0)
+                return null;
+            var words = Value("f_search").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            var language = words.FirstOrDefault(IsLanguage)?["language:".Length..].Trim('"', '$') ?? All;
+            var rest = string.Join(' ', words.Where(w => !IsLanguage(w)));
+            return TagWords().Match(rest) is { Success: true } m ? new(false, m.Groups[1].Value + ":" + m.Groups[2].Value, "", language, kind) : new(false, "", rest, language, kind);
+        }
+
+        static bool IsLanguage(string word) => word.StartsWith("language:", StringComparison.Ordinal);
+
+        [GeneratedRegex(@"^([a-z]+):""([^""$]+)\$?""$")]
+        private static partial Regex TagWords();
+
+        public IReadOnlyList<SiteFilter> Filters()
+        {
+            var filters = new List<SiteFilter>();
+            if (Tag.Length == 0 && Words.Length == 0)
+                filters.Add(Make(SiteFilters.Sort, "並び順", IsPopular ? "popular" : "", [("", "新しい順"), ("popular", "人気")],
+                    v => (this with { IsPopular = v.Length > 0, Language = v.Length > 0 ? All : IsPopular ? "japanese" : Language }).Url));
+            if (!IsPopular)
+                filters.Add(Make(SiteFilters.Language, "言語", Language, Languages, v => (this with { Language = v }).Url));
+            var kinds = EHentaiKinds.Any(k => k.Value == Kind) ? EHentaiKinds : [.. EHentaiKinds, (Kind, "サイトで選んだ種類")];
+            filters.Add(Make(SiteFilters.Kind, "種類", Kind, kinds, v => (this with { Kind = v }).Url));
+            return filters;
+        }
+
+        /// <summary>作家などのページは、言語や種類を選ぶと検索のページにする（「全部保存」は作家のページで出る）。</summary>
+        string Url
+        {
+            get
+            {
+                var cats = Kind == "0" ? "" : "f_cats=" + Kind;
+                if (Tag.Length > 0 && Language == All && cats.Length == 0)
+                    return $"{EHentai.Origin}/tag/{Uri.EscapeDataString(Tag).Replace("%3A", ":").Replace("%20", "+")}";
+                string[] words = [Tag.Split(':', 2) is [var area, var name] ? $"{area}:\"{name}$\"" : Tag, Words, Language == All ? "" : "language:" + Language];
+                var search = string.Join(' ', words.Where(w => w.Length > 0));
+                string[] parts = [cats, search.Length > 0 ? "f_search=" + Uri.EscapeDataString(search) : ""];
+                var query = string.Join('&', parts.Where(p => p.Length > 0));
+                return $"{EHentai.Origin}/{(IsPopular ? "popular" : "")}" + (query.Length > 0 ? "?" + query : "");
+            }
+        }
+    }
 
     // ───────────── Rule34Video ─────────────
 

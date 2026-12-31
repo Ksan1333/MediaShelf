@@ -130,14 +130,15 @@ internal sealed class SiteReader : IDisposable
     /// <summary>ページから届いた作品。その提供元の作品の形のものだけを受け付け、URL は決まった形に直す（PC のサイトの画面と同じ）。</summary>
     private IEnumerable<SiteEntry> Entries(JsonElement page)
     {
+        var own = Sources.ItemsOf(_source);
         foreach (var item in page.GetProperty("items").EnumerateArray())
         {
             string? Read(string name) => item.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
-            if (Read("id") is not { } id || !Sources.IsValidId(_source, id))
+            if (Read("id") is not { } id || !Sources.IsValidId(own, id))
                 continue;
             var url = Read("url");
-            if (!(Sources.TryParseUrl(url, out var source, out var parsed) && source == _source && parsed == id))
-                url = Sources.CanonicalUrl(_source, id);
+            if (!(Sources.TryParseUrl(url, out var source, out var parsed) && source == own && parsed == id))
+                url = Sources.CanonicalUrl(own, id);
             var thumb = Read("thumb");
             if (!(Uri.TryCreate(thumb, UriKind.Absolute, out var picture) && picture.Scheme is "https" or "http" && thumb!.Length <= 2000))
                 thumb = null;

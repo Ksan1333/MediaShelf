@@ -159,7 +159,7 @@ public sealed class SiteBarTests
         [Fact]
         public void EverySite_StaysInOneRow_AtAnyWidth() => UiThread.Run(() =>
         {
-            string[] names = ["Rule34Video", "hitomi.la", "nhentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"];
+            string[] names = ["Rule34Video", "hitomi.la", "nhentai", "e-hentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"];
             var bar = new SiteBar();
             var chosen = new List<string>();
             bar.SiteChosen += chosen.Add;

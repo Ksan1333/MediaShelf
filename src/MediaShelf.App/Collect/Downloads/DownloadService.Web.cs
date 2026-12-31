@@ -454,6 +454,9 @@ public sealed partial class DownloadService
     {
         /// <summary>混み合っていると言われた（429・503）。</summary>
         public bool Busy => status is 429 or 503;
+
+        /// <summary>そのページがない（404）。</summary>
+        public bool Missing => status is 404;
     }
 
     /// <summary>

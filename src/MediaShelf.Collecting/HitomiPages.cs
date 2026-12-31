@@ -10,7 +10,8 @@ namespace MediaShelf.Collecting;
 /// <param name="Aspect">表紙の幅 ÷ 高さ。</param>
 /// <param name="Posted">サイトに投稿した日時（分からなければ null）。</param>
 /// <param name="Accounts">作家とサークルのアカウント（「artist/名前」「group/名前」）。</param>
-public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null, IReadOnlyList<string>? Accounts = null);
+/// <param name="Title">hitomi.la の一覧に出る題名（日本語があれば日本語）。</param>
+public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null, IReadOnlyList<string>? Accounts = null, string? Title = null);
 
 /// <summary>
 /// hitomi.la の作品の、ページごとの小さい絵の場所。作品の記録（galleries/ID.js）にある絵の番号（hash）から、サイトと同じ決まりで URL を作る。
@@ -48,7 +49,8 @@ public static partial class HitomiPages
             var cover = files.EnumerateArray().FirstOrDefault();
             double? aspect = Side(cover, "width") is { } width && Side(cover, "height") is { } height ? width / height : null;
             return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect, PostedAt(json.RootElement),
-                [.. AccountsIn(json.RootElement, "artists"), .. AccountsIn(json.RootElement, "groups")]);
+                [.. AccountsIn(json.RootElement, "artists"), .. AccountsIn(json.RootElement, "groups")],
+                TextIn(json.RootElement, "japanese_title") ?? TextIn(json.RootElement, "title"));
         }
         catch (JsonException)
         {
@@ -58,6 +60,9 @@ public static partial class HitomiPages
 
     private static double? Side(JsonElement file, string name) =>
         file.ValueKind == JsonValueKind.Object && file.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var side) && side > 0 ? side : null;
+
+    private static string? TextIn(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.Trim() is { Length: > 0 } text ? text : null;
 
     /// <summary>投稿した日時（「2022-01-15 22:28:00-06」の形）。</summary>
     private static DateTimeOffset? PostedAt(JsonElement root) =>

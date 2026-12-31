@@ -26,6 +26,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     readonly Store store;
     readonly DownloadService downloads;
+
+    /// <summary>この画面のサイト（ページの形・絞り込み・最初のページ）。</summary>
+    readonly string site;
+
+    /// <summary>並ぶ作品の提供元（保存・記録・作者）。e-hentai の画面では hitomi.la、ほかは <see cref="site"/> と同じ。</summary>
     readonly string source;
     readonly string home;
     readonly Action<string> status;
@@ -51,7 +56,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>ほかのサイトのリンクから開いたときの、元のサイト。</summary>
     readonly ReturnPoint returnPoint;
 
-    public SitePage(Store store, DownloadService downloads, string source, string home, Action<string> status)
+    public SitePage(Store store, DownloadService downloads, string site, string home, Action<string> status)
     {
         InitializeComponent();
         finishHold.Tick += (_, _) => { finishHold.Stop(); CanFinish = true; Changed?.Invoke(); };
@@ -61,7 +66,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         IsVisibleChanged += (_, e) => { if (e.NewValue is false) returnPoint.Clear(); };
         this.store = store;
         this.downloads = downloads;
-        this.source = source;
+        (this.site, source) = (site, Sources.ItemsOf(site));
         this.home = home;
         this.status = status;
         frame = new BrowserFrame(view);
@@ -73,7 +78,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
     }
 
-    public string Source => source;
+    /// <summary>この画面のサイト。</summary>
+    public string Source => site;
 
     public async Task InitializeAsync(CoreWebView2Environment env)
     {
@@ -83,12 +89,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         var config = JsonSerializer.Serialize(new
         {
             // Misskey のサーバーはあとから増えるので、スクリプトではどのサイトでも探す（知らないサーバーからの頼みごとは、OnWebMessage が受け付けない）
-            source, host = source == Sources.Misskey ? "." : HostPattern(source), pattern = ItemPattern(source),
+            source = site, host = site == Sources.Misskey ? "." : HostPattern(site), pattern = ItemPattern(site),
             dlHint = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
             canHide = CanHide, hide = Hides, list = CanHide, again = SavesAgain,
-            mode = ScriptMode(source),
+            mode = ScriptMode(site),
             // ユーザーのページ（作者・モデル）。そのリンクの横に「全部保存」を出す
-            userPattern = BulkCollect.UserPattern(source),
+            userPattern = BulkCollect.UserPattern(site),
         });
         await gate.AttachAsync(core); // ページのスクリプトより先に、押したリンクを見る
         var cards = source == Sources.Booth ? $"window.__mediaDeskConfig.cards = {Booth.CardsFunction};\n" : "";
@@ -98,7 +104,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         WebPageMenu.Attach(view);
         core.WebMessageReceived += OnWebMessage;
         // アプリ内ブラウザの処理が落ちたときは記録する（落ちた原因を調べるため）
-        core.ProcessFailed += (_, a) => CrashLog.Write($"WebView2 の処理が終了（{source}）：{a.ProcessFailedKind} 理由 {a.Reason} 終了コード {a.ExitCode} {a.ProcessDescription} {core.Source}");
+        core.ProcessFailed += (_, a) => CrashLog.Write($"WebView2 の処理が終了（{site}）：{a.ProcessFailedKind} 理由 {a.Reason} 終了コード {a.ExitCode} {a.ProcessDescription} {core.Source}");
         // 広告対策：
         // ・自分で押したリンクは、別サイトでもこの画面で開く（LinkGate）
         // ・押していない新しい窓（ポップアップ・ポップアンダー）は、同じサイトのページだけをこの画面で開き、それ以外は捨てる
@@ -123,7 +129,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             a.Cancel = true;
             BlockedAd(a.Uri);
         };
-        if (source == Sources.Hitomi)
+        if (site == Sources.Hitomi)
             core.FrameNavigationStarting += (_, a) =>
             {
                 if (!IsAway && !IsSameSite(a.Uri) && !LinkGate.IsLocal(a.Uri)) a.Cancel = true;
@@ -150,7 +156,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             }
             if (own != null)
             {
-                store.MarkReviewed(source, own, core.Source, core.DocumentTitle);
+                store.MarkReviewed(source, own, UrlOf(own, core.Source), core.DocumentTitle);
                 _ = RecordAuthorsAsync([new SiteFound(own, core.Source, core.DocumentTitle)]);
             }
             downloads.Adopt(a, source, own, core.Source, core.DocumentTitle);
@@ -253,7 +259,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     string? lastOwn;
 
     /// <summary>帯の「〇〇に戻る」。ほかのサイトのリンクから開いたときはそのサイト、ほかのサイトにいるときはこのサイト。</summary>
-    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : IsAway ? Sources.DisplayName(source) : null;
+    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : IsAway ? Sources.DisplayName(site) : null;
 
     /// <summary>ページの中身。作品を自分で並べているときは、並べた作品の数にする（「続きを読む」で足した分も入る）。</summary>
     public PageBarState? Page { get => Counted(page); private set => page = value; }
@@ -465,8 +471,9 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     void StartDownload(SiteFound item, bool single = true, bool again = false)
     {
         // 保存ボタンを押した作品は、その時点で確認済みにする
-        store.MarkReviewed(source, item.Id, item.Url, item.Title);
-        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, force: again, thumbnailUrl: item.Thumb, evenIfStopped: single ? null : false);
+        var url = UrlOf(item.Id, item.Url);
+        store.MarkReviewed(source, item.Id, url, item.Title);
+        var result = downloads.Enqueue(source, item.Id, url, item.Title, force: again, thumbnailUrl: item.Thumb, evenIfStopped: single ? null : false);
         PushStates([item.Id]);
         review?.Reload();
         switch (result)
@@ -504,8 +511,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (shown.Count == 0) return;
         MarkDone(shown.Select(i => i.Id));
-        store.MarkReviewed(source, shown.Select(i => (i.Id, (string?)i.Url, i.Title)));
-        status($"{Sources.DisplayName(source)} の {shown.Count}件を確認済みにしました。");
+        store.MarkReviewed(source, shown.Select(i => (i.Id, (string?)UrlOf(i.Id, i.Url), i.Title)));
+        status($"{Sources.DisplayName(site)} の {shown.Count}件を確認済みにしました。");
         PushStates(shown.Select(i => i.Id));
         review?.Reload();
     }
@@ -521,7 +528,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     internal async Task BulkAsync(string? url, string? name)
     {
         if (source == Sources.Booth) { await SaveLibraryAsync(); return; }
-        if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
+        if (!IsUrlOf(source, url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
         var owner = Window.GetWindow(this);
         name = BulkCollect.UserName(source, url!, name);
         var folderName = name;
@@ -689,12 +696,13 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// </summary>
     async Task RecordAuthorsAsync(IReadOnlyList<SiteFound> items)
     {
-        if (items.Count == 0 || Core is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
+        if (items.Count == 0 || Core is not { } core || BulkCollect.UserPattern(site) is not { } pattern) return;
         if (source is Sources.X or Sources.Misskey) return; // 作者のページにも、ほかの人の投稿が並ぶ。投稿した人は、保存するときに記録する
         try
         {
             var page = core.Source;
-            if (BulkCollect.IsUserUrl(source, page) && CreatorAccounts.Parse(page) is { } owner && owner.Source == source)
+            items = [.. items.Select(i => i with { Url = UrlOf(i.Id, i.Url) })];
+            if (BulkCollect.IsUserUrl(site, page) && CreatorAccounts.Parse(page) is { } owner && owner.Source == source)
             {
                 store.RecordItemAccounts(source, items.Select(i => (i.Id, owner.AccountId, i.Title, (string?)i.Url, i.Thumb)));
                 store.RecordBulkAuthor(source, owner.AccountId, BulkCollect.UserName(source, page, null), items.Select(i => i.Id));
@@ -753,7 +761,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>ほかの対応サイトのページなら、そのサイトの画面に渡す。渡したら true。ログインの続きは、元のサイトへ戻ってくるので渡さない。</summary>
     bool HandOver(string url)
     {
-        if (ElsewhereRequested is null || IsSameSite(url) || !Sources.Downloadable.Any(s => s != source && IsUrlOf(s, url)) || SignIn().IsMatch(new Uri(url).AbsolutePath))
+        if (ElsewhereRequested is null || IsSameSite(url) || !Sources.Screens.Any(s => s != site && IsUrlOf(s, url)) || SignIn().IsMatch(new Uri(url).AbsolutePath))
             return false;
         var away = IsAway;
         Dispatcher.BeginInvoke(() =>
@@ -921,6 +929,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         Sources.Rule34Video or Sources.Hitomi => CreatorSiteSearch.SearchUrl(source, words),
         Sources.Nhentai => $"{Nhentai.Origin}/search/?q={Uri.EscapeDataString(words)}",
+        Sources.EHentai => EHentai.SearchUrl(words),
         Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
         Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
         Sources.Dlsite => $"{Dlsite.Origin}/maniax/fsr/=/keyword/{Dlsite.SearchWords(words)}/",
@@ -982,11 +991,13 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return false;
         if (source == Sources.Misskey) return Misskey.IsHost(u.Host);
-        string[] domains = source switch
+        string[] domains = site switch
         {
             Sources.Rule34Video => ["rule34video.com"],
             Sources.Hitomi => ["hitomi.la"],
             Sources.Nhentai => ["nhentai.net"],
+            // Archive Download の配信サーバー（〇〇.hath.network）も含む
+            Sources.EHentai => ["e-hentai.org", "hath.network"],
             Sources.Pawchive => ["pawchive.pw"],
             Sources.X => ["x.com", "twitter.com"],
             // ログインの画面（accounts.pixiv.net）も含む
@@ -1003,7 +1014,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             || u.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
     }
 
-    public bool IsSiteUrl(string? url) => IsUrlOf(source, url);
+    public bool IsSiteUrl(string? url) => IsUrlOf(site, url);
+
+    /// <summary>保存・記録に使う、作品のページの URL（e-hentai の作品は、hitomi.la の同じ番号のページ）。</summary>
+    string UrlOf(string id, string url) => site == source ? url : Sources.CanonicalUrl(source, id);
 
     /// <summary>そのサイトのページの URL か（画面をまだ作っていないサイトも調べられるように、画面と切り離してある）。</summary>
     internal static bool IsUrlOf(string source, string? url) =>
@@ -1014,6 +1028,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Rule34Video => @"^(www\.)?rule34video\.com$",
         Sources.Hitomi => @"^(www\.)?hitomi\.la$",
         Sources.Nhentai => @"^(www\.)?nhentai\.net$",
+        Sources.EHentai => @"^(www\.)?e-hentai\.org$",
         Sources.Pawchive => @"^(www\.)?pawchive\.pw$",
         Sources.X => @"^((www|mobile)\.)?(x|twitter)\.com$",
         Sources.Pixiv => @"^(www\.)?pixiv\.net$",
@@ -1030,6 +1045,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Hitomi => @"(?:^/(?:galleries|reader)/|-)(\d+)\.html$",
         // 作品と、ページを見ている所（/g/123/4/）。作品のページに並ぶ、中のページへのリンクには、overlay.js がボタンを付けない
         Sources.Nhentai => @"^/g/(\d+)(?:/\d+)?/?$",
+        Sources.EHentai => @"^/g/(\d+)/[0-9a-f]+/?$",
         // service・作者・投稿の3つを overlay.js が「.」でつないで作品ID（patreon.123.456）にする
         Sources.Pawchive => @"^/([a-z]+)/user/([A-Za-z0-9_-]+)/post/([A-Za-z0-9_-]+)/?$",
         // 投稿ID だけを取る（ユーザー名の部分は (?:) でグループにしない）

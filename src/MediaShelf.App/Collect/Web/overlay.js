@@ -32,9 +32,13 @@
   // rule34video などは作品を開くとき、ページを読み直さずに URL だけ変える（重ねて表示する）ので、URL が変わったら付け直す
   let pageId = idOf(location.href);
 
-  // nhentai の題名は「(C99) [サークル (作者)] 題名 [日本語]」。前後の [ ] を外す（Nhentai.CleanTitle と同じ決まり）
+  // e-hentai の一覧の、作品 1 つ分（表の 1 行か、絵を並べる形の 1 枚）。題名・絵・作者のタグが、リンクの外に分かれている
+  const onEHentai = cfg.source === 'ehentai';
+  const rowOf = (a) => (onEHentai ? a.closest('.itg tr, .gl1t') : null);
+
+  // nhentai と e-hentai の題名は「(C99) [サークル (作者)] 題名 [日本語]」。前後の [ ] を外す（Nhentai.CleanTitle と同じ決まり）
   const cleanTitle = (t) => {
-    if (cfg.source !== 'nhentai') return t;
+    if (cfg.source !== 'nhentai' && !onEHentai) return t;
     return t.replace(/^(?:\s*(?:\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】))+/, '').replace(/(?:\s*(?:\[[^\[\]]*\]|\{[^{}]*\}))+\s*$/, '').trim() || t.trim();
   };
   const titleOf = (a) => cleanTitle(rawTitleOf(a));
@@ -43,6 +47,7 @@
     const box = a.closest('[class*="gallery"], .dj, .manga, .acg, .cg, .anime, .imageset, .item, li, article');
     const inBox = (selector) => [...(box?.querySelectorAll(selector) || [])].map((e) => e.textContent);
     const found = [
+      rowOf(a)?.querySelector('.glink')?.textContent,
       a.getAttribute('title'),
       a.querySelector('.post-card__header')?.textContent,
       a.querySelector('img')?.getAttribute('alt')?.replace(/^Cover of /, ''),
@@ -63,7 +68,7 @@
     const webp = a.querySelector('picture source[type="image/webp"]');
     const set = webp && (webp.getAttribute('srcset') || webp.getAttribute('data-srcset'));
     if (set) { const u = absUrl(set.split(',')[0].trim().split(/\s+/)[0]); if (u) return u; }
-    const img = [...a.querySelectorAll('img')].find((i) => !i.closest('.post-card__footer'));   // Pawchive の絵のない投稿には、下の段の小さい印（patreon.png）だけがある
+    const img = rowOf(a)?.querySelector('.glthumb img, .gl3t img, .gl1e img') || [...a.querySelectorAll('img')].find((i) => !i.closest('.post-card__footer'));   // Pawchive の絵のない投稿には、下の段の小さい印（patreon.png）だけがある
     if (!img) {
       // ASMR Online のカバー（q-img）は背景の画像
       const bg = a.querySelector('[role="img"] [style*="background-image"]')?.style.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
@@ -86,6 +91,14 @@
       const by = rawTitleOf(a).match(/^(?:\s*\([^()]*\))*\s*\[([^\[\]]*)\]/)?.[1] || '';
       return (by.match(/\(([^()]*)\)\s*$/)?.[1] || by).split(/\s*,\s*/).filter(Boolean).join('・').slice(0, 200);
     }
+    if (onEHentai) {
+      // 作者のタグ（「artist:名前」。いなければサークル）。タグの出ない並べ方では空のまま（hitomi.la の記録から分かる）
+      for (const kind of ['artist:', 'group:']) {
+        const names = [...(rowOf(a)?.querySelectorAll(`[title^="${kind}"]`) || [])].map((e) => e.title.slice(kind.length).trim()).filter(Boolean);
+        if (names.length) return [...new Set(names)].join('・').slice(0, 200);
+      }
+      return '';
+    }
     if (cfg.source !== 'hitomi') return '';
     const box = a.closest('.gallery-content > div');
     for (const kind of ['artist', 'group']) {
@@ -94,11 +107,12 @@
     }
     return '';
   };
-  // 投稿した日時（Pawchive のカードの下の段。「2026-12-30 15:04:05」）
-  const postedOf = (a) => (cfg.source === 'pawchive' && (a.closest('article') || a).querySelector('time[datetime]')?.getAttribute('datetime')) || '';
+  // 投稿した日時（Pawchive のカードの下の段「2026-12-30 15:04:05」と、e-hentai の表の「2026-12-30 15:04」）
+  const postedOf = (a) => rowOf(a)?.querySelector('[id^="posted_"]')?.textContent.trim() || (cfg.source === 'pawchive' && (a.closest('article') || a).querySelector('time[datetime]')?.getAttribute('datetime')) || '';
   function withThumb(id) {
     let thumb = '';
     if (id === pageId) thumb = absUrl(document.querySelector('meta[property="og:image"]')?.content || '');
+    if (!thumb && onEHentai && id === pageId) thumb = absUrl(document.querySelector('#gd1 div')?.style.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)?.[1]);
     if (!thumb) for (const [a, e] of entries) if (e.id === id && a.isConnected) { thumb = thumbOf(a); if (thumb) break; }
     return { ...known[id], thumb };
   }
@@ -493,8 +507,9 @@
       const url = userUrlOf(a.getAttribute('href'));
       if (!url || a.closest('[data-md-id]')) continue;
       const name = userName(a);
-      // アプリの帯には作者（rule34video は /models/）を優先して1人出す
-      if (!pageUserLink || (url.includes('/models/') && !pageUserLink.url.includes('/models/'))) pageUserLink = { url, name };
+      // アプリの帯には作者（rule34video は /models/、e-hentai は artist:）を優先して1人出す
+      const isAuthor = (u) => /\/(?:models\/|tag\/artist:)/.test(u);
+      if (!pageUserLink || (isAuthor(url) && !isAuthor(pageUserLink.url))) pageUserLink = { url, name };
       if (userEntries.has(a) || listed.has(url)) continue;
       listed.add(url);
       const el = document.createElement('button');
@@ -537,7 +552,7 @@
     const at = (mark && numberOf(textOf(mark))) || pageNumber(new URL(location.href));
     const inPager = (e) => !!e.closest(PAGER);
     const links = [...document.querySelectorAll('a[href], button, [data-action="ajax"]')].filter((e) => e.getClientRects().length > 0);
-    const el = document.querySelector('a[rel~="next"], link[rel~="next"]')
+    const el = document.querySelector(onEHentai ? 'a#dnext, a#unext' : 'a[rel~="next"], link[rel~="next"]')
       || links.find((e) => e.tagName === 'A' && /(?:^|\s)next(?:\s|$)/i.test(e.className))
       || document.querySelector('.next > a, li.next a, .pagination-next a, a.pagination-next')
       || links.find((e) => inPager(e) && /^(?:next|next page|次へ|次|次のページ|›|»|>|→)$/i.test(textOf(e)))
@@ -579,7 +594,9 @@
       // 画像のない投稿カード（Pawchive の article.post-card）も対象にする
       // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠
       // 付け済みかは印（data-md-id）でなくボタンの記録で見る（ページを移って戻ると、サイトが印の残った前の要素を付け直すことがある）
-      if (entries.has(a) || !(a.querySelector(cfg.source === 'asmrone' ? 'img, [role="img"]' : 'img, picture, video') || a.closest('article.post-card'))) continue;
+      // e-hentai の表の形では、絵のリンクがないので、題名のリンクに付ける
+      if (entries.has(a) || !(a.querySelector(cfg.source === 'asmrone' ? 'img, [role="img"]' : 'img, picture, video') || a.closest('article.post-card')
+        || a.querySelector('.glink') && !rowOf(a)?.querySelector('.gl3t a, .gl1e a'))) continue;
       // ASMR Online のカバーはリンクが二重（<a><a>カバー</a></a>）なので、内側のリンクにだけ付ける
       if (cfg.source === 'asmrone' && a.querySelector('a[href]')) continue;
       const id = idOf(a.getAttribute('href'));
@@ -589,7 +606,7 @@
       decorate(a, id);
     }
     if (pageId && !known[pageId] && document.readyState !== 'loading') {
-      const named = cfg.source === 'nhentai' && [...document.querySelectorAll('h2.title'), ...document.querySelectorAll('h1.title')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()).find(Boolean);
+      const named = (cfg.source === 'nhentai' || onEHentai) && ['h2.title, #gj', 'h1.title, #gn'].flatMap((s) => [...document.querySelectorAll(s)]).map((e) => e.textContent.replace(/\s+/g, ' ').trim()).find(Boolean);
       known[pageId] = { id: pageId, url: location.href, title: named ? cleanTitle(named).slice(0, 200) : document.title };
       fresh.push(known[pageId]);
     }
@@ -606,7 +623,7 @@
     updateBar();
   }
 
-  // ───── アプリが自分で並べる一覧（cfg.list。Rule34Video・hitomi.la・Pawchive） ─────
+  // ───── アプリが自分で並べる一覧（cfg.list。Rule34Video・hitomi.la・nhentai・e-hentai・Pawchive） ─────
   // 並んでいる作品を、ページの並びの順に送る。中身が変わらなければ送らない
   let lastList = '';
   function sendList() {

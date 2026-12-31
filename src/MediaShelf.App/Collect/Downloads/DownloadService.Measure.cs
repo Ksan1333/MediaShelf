@@ -15,7 +15,30 @@ public sealed partial class DownloadService
     internal bool CanMeasure(string source) => source == Sources.Rule34Video && environment is not null;
 
     internal async Task<int?> ReadPagesAsync(string source, string id, string? thumb, CancellationToken ct) =>
-        await ThumbnailCache.ReadTextAsync(HitomiPages.GalleryUrl(id, thumb), "https://hitomi.la/", ct) is { } script && HitomiPages.Parse(script) is { Count: > 0 } pages ? pages.Count : null;
+        await ReadHitomiAsync(id, thumb, ct) is { Pages.Count: > 0 } gallery ? gallery.Pages.Count : null;
+
+    /// <summary>hitomi.la の作品の記録を取ってくるところ（テストで差し替える）。</summary>
+    internal Func<string, CancellationToken, Task<string?>> HitomiGetter { get; set; } = (url, ct) => ThumbnailCache.ReadTextAsync(url, "https://hitomi.la/", ct);
+
+    /// <summary>hitomi.la の作品の記録。読めなければ（hitomi.la にない作品も）null。</summary>
+    internal async Task<HitomiGallery?> ReadHitomiAsync(string id, string? thumb, CancellationToken ct) =>
+        await HitomiGetter(HitomiPages.GalleryUrl(id, thumb), ct) is { } script ? HitomiPages.ParseGallery(script) : null;
+
+    /// <summary>hitomi.la の題名（番号 → 題名）。e-hentai で見つけた作品に使う。hitomi.la にないものと、しばらく待っても読めないものは入らない。</summary>
+    internal async Task<IReadOnlyDictionary<string, string>> ReadHitomiTitlesAsync(IEnumerable<string> ids)
+    {
+        var titles = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try
+        {
+            await Parallel.ForEachAsync(ids.Distinct(), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = limit.Token }, async (id, ct) =>
+            {
+                if (await ReadHitomiAsync(id, null, ct) is { Title: { } title }) titles[id] = title;
+            });
+        }
+        catch (OperationCanceledException) { }
+        return titles;
+    }
 
     /// <summary>動画の長さ（秒）。ページの印（og）か、動画の部品から。</summary>
     internal const string VideoSecondsScript = """

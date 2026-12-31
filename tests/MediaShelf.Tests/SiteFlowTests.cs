@@ -83,7 +83,7 @@ public sealed class SiteFlowTests : IDisposable
             collect.Shell.ShowNavPage(ShellViewModel.SitesLabel);
             collect.View.Show(ShellViewModel.SitesLabel);
             await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧の 24 件");
-            Assert.Equal(["Rule34Video", "hitomi.la", "nhentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"], bar.Shown.Select(s => s.Site));
+            Assert.Equal(["Rule34Video", "hitomi.la", "nhentai", "e-hentai", "Pawchive", "ASMR Online", "pixiv", "X", "Misskey", "DLsite", "BOOTH", "YouTube"], bar.Shown.Select(s => s.Site));
             Assert.StartsWith("https://rule34video.com/", address.Text);
             var home = address.Text;
             Assert.False(bar.ConfirmButton.IsEnabled); // ページが出てすぐは押せない（続けて押して、見ていないページを確認済みにしないように）

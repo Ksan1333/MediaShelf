@@ -33,6 +33,7 @@ public sealed partial class CollectView : UserControl
         (Sources.Rule34Video, "Rule34Video", "https://rule34video.com/?post_date_from=1&sort_by=video_viewed"),
         (Sources.Hitomi, "hitomi.la", "https://hitomi.la/popular/today-japanese.html"),
         (Sources.Nhentai, "nhentai", Nhentai.Home),
+        (Sources.EHentai, "e-hentai", EHentai.Home),
         (Sources.Pawchive, "Pawchive", "https://pawchive.pw/posts/popular"),
         (Sources.AsmrOne, "ASMR Online", AsmrOne.Home),
         (Sources.Pixiv, "pixiv", "https://www.pixiv.net/"),

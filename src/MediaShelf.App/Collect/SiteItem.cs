@@ -22,7 +22,7 @@ internal sealed class SiteItem(SiteFound found)
     /// <summary>再生時間（「3:21」の形。Rule34Video）。</summary>
     public string? Time { get; private set; } = found.Time;
 
-    /// <summary>作者（hitomi.la・Pawchive）。</summary>
+    /// <summary>作者（hitomi.la・nhentai・e-hentai・Pawchive）。</summary>
     public string? Author { get; private set; } = found.Author;
 
     /// <summary>ページ数（hitomi.la。分からなければ 0）。</summary>
@@ -130,10 +130,11 @@ internal sealed class SiteItem(SiteFound found)
     /// <summary>あとから分かった作者の名前を入れる（Pawchive）。</summary>
     public void Learn(string author) => Author ??= author;
 
-    /// <summary>作品の記録から、ページ数・作者・絵の形・投稿した日時を足す（一覧や絵から分かっているものは変えない）。</summary>
+    /// <summary>作品の記録から、ページ数・作者・絵の形・投稿した日時を足す（一覧や絵から分かっているものは変えない）。題名は、記録にあればそれにする（e-hentai）。</summary>
     public void Learn(HitomiGallery gallery)
     {
         Gallery = gallery;
+        Title = gallery.Title ?? Title;
         Pages = gallery.Pages.Count;
         Author ??= gallery.Author;
         Aspect ??= gallery.Aspect;

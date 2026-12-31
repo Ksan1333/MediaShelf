@@ -22,11 +22,19 @@ public static partial class Sources
     public const string Booth = "booth";
     /// <summary>nhentai の作品（作者のアカウントは作家とサークル。artist/名前）。</summary>
     public const string Nhentai = "nhentai";
+    /// <summary>e-hentai のサイトの画面。作品は hitomi.la の同じ番号のものとして扱うので（<see cref="ItemsOf"/>）、保存・記録にこの値は出てこない。</summary>
+    public const string EHentai = "ehentai";
     /// <summary>対応していないサイト（作者のリンク先）。前の「URL から保存」で保存した動画の履歴にも残っている（2026-12-17 になくした）。</summary>
     public const string Web = "web";
 
     /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
     public static readonly string[] Downloadable = [Rule34Video, Hitomi, Nhentai, Pawchive, AsmrOne, YouTube, Pixiv, X, Misskey, Dlsite, Booth];
+
+    /// <summary>作品のページに保存ボタンを重ねるサイトの画面（ほかのサイトのリンクを押したときに、そのサイトの画面へ渡す）。</summary>
+    public static readonly string[] Screens = [.. Downloadable, EHentai];
+
+    /// <summary>そのサイトの画面に並ぶ作品の提供元（保存・記録・作者はこれで扱う）。e-hentai の作品は hitomi.la、ほかはそのサイト自身。</summary>
+    public static string ItemsOf(string site) => site == EHentai ? Hitomi : site;
 
     /// <summary>もう持っている作品を頼まれたら、手元のものと比べて、もう一度保存するか聞くサイト（ファイルが 1 作品 1 つで、名前がサイトの題名のもの）。</summary>
     public static bool AsksWhenOwned(string source) => source is Rule34Video or Hitomi or Nhentai;
@@ -44,6 +52,7 @@ public static partial class Sources
         Misskey => "Misskey",
         Booth => "BOOTH",
         Nhentai => "nhentai",
+        EHentai => "e-hentai",
         Web => "その他のサイト",
         _ => source,
     };
@@ -89,6 +98,12 @@ public static partial class Sources
             m = MediaShelf.Collecting.Nhentai.GalleryPath().Match(uri.AbsolutePath);
             if (!m.Success) return false;
             source = Nhentai;
+        }
+        else if (MediaShelf.Collecting.EHentai.IsHost(host))
+        {
+            m = MediaShelf.Collecting.EHentai.GalleryPath().Match(uri.AbsolutePath);
+            if (!m.Success) return false;
+            source = Hitomi; // hitomi.la の同じ番号の作品
         }
         else if (host is "pawchive.pw" or "www.pawchive.pw")
         {

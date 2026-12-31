@@ -133,6 +133,9 @@ public static partial class CreatorAccounts
                     return new(Sources.Nhentai, $"{kind}/{name}", $"{Nhentai.Origin}/{kind}/{name}/");
                 }
                 break;
+            case "e-hentai.org":
+                if (EHentai.AccountOf(path) is { } onHitomi) return onHitomi;
+                break;
             case "hitomi.la":
                 m = HitomiUser().Match(path);
                 if (m.Success)

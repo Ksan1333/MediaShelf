@@ -172,13 +172,13 @@ public sealed partial class CollectView : ISiteBrowser
         if (kind == "site-list")
         {
             // 架空の、まだ見ていない作品
-            store!.Import(Enumerable.Range(1, 9).Select(i => new CandidateInput { Source = site.Source, ExternalId = (600000 + i).ToString(), Title = $"架空の作品 {i}", AddedAt = DateTimeOffset.Now, Pages = 20 + i * 3 }));
+            store!.Import(Enumerable.Range(1, 9).Select(i => new CandidateInput { Source = Sources.ItemsOf(site.Source), ExternalId = (600000 + i).ToString(), Title = $"架空の作品 {i}", AddedAt = DateTimeOffset.Now, Pages = 20 + i * 3 }));
             site.ShowList();
         }
         else if (kind != "site-loading")
         {
             if (kind is not ("site-item" or "site-stopped") && downloads is not null)
-                site.ShowDemoItems(DemoArrivals.SiteItems(store!, downloads, site.Source, seen: kind == "site-creator" ? 0 : 7));
+                site.ShowDemoItems(DemoArrivals.SiteItems(store!, downloads, Sources.ItemsOf(site.Source), seen: kind == "site-creator" ? 0 : 7));
             site.ShowDemo(kind switch
             {
                 "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),

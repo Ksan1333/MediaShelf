@@ -17,7 +17,7 @@ internal static class SavePlaceMenu
     /// <summary>サイトの画面に並べる提供元。DLsite は作品の種類ごと。</summary>
     public static IReadOnlyList<string> SourcesOf(string source) => source == Sources.Dlsite
         ? [Sources.Dlsite, Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video)]
-        : [source];
+        : [Sources.ItemsOf(source)];
 
     /// <summary>「保存先：〇〇」の段（2026-12-17 ユーザー「メディアの存在をあまり意識させたくない」: 「入れるメディア」とは言わない）。</summary>
     public static MenuItem Create(ShellViewModel shell, Store store, string source, Action<string> status, Action changed, Func<Window?> owner)

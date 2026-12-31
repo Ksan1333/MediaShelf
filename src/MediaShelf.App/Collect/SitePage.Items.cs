@@ -12,7 +12,7 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// サイトのページの代わりに、読み取った作品を並べて見せるところ（Rule34Video・hitomi.la・Pawchive）。
+/// サイトのページの代わりに、読み取った作品を並べて見せるところ（Rule34Video・hitomi.la・nhentai・e-hentai・Pawchive）。
 /// サイトのページは画面の外で動かし続け（<see cref="BrowserFrame.IsAside"/>）、ログイン・戻る進む・次のページ・作者の記録は、そのページがこれまでどおり行う。
 /// 作品が並ぶページのときだけ並べ、作品のページ・ログインや確認の画面では、サイトのページを出す。
 /// </summary>
@@ -52,12 +52,12 @@ internal sealed partial class SitePage
     /// <summary>このサイトは、作品を並べずにページをそのまま見せるか（サイトごとに覚える）。</summary>
     public bool IsPlain
     {
-        get => PlainSites.Contains(source);
+        get => PlainSites.Contains(site);
         set
         {
-            var sites = PlainSites.Where(s => s != source).ToList();
+            var sites = PlainSites.Where(s => s != site).ToList();
             if (value)
-                sites.Add(source);
+                sites.Add(site);
             store.SetSetting(SettingKeys.PlainSites, sites.Count > 0 ? string.Join(',', sites) : null);
             UpdateItems();
             Changed?.Invoke();
@@ -304,7 +304,7 @@ internal sealed partial class SitePage
     {
         _ = RecordAuthorsAsync([AsPageItem(item)]);
         if (item.Gallery?.Accounts is { Count: > 0 } accounts)
-            store.RecordItemAccounts(source, accounts.Select(a => (item.Id, a, item.Title, (string?)item.Url, item.Thumb)));
+            store.RecordItemAccounts(source, accounts.Select(a => (item.Id, a, item.Title, (string?)UrlOf(item.Id, item.Url), item.Thumb)));
     }
 
     /// <summary>作品の作者（作者のページなら、そのページの作者）。分からないときと、登録した作者なら null。</summary>
@@ -376,9 +376,9 @@ internal sealed partial class SitePage
 
     const string HitomiReferer = "https://hitomi.la/";
 
-    /// <summary>hitomi.la の作品の記録（ページ数・作者・表紙の形）。読めなければ null。</summary>
-    static async Task<HitomiGallery?> FetchGalleryAsync(SiteItem item, CancellationToken ct) =>
-        await ThumbnailCache.ReadTextAsync(HitomiPages.GalleryUrl(item.Id, item.Thumb), HitomiReferer, ct) is { } script ? HitomiPages.ParseGallery(script) : null;
+    /// <summary>hitomi.la の作品の記録（ページ数・作者・表紙の形）。読めなければ null。e-hentai の一覧はローマ字の題名なので、題名も hitomi.la のものにする。</summary>
+    async Task<HitomiGallery?> FetchGalleryAsync(SiteItem item, CancellationToken ct) =>
+        await downloads.ReadHitomiAsync(item.Id, item.Thumb, ct) is { } gallery ? site == Sources.EHentai ? gallery : gallery with { Title = null } : null;
 
     /// <summary>hitomi.la の作品の中から、何ページかの小さい絵を取ってくる。</summary>
     async IAsyncEnumerable<(string Path, string Label)> FetchPagesAsync(SiteItem item, [EnumeratorCancellation] CancellationToken ct)

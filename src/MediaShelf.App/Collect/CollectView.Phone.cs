@@ -36,24 +36,24 @@ public sealed partial class CollectView
         _ = InitializeBrowsersAsync(); // 窓を出さずに動いているときも、待っている保存を始める
         var args = request.Args;
         string Text(string key) => args[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
-        var source = Text("source");
+        var (site, source) = (Text("source"), Sources.ItemsOf(Text("source"))); // e-hentai の一覧の作品は、hitomi.la の作品として扱う
         switch (request.Op)
         {
             case "sites":
                 return Ok(PhoneSites(request.HideR18));
             case "site-open":
             {
-                if (request.HideR18 || source == Sources.Booth || SiteList.FirstOrDefault(s => s.Source == source) is not { Home: { } home })
+                if (request.HideR18 || site == Sources.Booth || SiteList.FirstOrDefault(s => s.Source == site) is not { Home: { } home })
                     return DeskChannel.Refuse("そのサイトは開けません");
                 var url = Text("url") is { Length: > 0 } asked ? asked : home;
                 // ほかのサイトは開かない（ログインしたブラウザなので、決まったサイトだけにする）
-                if (!WebUrl.IsValidUrl(url, out url) || !System.Text.RegularExpressions.Regex.IsMatch(new Uri(url).Host, SitePage.HostPattern(source), System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                if (!WebUrl.IsValidUrl(url, out url) || !System.Text.RegularExpressions.Regex.IsMatch(new Uri(url).Host, SitePage.HostPattern(site), System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                     return DeskChannel.Refuse("そのサイトのページではありません");
-                return await ReadSiteAsync(source, r => r.OpenAsync(source, url, cancel)!);
+                return await ReadSiteAsync(site, r => r.OpenAsync(site, url, cancel)!);
             }
             case "site-more":
                 return request.HideR18 ? DeskChannel.Refuse("そのサイトは開けません")
-                    : await ReadSiteAsync(source, r => r.MoreAsync(args["session"]?.GetValue<int>() ?? 0, cancel));
+                    : await ReadSiteAsync(site, r => r.MoreAsync(args["session"]?.GetValue<int>() ?? 0, cancel));
             case "site-seen":
             {
                 var items = Asked(source, args["ids"]);
@@ -124,8 +124,9 @@ public sealed partial class CollectView
         return new JsonObject { ["sites"] = sites, ["hidden"] = hideR18 };
     }
 
-    async Task<DeskReply> ReadSiteAsync(string source, Func<SiteReader, Task<SiteRead?>> read)
+    async Task<DeskReply> ReadSiteAsync(string site, Func<SiteReader, Task<SiteRead?>> read)
     {
+        var source = Sources.ItemsOf(site);
         reader ??= new SiteReader(BrowserEnvironmentAsync,
             () => Application.Current?.MainWindow is { } window ? new WindowInteropHelper(window).EnsureHandle() : IntPtr.Zero);
         SiteRead? page;
@@ -142,10 +143,12 @@ public sealed partial class CollectView
         if (shownToPhone.Count > 4000)
             shownToPhone.Clear();
         var names = source == Sources.Pawchive && page.Fresh.Count > 0 && pawchive is not null ? await pawchive.GetAsync(fresh: false) : null;
+        var titles = site == Sources.EHentai ? await downloads!.ReadHitomiTitlesAsync(page.Fresh.Select(e => e.Id)) : null; // ページの題名はローマ字
         var states = store!.GetStates(source, page.Fresh.Select(e => e.Id));
         var items = new JsonArray();
-        foreach (var entry in page.Fresh)
+        foreach (var found in page.Fresh)
         {
+            var entry = titles?.GetValueOrDefault(found.Id) is { } title ? found with { Title = title } : found;
             shownToPhone[(source, entry.Id)] = entry;
             var state = states.GetValueOrDefault(entry.Id);
             items.Add(new JsonObject
@@ -168,7 +171,8 @@ public sealed partial class CollectView
     };
 
     List<SiteEntry> Asked(string source, JsonNode? ids) =>
-        [.. (ids as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? shownToPhone.GetValueOrDefault((source, id)) : null).OfType<SiteEntry>()];
+        [.. (ids as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? shownToPhone.GetValueOrDefault((source, id)) : null).OfType<SiteEntry>()
+            .Select(e => EHentai.IsHost(new Uri(e.Url).Host) ? e with { Url = Sources.CanonicalUrl(source, e.Id) } : e)];
 
     // ───────────── 保存 ─────────────
 

@@ -32,12 +32,12 @@ internal sealed partial class SitePage
     internal IReadOnlyList<UIElement> FilterButtons => [.. filterRow.Children.OfType<UIElement>()];
 
     /// <summary>最初に開くページ。「いつもこの条件で開く」で変えられる。</summary>
-    string Home => store.GetSetting(SettingKeys.SiteHome(source)) is { } own && SiteFilters.Of(source, own).Count > 0 ? own : home;
+    string Home => store.GetSetting(SettingKeys.SiteHome(site)) is { } own && SiteFilters.Of(site, own).Count > 0 ? own : home;
 
     void ShowFilters()
     {
         var url = demoAddress ?? Address;
-        var (now, moves) = (SiteFilters.Of(source, url, offers), SiteFilters.Steps(source, url, DateOnly.FromDateTime(DateTime.UtcNow), offers));
+        var (now, moves) = (SiteFilters.Of(site, url, offers), SiteFilters.Steps(site, url, DateOnly.FromDateTime(DateTime.UtcNow), offers));
         var same = now.Select(f => (f.Key, f.Current.Url)).SequenceEqual(filters.Select(f => (f.Key, f.Current.Url))) && moves.SequenceEqual(steps);
         (filters, steps) = (now, moves);
         if (same)
@@ -53,7 +53,7 @@ internal sealed partial class SitePage
         }
         foreach (var step in moves)
         {
-            if (!step.IsBack && SiteFilters.DayOf(source, url) is { } day)
+            if (!step.IsBack && SiteFilters.DayOf(site, url) is { } day)
                 filterRow.Children.Add(new TextBlock { Text = DayText(day), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 10, 0) });
             var button = new Chip(step.Name, glyph: step.IsBack ? "\uE76B" : null, glyphAfter: step.IsBack ? null : "\uE76C") { IsEnabled = step.Url is not null, Margin = new Thickness(0, 0, 8, 0) };
             AutomationProperties.SetName(button, step.Name);
@@ -72,7 +72,7 @@ internal sealed partial class SitePage
         if (page?.Kind != SitePageKind.Creator)
         {
             menu.Items.Add(new Separator());
-            Add("いつもこの条件で開く", SiteFilters.StartOf(source, filter.Current.Url) == Home, KeepFilters);
+            Add("いつもこの条件で開く", SiteFilters.StartOf(site, filter.Current.Url) == Home, KeepFilters);
         }
         menu.IsOpen = true;
 
@@ -99,7 +99,7 @@ internal sealed partial class SitePage
         if (filters.FirstOrDefault(f => f.Key == key) is not { } filter || filter.Value == value || filter.Choices.FirstOrDefault(c => c.Value == value) is not { } choice)
             return;
         if (key == SiteFilters.Language)
-            store.SetSetting(SettingKeys.LanguageOf(source), value);
+            store.SetSetting(SettingKeys.LanguageOf(site), value);
         Navigate(choice.Url);
     }
 
@@ -108,10 +108,10 @@ internal sealed partial class SitePage
     {
         if (filters.Count == 0)
             return;
-        var url = SiteFilters.StartOf(source, filters[0].Current.Url);
+        var url = SiteFilters.StartOf(site, filters[0].Current.Url);
         var undo = url == Home && Home != home;
-        store.SetSetting(SettingKeys.SiteHome(source), undo || url == home ? null : url);
-        status(undo ? $"次から、{Sources.DisplayName(source)} は、はじめの条件で開きます。" : $"次から、{Sources.DisplayName(source)} はこの条件で開きます。");
+        store.SetSetting(SettingKeys.SiteHome(site), undo || url == home ? null : url);
+        status(undo ? $"次から、{Sources.DisplayName(site)} は、はじめの条件で開きます。" : $"次から、{Sources.DisplayName(site)} はこの条件で開きます。");
     }
 
     // ───────────── 「全部保存」の言語（hitomi.la・nhentai） ─────────────
@@ -121,10 +121,12 @@ internal sealed partial class SitePage
 
     /// <summary>
     /// 「全部保存」で集める作者のページ。作品のページにある作者のリンクは、いつも全部の言語（「-all.html」）なので、選んでいる言語に替える。
-    /// 作者のページそのものを開いているときは、見えているとおりにする。
+    /// 作者のページそのものを開いているときは、見えているとおりにする。e-hentai では、hitomi.la の同じ作者の、選んでいる言語のページから集める。
     /// </summary>
     internal string? BulkUrl(string? url)
     {
+        if (site == Sources.EHentai)
+            return CreatorAccounts.Parse(url) is { Source: Sources.Hitomi } author && IsSiteUrl(url) ? SiteFilters.WithLanguage(author.Url, store.GetSetting(SettingKeys.LanguageOf(site)) ?? "japanese") : null;
         if (url is null || SiteFilters.LanguageOf(source, url) != "all" || url == Address)
             return url;
         var here = BulkCollect.IsUserUrl(source, Address) ? "all" : SiteFilters.LanguageOf(source, Address) ?? store.GetSetting(SettingKeys.HitomiLanguage) ?? "japanese";

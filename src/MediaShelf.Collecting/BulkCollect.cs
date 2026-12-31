@@ -21,6 +21,8 @@ public static class BulkCollect
         Sources.Hitomi => @"^/(?:artist|group)/[^/?#]+\.html$",
         // /artist/名前/・/group/名前/（作品は API の一覧からまとめて読む）
         Sources.Nhentai => @"^/(?:artist|group)/[^/?#]+/?$",
+        // /tag/artist:名前・/tag/group:名前（作品は hitomi.la の同じ作者のページから集める）
+        Sources.EHentai => @"^/tag/(?:artist|group):[^/?#]+/?$",
         // /patreon/user/123（作品は /patreon/user/123/post/456）
         Sources.Pawchive => @"^/[a-z]+/user/[A-Za-z0-9_-]+/?$",
         // /users/123・/en/users/123・/users/123/artworks など（作品は作者の作品一覧の API からまとめて読む）
