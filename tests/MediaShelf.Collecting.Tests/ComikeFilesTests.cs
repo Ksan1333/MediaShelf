@@ -184,6 +184,39 @@ public class ComikeFilesTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    /// <summary>前に「サンプル」として入れた絵は、動かさずに新刊に続ける（2026-12-31 ユーザー希望「新刊とサンプルは一緒にして」）。</summary>
+    [Fact]
+    public void 前に入れたサンプルの絵は新刊に続ける()
+    {
+        var root = Directory.CreateTempSubdirectory("comike").FullName;
+        try
+        {
+            var files = new ComikeFiles(root, "C109");
+            string Put(string folder, string name)
+            {
+                var path = Path.Combine(root, "C109", folder, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, folder);
+                return path;
+            }
+            var old = new[] { Put("samples", "7-1.jpg"), Put("samples", "7-2.jpg") };
+            Put("samples", "8-1.jpg");
+            Assert.EndsWith(Path.Combine("new", "7-1.jpg"), files.NextPicturePath(ComikePictureKind.New, 7)); // 番号は、置き場所ごと
+            var now = Put("new", "7-1.jpg");
+            files.SetSource(old[1], "https://x.com/fic/status/1234567890");
+
+            Assert.Equal([now, .. old], files.PicturesOf(ComikePictureKind.New, 7));
+            Assert.Equal(new() { [(ComikePictureKind.New, 7)] = 3, [(ComikePictureKind.New, 8)] = 1 }, files.CountPictures());
+            Assert.Equal((now, old[1], null), (files.PictureAt(ComikePictureKind.New, 7, 1), files.PictureAt(ComikePictureKind.Sample, 7, 2), files.PictureAt(ComikePictureKind.New, 7, 2)));
+            Assert.All(new[] { ComikePictureKind.New, ComikePictureKind.Sample }, k => Assert.Equal("新刊", ComikeFiles.NameOf(k)));
+
+            var moved = files.MovePicture(old[1], ComikePictureKind.Menu, 7);
+            Assert.Equal(("menus", "https://x.com/fic/status/1234567890"), (Path.GetFileName(Path.GetDirectoryName(moved)), files.SourceOf(moved)));
+            Assert.Equal([now, old[0]], files.PicturesOf(ComikePictureKind.New, 7));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Fact]
     public void 投稿の_URL_は書き方が違っても読める()
     {
@@ -207,11 +240,11 @@ public class ComikeFilesTests
             """);
         Assert.Equal(["pixiv:1000001", "1000000001", "pixiv:1000002", "pixiv:1000003", "pixiv:1000004", "pixiv:1000005"], found.Select(t => t.Key));
         Assert.Equal("https://www.pixiv.net/artworks/1000005", found[^1].Url);
-        Assert.Equal([ComikePictureKind.Sample, ComikePictureKind.Sample], PostLink.GuessKinds("架空の絵", 2, ComikePictureKind.Sample));
-        Assert.Equal([ComikePictureKind.New, ComikePictureKind.Sample], PostLink.GuessKinds("新刊", 2, ComikePictureKind.Sample));
+        Assert.Equal([ComikePictureKind.New, ComikePictureKind.New], PostLink.GuessKinds("架空の絵", 2, ComikePictureKind.New));
+        Assert.Equal([ComikePictureKind.Menu, ComikePictureKind.Menu], PostLink.GuessKinds("お品書き", 2, ComikePictureKind.New));
     }
 
-    /// <summary>X の投稿の番号には日時が入っている。まとめて入れるのは、その回の前後の、お品書き・新刊・サンプルの投稿だけ。</summary>
+    /// <summary>X の投稿の番号には日時が入っている。まとめて入れるのは、その回の前後の、お品書き・新刊の投稿だけ。</summary>
     [Theory]
     [InlineData("【C109】お品書きです", "2026-12-27", true)]
     [InlineData("新刊の表紙です", "2026-11-05", true)]
@@ -232,9 +265,10 @@ public class ComikeFilesTests
     [Theory]
     [InlineData("C109 お品書きです！", "Menu,Menu")]
     [InlineData("【おしながき】新刊1、既刊2", "Menu,New")]
-    [InlineData("新刊のサンプルです（1/2）", "New,Sample,Sample")]
-    [InlineData("お品書きと新刊サンプル", "Menu,New,Sample,Sample")]
-    [InlineData("本文サンプル", "Sample,Sample")]
+    [InlineData("新刊のサンプルです（1/2）", "New,New,New")]
+    [InlineData("お品書きと新刊サンプル", "Menu,New,New,New")]
+    [InlineData("本文サンプル", "New,New")]
+    [InlineData("表紙ができました", "New")]
     [InlineData("よろしくお願いします", "Menu")]
     public void 投稿の文から絵の種類の見当を付ける(string text, string expected)
     {

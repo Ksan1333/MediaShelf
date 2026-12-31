@@ -121,10 +121,10 @@ public sealed class PhoneComikeTests : IDisposable
         var at = new DateTimeOffset(2026, 12, 29, 11, 5, 0, TimeSpan.FromHours(9));
         Assert.Equal(at, phone.Save(Event, circle.Id, new(null, null, null) { Visited = true, VisitedAt = at })!.Visited);
         phone.Save(Event, circle.Id, new(null, null, null) { Visited = false });
-        Assert.Equal("40000", phone.SavePlan(Event, "budget:1", "40000")!["budget:1"]);
-        Assert.Equal("40000", phone.Board(Event).Plan["budget:1"]);
-        Assert.Equal("", phone.SavePlan(Event, "items", "")!["items"]); // 持ち物を全部消したら、空のまま（はじめの一覧に戻さない）
-        Assert.Null(phone.SavePlan(Event, "budget:1", "たくさん"));
+        Assert.Equal("0", phone.SavePlan(Event, "must", "0")!["must"]);
+        Assert.Equal("0", phone.Board(Event).Plan["must"]);
+        Assert.Empty(phone.SavePlan(Event, "must", "")!);
+        Assert.Null(phone.SavePlan(Event, "budget:1", "40000")); // なくした「準備」
         Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "") { SeenBuys = "新刊 1000" })!.Mark);
         Assert.Null(Saved());
 
@@ -169,6 +169,10 @@ public sealed class PhoneComikeTests : IDisposable
         Assert.Equal(before + 1, phone.AddPicture(Event, other.Id, ComikeShotKind.Menu, "one", picture)!.Shots.Count);
         Assert.Equal(before + 2, phone.AddPicture(Event, other.Id, ComikeShotKind.Menu, "two", picture)!.Shots.Count);
         Assert.NotNull(phone.AddPicture(Event, other.Id, null, "cut", picture)!.Cut);
+        // 前の版のスマホがためていた「サンプル」は、前の置き場所に入れる（端末が、送ったあとの絵の道を正しく作れるように）。PC では新刊に続ける
+        var (seen, late) = (phone.Circle(Event, other.Id)!, phone.AddPicture(Event, other.Id, ComikeShotKind.Sample, "late", picture)!);
+        Assert.Equal((seen.News.Count, seen.Samples.Count + 1), (late.News.Count, late.Samples.Count));
+        Assert.EndsWith(Path.Combine("samples", $"{other.Id}-{late.Samples[^1].Split('-')[0]}.jpg"), Files.PicturesOf(ComikePictureKind.New, other.Id)[^1]);
         Assert.True(Files.HasCut(other.Id));
         Assert.Throws<InvalidDataException>(() => phone.AddPicture(Event, other.Id, ComikeShotKind.New, "bad", [1, 2, 3]));
         Assert.Null(phone.AddPicture(Event, 1, ComikeShotKind.New, "none", picture));
@@ -305,7 +309,7 @@ public sealed class PhoneComikeTests : IDisposable
         Assert.Null(await phone.WorkImageAsync(Event, adult.Id, key, default));
     });
 
-    /// <summary>PC に入れたお品書き・新刊・サンプルがスマホに届く。「R18 を出さない」なら、R-18 のサークルの中身の絵は渡さない。</summary>
+    /// <summary>PC に入れたお品書きと新刊（前に「サンプル」として入れた分は、置き場所ごとに分けて）がスマホに届く。「R18 を出さない」なら、R-18 のサークルの中身の絵は渡さない。</summary>
     [Fact]
     public void PicturesOnThePc_ReachThePhone() => UiThread.Run(() =>
     {
@@ -322,8 +326,9 @@ public sealed class PhoneComikeTests : IDisposable
 
         var before = phone.Circle(Event, plain.Id)!;
         Assert.Equal((files.PicturesOf(ComikePictureKind.Menu, plain.Id).Count, files.PicturesOf(ComikePictureKind.New, plain.Id).Count, files.PicturesOf(ComikePictureKind.Sample, plain.Id).Count),
-            (before.Shots.Count, before.News.Count, before.Samples.Count));
-        Assert.Equal(files.PicturesOf(ComikePictureKind.Sample, plain.Id)[1], phone.ShotFile(Event, plain.Id, ComikeShotKind.Sample, int.Parse(before.Samples[1].Split('-')[0])));
+            (before.Shots.Count, before.News.Count + before.Samples.Count, before.Samples.Count));
+        string FileOf(ComikeShotKind kind, string shot) => phone.ShotFile(Event, plain.Id, kind, int.Parse(shot.Split('-')[0]))!;
+        Assert.Equal(files.PicturesOf(ComikePictureKind.New, plain.Id), [.. before.News.Select(s => FileOf(ComikeShotKind.New, s)), .. before.Samples.Select(s => FileOf(ComikeShotKind.Sample, s))]);
         Assert.Null(phone.ShotFile(Event, plain.Id, ComikeShotKind.New, 99));
         Assert.All(before.Works, w => Assert.Equal(Comike.IsShop(w.Site), w.Shop));
 

@@ -31,31 +31,27 @@ public sealed partial record PostLink(string Site, string? User, string Id)
     private static partial Regex Pattern();
 
     /// <summary>
-    /// 投稿の文から、絵の種類の見当を付ける（画面で選び直せる）。お品書きの投稿は 1 枚目がお品書き、新刊の投稿は 1 枚目が表紙で、
-    /// 残りは「サンプル」とあればサンプル。手がかりがなければ <paramref name="otherwise"/>。
+    /// 投稿の文から、絵の種類の見当を付ける（画面で選び直せる）。お品書きの投稿は 1 枚目がお品書きで、残りは「新刊」か「サンプル」とあれば新刊。
+    /// 手がかりがなければ <paramref name="otherwise"/>。
     /// </summary>
     public static IReadOnlyList<ComikePictureKind> GuessKinds(string text, int count, ComikePictureKind otherwise = ComikePictureKind.Menu)
     {
-        var (menu, isNew, sample) = (Menu().IsMatch(text), text.Contains("新刊", StringComparison.Ordinal) || text.Contains("表紙", StringComparison.Ordinal), Sample().IsMatch(text));
-        var first = menu ? ComikePictureKind.Menu : isNew ? ComikePictureKind.New : sample ? ComikePictureKind.Sample : otherwise;
-        var rest = sample || !menu && isNew ? ComikePictureKind.Sample : menu && isNew ? ComikePictureKind.New : first;
-        var kinds = Enumerable.Range(0, count).Select(i => i == 0 ? first : rest).ToArray();
-        if (menu && isNew && sample && count > 2)
-            kinds[1] = ComikePictureKind.New;
-        return kinds;
+        var book = Book().IsMatch(text);
+        var first = Menu().IsMatch(text) ? ComikePictureKind.Menu : book ? ComikePictureKind.New : otherwise;
+        return [.. Enumerable.Range(0, count).Select(i => i > 0 && book ? ComikePictureKind.New : first)];
     }
 
     /// <summary>
-    /// その回のお品書き・新刊・サンプルの投稿か（まとめて入れるときに、ふだんの絵や、前の回のものを入れないように）。
+    /// その回のお品書き・新刊の投稿か（まとめて入れるときに、ふだんの絵や、前の回のものを入れないように）。
     /// 文に手がかりがあり、開催の 60 日前から 2 週間後までに投稿されたもの。開催の日が分からなければ、文だけで見る。
     /// </summary>
     public bool IsFor(ComikeEvent comike, string text) =>
-        (Menu().IsMatch(text) || Sample().IsMatch(text) || text.Contains("新刊", StringComparison.Ordinal) || text.Contains("表紙", StringComparison.Ordinal))
+        (Menu().IsMatch(text) || Book().IsMatch(text))
         && (comike.Days.Count == 0 || PostedAt is not { } at || DateOnly.FromDateTime(at.LocalDateTime) is var day && day >= comike.Days[0].AddDays(-60) && day <= comike.Days[^1].AddDays(14));
 
     [GeneratedRegex("お?品書き?|おしながき|頒布物|頒布情報")]
     private static partial Regex Menu();
 
-    [GeneratedRegex("サンプル|試し読み|本文見本|sample", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Sample();
+    [GeneratedRegex("新刊|表紙|サンプル|試し読み|本文見本|sample", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Book();
 }

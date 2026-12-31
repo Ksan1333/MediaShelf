@@ -320,15 +320,6 @@
                 <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/></DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
-        <!-- 持ち物の 1 行（押すと ✓） -->
-        <DataTemplate x:Key="CheckRow" DataType="{x:Type local:ComikeCheck}">
-            <CheckBox x:Name="Check" IsChecked="{Binding Done, Mode=OneWay}" Click="OnItemCheck" Margin="0,0,0,7" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
-                <TextBlock Text="{Binding Name}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-            </CheckBox>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="Check" Property="Opacity" Value="0.55"/></DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
         <DataTemplate x:Key="MapOpened" DataType="{x:Type local:ComikeEntry}">
             <StackPanel Margin="0,10,0,2">
                 <ItemsControl ItemsSource="{Binding Slots}" ItemTemplate="{StaticResource MiniSlot}" Focusable="False">
@@ -433,8 +424,16 @@
                 </Button>
                 <TextBlock x:Name="EventNote" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                 <Decorator x:Name="DaysBeside">
-                <ListBox x:Name="DayTabs" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}" SelectionChanged="OnDayChanged"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" views:SelectOnPress.IsEnabled="True" AutomationProperties.Name="開催日">
+                <ListBox x:Name="DayTabs" Background="Transparent" BorderThickness="0" Padding="0" SelectionChanged="OnDayChanged"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" views:SelectOnPress.IsEnabled="True" AutomationProperties.Name="開催日と振り返り">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource UnderlineTab}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsHidden}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                <DataTrigger Binding="{Binding IsReview}" Value="True"><Setter Property="ToolTip" Value="日ごとに使った額と、買えなかったサークル・追加で買ったサークルをまとめて見る"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
@@ -442,10 +441,11 @@
                         <DataTemplate DataType="{x:Type local:ComikeTab}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="Name" Text="{Binding Text}" FontSize="13"/>
-                                <TextBlock Text="{Binding Count, StringFormat=N0}" FontSize="13" Margin="8,0,0,0" Opacity="0.75"/>
+                                <TextBlock x:Name="Number" Text="{Binding Count, StringFormat=N0}" FontSize="13" Margin="8,0,0,0" Opacity="0.75"/>
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding IsPast}" Value="True"><Setter TargetName="Name" Property="Opacity" Value="0.5"/></DataTrigger>
+                                <DataTrigger Binding="{Binding IsReview}" Value="True"><Setter TargetName="Number" Property="Visibility" Value="Collapsed"/></DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -456,9 +456,6 @@
 
         <!-- ───── 絞り込み ───── -->
         <DockPanel x:Name="TabsRow" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10">
-            <ToggleButton x:Name="PlanButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Top" Content="準備" Click="OnPlan" ToolTip="軍資金と持ち物"/>
-            <ToggleButton x:Name="ReviewButton" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="13,0" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Top" Content="振り返り" Click="OnReview"
-                          ToolTip="日ごとに使った額と、買えなかったサークル・追加で買ったサークルをまとめて見る"/>
             <TextBlock x:Name="ShownText" DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,2,0"/>
             <WrapPanel x:Name="FilterPanel">
                 <TextBlock x:Name="ReviewNote" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="2,7,0,7" TextWrapping="Wrap" Visibility="Collapsed"
@@ -692,44 +689,6 @@
             </DockPanel>
         </Border>
 
-        <!-- 準備：軍資金と持ち物 -->
-        <Border x:Name="PlanPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="16,14,16,16">
-                    <DockPanel Margin="0,0,0,10">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnPlan" ToolTip="閉じる" AutomationProperties.Name="準備を閉じる">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="12"/>
-                        </Button>
-                        <TextBlock Style="{StaticResource Section}" Margin="0" Text="軍資金" VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <ItemsControl x:Name="Budgets" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type local:ComikeDayBudget}">
-                                <StackPanel Margin="0,0,0,14">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="円" FontSize="13" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                                        <ui:TextBox DockPanel.Dock="Right" Width="96" HorizontalContentAlignment="Right" PlaceholderText="0" ClearButtonEnabled="False" Text="{Binding Budget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="持っていく金額"/>
-                                        <TextBlock Text="{Binding Text}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="Rest" Text="{Binding Rest}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                                </StackPanel>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding IsShort}" Value="True"><Setter TargetName="Rest" Property="Foreground" Value="{DynamicResource DangerBrush}"/></DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <DockPanel Margin="0,8,0,8">
-                        <ToggleButton x:Name="ItemsEdit" DockPanel.Dock="Right" Style="{StaticResource MarkChip}" Width="NaN" Padding="11,0" FontSize="13" Margin="0" Content="直す" Click="OnItemsEdit" ToolTip="書き足す・消す（1 行に 1 つ）"/>
-                        <TextBlock x:Name="ItemsHead" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <ItemsControl x:Name="ItemChecks" Focusable="False" ItemTemplate="{StaticResource CheckRow}"/>
-                    <ui:TextBox x:Name="ItemsBox" LostKeyboardFocus="OnItemsLostFocus" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" VerticalContentAlignment="Top" Visibility="Collapsed"/>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
-
         <!-- まとめて登録：名前や X の ID を貼って、お気に入りに入れる -->
         <Border x:Name="BulkPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" Padding="16,14,12,12" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
             <DockPanel>
@@ -830,7 +789,6 @@
                                             <WrapPanel>
                                                 <RadioButton Style="{StaticResource Chip}" Margin="0,3,6,3" Content="お品書き" IsChecked="{Binding IsMenu}" Visibility="{Binding KindVisibility}"/>
                                                 <RadioButton Style="{StaticResource Chip}" Margin="0,3,6,3" Content="新刊" IsChecked="{Binding IsNew}" Visibility="{Binding KindVisibility}"/>
-                                                <RadioButton Style="{StaticResource Chip}" Margin="0,3,6,3" Content="サンプル" IsChecked="{Binding IsSample}" Visibility="{Binding KindVisibility}"/>
                                                 <RadioButton Style="{StaticResource Chip}" Margin="0,3,6,3" Content="カット" IsChecked="{Binding IsCut}" Visibility="{Binding CutVisibility}"/>
                                                 <RadioButton Style="{StaticResource Chip}" Margin="0,3,6,3" Content="保存しない" IsChecked="{Binding IsNone}" Visibility="{Binding NoneVisibility}"/>
                                             </WrapPanel>
@@ -958,14 +916,14 @@
                             <TextBlock x:Name="PlaceNote" Style="{StaticResource Sub}" Margin="2,6,0,0" TextWrapping="Wrap" Text="場所の番号から描いた図です。会場の本当の並びとは違います。"/>
                         </StackPanel>
 
-                        <!-- 絵：お品書き・新刊・サンプル・カットを、種類で分けずに同じ高さで並べる。種類は左上の札で見分ける（作者別のページの絵と同じ形）。
+                        <!-- 絵：お品書き・新刊・カットを、種類で分けずに同じ高さで並べる。種類は左上の札で見分ける（作者別のページの絵と同じ形）。
                              2026-12-31 ユーザー希望「違う種別でも同じ用に並べたい。そしてラベルで判別できる形にしよう」 -->
                         <DockPanel Margin="0,18,0,2">
                             <!-- 狭い窓では、ボタンを次の段へ -->
                             <WrapPanel DockPanel.Dock="Right" x:Name="ShotButtons" VerticalAlignment="Top" Margin="12,0,0,0">
                                 <Button x:Name="FindMenuButton" Style="{StaticResource FilterButton}" Height="32" Padding="12,0" Margin="0,0,6,8" Content="X で探す" Click="OnFindMenu" ToolTip="この人のお品書き・新刊の投稿を X で探す（投稿を押すと、右の欄で保存できます）"/>
                                 <Button x:Name="FindWorkButton" Style="{StaticResource FilterButton}" Height="32" Padding="12,0" Margin="0,0,6,8" Content="pixiv で探す" Click="OnFindWork" ToolTip="この人の pixiv の作品を開く（作品を押すと、右の欄で保存できます）"/>
-                                <Button x:Name="PickMenuButton" Style="{StaticResource FilterButton}" Height="32" Padding="12,0" Margin="0,0,0,8" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・サンプル・カットの画像を選ぶ・貼り付ける（画像のファイルをここへ落としてもよい）"/>
+                                <Button x:Name="PickMenuButton" Style="{StaticResource FilterButton}" Height="32" Padding="12,0" Margin="0,0,0,8" Content="画像を入れる" Click="OnPickMenu" ToolTip="お品書き・新刊・カットの画像を選ぶ・貼り付ける（画像のファイルをここへ落としてもよい）"/>
                             </WrapPanel>
                             <WrapPanel x:Name="ShotKinds"/>
                         </DockPanel>

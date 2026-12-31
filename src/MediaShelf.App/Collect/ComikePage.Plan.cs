@@ -7,43 +7,18 @@ using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>持ち物 1 つ（押すと「✓」が付く）。</summary>
-public sealed record ComikeCheck(int Index, string Name, bool Done);
-
-/// <summary>1 日分の軍資金。</summary>
-public sealed partial class ComikeDayBudget(int day, string text, string summary, string budget, Action<ComikeDayBudget> changed) : ObservableObject
-{
-    public int Day => day;
-    public string Text => text;
-
-    /// <summary>もう使った金額。</summary>
-    public string Summary => summary;
-
-    [ObservableProperty]
-    public partial string Budget { get; set; } = budget;
-
-    [ObservableProperty]
-    public partial string Rest { get; set; } = "";
-
-    [ObservableProperty]
-    public partial bool IsShort { get; set; }
-
-    partial void OnBudgetChanged(string value) => changed(this);
-}
-
 /// <summary>
-/// 買い物の準備と、回る順（2026-12-27 ユーザー希望「全部入れたい」。とれはんっ！の軍資金・持ち物・ルート案内を参考に）。
-/// 軍資金・持ち物・次に行く所は、回ごとに collect.db の comike_plan に覚え、Go と共通（<see cref="ComikePlan"/>）。
+/// 買えた・買えなかったの記録と、回る順（2026-12-27 ユーザー希望「全部入れたい」。とれはんっ！のルート案内を参考に）。
+/// 次に行く所などは、回ごとに collect.db の comike_plan に覚え、Go と共通（<see cref="ComikePlan"/>）。
 /// </summary>
 public partial class ComikePage
 {
     Dictionary<string, string> plan = [];
-    bool planOpen;
 
     void SetPlan(string key, string value)
     {
         value = value.Trim();
-        if (value.Length == 0 && key != ComikePlan.Items) // 持ち物を全部消したことは覚える（消さないと、はじめの一覧に戻る）
+        if (value.Length == 0)
             plan.Remove(key);
         else
             plan[key] = value;
@@ -95,92 +70,6 @@ public partial class ComikePage
         else
             ShowTotals();
         ShowResult(entry);
-    }
-
-    // ───────────── 準備（軍資金・持ち物） ─────────────
-
-    void OnPlan(object sender, RoutedEventArgs e)
-    {
-        (planOpen, bulkOpen) = (!planOpen, false);
-        ShowPane();
-        ShowMapList();
-    }
-
-    void ShowPlan()
-    {
-        PlanButton.IsChecked = PlanPane.Visibility == Visibility.Visible;
-        if (PlanPane.Visibility != Visibility.Visible)
-            return;
-        Budgets.ItemsSource = Enumerable.Range(1, comike.DayCount).Select(day =>
-        {
-            var tally = TallyOf(day);
-            var row = new ComikeDayBudget(day, comike.DayText(day), $"使った {ComikeBuys.Yen(tally.Spent)}{(tally.NoPrice > 0 ? $"（金額を入れていないもの {tally.NoPrice}）" : "")}",
-                plan.GetValueOrDefault(ComikePlan.Budget(day), ""), OnBudget);
-            ShowRest(row);
-            return row;
-        }).ToList();
-        ShowItems();
-    }
-
-    void ShowRest(ComikeDayBudget row)
-    {
-        var rest = (Digits(row.Budget) ?? 0) - TallyOf(row.Day).Spent;
-        row.IsShort = Digits(row.Budget) is not null && rest < 0;
-        row.Rest = Digits(row.Budget) is null ? "" : rest < 0 ? $"{ComikeBuys.Yen(-rest)} 多く使いました" : $"あと {ComikeBuys.Yen(rest)}";
-    }
-
-    void OnBudget(ComikeDayBudget row)
-    {
-        SetPlan(ComikePlan.Budget(row.Day), Digits(row.Budget)?.ToString(CultureInfo.InvariantCulture) ?? "");
-        ShowRest(row);
-        ShowDayTotal();
-    }
-
-    string ItemsText => plan.GetValueOrDefault(ComikePlan.Items, ComikePlan.DefaultItems);
-
-    void ShowItems()
-    {
-        var checks = ItemsText.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0)
-            .Select((l, i) => new ComikeCheck(i, l.TrimStart('✓', ' '), l.StartsWith('✓'))).ToList();
-        ItemChecks.ItemsSource = checks;
-        ItemsHead.Text = $"持ち物　{checks.Count(c => c.Done)} / {checks.Count}";
-        ItemsBox.Visibility = ItemsEdit.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        ItemChecks.Visibility = ItemsEdit.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    void OnItemCheck(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is not ComikeCheck item)
-            return;
-        SetPlan(ComikePlan.Items, string.Join('\n', ((IEnumerable<ComikeCheck>)ItemChecks.ItemsSource).Select(c => (c.Index == item.Index ? !c.Done : c.Done) ? $"✓ {c.Name}" : c.Name)));
-        ShowItems();
-    }
-
-    /// <summary>「直す」：文字のまま書き足す・消す。もう一度押すと一覧に戻る。</summary>
-    void OnItemsEdit(object sender, RoutedEventArgs e)
-    {
-        if (ItemsEdit.IsChecked == true)
-            ItemsBox.Text = itemsSeen = ItemsText;
-        else
-            SaveItems(closing: true);
-        ShowItems();
-    }
-
-    /// <summary>「直す」を開いたときの持ち物。</summary>
-    string itemsSeen = "";
-
-    void OnItemsLostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) => SaveItems();
-
-    /// <summary>書いている途中の持ち物を入れる（欄を離れた・画面を閉じた・別の回へ移ったときも）。</summary>
-    void SaveItems(bool closing = false)
-    {
-        if (!closing && ItemsEdit.IsChecked != true || !Differs(ItemsBox.Text, itemsSeen))
-            return;
-        SetPlan(ComikePlan.Items, ComikeTextMerge.Of(ItemsText, itemsSeen, ItemsBox.Text));
-        itemsSeen = ItemsText;
-        if (Differs(ItemsBox.Text, itemsSeen))
-            ItemsBox.Text = itemsSeen;
-        ShowItems();
     }
 
     // ───────────── 回る順 ─────────────

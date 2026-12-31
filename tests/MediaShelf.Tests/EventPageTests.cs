@@ -44,8 +44,19 @@ public sealed class EventPageTests : IDisposable
         UiThread.Layout(page, 1200, 800);
         // コミケの一覧がこの PC になければ、一覧のある催しから始める
         Assert.Equal((DemoComike.OtherEvent, "架空オンリー 3"), (page.EventId, Find<TextBlock>(page, "EventText").Text));
-        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, false), (Find<ListBox>(page, "DayTabs").Visibility, Find<Button>(page, "HallPick").Visibility, page.Selected!.HasCuts));
+        var days = Find<ListBox>(page, "DayTabs");
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed, false), (days.Visibility, Find<Button>(page, "HallPick").Visibility, page.Selected!.HasCuts));
         Assert.Equal(_library.Store.GetComikeFavorites(DemoComike.OtherEvent).Count, page.Shown.Count);
+        // 1 日だけなので「すべての日」は出さない。右の「振り返り」から、「サークル」を押して戻れる
+        Assert.Equal([(true, "すべての日"), (false, "サークル"), (false, "振り返り")], days.Items.Cast<ComikeTab>().Select(t => (t.IsHidden, t.Text)));
+        Assert.Equal(1, days.SelectedIndex);
+        var all = page.Shown;
+        page.SetResult(all[1], new(ComikeOutcome.Bought, 600));
+        days.SelectedIndex = 2;
+        Assert.Contains(all[1], page.Shown);
+        Assert.Contains("600 円", Find<TextBlock>(page, "SpentText").Text);
+        days.SelectedIndex = 1;
+        Assert.Equal(all, page.Shown);
 
         page.ShowSample("map", "B07b");
         UiThread.Layout(page, 1200, 800);
@@ -122,7 +133,7 @@ public sealed class EventPageTests : IDisposable
         Assert.Equal(["お品書き 1 / 2", "お品書き 2 / 2"], Find<ItemsControl>(page, "MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label));
         Assert.Equal(Visibility.Collapsed, Find<TextBlock>(page, "MenuHint").Visibility);
         Assert.EndsWith("-3.jpg", files.NextPicturePath(ComikePictureKind.Menu, entry.Circle.Id));
-        Assert.Equal(["お品書き", "新刊", "サンプル"], entry.Slots.Select(s => s.Label)); // カットは、コミケだけ
+        Assert.Equal(["お品書き", "新刊"], entry.Slots.Select(s => s.Label)); // カットは、コミケだけ
     });
 
     /// <summary>コスプレなど、ジャンルで絞る（お気に入りにいなければ、すべてのサークルから）。</summary>

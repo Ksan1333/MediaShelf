@@ -47,14 +47,15 @@ public class ComikeRouteTests
     [Fact]
     public void Plan_AcceptsOnlyKnownNames()
     {
-        Assert.True(ComikePlan.IsValid("budget:1", "40000") && ComikePlan.IsValid("first:2:east123", "18000001") && ComikePlan.IsValid("must", "0") && ComikePlan.IsValid("items", "✓ 水\nカイロ"));
-        Assert.False(ComikePlan.IsValid("budget:1", "多め") || ComikePlan.IsValid("other", "1") || ComikePlan.IsValid("budget:1\n", "1") || ComikePlan.IsValid("must", "1") || ComikePlan.IsValid("items", new string('あ', 10_001)));
+        Assert.True(ComikePlan.IsValid("first:2:east123", "18000001") && ComikePlan.IsValid("first:2:east123", "") && ComikePlan.IsValid("must", "0") && ComikePlan.IsValid("must", ""));
+        Assert.False(ComikePlan.IsValid("first:2:east123", "多め") || ComikePlan.IsValid("first:2:east123", new string('1', 13)) || ComikePlan.IsValid("other", "1") || ComikePlan.IsValid("must\n", "0") || ComikePlan.IsValid("must", "1")
+            || ComikePlan.IsValid("budget:1", "40000") || ComikePlan.IsValid("items", "水")); // なくした「準備」（前の版のスマホから届くことがある）
         using var db = new TestDb();
-        db.Store.SetComikePlan("C109", "budget:1", "40000");
-        db.Store.SetComikePlan("C109", "budget:1", "30000");
-        db.Store.SetComikePlan("C109", "items", "水");
-        db.Store.SetComikePlan("C109", "items", " ");
-        Assert.Equal([new("budget:1", "30000"), new("items", "")], db.Store.GetComikePlan("C109")); // 持ち物は、全部消したことを覚える
+        db.Store.SetComikePlan("C109", "first:1:e1", "18000001");
+        db.Store.SetComikePlan("C109", "first:1:e1", "18000002");
+        db.Store.SetComikePlan("C109", "must", "0");
+        db.Store.SetComikePlan("C109", "must", " ");
+        Assert.Equal([new("first:1:e1", "18000002")], db.Store.GetComikePlan("C109")); // 空なら行ごと消す
         Assert.Empty(db.Store.GetComikePlan("C110"));
     }
 }

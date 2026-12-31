@@ -159,7 +159,7 @@ public sealed class ComikeBrowserTests : IDisposable
             ((TextBox)page.FindName("PostBox")).Text = "https://x.com/fic_author/status/3000000002";
             page.RegisterPosts();
             await UntilAsync(() => Task.FromResult(((Button)page.FindName("TweetSave")).Content is "✓ 保存しました"));
-            Assert.Equal(2, files.PicturesOf(ComikePictureKind.Menu, circles[3].Id).Count + files.PicturesOf(ComikePictureKind.New, circles[3].Id).Count + files.PicturesOf(ComikePictureKind.Sample, circles[3].Id).Count);
+            Assert.Equal(2, files.PicturesOf(ComikePictureKind.Menu, circles[3].Id).Count + files.PicturesOf(ComikePictureKind.New, circles[3].Id).Count);
         }
         finally
         {
@@ -173,7 +173,7 @@ public sealed class ComikeBrowserTests : IDisposable
 
     /// <summary>
     /// 「出ている投稿をまとめて入れる」（2026-12-31 ユーザー希望「外したけど、自動で新しく登録してくれないの？」）：
-    /// 今出ている本人の投稿のうち、この回のお品書き・新刊・サンプルだけを順に開いて入れる。ほかの人・ふだんの絵・前の回の投稿は入れない。
+    /// 今出ている本人の投稿のうち、この回のお品書きと新刊だけを順に開いて入れる。ほかの人・ふだんの絵・前の回の投稿は入れない。
     /// </summary>
     [Fact]
     public void PostsOnTheList_AreAddedInOnePress() => UiThread.Run(async () =>
@@ -236,7 +236,7 @@ public sealed class ComikeBrowserTests : IDisposable
 
             await page.SaveShownAsync();
             Assert.Contains("2 件、順に開いて", status.Last());
-            await UntilAsync(() => Task.FromResult(files.PicturesOf(ComikePictureKind.Menu, circle.Id).Count == 2 && files.PicturesOf(ComikePictureKind.New, circle.Id).Count + files.PicturesOf(ComikePictureKind.Sample, circle.Id).Count == 1));
+            await UntilAsync(() => Task.FromResult(files.PicturesOf(ComikePictureKind.Menu, circle.Id).Count == 2 && files.PicturesOf(ComikePictureKind.New, circle.Id).Count == 1));
             Assert.Equal([menu, sample], opened.Distinct()); // 出ている順に。ほかの投稿は開かない
             Assert.True(files.HasSource(menu) && files.HasSource(sample));
 
@@ -346,7 +346,7 @@ public sealed class ComikeBrowserTests : IDisposable
             Assert.Equal([(1, 480), (2, 120)], photos.OrderBy(p => p.Key).Select(p => (p.Key, p.Value.PixelWidth))); // 2 枚目は、出ている小さい絵で代わりにする
             var files = new ComikeFiles(_temp.Combine("comike"), "C109");
             await Task.Run(() => { foreach (var kind in Enum.GetValues<ComikePictureKind>()) ComikeCuts.SavePicture(files, kind, 7, photos[1]); }); // 裏で保存できる
-            Assert.Equal(4, files.CountPictures().Count);
+            Assert.Equal(1 + 2 + 1, files.CountPictures().Values.Sum()); // 前に「サンプル」として入れた絵は、新刊に数える
             await Script("document.querySelector('#late').innerHTML = '<img src=\"https://pbs.twimg.com/media/C?format=png&name=small\">'"); // 「表示」を押して出た絵
             await UntilAsync(async () => (await browser.ReadPostAsync(Post("3000000001"), photos.Keys.ToHashSet()))?.Photos is [{ Number: 3, Image: not null }]);
             Assert.DoesNotContain(requests, r => r.Contains("/media/Q", StringComparison.Ordinal) && r.Contains("large", StringComparison.Ordinal)); // 引用した投稿の絵

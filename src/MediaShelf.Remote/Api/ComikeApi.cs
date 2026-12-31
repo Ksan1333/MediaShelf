@@ -47,7 +47,7 @@ internal static class ComikeApi
         Route("PUT", "/api/comike/plan", async (ctx, c, e) =>
         {
             var req = await Req.JsonAsync(ctx);
-            var plan = c.SavePlan(e, Req.Str(req, "key") ?? "", Req.Str(req, "value") ?? "") ?? throw ApiError.BadRequest("準備の名前か中身が違います");
+            var plan = c.SavePlan(e, Req.Str(req, "key") ?? "", Req.Str(req, "value") ?? "") ?? throw ApiError.BadRequest("名前か中身が違います");
             return Endpoints.Json(new JsonObject { ["plan"] = PlanJson(plan) });
         });
         Route("GET", "/api/comike/circles/{id:long}/cut", (ctx, c, e) => Cut(st, ctx, c, e));
@@ -253,7 +253,7 @@ internal static class ComikeApi
         return ShelfApi.Resized(st, ctx, file, CutPx, Media.Thumbs.DefaultQuality, cache);
     }
 
-    /// <summary>お品書き・新刊・サンプル。値段などの細かい字が読めるように、カットより大きく渡す（一覧の枠に並べる分は、size で小さく）。</summary>
+    /// <summary>お品書きと新刊（前に「サンプル」として入れた分も）。値段などの細かい字が読めるように、カットより大きく渡す（一覧の枠に並べる分は、size で小さく）。</summary>
     private static Task<IResult> Shot(RemoteState st, HttpContext ctx, IComike comike, string eventId, ComikeShotKind kind)
     {
         var number = int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);

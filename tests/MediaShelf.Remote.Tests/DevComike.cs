@@ -29,7 +29,7 @@ public sealed class DevComike : IComike
     private readonly Dictionary<long, (ComikeMark Mark, string? Memo)> _marks = [];
     private readonly Dictionary<long, string> _buys = [];
     private readonly Dictionary<long, DateTimeOffset> _visited = [];
-    private readonly Dictionary<string, string> _plan = new() { ["budget:1"] = "40000", ["items"] = "✓ リストバンド\n現金\n飲み物" };
+    private readonly Dictionary<string, string> _plan = new() { ["must"] = "0" };
     private readonly Dictionary<long, string> _creators = [];
     private readonly Dictionary<long, string> _cuts = [];
     private readonly Dictionary<long, (Dictionary<string, string> Links, List<string> Posts)> _links = [];

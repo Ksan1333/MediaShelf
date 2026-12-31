@@ -45,7 +45,7 @@ public static class DemoComike
         foreach (var (circle, i) in picked.Select((c, i) => (c, i)))
             if (i % 3 != 2)
                 ComikeCuts.Save(files, circle.Id, Cut(circle.Id));
-        // お品書き・新刊・サンプルは、入れた人と入れていない人を混ぜる（1 日に 12 人まで。絵を描くのに時間がかかるため）
+        // お品書きと新刊は、入れた人と入れていない人を混ぜる（1 日に 12 人まで。絵を描くのに時間がかかるため）。前に「サンプル」として入れた絵がある人も 4 人に 1 人
         foreach (var (circle, i) in picked.GroupBy(c => c.Day).SelectMany(day => day.Take(12).Select((c, i) => (c, i))))
         {
             if (i % 4 != 2)
@@ -53,7 +53,7 @@ public static class DemoComike
             if (i % 4 is 0 or 1)
                 files.SetSource(ComikeCuts.SavePicture(files, ComikePictureKind.New, circle.Id, Picture((int)(circle.Id % 983), 640, 900, "架空の新刊")), $"https://x.com/fic_{circle.Id}/status/{circle.Id}001");
             for (var n = 0; n < (i % 4 == 0 ? 3 : i % 4 == 3 ? 1 : 0); n++)
-                ComikeCuts.SavePicture(files, ComikePictureKind.Sample, circle.Id, Picture((int)(circle.Id % 977) + n * 50, 640, 900, $"架空のサンプル {n + 1}"));
+                ComikeCuts.SavePicture(files, i % 4 == 0 ? ComikePictureKind.New : ComikePictureKind.Sample, circle.Id, Picture((int)(circle.Id % 977) + n * 50, 640, 900, $"架空のサンプル {n + 1}"));
         }
         ComikeCreators.Register(store, Event, store.GetComikeFavorites(Event).Where((_, i) => i % 4 != 0).ToList());
         store.SetComikeMemo(Event, picked[0].Id, "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る");
@@ -65,9 +65,6 @@ public static class DemoComike
                 store.SetComikeVisited(Event, circle.Id, true);
         }
         store.SaveComikeFavorites(Event, all.Where(ComikeCompanies.IsCompany).Where((c, i) => c.Day == 1 && i % 9 == 1).Select((c, i) => (c, i == 0 ? ComikePriority.Must : ComikePriority.Want)));
-        store.SetComikePlan(Event, ComikePlan.Budget(1), "10000");
-        store.SetComikePlan(Event, ComikePlan.Budget(2), "8000");
-        store.SetComikePlan(Event, ComikePlan.Items, "✓ " + ComikePlan.DefaultItems);
     }
 
     /// <summary>架空の企業ブースの一覧（お役立ち情報に保存したページと同じ形）。</summary>
@@ -157,7 +154,9 @@ public static class DemoComike
                 {
                     var id = first + rows.Count;
                     var who = day == 3 && rows.Count % 40 == 6 ? id - 10_000 : id; // 2 日目にも出ている人
-                    var works = Enumerable.Range(0, (int)(id % 7)).Select(w => new object[] { "p", $"img/2026/01/02/03/04/05/{id * 10 + w}_p0", id % 5 == 0 ? 1 : 0, "" }).ToArray();
+                    var works = Enumerable.Range(0, (int)(id % 7)).Select(w => new object[] { "p", $"img/2026/01/02/03/04/05/{id * 10 + w}_p0", id % 5 == 0 ? 1 : 0, "" }).ToList();
+                    if (id % 7 == 5)
+                        works.Add(["melon", $"https://example.com/melon/{id}.jpg", 0, $"https://www.melonbooks.co.jp/detail/detail.php?product_id={id}"]); // 通販にも出している人
                     rows.Add([id, $"架空サークル{who % 100_000}", who % 9 == 0 ? "" : $"架空の作者{who % 100_000}", $"{area}{block}{n:00}{side}", GenreOf(id, day), id % 5 == 0 ? 2 : 0,
                         id % 4 == 0 ? 0 : id.ToString(CultureInfo.InvariantCulture), works, id % 6 == 0 ? new object[] { new object[] { $"{id}001", $"fic_{id}" } } : Array.Empty<object>(),
                         $"fic_{who}", id % 3 == 0 ? new object[] { $"RG{id % 1_000_000:000000}", 0 } : Array.Empty<object>(), 0, 0, Array.Empty<object>(), 0, 0,

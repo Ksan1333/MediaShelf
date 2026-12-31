@@ -50,8 +50,13 @@ public sealed class ComikePageTests : IDisposable
 
         public void Layout(double width = 1200, double height = 800) => UiThread.Layout(Page, width, height);
 
-        /// <summary>日・ホールのタブの数。</summary>
-        public int[] Counts(string tabs) => [.. Find<ListBox>(tabs).Items.Cast<ComikeTab>().Select(t => t.Count)];
+        /// <summary>日・ホールのタブの数（日のタブの右端の「振り返り」は、数を出さない）。</summary>
+        public int[] Counts(string tabs) => [.. Find<ListBox>(tabs).Items.Cast<ComikeTab>().Where(t => !t.IsReview).Select(t => t.Count)];
+
+        public bool Reviewing => Find<ListBox>("DayTabs").SelectedItem is ComikeTab { IsReview: true };
+
+        /// <summary>日のタブの右端の「振り返り」を押す。</summary>
+        public void OpenReview() => Find<ListBox>("DayTabs").SelectedIndex = Find<ListBox>("DayTabs").Items.Count - 1;
 
         public ComikeEntry EntryOf(string place, int day = 1) =>
             Page.Shown.Single(e => e.Circle.Place == place && e.Circle.Day == day);
@@ -134,7 +139,7 @@ public sealed class ComikePageTests : IDisposable
         _today = new(2026, 12, 30);
         var o = await OpenAsync();
         var tabs = o.Find<ListBox>("DayTabs");
-        bool[] Past() => [.. tabs.Items.Cast<ComikeTab>().Select(t => t.IsPast)];
+        bool[] Past() => [.. tabs.Items.Cast<ComikeTab>().Where(t => !t.IsReview).Select(t => t.IsPast)];
         Assert.Equal(2, tabs.SelectedIndex); // 0 は「すべての日」
         Assert.All(o.Page.Shown, e => Assert.Equal(2, e.Circle.Day));
         Assert.Equal([false, true, false, false], Past());
@@ -321,9 +326,12 @@ public sealed class ComikePageTests : IDisposable
         days.SelectedIndex = 1;
         Press(o, "OnlyMust");
         Assert.Equal(3, o.Page.Shown.Count);
+        var counts = o.Counts("DayTabs");
 
-        Press(o, "ReviewButton");
-        Assert.Equal((0, mail), (days.SelectedIndex, o.Page.Selected));
+        Assert.Equal(["すべての日", "1日目　12/29 火", "2日目　12/30 水", "3日目　12/31 木", "振り返り"], days.Items.Cast<ComikeTab>().Select(t => t.Text)); // 右端に置く
+        o.OpenReview();
+        Assert.Equal((true, mail), (o.Reviewing, o.Page.Selected));
+        Assert.Equal(counts, o.Counts("DayTabs")); // 日のタブの数は、押したら出る数のまま
         Assert.Equal([mail, unknown, left, extra, bought, given, other], o.Page.Shown);
         var rows = o.Find<ListBox>("Cards").Items.Cast<object>().ToList();
         Assert.Equal([("700 円", "◎ 3 のうち 買えた 0・買えなかった 1・まだ 1\n追加で買った 1"), ("1,500 円", "◎ 2 のうち 買えた 1・買えなかった 1"), ("0 円", "◎ 1（これから）")], rows.OfType<ComikeSumRow>().Select(r => (r.Spent, r.Note)));
@@ -334,12 +342,59 @@ public sealed class ComikePageTests : IDisposable
 
         o.Page.SetResult(mail, new(ComikeOutcome.Missed, null, true, Got: true)); // 手に入れたら、下の見出しへ
         Assert.Equal((unknown, "あとで手に入れた　1"), (o.Page.Shown[0], o.Find<ListBox>("Cards").Items.OfType<ComikeDayRow>().First(r => r.Text.StartsWith("あとで", StringComparison.Ordinal)).Text));
-        days.SelectedIndex = 2; // その日だけにもできる
+        days.SelectedIndex = 2; // 日のタブを押すと、その日の一覧に、前の絞り込みのまま戻る
         Assert.Equal([unknown, bought], o.Page.Shown);
+        Assert.Equal((false, true, Visibility.Visible), (o.Reviewing, o.Find<ToggleButton>("OnlyMust").IsChecked, o.Find<ToggleButton>("OnlyMust").Visibility));
+        Assert.Equal(unknown, o.Page.Selected);
+    });
 
-        Press(o, "ReviewButton");
-        Assert.Equal((1, true, 3), (days.SelectedIndex, o.Find<ToggleButton>("OnlyMust").IsChecked, o.Page.Shown.Count));
-        Assert.Equal(Visibility.Visible, o.Find<ToggleButton>("OnlyMust").Visibility);
+    /// <summary>「振り返り」は、地図・ジャンルの寄り道・別の回からでも、開く前の見かたへ戻れる。</summary>
+    [Fact]
+    public void Review_OpensFromAnywhere_AndLeavesTheViewAsItWas() => UiThread.Run(async () =>
+    {
+        _today = new(2026, 12, 30);
+        var o = await OpenAsync();
+        var days = o.Find<ListBox>("DayTabs");
+        var hall = o.Page.Shown[0].Circle.Hall;
+        // 「すべての日」から大きい地図へ（図は 1 日ずつなので、日が選ばれている）
+        days.SelectedIndex = 0;
+        Press(o, "MapMode");
+        Assert.NotEqual(0, days.SelectedIndex);
+        o.OpenReview();
+        Assert.Equal((true, false, Visibility.Visible), (o.Reviewing, o.Find<ToggleButton>("MapMode").IsChecked, o.Find<ListBox>("Cards").Visibility));
+        o.Page.SetReview(false);
+        Assert.Equal((0, 0), (days.SelectedIndex, o.Find<ListBox>("HallTabs").SelectedIndex));
+
+        // ジャンルで寄り道をしている途中から：寄り道の前の日とホールへ
+        days.SelectedIndex = 2;
+        o.Find<ListBox>("HallTabs").SelectedItem = o.Find<ListBox>("HallTabs").Items.Cast<ComikeTab>().First(t => t.Key == hall);
+        var before = o.Page.Shown;
+        o.Page.PickGenre(o.Page.Shown[0].Circle.Genre);
+        o.OpenReview();
+        Assert.True(o.Reviewing);
+        Assert.Contains(o.Page.Shown, e => e.Circle.Hall != hall); // どのホールのものも出す
+        o.Page.SetReview(false);
+        Assert.Equal((2, hall), (days.SelectedIndex, ((ComikeTab)o.Find<ListBox>("HallTabs").SelectedItem).Key));
+        Assert.Equal(before, o.Page.Shown);
+
+        // 振り返りのまま大きい地図を押すと、振り返りをやめて地図へ
+        o.OpenReview();
+        Press(o, "MapMode");
+        Assert.Equal((false, 2, Visibility.Visible), (o.Reviewing, days.SelectedIndex, o.Find<Border>("MapPane").Visibility));
+        Press(o, "MapMode");
+
+        // 開いたまま日付が変わっても、振り返りのまま。やめたら今日へ
+        o.OpenReview();
+        _today = new(2026, 12, 31);
+        await o.Page.RefreshAsync();
+        Assert.True(o.Reviewing);
+        o.Page.SetReview(false);
+        Assert.Equal(3, days.SelectedIndex);
+
+        // 別の回へ移ったら、その回の一覧から始める
+        o.OpenReview();
+        await o.Page.ShowEventAsync("C110");
+        Assert.False(o.Reviewing);
     });
 
     /// <summary>
@@ -352,9 +407,9 @@ public sealed class ComikePageTests : IDisposable
         var o = await OpenAsync();
         await ClearResultsAsync(o);
         var must = o.Find<TextBlock>("TallyText").Text;
-        Press(o, "ReviewButton");
+        o.OpenReview();
         o.Page.FindExtra(); // 振り返りの「追加で買ったサークルを入れる」
-        Assert.Equal((false, true), (o.Find<ToggleButton>("ReviewButton").IsChecked, o.Find<RadioButton>("ShowEverything").IsChecked));
+        Assert.Equal((false, true), (o.Reviewing, o.Find<RadioButton>("ShowEverything").IsChecked));
         o.Find<ListBox>("DayTabs").SelectedIndex = 1;
         var entry = o.Page.Shown.First(e => !e.IsFavorite);
         o.Page.Select(entry);
@@ -445,37 +500,6 @@ public sealed class ComikePageTests : IDisposable
         o.Page.GoToOther(place.Entry);
         Assert.Equal((place.Entry, 2), (o.Page.Selected, days.SelectedIndex));
         Assert.Contains(place.Entry, o.Page.Shown);
-    });
-
-    [Fact]
-    public void TheBudget_ShowsWhatIsLeft() => UiThread.Run(async () =>
-    {
-        var o = await OpenAsync();
-        await ClearResultsAsync(o);
-        var (first, second) = (o.Page.Shown[0], o.Page.Shown[1]);
-        o.Page.SetResult(first, new(ComikeOutcome.Bought, 1500));
-        o.Page.SetResult(second, new(ComikeOutcome.Bought));
-
-        Click(o, "PlanButton");
-        ComikeDayBudget Day1() => o.Find<ItemsControl>("Budgets").Items.Cast<ComikeDayBudget>().First();
-        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (o.Find<Border>("PlanPane").Visibility, o.Find<Border>("DetailPane").Visibility));
-        Assert.Equal("使った 1,500 円（金額を入れていないもの 1）", Day1().Summary);
-        Day1().Budget = "5000";
-        Assert.Equal(("あと 3,500 円", false, "5000"), (Day1().Rest, Day1().IsShort, o.Store.GetComikePlan("C109")["budget:1"]));
-        o.Page.SetResult(second, new(ComikeOutcome.Bought, 4000));
-        Assert.Equal(("使った 5,500 円", "500 円 多く使いました", true), (Day1().Summary, Day1().Rest, Day1().IsShort));
-
-        var items = o.Find<ItemsControl>("ItemChecks");
-        Assert.StartsWith("持ち物　1 / ", o.Find<TextBlock>("ItemsHead").Text);
-        o.Find<ToggleButton>("ItemsEdit").IsChecked = true;
-        Click(o, "ItemsEdit");
-        o.Find<TextBox>("ItemsBox").Text = "水\r\n✓ カイロ\r\n";
-        o.Find<ToggleButton>("ItemsEdit").IsChecked = false;
-        Click(o, "ItemsEdit");
-        Assert.Equal([new(0, "水", false), new(1, "カイロ", true)], items.Items.Cast<ComikeCheck>());
-        Assert.Equal("水\n✓ カイロ", o.Store.GetComikePlan("C109")["items"]);
-        Click(o, "PlanButton");
-        Assert.Equal(Visibility.Collapsed, o.Find<Border>("PlanPane").Visibility);
     });
 
     [Fact]
@@ -623,37 +647,42 @@ public sealed class ComikePageTests : IDisposable
     public void Slots_ShowWorksUntilYouPutPicturesIn() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var entry = o.Page.Shown.First(e => !o.Files.HasCut(e.Circle.Id) && o.Files.PicturesOf(ComikePictureKind.Sample, e.Circle.Id).Count == 0 && e.Circle.Works.Any(w => !Comike.IsShop(w.Site)));
+        var entry = o.Page.Shown.First(e => !o.Files.HasCut(e.Circle.Id) && o.Files.PicturesOf(ComikePictureKind.New, e.Circle.Id).Count == 0 && e.Circle.Works.Count > 0 && e.Circle.Works.All(w => !Comike.IsShop(w.Site)));
         o.Page.Select(entry);
-        Assert.Equal(["カット", "お品書き", "新刊", "サンプル"], entry.Slots.Select(s => s.Label));
-        var (cut, sample) = (entry.SlotOf(ComikePictureKind.Cut)!, entry.SlotOf(ComikePictureKind.Sample)!);
-        await ShownAsync(sample);
-        Assert.Equal(("作品", 0), (sample.Badge, sample.Count)); // サンプルの代わりの、作品の絵
+        Assert.Equal(["カット", "お品書き", "新刊"], entry.Slots.Select(s => s.Label));
+        var (cut, book) = (entry.SlotOf(ComikePictureKind.Cut)!, entry.SlotOf(ComikePictureKind.New)!);
+        await ShownAsync(book);
+        Assert.Equal(("作品", 0), (book.Badge, book.Count)); // 通販に出していない人は、ほかの作品の絵で代わりをする
         Assert.Null(cut.Image); // カットの代わりは出さない
         Assert.Equal(Visibility.Visible, cut.EmptyVisibility);
 
         Assert.True(await o.Page.SetCutAsync(entry.Circle, Picture(3000, 1500))); // 大きい絵は縮めてしまう
-        Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Sample, Picture(400, 600)), (ComikePictureKind.Sample, Picture(400, 600))], "https://x.com/fic/status/123456789"));
+        Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.New, Picture(400, 600)), (ComikePictureKind.New, Picture(400, 600))], "https://x.com/fic/status/123456789"));
         await ShownAsync(cut);
-        await ShownAsync(sample);
+        await ShownAsync(book);
         Assert.Equal(("", 1), (cut.Badge, cut.Count));
-        Assert.Equal(("2 枚", 2, null), (sample.Badge, sample.Count, sample.Work));
-        Assert.Contains("サンプル 2 枚を保存しました", Said(o).Status.Last());
-        Assert.Equal("https://x.com/fic/status/123456789", o.Files.SourceOf(o.Files.PicturesOf(ComikePictureKind.Sample, entry.Circle.Id)[1]));
+        Assert.Equal(("2 枚", 2, null), (book.Badge, book.Count, book.Work));
+        Assert.Contains("新刊 2 枚を保存しました", Said(o).Status.Last());
+        Assert.Equal("https://x.com/fic/status/123456789", o.Files.SourceOf(o.Files.PicturesOf(ComikePictureKind.New, entry.Circle.Id)[1]));
         Assert.True(o.Files.HasSource("123456789"));
         for (var i = 0; i < 100 && o.Find<ItemsControl>("MenuShots").Items.Count < 3; i++)
             await Task.Delay(20);
-        Assert.Equal(["サンプル 1 / 2", "サンプル 2 / 2", "カット"], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label)); // 種類で分けずに、続けて並べる
+        Assert.Equal(["新刊 1 / 2", "新刊 2 / 2", "カット"], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label)); // 種類で分けずに、続けて並べる
         // 種類は、絵の札で見分ける。上の札で、1 つの種類だけにもできる
-        Assert.Equal([("サンプル", 0.67), ("サンプル", 0.67), ("カット", 2)], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => (s.KindName, Math.Round(s.Ratio, 2))));
+        Assert.Equal([("新刊", 0.67), ("新刊", 0.67), ("カット", 2)], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => (s.KindName, Math.Round(s.Ratio, 2))));
         var kinds = o.Find<WrapPanel>("ShotKinds").Children.OfType<Chip>().ToList();
-        Assert.Equal([("すべて", "3"), ("サンプル", "2"), ("カット", "1")], kinds.Select(k => (k.Text, k.Count)));
+        Assert.Equal([("すべて", "3"), ("新刊", "2"), ("カット", "1")], kinds.Select(k => (k.Text, k.Count)));
         kinds[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert.Equal(["サンプル 1 / 2", "サンプル 2 / 2"], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label));
+        Assert.Equal(["新刊 1 / 2", "新刊 2 / 2"], o.Find<ItemsControl>("MenuShots").Items.Cast<ComikeShot>().Select(s => s.Label));
         using (var file = File.OpenRead(o.Files.CutPath(entry.Circle.Id)))
             Assert.Equal((1600, 800), BitmapDecoder.Create(file, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0] is var f ? (f.PixelWidth, f.PixelHeight) : default);
         Assert.Null(ComikeCuts.Decode([1, 2, 3]));
         Assert.Null(ComikeCuts.Decode(Png(Picture(16, 16)))); // アイコンなどの小さな絵
+
+        o.Scope("ShowEverything");
+        var onSale = o.Page.Shown.First(e => !e.IsFavorite && e.Circle.Works.Any(w => Comike.IsShop(w.Site)) && e.Circle.Works.Any(w => !Comike.IsShop(w.Site))).SlotOf(ComikePictureKind.New)!;
+        await ShownAsync(onSale);
+        Assert.Equal("通販", onSale.Badge); // 通販の表紙があれば、ほかの作品より先に
     });
 
     /// <summary>R-18 の作品の絵は設定の「ぼかし」に従う。保存したカットはぼかさない。</summary>
@@ -662,11 +691,11 @@ public sealed class ComikePageTests : IDisposable
     {
         var o = await OpenAsync();
         o.Scope("ShowEverything");
-        var entry = o.Page.Shown.First(e => e.Circle.Works.FirstOrDefault(w => !Comike.IsShop(w.Site)) is { Adult: true } && o.Files.PicturesOf(ComikePictureKind.Sample, e.Circle.Id).Count == 0);
-        var adult = entry.SlotOf(ComikePictureKind.Sample)!;
+        var entry = o.Page.Shown.First(e => (e.Circle.Works.FirstOrDefault(w => Comike.IsShop(w.Site)) ?? e.Circle.Works.FirstOrDefault()) is { Adult: true } && o.Files.PicturesOf(ComikePictureKind.New, e.Circle.Id).Count == 0);
+        var adult = entry.SlotOf(ComikePictureKind.New)!;
         await ShownAsync(adult);
         Assert.Equal(o.Shell.BlurEnabled, adult.IsBlurred);
-        var hidden = o.Page.Shown[^1].SlotOf(ComikePictureKind.Sample)!;
+        var hidden = o.Page.Shown[^1].SlotOf(ComikePictureKind.New)!;
         Assert.False(hidden.HasImage); // まだ画面に出ていないもの
         o.Shell.BlurEnabled = !o.Shell.BlurEnabled;
         Assert.Equal(o.Shell.BlurEnabled, adult.IsBlurred);
@@ -686,7 +715,7 @@ public sealed class ComikePageTests : IDisposable
     {
         var o = await OpenAsync(favorites: false);
         o.Find<RadioButton>("ShowEverything").IsChecked = true;
-        var entries = o.Page.Shown.Where(e => e.Circle.Works.Any(w => !Comike.IsShop(w.Site))).Skip(200).Take(ComikePage.MostPictures + 20).Select(e => e.SlotOf(ComikePictureKind.Sample)!).ToList();
+        var entries = o.Page.Shown.Where(e => e.Circle.Works.Count > 0).Skip(200).Take(ComikePage.MostPictures + 20).Select(e => e.SlotOf(ComikePictureKind.New)!).ToList();
         Assert.Equal(ComikePage.MostPictures + 20, entries.Count);
         foreach (var part in entries.Chunk(40))
         {
@@ -983,7 +1012,7 @@ public sealed class ComikePageTests : IDisposable
         o.Page.TakeTweet(new(target.Circle.X, "【お品書き】新刊のサンプルです", [Photo(3)])); // 遅れて出た絵
         Assert.Equal(target.PlaceText + "　" + target.Name, o.Find<TextBlock>("TweetCircle").Text);
         var shots = o.Find<ItemsControl>("TweetShots").Items.Cast<TweetShot>().ToList();
-        Assert.Equal([ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample], shots.Select(s => s.Kind));
+        Assert.Equal([ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.New], shots.Select(s => s.Kind));
         shots[1].IsCut = true;
         shots[2].IsCut = true; // カットは 1 枚だけ
         Assert.Equal([ComikePictureKind.Menu, null, ComikePictureKind.Cut], shots.Select(s => s.Kind));
@@ -1146,7 +1175,7 @@ public sealed class ComikePageTests : IDisposable
         var entry = o.Page.Shown.First(e => e.Circle.X is not null && Enum.GetValues<ComikePictureKind>().All(k => o.Files.PicturesOf(k, e.Circle.Id).Count == 0));
         Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Menu, Picture(300, 400))], entry.Circle.XUrl.ToUpperInvariant().Replace("HTTPS://X.COM", "https://x.com", StringComparison.Ordinal) + "/status/1000000001")); // 大文字と小文字は同じ人
         Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Menu, Picture(300, 400)), (ComikePictureKind.New, Picture(300, 400))], "https://x.com/fic_someone/status/1000000002"));
-        Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Sample, Picture(300, 400))], "https://www.pixiv.net/artworks/1000000003")); // pixiv の URL には、だれの作品か書いていない
+        Assert.True(await o.Page.AddPicturesAsync(entry, [(ComikePictureKind.New, Picture(300, 400))], "https://www.pixiv.net/artworks/1000000003")); // pixiv の URL には、だれの作品か書いていない
         o.Page.Select(entry);
         var (bar, shots) = (o.Find<Border>("StrangerBar"), o.Find<ItemsControl>("MenuShots"));
         await ShotsAsync(4);
@@ -1167,10 +1196,10 @@ public sealed class ComikePageTests : IDisposable
 
         await o.Page.RemoveStrangersAsync();
         await ShotsAsync(2);
-        Assert.Equal((Visibility.Collapsed, 1, 0, 1), (bar.Visibility, o.Files.PicturesOf(ComikePictureKind.Menu, entry.Circle.Id).Count, o.Files.PicturesOf(ComikePictureKind.New, entry.Circle.Id).Count, o.Files.PicturesOf(ComikePictureKind.Sample, entry.Circle.Id).Count));
+        Assert.Equal((Visibility.Collapsed, 1, 1), (bar.Visibility, o.Files.PicturesOf(ComikePictureKind.Menu, entry.Circle.Id).Count, o.Files.PicturesOf(ComikePictureKind.New, entry.Circle.Id).Count));
         Assert.Contains("2 枚外しました", Said(o).Status[^1]);
         await o.Shell.UndoCommand.ExecuteAsync(null); // 1 枚ずつ戻せる
-        Assert.Single(o.Files.PicturesOf(ComikePictureKind.New, entry.Circle.Id));
+        Assert.Equal(2, o.Files.PicturesOf(ComikePictureKind.New, entry.Circle.Id).Count);
 
         async Task ShotsAsync(int count)
         {
@@ -1270,7 +1299,7 @@ public sealed class ComikePageTests : IDisposable
         Assert.Equal("2 件中 2 件目", o.Find<TextBlock>("TweetCount").Text);
 
         o.Page.TakeTweet(Post("お品書き"));
-        ((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).IsSample = true;
+        ((TweetShot)o.Find<ItemsControl>("TweetShots").Items[0]).IsNew = true;
         for (var i = 0; i < 20; i++)
         {
             o.Page.TakeTweet(Post("お品書き") with { Photos = [] });
@@ -1287,7 +1316,7 @@ public sealed class ComikePageTests : IDisposable
     public void PixivWorks_GoToTheCircleOfTheAuthor() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var target = o.Page.Shown.First(e => e.Circle.Pixiv is not null && o.Files.PicturesOf(ComikePictureKind.Sample, e.Circle.Id).Count == 0);
+        var target = o.Page.Shown.First(e => e.Circle.Pixiv is not null && o.Files.PicturesOf(ComikePictureKind.New, e.Circle.Id).Count == 0);
         List<TweetShot> Shots() => [.. o.Find<ItemsControl>("TweetShots").Items.Cast<TweetShot>()];
         ComikeTweetPhoto Photo(int n) => new(n, Picture(300, 400), false);
         o.Page.StartTweets("https://www.pixiv.net/artworks/2000001 https://x.com/a/status/2000000041 https://www.pixiv.net/en/artworks/2000001#2 https://www.pixiv.net/artworks/2000002");
@@ -1296,7 +1325,7 @@ public sealed class ComikePageTests : IDisposable
         Assert.Contains("8 / 10 枚", o.Find<TextBlock>("TweetNote").Text);
         Assert.Equal((target.PlaceText + "　" + target.Name, Visibility.Visible, "残り 2 枚も出す"), (o.Find<TextBlock>("TweetCircle").Text, o.Find<Button>("TweetMore").Visibility, o.Find<Button>("TweetMore").Content));
         o.Page.TakeTweet(new(target.Circle.Pixiv, "架空の本文見本", [Photo(9), Photo(10)], "架空の作者", 12));
-        Assert.All(Shots(), s => Assert.Equal(ComikePictureKind.Sample, s.Kind)); // 手がかりがなければサンプル
+        Assert.All(Shots(), s => Assert.Equal(ComikePictureKind.New, s.Kind)); // 手がかりがなければ新刊
         Click(o, "TweetMore");
         o.Page.TakeTweet(new(target.Circle.Pixiv, "架空の本文見本", [Photo(11), Photo(12)], "架空の作者", 12));
         Assert.Equal((12, 10, Visibility.Collapsed), (Shots().Count, Shots().Count(s => s.Kind is not null), o.Find<Button>("TweetMore").Visibility));
@@ -1306,7 +1335,7 @@ public sealed class ComikePageTests : IDisposable
         await o.Page.SaveTweetAsync();
         var menu = Assert.Single(o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).TakeLast(1));
         Assert.Equal(("https://www.pixiv.net/artworks/2000001", true, false), (o.Files.SourceOf(menu), o.Files.HasSource("pixiv:2000001"), o.Files.HasSource("2000001")));
-        Assert.Single(o.Files.PicturesOf(ComikePictureKind.Sample, target.Circle.Id));
+        Assert.Single(o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id));
         Assert.True(o.Store.GetComikeFavorite(o.Files.EventId, target.Circle.Id)!.Priority <= ComikePriority.Want);
 
         Assert.Equal((Visibility.Collapsed, "3 件中 2 件目"), (o.Find<Button>("TweetMore").Visibility, o.Find<TextBlock>("TweetCount").Text));
@@ -1394,7 +1423,7 @@ public sealed class ComikePageTests : IDisposable
         var entry = o.Page.Shown.First(e => e.IsFavorite && string.IsNullOrWhiteSpace(e.Memo) && string.IsNullOrWhiteSpace(e.Buys)); // 書いてあると、外すときに確かめる
         var circle = entry.Circle.Id;
         ComikePriority? Saved() => o.Store.GetComikeFavorite(o.Files.EventId, circle)?.Priority;
-        Task Add(string? source) => o.Page.AddPicturesAsync(entry, [(ComikePictureKind.Sample, Picture(300, 400))], source);
+        Task Add(string? source) => o.Page.AddPicturesAsync(entry, [(ComikePictureKind.New, Picture(300, 400))], source);
         const string tweet = "https://x.com/fic/status/2000000009";
 
         o.Page.SetPriority(entry, null);
@@ -1451,13 +1480,7 @@ public sealed class ComikePageTests : IDisposable
             await Task.Delay(20);
     }
 
-    static void EditItems(Opened o, bool on)
-    {
-        o.Find<System.Windows.Controls.Primitives.ToggleButton>("ItemsEdit").IsChecked = on;
-        Click(o, "ItemsEdit");
-    }
-
-    /// <summary>別の回へ移ったら、前の回の候補を今の回に入れない。書いている途中の持ち物は、元の回に残す（2026-12-27）。</summary>
+    /// <summary>別の回へ移ったら、前の回の候補を今の回に入れない（2026-12-27）。</summary>
     [Fact]
     public void Switching_LeavesNothingOfTheOtherEvent() => UiThread.Run(async () =>
     {
@@ -1466,14 +1489,10 @@ public sealed class ComikePageTests : IDisposable
         await o.Page.BulkTask;
         Assert.NotEmpty(o.Find<ItemsControl>("BulkLines").Items);
         Click(o, "BulkFind"); // 探している途中で切り替える
-        o.Page.ShowSample("plan", null);
-        EditItems(o, true);
-        o.Find<TextBox>("ItemsBox").Text = "架空のうちわ";
         await o.Page.ShowEventAsync("C110");
         await o.Page.BulkTask;
-        Assert.Equal((0, Visibility.Collapsed, Visibility.Collapsed), (o.Find<ItemsControl>("BulkLines").Items.Count, o.Find<Border>("BulkPane").Visibility, o.Find<Border>("PlanPane").Visibility));
+        Assert.Equal((0, Visibility.Collapsed), (o.Find<ItemsControl>("BulkLines").Items.Count, o.Find<Border>("BulkPane").Visibility));
         Assert.True(o.Find<Button>("BulkFind").IsEnabled);
-        Assert.Equal("架空のうちわ", o.Store.GetComikePlan("C109")["items"]);
         Assert.Empty(o.Store.GetComikePlan("C110"));
     });
 
@@ -1524,18 +1543,6 @@ public sealed class ComikePageTests : IDisposable
         Click(o, "BulkSave");
         await o.Page.BulkTask;
         Assert.Equal((false, false), (first.IsFavorite, Pick(0).IsChecked)); // 外したものは、続けて押しても入らない
-    });
-
-    [Fact]
-    public void Items_StayEmpty_WhenYouRemoveThemAll() => UiThread.Run(async () =>
-    {
-        var o = await OpenAsync();
-        o.Page.ShowSample("plan", null);
-        EditItems(o, true);
-        o.Find<TextBox>("ItemsBox").Text = "";
-        EditItems(o, false);
-        await o.Page.ReloadAsync();
-        Assert.Equal(("持ち物　0 / 0", 0), (o.Find<TextBlock>("ItemsHead").Text, o.Find<ItemsControl>("ItemChecks").Items.Count));
     });
 
     /// <summary>開いたままの画面にも、スマホで付けた印を出し、書いている途中の文とは行ごとに合わせる（2026-12-27）。</summary>
@@ -1919,7 +1926,7 @@ public sealed class ComikePageTests : IDisposable
         return Task.CompletedTask;
     });
 
-    /// <summary>右に開いた準備・まとめて入れる・詳しい欄は、Esc で 1 つずつ閉じる（2026-12-27）。</summary>
+    /// <summary>右に開いた「まとめて入れる」・詳しい欄は、Esc で 1 つずつ閉じる（2026-12-27）。</summary>
     [Fact]
     public void Escape_ClosesTheSidePanes() => UiThread.Run(async () =>
     {
@@ -1931,7 +1938,7 @@ public sealed class ComikePageTests : IDisposable
             o.Page.RaiseEvent(e);
             return e.Handled;
         }
-        foreach (var (sample, pane) in new[] { ("plan", "PlanPane"), ("bulk", "BulkPane"), ("map", "DetailPane") })
+        foreach (var (sample, pane) in new[] { ("bulk", "BulkPane"), ("map", "DetailPane") })
         {
             o.Page.ShowSample(sample, null);
             if (sample == "map")

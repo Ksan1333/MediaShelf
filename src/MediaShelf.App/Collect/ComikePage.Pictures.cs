@@ -35,11 +35,11 @@ public sealed record ComikeShot(ComikeEntry Entry, ComikePictureKind Kind, strin
     public string Hint => $"{Label}{(IsStranger ? $"（{StrangerText}）" : "")}\nクリックで大きく見る・右クリックで移す・消すなど";
 }
 
-/// <summary>サークルの絵（カット・お品書き・新刊・サンプル）を出す・入れる・大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。</summary>
+/// <summary>サークルの絵（カット・お品書き・新刊）を出す・入れる・大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」、2026-12-31「新刊とサンプルは一緒にして」）。</summary>
 public partial class ComikePage
 {
     /// <summary>並べる順（2026-12-31：どの種類も 1 つの並びにして、種類は札で見分ける）。</summary>
-    static readonly ComikePictureKind[] Kinds = [ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample, ComikePictureKind.Cut];
+    static readonly ComikePictureKind[] Kinds = [ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Cut];
 
     /// <summary>この回の絵の枚数（一覧を読むときに、裏で数える）。</summary>
     Dictionary<(ComikePictureKind Kind, long CircleId), int> pictureCounts = [];
@@ -51,9 +51,9 @@ public partial class ComikePage
     /// <summary>R-18 の絵のぼかし（設定の「ぼかし」に従う）。</summary>
     double WorkBlur => shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0;
 
-    /// <summary>ぼかす強さ：作品の絵は作品の R-18、入れた新刊とサンプルはサークルの R-18。カットとお品書きは、字を読むものなのでぼかさない。</summary>
+    /// <summary>ぼかす強さ：作品の絵は作品の R-18、入れた新刊はサークルの R-18。カットとお品書きは、字を読むものなのでぼかさない。</summary>
     double BlurOf(ComikeCircle circle, ComikePictureKind kind, ComikeWork? work) =>
-        (work?.Adult ?? circle.Adult && kind is (ComikePictureKind.New or ComikePictureKind.Sample)) ? WorkBlur : 0;
+        (work?.Adult ?? circle.Adult && kind == ComikePictureKind.New) ? WorkBlur : 0;
 
     void OnBlurChanged()
     {
@@ -63,13 +63,9 @@ public partial class ComikePage
         ShowDetail();
     }
 
-    /// <summary>入れた絵がないときの代わり：新刊は通販の表紙、サンプルはそのほかの作品の絵。</summary>
-    static ComikeWork? StandIn(ComikeCircle circle, ComikePictureKind kind) => kind switch
-    {
-        ComikePictureKind.New => circle.Works.FirstOrDefault(w => Comike.IsShop(w.Site)),
-        ComikePictureKind.Sample => circle.Works.FirstOrDefault(w => !Comike.IsShop(w.Site)),
-        _ => null,
-    };
+    /// <summary>新刊の絵を入れていないときの代わり：通販の表紙、なければほかの作品の絵。</summary>
+    static ComikeWork? StandIn(ComikeCircle circle, ComikePictureKind kind) =>
+        kind == ComikePictureKind.New ? circle.Works.FirstOrDefault(w => Comike.IsShop(w.Site)) ?? circle.Works.FirstOrDefault() : null;
 
     /// <summary>枠の絵を読む：入れた絵（何枚もあれば最初のもの）、なければ代わりの絵。</summary>
     async void LoadSlot(ComikeSlot slot)
@@ -92,7 +88,7 @@ public partial class ComikePage
         if (StandIn(circle, kind) is not { } work)
         {
             // コミケラボに作品がない人は、手元の作品で代わりをする
-            if (kind == ComikePictureKind.Sample && slot.Entry.Creator is { } creator && (await OwnOf(creator)).Newest is [var own, ..]
+            if (kind == ComikePictureKind.New && slot.Entry.Creator is { } creator && (await OwnOf(creator)).Newest is [var own, ..]
                 && await shell.OwnPictureAsync(own) is { } mine && slot.Version == version && ReferenceEquals(from, files))
             {
                 slot.Set(mine, 0, null, shell.OwnBlurOf(own), own);
@@ -130,7 +126,7 @@ public partial class ComikePage
         }
     }
 
-    // ───────────── 作者の手元の作品（サンプルの枠の代わり） ─────────────
+    // ───────────── 作者の手元の作品（新刊の枠の代わり） ─────────────
 
     /// <summary>ライブラリの作品が替わったら、少し待って出し直す（走査の間は続けて替わる）。</summary>
     readonly DispatcherTimer ownTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
@@ -146,7 +142,7 @@ public partial class ComikePage
     internal void RefreshOwn()
     {
         ownTimer.Stop();
-        foreach (var slot in entries.Values.Where(e => e.Creator is not null && e.Circle.Works.Count == 0).SelectMany(e => e.MadeSlots).Where(s => s is { Kind: ComikePictureKind.Sample, HasImage: false }))
+        foreach (var slot in entries.Values.Where(e => e.Creator is not null && e.Circle.Works.Count == 0).SelectMany(e => e.MadeSlots).Where(s => s is { Kind: ComikePictureKind.New, HasImage: false }))
             slot.Forget();
     }
 
@@ -397,7 +393,7 @@ public partial class ComikePage
     List<ComikeShot> shots = [];
     ComikePictureKind? shotKind;
 
-    /// <summary>選んだサークルのお品書き・新刊・サンプル・カット。</summary>
+    /// <summary>選んだサークルのお品書き・新刊・カット。</summary>
     async void ShowShots(ComikeEntry entry)
     {
         var (version, from) = (++shotsVersion, files);
@@ -405,7 +401,7 @@ public partial class ComikePage
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = (entry.Circle.X is not null ? "「X で探す」で本人の投稿を開き、「出ている投稿をまとめて入れる」を押すと、お品書き・新刊・サンプルの絵が入ります。" : "") + "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
+        MenuHint.Text = (entry.Circle.X is not null ? "「X で探す」で本人の投稿を開き、「出ている投稿をまとめて入れる」を押すと、お品書きと新刊の絵が入ります。" : "") + "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
         if (!some || MenuShots.Tag != entry)
             (shots, shotKind) = ([], null);
         FillShots();
@@ -456,7 +452,7 @@ public partial class ComikePage
     static List<ComikeShot> ShotsOf(ComikeFiles from, ComikeEntry entry, double blur, int width, HashSet<string> own)
     {
         var sources = own.Count > 0 ? from.ReadSources() : [];
-        return [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id) is var paths ? paths.Select((p, i) => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k is ComikePictureKind.New or ComikePictureKind.Sample ? blur : 0,
+        return [.. Kinds.SelectMany(k => from.PicturesOf(k, entry.Circle.Id) is var paths ? paths.Select((p, i) => new ComikeShot(entry, k, p, width > 0 ? ComikeCuts.Load(p, width) : null, k == ComikePictureKind.New ? blur : 0,
             ComikeFiles.NameOf(k) + (paths.Count > 1 ? $" {i + 1} / {paths.Count}" : ""), PosterOf(p))) : [])];
 
         string? PosterOf(string path) => PostLink.Find(sources.GetValueOrDefault(from.KeyOf(path))) is [{ User: { } user }, ..] && !own.Contains(user) ? user : null;
@@ -806,14 +802,12 @@ public partial class ComikePage
             e.Handled = Paste();
     }
 
-    /// <summary>右に開いているもの（準備・まとめて入れる・詳しい欄）を、Esc で閉じる。詳しい欄に書いているときは、まず書くのを終える。</summary>
+    /// <summary>右に開いているもの（まとめて入れる・詳しい欄）を、Esc で閉じる。詳しい欄に書いているときは、まず書くのを終える。</summary>
     bool CloseSide(bool typing)
     {
-        if (Mode is not (View.Cuts or View.Map) || typing && !(PlanPane.IsKeyboardFocusWithin || BulkPane.IsKeyboardFocusWithin || DetailPane.IsKeyboardFocusWithin))
+        if (Mode is not (View.Cuts or View.Map) || typing && !(BulkPane.IsKeyboardFocusWithin || DetailPane.IsKeyboardFocusWithin))
             return false; // 上の検索欄に書いているときなど
-        if (PlanPane.Visibility == Visibility.Visible)
-            OnPlan(this, new RoutedEventArgs());
-        else if (BulkPane.Visibility == Visibility.Visible)
+        if (BulkPane.Visibility == Visibility.Visible)
             OnBulkClose(this, new RoutedEventArgs());
         else if (DetailPane.Visibility != Visibility.Visible || Mode == View.Cuts && !typing)
             return false; // 一覧の右の欄は、いつも出しておく

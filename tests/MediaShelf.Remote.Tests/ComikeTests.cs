@@ -157,9 +157,9 @@ async Task<string?> Made(string size) => (await e.Get(dev, $"/api/comike/circles
         Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "外したあとに届いたメモ", ["seenBuys"] = "✓ 買えた 1000円" }))["mark"], null);
         Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["buys"] = new string('あ', 10_001) })).Status, HttpStatusCode.BadRequest);
 
-        var plan = await e.Send(dev, "PUT", "/api/comike/plan", new JsonObject { ["key"] = "budget:2", ["value"] = "30000" });
-        Check.Eq((string)plan.Json()["plan"]!["budget:2"]!, "30000");
-        Check.Eq((string)(await e.Get(dev, "/api/comike")).Json()["plan"]!["budget:2"]!, "30000");
+        var plan = await e.Send(dev, "PUT", "/api/comike/plan", new JsonObject { ["key"] = "first:2:e1", ["value"] = "30000" });
+        Check.Eq((string)plan.Json()["plan"]!["first:2:e1"]!, "30000");
+        Check.Eq((string)(await e.Get(dev, "/api/comike")).Json()["plan"]!["first:2:e1"]!, "30000");
         Check.Eq((await e.Send(dev, "PUT", "/api/comike/plan", new JsonObject { ["value"] = "1" })).Status, HttpStatusCode.BadRequest);
         Check.Eq((await e.Send("anon", "PUT", "/api/comike/plan", new JsonObject { ["key"] = "must", ["value"] = "0" })).Status, HttpStatusCode.Unauthorized);
 

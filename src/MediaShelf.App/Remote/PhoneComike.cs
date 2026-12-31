@@ -120,7 +120,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name, h.Key != Comike.Company.Key))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 SavedCreator(creators, c.Circle, c.Favorite) ?? known.GetValueOrDefault(c.Circle.Id), context))],
-            all.Circles.Count, VersionOf(Files(eventId).ListChangedAt), view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? PlanOf(plans, eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
+            all.Circles.Count, VersionOf(Files(eventId).ListChangedAt), view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? plans.GetComikePlan(eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
@@ -171,7 +171,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Others = [.. Load(eventId).People.Value.OthersOf(c).Select(o => new ComikeBoardPlace(o.Id, o.Day, o.Place))],
         };
 
-    /// <summary>中身の絵（新刊・サンプル）を渡さないサークル（「R18 を出さない」のときの、R-18 のサークル）。</summary>
+    /// <summary>中身の絵（新刊）を渡さないサークル（「R18 を出さない」のときの、R-18 のサークル）。</summary>
     bool Hidden(ComikeCircle circle) => circle.Adult && HideR18();
 
     IReadOnlyList<ComikeWork> WorksOf(ComikeCircle circle) => HideR18() ? [.. circle.Works.Where(w => !w.Adult)] : circle.Works;
@@ -191,7 +191,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             if (Directory.Exists(files.CutFolder))
                 foreach (var file in new DirectoryInfo(files.CutFolder).EnumerateFiles("*.png"))
                     cuts[Path.GetFileNameWithoutExtension(file.Name)] = $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
-            // 名前は「サークルの番号-何枚目.jpg」
+            // 名前は「サークルの番号-何枚目.jpg」。前に「サンプル」として入れた絵は置き場所が別で、番号が新刊と重なるので、分けて渡す（スマホの画面で、新刊に続ける）
             foreach (var kind in (ComikePictureKind[])[ComikePictureKind.Menu, ComikePictureKind.New, ComikePictureKind.Sample])
                 shots[kind] = (Directory.Exists(files.FolderOf(kind)) ? new DirectoryInfo(files.FolderOf(kind)).EnumerateFiles("*-*.jpg") : [])
                     .Select(f => (Parts: Path.GetFileNameWithoutExtension(f.Name).Split('-'), Version: $"{f.LastWriteTimeUtc.Ticks:x}"))
@@ -226,7 +226,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         var kind = KindOf(shot);
         if (kind != ComikePictureKind.Menu && HideR18() && Guarded(() => Find(eventId, circleId)) is not { Circle.Adult: false })
             return null;
-        return Files(eventId).PicturesOf(kind, circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
+        return Files(eventId).PictureAt(kind, circleId, number);
     }
 
     /// <summary>作品の絵。PC のコミケモードと同じ置き場所・同じ取り方（端末で見えているものだけ、そのページを Referer にして 1 枚）。</summary>
@@ -247,16 +247,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         if (OpenStore() is not { } store || !ComikePlan.IsValid(key, value.Trim()))
             return null;
         store.SetComikePlan(eventId, key, value);
-        return (IReadOnlyDictionary<string, string>)PlanOf(store, eventId);
+        return (IReadOnlyDictionary<string, string>)store.GetComikePlan(eventId);
     });
-
-    /// <summary>準備の中身。持ち物をまだ直していなければ、はじめの一覧を渡す。</summary>
-    static Dictionary<string, string> PlanOf(Store store, string eventId)
-    {
-        var plan = store.GetComikePlan(eventId);
-        plan.TryAdd(ComikePlan.Items, ComikePlan.DefaultItems);
-        return plan;
-    }
 
     public JsonObject? Map(string eventId, string hall)
     {

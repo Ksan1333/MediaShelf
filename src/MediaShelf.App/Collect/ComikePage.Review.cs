@@ -16,11 +16,14 @@ public sealed record ComikeAddRow;
 /// </summary>
 public partial class ComikePage
 {
-    /// <summary>振り返りを出している（一覧の中身を、買えなかったもの → 追加で買ったもの → 買えたもの の順に替える）。</summary>
-    bool Reviewing => ReviewButton.IsChecked == true;
+    /// <summary>
+    /// 振り返りを出している（日のタブの右端。2026-12-31 ユーザー希望「振り返りを左上の３日目の右において」）。一覧の中身を、買えなかったもの → 追加で買ったもの → 買えたもの の順に替える。
+    /// その間は、範囲・ホール・印の絞り込みを使わない（選んだまま残るので、日のタブを押せば元の一覧に戻る）。
+    /// </summary>
+    bool Reviewing => DayTabs.SelectedItem is ComikeTab { IsReview: true };
 
-    /// <summary>振り返りの前の見かた（やめたら戻す）。</summary>
-    Seen? beforeReview;
+    /// <summary>振り返りの前に見ていた日（やめたら戻す）。</summary>
+    int dayBefore = 1;
 
     ComikeTally TallyOf(int day) => ComikeTally.Of(favorites.Where(f => day == 0 || f.Circle.Day == day).Select(f => (f.Priority, f.Result)));
 
@@ -36,9 +39,7 @@ public partial class ComikePage
     {
         var tally = TallyOf(Day);
         DayTotal.Visibility = tally.Must > 0 || tally.Extra > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var budget = Day > 0 ? ComikePlan.Yen(plan.GetValueOrDefault(ComikePlan.Budget(Day))) : null;
-        SpentText.Text = $"{(comike.DayCount == 1 ? "" : Day == 0 ? "全部の日で" : $"{ComikeEvent.DayName(Day)}に")}使った　{ComikeBuys.Yen(tally.Spent)}"
-            + (budget is { } yen && yen >= tally.Spent ? $"　（あと {ComikeBuys.Yen(yen - tally.Spent)}）" : "");
+        SpentText.Text = $"{(comike.DayCount == 1 ? "" : Day == 0 ? "全部の日で" : $"{ComikeEvent.DayName(Day)}に")}使った　{ComikeBuys.Yen(tally.Spent)}";
         TallyText.Text = NoteOf(tally);
     }
 
@@ -49,19 +50,13 @@ public partial class ComikePage
         return string.Join('\n', new[] { tally.MustText, more }.Where(t => t.Length > 0));
     }
 
-    void OnReview(object sender, RoutedEventArgs e) => SetReview(Reviewing);
-
-    /// <summary>振り返りを出す・やめる。出すときは、お気に入りの全部の日を、ほかの絞り込みなしで見せる。</summary>
+    /// <summary>振り返りを出す・やめる。出すときは、お気に入りの全部の日を、絞り込みなしで見せる。</summary>
     internal void SetReview(bool on)
     {
         if (!on)
-        {
-            ReviewButton.IsChecked = true; // 押して外したときも、ここで外す
             LeaveReview();
-        }
-        else
+        else if (!Reviewing)
         {
-            ReviewButton.IsChecked = true;
             if (Mode != View.Cuts)
                 GoTo(View.Cuts);
             searchTimer.Stop();
@@ -69,9 +64,9 @@ public partial class ComikePage
             (SearchBox.Text, genre, original) = ("", null, null);
             loading = false;
             LookBack();
-            (beforeReview, before) = (Now(), null);
-            Look(new(ShowFavorites, comike.DayCount > 1 ? 0 : 1, "", 0));
-            (planOpen, bulkOpen) = (false, false);
+            dayBefore = Day;
+            PickTab(days[^1]);
+            bulkOpen = false;
         }
         FilterChanged();
         if (!on || shown.Count == 0)
@@ -84,15 +79,11 @@ public partial class ComikePage
         });
     }
 
-    /// <summary>振り返りをやめて、前の見かたへ戻す（一覧は描き直さない）。</summary>
+    /// <summary>振り返りをやめて、前に見ていた日へ戻す（一覧は描き直さない）。</summary>
     void LeaveReview()
     {
-        if (!Reviewing)
-            return;
-        ReviewButton.IsChecked = false;
-        if (beforeReview is { } back)
-            Look(back);
-        beforeReview = null;
+        if (Reviewing)
+            PickDay(dayBefore);
     }
 
     /// <summary>振り返りの行：日ごとに使った額 → 見出しと、そのサークル。</summary>

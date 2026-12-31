@@ -5,7 +5,15 @@ using System.Text.Json.Serialization;
 namespace MediaShelf.Collecting;
 
 /// <summary>サークルの絵の種類（一覧に並べる順）。</summary>
-public enum ComikePictureKind { Cut, Menu, New, Sample }
+public enum ComikePictureKind
+{
+    Cut, Menu, New,
+    /// <summary>
+    /// 前に「サンプル」として分けて入れた絵の置き場所（samples）。見せるときは <see cref="New"/> に続ける（2026-12-31 ユーザー希望「新刊とサンプルは一緒にして」）。
+    /// 絵を動かすと、スマホに保存した絵の道が変わって全部を保存し直すことになるので、そのまま置いておく。ここへ足すのは、前の版のスマホから届いた分だけ。
+    /// </summary>
+    Sample,
+}
 
 /// <summary>コミケラボに、その回のデータがまだない（か、もう次の回に替わった）。</summary>
 public sealed class ComikeNotReadyException(string message) : HttpRequestException(message);
@@ -31,24 +39,33 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
 
     public bool HasCut(long circleId) => File.Exists(CutPath(circleId));
 
-    // ───────────── お品書き・新刊・サンプル（1 サークルに何枚でも。番号-1.jpg） ─────────────
+    // ───────────── お品書き・新刊（1 サークルに何枚でも。番号-1.jpg） ─────────────
 
-    public static string NameOf(ComikePictureKind kind) => kind switch { ComikePictureKind.Cut => "カット", ComikePictureKind.Menu => "お品書き", ComikePictureKind.New => "新刊", _ => "サンプル" };
+    public static string NameOf(ComikePictureKind kind) => kind switch { ComikePictureKind.Cut => "カット", ComikePictureKind.Menu => "お品書き", _ => "新刊" };
 
     public string FolderOf(ComikePictureKind kind) => kind switch
     {
         ComikePictureKind.Cut => CutFolder, ComikePictureKind.Menu => Path.Combine(Folder, "menus"), ComikePictureKind.New => Path.Combine(Folder, "new"), _ => Path.Combine(Folder, "samples"),
     };
 
-    /// <summary>そのサークルの絵（入れた順。カットは 1 枚まで）。</summary>
-    public IReadOnlyList<string> PicturesOf(ComikePictureKind kind, long circleId)
+    /// <summary>そのサークルの絵（入れた順。カットは 1 枚まで）。新刊には、前に「サンプル」として入れた絵も続ける。</summary>
+    public IReadOnlyList<string> PicturesOf(ComikePictureKind kind, long circleId) => kind switch
     {
-        if (kind == ComikePictureKind.Cut)
-            return HasCut(circleId) ? [CutPath(circleId)] : [];
+        ComikePictureKind.Cut => HasCut(circleId) ? [CutPath(circleId)] : [],
+        ComikePictureKind.New => [.. PicturesAt(kind, circleId), .. PicturesAt(ComikePictureKind.Sample, circleId)],
+        _ => PicturesAt(kind, circleId),
+    };
+
+    /// <summary>その置き場所の絵（番号の順）。</summary>
+    IReadOnlyList<string> PicturesAt(ComikePictureKind kind, long circleId)
+    {
         var folder = FolderOf(kind);
         return !Directory.Exists(folder) ? []
             : [.. Directory.EnumerateFiles(folder, $"{circleId}-*.jpg").Select(p => (Path: p, Number: NumberOf(p))).Where(m => m.Number > 0).OrderBy(m => m.Number).Select(m => m.Path)];
     }
+
+    /// <summary>その置き場所の、その番号の絵（なければ null）。</summary>
+    public string? PictureAt(ComikePictureKind kind, long circleId, int number) => Path.Combine(FolderOf(kind), $"{circleId}-{number}.jpg") is var path && File.Exists(path) ? path : null;
 
     /// <summary>次に入れる絵の場所。消した絵の番号も使わない（ごみ箱から戻す場所と、元の投稿の記録をふさがないため）。</summary>
     public string NextPicturePath(ComikePictureKind kind, long circleId)
@@ -56,7 +73,7 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
         if (kind == ComikePictureKind.Cut)
             return CutPath(circleId);
         var start = KeyOf(Path.Combine(FolderOf(kind), $"{circleId}-"));
-        var used = PicturesOf(kind, circleId).Concat(ReadSources().Keys.Where(k => k.StartsWith(start, StringComparison.Ordinal)));
+        var used = PicturesAt(kind, circleId).Concat(ReadSources().Keys.Where(k => k.StartsWith(start, StringComparison.Ordinal)));
         return Path.Combine(FolderOf(kind), $"{circleId}-{used.Select(NumberOf).DefaultIfEmpty(0).Max() + 1}.jpg");
     }
 
@@ -77,7 +94,10 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
             if (Directory.Exists(FolderOf(kind)))
                 foreach (var file in Directory.EnumerateFiles(FolderOf(kind), kind == ComikePictureKind.Cut ? "*.png" : "*-*.jpg"))
                     if (long.TryParse(Path.GetFileNameWithoutExtension(file).Split('-')[0], out var id))
-                        counts[(kind, id)] = counts.GetValueOrDefault((kind, id)) + 1;
+                    {
+                        var key = (kind == ComikePictureKind.Sample ? ComikePictureKind.New : kind, id);
+                        counts[key] = counts.GetValueOrDefault(key) + 1;
+                    }
         return counts;
     }
 

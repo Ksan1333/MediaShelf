@@ -41,15 +41,18 @@ export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURICompo
 /** 作者のアイコン（作者別と同じもの。face は「作者の番号-版」） */
 export const faceUrl = (c) => `/api/comike/faces/${c.face.split('-')[0]}?v=${encodeURIComponent(c.face)}&${eventQuery()}`;
 export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}?${eventQuery()}`;
-/** PC に入れたお品書き・新刊・サンプルの画像（shot は「番号-版」） */
+/** PC に入れた絵の、道と一覧の名前（shot は「番号-版」）。sample は、前に「サンプル」として分けて入れた絵の置き場所 */
 const SHOTS = { menu: ['menus', 'shots'], new: ['new', 'news'], sample: ['samples', 'samples'] };
-export const shotUrls = (c, kind) => (c[SHOTS[kind][1]] ?? []).map((shot) => `/api/comike/circles/${c.id}/${SHOTS[kind][0]}/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`);
-/** 一覧の枠に出す小さい絵（お品書き・新刊・サンプルは、大きく見るための大きい絵なので、いくつも並べると重い） */
+/** 見せる種類ごとの置き場所。サンプルは新刊に続ける（2026-12-31 ユーザー希望「新刊とサンプルは一緒にして」） */
+const PLACES = { menu: ['menu'], new: ['new', 'sample'], cut: ['cut'] };
+export const shotUrls = (c, kind) => PLACES[kind].flatMap((place) => urlsAt(c, place));
+const urlsAt = (c, kind) => (c[SHOTS[kind][1]] ?? []).map((shot) => `/api/comike/circles/${c.id}/${SHOTS[kind][0]}/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`);
+/** 一覧の枠に出す小さい絵（お品書きと新刊は、大きく見るための大きい絵なので、いくつも並べると重い） */
 export const smallOf = (url) => `${url}&size=400`;
 /** この端末で選んで、まだ PC に届いていない絵。中身は「msgo-comike」に、この道で入れてある（sw.js が、保存した絵と同じように返す） */
 const minePath = (p) => `/api/comike/circles/${p.id}/${p.kind === 'cut' ? 'cut' : `${SHOTS[p.kind][0]}/0`}?mine=${p.key}&event=${encodeURIComponent(p.event)}`;
 const isMine = (path) => path.includes('?mine=');
-export const photosOf = (c, kind) => photos.filter((p) => p.id === c.id && p.kind === kind && p.event === comike.board.event).map(minePath);
+export const photosOf = (c, kind) => photos.filter((p) => p.id === c.id && PLACES[kind].includes(p.kind) && p.event === comike.board.event).map(minePath);
 /** その絵を出してよいか（外出先では、端末に保存したものだけ。PC から読むと決めたら全部） */
 export const canShow = (path) => net.canReadComike || comike.files.has(path);
 
@@ -107,7 +110,7 @@ export async function loadKept() {
   if (data && !comike.board && path === boardPath()) take(data);
   return !!comike.board;
 }
-/** PC に送り終えた変更の、PC の答え（回とサークルごとに最後の 1 つ。準備は id が plan）。それより前に頼んだ一覧が、あとから届くことがある */
+/** PC に送り終えた変更の、PC の答え（回とサークルごとに最後の 1 つ。回る順の決め方は id が plan）。それより前に頼んだ一覧が、あとから届くことがある */
 const sent = new Map();
 const wasSent = (event, id, now) => sent.set(`${event} ${id}`, { at: Date.now(), event, id, now });
 /** since：この一覧を頼んだ時刻（端末に保存した分は 0）。そのあとに送り終えた変更は、入っていないかもしれないので当て直す */
@@ -194,7 +197,7 @@ export async function loadCircle(id) {
 
 /**
  * 会場で見る分の道：一覧・配置図と、絵（小さい絵を先に。途中でやめても一覧は見られる）。
- * 作品の絵は、新刊・サンプルの代わりに出す 1 枚だけを、PC がもう持っているものから。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
+ * 作品の絵は、新刊の代わりに出す 1 枚だけを、PC がもう持っているものから。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
  */
 function wantedOf(b) {
   const lists = [boardPath(), boardOf(b.event)], pics = [], big = [];
@@ -203,8 +206,8 @@ function wantedOf(b) {
   for (const c of b.circles) {
     if (c.face) pics.push(faceUrl(c));
     if (c.cut) pics.push(cutUrl(c));
-    for (const kind of ['new', 'sample']) { const w = c[SHOTS[kind][1]]?.length ? null : (c.works ?? []).find((x) => x.saved && !!x.shop === (kind === 'new')); if (w) pics.push(workUrl(c, w)); }
-    for (const kind of Object.keys(SHOTS)) for (const url of shotUrls(c, kind)) { pics.push(smallOf(url)); big.push(url); }
+    if (!shotUrls(c, 'new').length) { const saved = (c.works ?? []).filter((x) => x.saved), w = saved.find((x) => x.shop) ?? saved[0]; if (w) pics.push(workUrl(c, w)); }
+    for (const kind of ['menu', 'new']) for (const url of shotUrls(c, kind)) { pics.push(smallOf(url)); big.push(url); }
   }
   return { lists, pics, big };
 }
@@ -288,13 +291,13 @@ export async function dropEvent(event) {
 // 前の版で書いた「買うもの」の行も残っていることがある（1 行に 1 つ。PC の ComikeBuys と同じ決まり）。行の終わりの数が値段で、「C109」「vol 3」を値段と読まないよう、「円」も「¥」もない数は 100 から
 const BUY = /^(.*?)([\s:¥\\]*)(\d[\d,]*)\s*(円)?\s*(?:[x×✕*]\s*(\d{1,2})\s*[冊個部枚]?)?$/i;
 // 行の頭の「✓」は、買えたもの（持ち物では、用意したもの）。「✕」は買えなかったもの、「〒」は委託があるもの（買うものでは、通販で買うもの）、「✓✕」はあとで手に入ったもの
-export const untick = (line) => line.replace(/^[✓✔☑✕✖✗✘〒〶\uFE0F \u3000]+/, '');
-export const isBought = (line) => /^[✓✔☑]/.test(line);
+const untick = (line) => line.replace(/^[✓✔☑✕✖✗✘〒〶\uFE0F \u3000]+/, '');
+const isBought = (line) => /^[✓✔☑]/.test(line);
 const isSoldOut = (line) => /^[✕✖✗✘]/.test(line) && !isMail(line);
 const headOf = (line) => line.slice(0, line.length - untick(line).length);
 const isMail = (line) => headOf(line).includes('〒');
 const isGot = (line) => isBought(line) && /[✕✖✗✘]/.test(headOf(line));
-export const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
+const linesOf = (text) => (text ?? '').split('\n').map((l) => l.trim()).filter(untick);
 const RESULT = /^(?:(買えた)(?:[\s　]+(\d[\d,]{0,9})円)?|買えなかった|(委託あり)|(委託なし)|(買わない))$/;
 const isResult = (line) => (isBought(line) || /^[✕✖✗✘]/.test(line) || isMail(line)) && RESULT.test(untick(line));
 /** 結果。outcome：'bought'・'missed'・''（まだ）、paid：出した金額（入れていなければ null）、consigned：委託の有無（調べていなければ null）、got：あとで手に入った、skip：もう買わないことにした */
@@ -546,7 +549,7 @@ async function sendPhotos() {
       window.dispatchEvent(new CustomEvent('msgo:comike-refused', { detail: e.message }));
     }
     if (now && p.event === comike.board?.event && !isOff(p.event)) {
-      const url = p.kind === 'cut' ? cutUrl(now) : shotUrls(now, p.kind).at(-1);
+      const url = p.kind === 'cut' ? cutUrl(now) : urlsAt(now, p.kind).at(-1);   // 足した絵は、その置き場所のいちばん後ろ
       for (const path of url ? (p.kind === 'cut' ? [url] : [url, smallOf(url)]) : []) { await box.put(CACHE, path, await blob.arrayBuffer(), { 'Content-Type': 'image/jpeg' }); comike.files.add(path); }
     }
     photos = photos.filter((x) => x.key !== p.key);
@@ -612,7 +615,7 @@ window.addEventListener('online', () => setTimeout(sendChanges, 500));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendChanges(); });
 setInterval(() => { if (unsent() && document.visibilityState === 'visible') sendChanges(); }, 60_000);
 
-// ---------- 準備（軍資金・持ち物・次に行く所。PC の Collecting/ComikePlan.cs と同じ名前） ----------
+// ---------- 回る順の決め方（次に行く所・本命を先に。PC の Collecting/ComikePlan.cs と同じ名前） ----------
 // 送る前の変更：{ event, key, value }（名前ごとに最後の 1 つ）
 let planned = store.get('comike.plan', []);
 const persistPlan = () => store.set('comike.plan', planned);

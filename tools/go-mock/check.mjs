@@ -752,7 +752,7 @@ try {
   await touch('touchEnd'); await go('#/settings');
 
   // ---------- 即売会（仮の PC にはないので、返事だけを作る） ----------
-  await js(`(() => { window.realFetch = fetch; window.board = { event: 'c1', title: '架空の即売会', dataVersion: null, allCount: 0, events: [{ id: 'c1', title: '架空の即売会', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: { items: '✓ 水\\nカイロ' },
+  await js(`(() => { window.realFetch = fetch; window.board = { event: 'c1', title: '架空の即売会', dataVersion: null, allCount: 0, events: [{ id: 'c1', title: '架空の即売会', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {},
     circles: [{ id: 1, day: 1, hall: 'e1', place: '東ア01a', name: '架空サークル', author: '灯台工房', genre: '創作', mark: 'want', cut: 'v1', creator: '灯台工房', face: '5-v1' },
       { id: 2, day: 1, hall: 'e1', place: '東ア02a', name: '架空の絵のある人', author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] },
       { id: 3, day: 1, hall: 'e1', place: '東ア03a', name: '架空の通販の人', author: '架空', genre: '創作', mark: 'must', shots: ['1-a'], works: [{ key: 'ab', site: 'melonbooks', name: '架空の通販', url: 'https://example.com/w', saved: true, shop: true }] }] };
@@ -761,7 +761,7 @@ try {
   await go('#/comike'); await until(`document.querySelector('.crow')`);
   await check('即売会：保存できなかった絵があれば、そう知らせる', await until(`/(絵を|あと) 13 (枚|件)/.test(document.querySelector('.saverow')?.textContent ?? '')`));
   const slots = (n) => js(`[...document.querySelectorAll('.crow')[${n}].querySelectorAll('.cslot')].map((s) => s.dataset.kind ? s.dataset.kind + (s.querySelector('b')?.textContent ?? '') : '-').join(' ')`);
-  await check('即売会：お品書き・新刊・サンプル・カットを、種類の札を付けて並べ、新刊がなければ通販の絵を出す', (await slots(1)) === 'menuお品書き new新刊 sampleサンプル 2 -' && (await slots(2)) === 'menuお品書き new通販 - -');
+  await check('即売会：お品書き・新刊・カットを、種類の札を付けて並べる。前に「サンプル」として入れた絵は新刊に続け、新刊がなければ通販の絵を出す', (await slots(1)) === 'menuお品書き new新刊 3 -' && (await slots(2)) === 'menuお品書き new通販 -', async () => `${await slots(1)} / ${await slots(2)}`);
   await check('即売会：行の頭に作者のアイコンを出し、なければ名前の頭文字を出す', await until(`document.querySelector('.crow .cface img')?.naturalWidth > 0`) && (await js(`[...document.querySelectorAll('.crow .cface')].map((f) => f.textContent + (f.querySelector('img') ? '+' : '')).join()`)) === '灯+,架,架');
   const seen = () => js(`[...document.querySelectorAll('.cview .title, .cview .cv-kinds [aria-pressed="true"]')].map((x) => x.textContent).join('|')`);
   await js(`document.querySelectorAll('.crow')[1].querySelector('[data-kind="menu"]').click()`);
@@ -821,10 +821,10 @@ try {
   await check('即売会：「入手できた」にすると、買えなかった数には入らない', (await res()) === '買えた 買えなかった 回った 委託は ある ない あとは 買わない 入手できた|買えなかった,回った,ある,入手できた|✓✕〒 委託あり' && await js(`!m0.isMissing(m0.comike.byId.get(2))`));
   await hit('.cres [data-act="skip"]');
   await check('即売会：「買わない」にすると、店は出さず、買えなかった数にも入らない。もう一度押すと外れる', (await res()) === '買えた 買えなかった 回った 委託は ある ない あとは 買わない 入手できた|買えなかった,回った,買わない|✕ 買わない' && await js(`!m0.isMissing(m0.comike.byId.get(2))`) && (await hit('.cres [data-act="skip"]'), await res()).endsWith('|✕ 買えなかった'));
-  await check('即売会：詳しい画面の絵は、種類で分けずに続けて並べ、札で見分ける', (await js(`[...document.querySelectorAll('.cshots .cshot b')].map((b) => b.textContent).join()`)) === 'お品書き,新刊,サンプル,サンプル' && await js(`document.querySelectorAll('.cshots').length === 1`));
+  await check('即売会：詳しい画面の絵は、種類で分けずに続けて並べ、札で見分ける', (await js(`[...document.querySelectorAll('.cshots .cshot b')].map((b) => b.textContent).join()`)) === 'お品書き,新刊,新刊,新刊' && await js(`document.querySelectorAll('.cshots').length === 1`));
   // 振り返り：買えなかったもの → 追加で買ったもの → 買えたもの の順に、見出しごとに出す（◎ は 3 だけ）
   await js(`(m0.setResult(m0.comike.byId.get(3), { ...m0.NO_RESULT, outcome: 'missed', consigned: true }), m0.setResult(m0.comike.byId.get(1), { ...m0.NO_RESULT, outcome: 'bought', paid: 700 }), true)`);
-  await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 3`); await js(`document.querySelector('.chead [href="#/comike/review"]').click()`);
+  await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 3`); await js(`document.querySelector('.cdays a:last-child').click()`); await until(`location.hash === '#/comike/review'`);
   const review = () => js(`[...document.querySelectorAll('.body section')].map((s) => s.querySelector('h2').textContent + ':' + [...s.querySelectorAll('.crow')].map((r) => r.dataset.id).join()).join('|')`);
   await check('即売会：振り返りで、使った額と、買えなかったものから順に出す', await until(`document.querySelectorAll('.crow').length === 3`) && (await review()) === '買えなかった　委託あり1:3|追加で買った1:1|◎ のほかで、買えなかった1:2'
     && (await js(`document.querySelector('.csums').innerText.replace(/\\s+/g, ' ').trim()`)) === '12/30（水） 700 円 ◎ 1 のうち 買えた 0・買えなかった 1 追加で買った 1' && (await js(`document.querySelector('.crow .cdone.lost').textContent`)) === '〒');
@@ -851,15 +851,11 @@ try {
   await undo();
   await check('即売会：元に戻すと、行も戻る', await until(`document.querySelectorAll('.crow').length === 2 && !document.querySelector('.note-toast')`)); await showing('fav');
   await check('即売会：PC につながらない間の印と記録は、1 つにまとめて残す', await js(`(() => { const p = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('comike.pending')))).filter((x) => x.id === 2); return p.length === 1 && p[0].visited === true && p[0].buys === '✓ 買えた 2000円' && p[0].memo === undefined; })()`));
-  await go('#/comike/plan'); await until(`document.querySelector('.cbudget input')`);
-  await js(`(() => { const i = document.querySelector('.cbudget input'); i.value = '１，５００円'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  const rest = () => js(`document.querySelector('[data-sum]').textContent + '／' + document.querySelector('[data-rest]').textContent`), over = await rest();
   await js(`(m0.setResult(m0.comike.byId.get(2), { ...m0.NO_RESULT, outcome: 'bought', paid: 500 }), m0.setResult(m0.comike.byId.get(3), { ...m0.NO_RESULT, outcome: 'bought' }), true)`);
-  await js(`(() => { const i = document.querySelector('.cbudget input'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await check('即売会：軍資金から、使った額と残りを出す（金額を入れていないものの数も）', over === '使った 2,000 円／500 円 多く使いました' && (await rest()) === '使った 500 円（金額を入れていないもの 1）／あと 1,000 円');
+  await go('#/settings'); await go('#/comike/plan');   // なくした「準備」を開いたままの端末
+  await check('即売会：一覧の上に、その日に使った額と、金額を入れていないものの数を出す。なくした「準備」の画面からは、一覧へ移る', await until(`location.hash === '#/comike' && document.querySelector('.csum')?.textContent === '使った 500 円'`) && (await js(`document.querySelector('.ctotal').textContent`)).includes('金額を入れていない 1') && await js(`!document.querySelector('.chead a')`), () => js(`location.hash + ' ' + document.querySelector('.csum')?.textContent + ' ' + document.querySelector('.ctotal')?.textContent`));
+  await check('即売会：日の右に「振り返り」を置く（1 日だけの催しは、日付と振り返りの 2 つ）', (await js(`[...document.querySelectorAll('.cdays .chip')].map((c) => c.textContent).join('|')`)) === '12/30（水）3|振り返り', () => js(`[...document.querySelectorAll('.cdays .chip')].map((c) => c.textContent).join('|')`));
   await js(`(m0.setResult(m0.comike.byId.get(3), m0.NO_RESULT), true)`);
-  await js(`document.querySelectorAll('[data-items] [data-check]')[1].click()`);
-  await check('即売会：持ち物に ✓ を付けられ、つながらない間は残しておく', (await js(`document.querySelector('[data-count]').textContent`)) === '持ち物　2 / 2' && (await js(`(() => { const p = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('comike.plan')))); return p.map((x) => x.key + '=' + x.value).join('|'); })()`)) === 'budget:1=1500|items=✓ 水\n✓ カイロ');
   await js(`import('/js/comike-data.js').then((m) => { m.changeCircle(m.comike.byId.get(2), { visited: false, buys: '' }); })`);
   await go('#/settings'); await js(`board.events.push({ id: 'c2', title: '架空の催し', days: '' })`); await go('#/comike');
   await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
@@ -983,7 +979,7 @@ try {
   // 前の日から開いたままの端末を、朝に見る
   await js(`(() => { const Real = Date; window.today = '2026-12-30T09:00:00'; window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [today])); } }; window.realDate = Real;
     late.days.push({ day: 2, date: '2026-12-31' }); late.circles.push({ ...late.circles[1], id: 4, day: 2 }); })()`);
-  await go('#/settings'); await go('#/comike'); await until(`document.querySelectorAll('.cdays .chip').length === 3`);
+  await go('#/settings'); await go('#/comike'); await until(`document.querySelectorAll('.cdays .chip').length === 4`);   // すべて・1日目・2日目・振り返り
   await js(`document.dispatchEvent(new Event('visibilitychange'))`);
   const daySeen = () => js(`document.querySelector('.cdays [aria-pressed="true"]').dataset.day`), first = await daySeen();
   await js(`(() => { today = '2026-12-31T08:30:00'; document.dispatchEvent(new Event('visibilitychange')); })()`);
@@ -1112,19 +1108,30 @@ try {
   await check('即売会：消した回は、家で開き直しても、自動では保存し直さない', (await fairs()) === '{"c8":1}' && await js(`!!document.querySelector('.csave [data-act="save"]')`), fairs);
   await js(`document.querySelector('.csave [data-act="save"]').click()`);
   await check('即売会：「スマホに保存」を押すと、また保存する', await until(savedFair, 15000) && (await fairs()) === fairBefore && (await js(recorded)).includes('c9'), async () => `${fairBefore} → ${await fairs()}`);
+  // 前の版の端末に「サンプル」として残っていた絵（2026-12-31 に新刊へまとめた）
+  const leftover = await js(`(async () => {
+    const m = await import('/js/comike-data.js'), c = () => m.comike.byId.get(3), before = window.fetch, sent = [];
+    window.fetch = (u, o) => { if (!String(u).includes('/pictures?')) return before(u, o); sent.push(new URL(u, location).searchParams.get('kind')); return Promise.resolve(new Response(JSON.stringify({ ...c(), samples: ['1-a', '2-a', '3-b'] }), { headers: { 'Content-Type': 'application/json' } })); };
+    await m.addPhoto(c(), 'sample', new Blob(['絵'], { type: 'image/jpeg' }));
+    const shown = m.photosOf(c(), 'new').length;
+    await m.sendChanges(); window.fetch = before;
+    const last = m.shotUrls(c(), 'new').at(-1);
+    return JSON.stringify([shown, sent.join(), m.shotUrls(c(), 'new').map((u) => u.split('?')[0].split('/').slice(-2).join('/')).join(), (await msgoBox.keys('msgo-comike')).includes(last), m.photosOf(c(), 'new').length]);
+  })()`);
+  await check('即売会：前の版で「サンプル」に入れた絵は新刊に出し、PC へは前の置き場所のまま送る', leftover === '[1,"sample","new/1,samples/1,samples/2,samples/3",true,0]', () => leftover);
   server.kill(); await sleep(300);
   const slotsIn = (n) => `(() => { const all = [...document.querySelectorAll('.cslot img')]; return all.length === ${n} && all.every((i) => i.complete && i.naturalWidth > 0); })()`;
   await start('#/comike');
-  await check('電波がなくても、即売会の絵が全部出る', await until(slotsIn(9), 4000) && (await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.getAttribute('src').includes('size=400'))`)));
+  await check('電波がなくても、即売会の絵が全部出る', await until(slotsIn(6), 4000) && (await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.getAttribute('src').includes('size=400'))`)));
   await js(`document.querySelector('.cslot[data-kind="menu"]').click()`);
   await check('大きく見るときは、大きい絵', await until(`document.querySelector('.cview .fv-img')?.naturalWidth > 0 && !document.querySelector('.cview .fv-img').getAttribute('src').includes('size=')`));
   await js(`history.back()`); await until(`!document.querySelector('.cview')`);
   await send('Network.enable'); await send('Network.setBypassServiceWorker', { bypass: true }); await send('Network.setCacheDisabled', { cacheDisabled: true });
   await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
-  await check('Service Worker が答えなくても、保存場所から直接読んで出す', await until(slotsIn(9), 4000) && await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.src.startsWith('blob:'))`));
+  await check('Service Worker が答えなくても、保存場所から直接読んで出す', await until(slotsIn(6), 4000) && await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.src.startsWith('blob:'))`));
   await js(`msgoBox.remove('msgo-comike', '/api/comike/circles/1/menus/1?v=1-a&event=c9&size=400')`);
   await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
-  await check('端末にない絵は枠の名前だけにして、取り直すことを知らせる', await until(`document.querySelector('.cstate').textContent.includes('読めない絵が 1 枚') && document.querySelectorAll('.cslot img').length === 8`, 4000));
+  await check('端末にない絵は枠の名前だけにして、取り直すことを知らせる', await until(`document.querySelector('.cstate').textContent.includes('読めない絵が 1 枚') && document.querySelectorAll('.cslot img').length === 5`, 4000));
   await send('Network.setBypassServiceWorker', { bypass: false }); await send('Network.setCacheDisabled', { cacheDisabled: false });
   await start('#/saved');
   await check('電波がなくても、保存済みの表紙が出る', await until(`document.querySelector('.book[data-key="work:${kept1}"] img')?.naturalWidth > 0`, 4000));

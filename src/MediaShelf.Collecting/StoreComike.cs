@@ -137,7 +137,7 @@ public sealed partial class Store
         return next;
     }
 
-    /// <summary>その回の準備（軍資金・持ち物など。名前は <see cref="ComikePlan"/>）。</summary>
+    /// <summary>その回の、回る順の決め方など（名前は <see cref="ComikePlan"/>）。</summary>
     public Dictionary<string, string> GetComikePlan(string eventId)
     {
         using var c = Open();
@@ -148,14 +148,14 @@ public sealed partial class Store
         return plan;
     }
 
-    /// <summary>準備を 1 つ書く（空なら消す。持ち物だけは、全部消したことを覚えておく。行がないと、はじめの一覧に戻るため）。</summary>
+    /// <summary>回る順の決め方などを 1 つ書く（空なら消す）。</summary>
     public void SetComikePlan(string eventId, string key, string? value)
     {
         using var c = Open();
-        if (string.IsNullOrWhiteSpace(value) && key != ComikePlan.Items)
+        if (string.IsNullOrWhiteSpace(value))
             Exec(c, "DELETE FROM comike_plan WHERE event=$e AND key=$k", ("$e", eventId), ("$k", key));
         else
-            Exec(c, "INSERT INTO comike_plan(event, key, value) VALUES($e, $k, $v) ON CONFLICT(event, key) DO UPDATE SET value=$v", ("$e", eventId), ("$k", key), ("$v", (value ?? "").Trim()));
+            Exec(c, "INSERT INTO comike_plan(event, key, value) VALUES($e, $k, $v) ON CONFLICT(event, key) DO UPDATE SET value=$v", ("$e", eventId), ("$k", key), ("$v", value.Trim()));
     }
 
     /// <summary>「回った」を付ける・外す。もう付いていれば、付けた日時は変えない。</summary>

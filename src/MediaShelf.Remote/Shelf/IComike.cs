@@ -48,8 +48,9 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public IReadOnlyList<string> Menus { get; init; } = [];
     /// <summary>PC に入れたお品書きの画像（「番号-版」）。</summary>
     public IReadOnlyList<string> Shots { get; init; } = [];
-    /// <summary>PC に入れた新刊とサンプルの画像（「番号-版」）。</summary>
+    /// <summary>PC に入れた新刊の画像（「番号-版」）。</summary>
     public IReadOnlyList<string> News { get; init; } = [];
+    /// <summary>前に「サンプル」として入れた画像。置き場所が別で、番号が新刊と重なるので分けて渡し、端末の画面で新刊に続ける。</summary>
     public IReadOnlyList<string> Samples { get; init; } = [];
     /// <summary>保存したサークルカットの版（なければ null）。変わったら端末も読み直す。</summary>
     public string? Cut { get; init; }
@@ -83,7 +84,7 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
     public string Title { get; init; } = Event;
     /// <summary>ジャンルか原作の書いてあるサークルがいる（ジャンルの一覧を出せる）。</summary>
     public bool HasGenres { get; init; }
-    /// <summary>準備（軍資金・持ち物など。名前と中身の決まりは PC の ComikePlan）。</summary>
+    /// <summary>回る順の決め方（名前と中身の決まりは PC の ComikePlan）。</summary>
     public IReadOnlyDictionary<string, string> Plan { get; init; } = new Dictionary<string, string>();
 }
 
@@ -138,7 +139,7 @@ public interface IComike
     /// <summary>作者のアイコンのファイル（作者別と同じもの。なければ null）。</summary>
     string? FaceFile(long creatorId);
 
-    /// <summary>お品書き・新刊・サンプルの画像のファイル（なければ null）。</summary>
+    /// <summary>お品書き・新刊・前の「サンプル」の画像のファイル（なければ null）。</summary>
     string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number);
 
     /// <summary>作品（<see cref="ComikeBoardWork.Key"/>）の絵のファイル。PC がまだ持っていなければ、そのサイトから 1 枚取ってから返す。取れなければ null。</summary>
@@ -154,6 +155,6 @@ public interface IComike
     /// <param name="key">端末が絵ごとに付けた名前。返事が届かずに送り直した分を、2 枚にしない。</param>
     ComikeBoardCircle? AddPicture(string eventId, long circleId, ComikeShotKind? kind, string key, byte[] image);
 
-    /// <summary>準備を 1 つ書き（空なら消す）、書いたあとの全部を返す。使えない名前や中身なら null。</summary>
+    /// <summary>回る順の決め方を 1 つ書き（空なら消す）、書いたあとの全部を返す。使えない名前や中身なら null。</summary>
     IReadOnlyDictionary<string, string>? SavePlan(string eventId, string key, string value);
 }

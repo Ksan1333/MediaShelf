@@ -23,7 +23,7 @@ public sealed partial class TweetShot(int number, BitmapSource image, bool offer
     internal ComikeEntry? SavedTo { get; private set; }
     internal bool IsSaved => SavedTo is not null;
 
-    /// <summary>保存したあとは、お品書き・新刊・サンプルの間だけを移せる（カットは形が違う）。</summary>
+    /// <summary>保存したあとは、お品書きと新刊の間だけを移せる（カットは形が違う）。</summary>
     public Visibility KindVisibility => Shown(!IsSaved || kind != ComikePictureKind.Cut);
     public Visibility CutVisibility => Shown(offersCut && (!IsSaved || kind == ComikePictureKind.Cut));
     public Visibility NoneVisibility => Shown(!IsSaved);
@@ -56,7 +56,6 @@ public sealed partial class TweetShot(int number, BitmapSource image, bool offer
 
     public bool IsMenu { get => kind == ComikePictureKind.Menu; set => Pick(value, ComikePictureKind.Menu); }
     public bool IsNew { get => kind == ComikePictureKind.New; set => Pick(value, ComikePictureKind.New); }
-    public bool IsSample { get => kind == ComikePictureKind.Sample; set => Pick(value, ComikePictureKind.Sample); }
     public bool IsCut { get => kind == ComikePictureKind.Cut; set => Pick(value, ComikePictureKind.Cut); }
     public bool IsNone { get => kind is null; set => Pick(value, null); }
 
@@ -211,7 +210,7 @@ public partial class ComikePage
     async void OnSaveShown(object sender, RoutedEventArgs e) => await SaveShownAsync();
 
     /// <summary>
-    /// 「出ている投稿をまとめて入れる」：X の検索の結果か本人のページに今出ている、この人のお品書き・新刊・サンプルの投稿を、順に開いてこのサークルに保存する
+    /// 「出ている投稿をまとめて入れる」：X の検索の結果か本人のページに今出ている、この人のお品書き・新刊の投稿を、順に開いてこのサークルに保存する
     /// （2026-12-31 ユーザー希望「外したけど、自動で新しく登録してくれないの？」）。X は自動の読み取りを断っているので、利用者が開いたページに出ているものを、押したときにだけ読む。
     /// </summary>
     internal async Task SaveShownAsync()
@@ -460,7 +459,7 @@ public partial class ComikePage
             tweetUnreadable = found.Photos.Any(p => p is { Failed: true, Image: null });
             (tweetTotal, tweetComing) = (found.Total, found.Total > 0 ? found.Photos.Count(p => p is { Failed: false, Image: null }) : 0);
             if (tweetShots.Count != before && !tweetSeen)
-                foreach (var (shot, kind) in tweetShots.Zip(PostLink.GuessKinds(found.Text, tweetShots.Count, Tweet?.IsPixiv == true ? ComikePictureKind.Sample : ComikePictureKind.Menu)).Where(p => !p.First.Picked))
+                foreach (var (shot, kind) in tweetShots.Zip(PostLink.GuessKinds(found.Text, tweetShots.Count, Tweet?.IsPixiv == true ? ComikePictureKind.New : ComikePictureKind.Menu)).Where(p => !p.First.Picked))
                     shot.Kind = shot.Number > FirstPages ? null : kind; // 「残りも出す」で足した絵は、選んだものだけを入れる
             tweetCalm = (tweetShots.Count > 0 || tweetUnreadable) && tweetShots.Count == before && found.Photos.All(p => p.Failed) ? tweetCalm + 1 : 0;
             // 「表示」を押すまで出ない絵などは、読み込み中のまま残る。しばらく増えなければ、出ている分だけで進める

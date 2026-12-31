@@ -511,7 +511,8 @@ a { color: inherit; text-decoration: none; }
 .cadds .btn { gap: 4px; position: relative; cursor: pointer; }
 .cadds .btn:focus-within { outline: 2px solid var(--violet); outline-offset: 2px; }
 .cdays { display: grid; grid-template-columns: .8fr; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; margin-bottom: 8px; }
-.cdays[hidden], .cmap-top .seg[hidden] { display: none; }
+.cdays.one { grid-template-columns: 1fr; }
+.cmap-top .seg[hidden] { display: none; }
 .cevent { width: 100%; margin-bottom: 8px; justify-content: space-between; }
 .cevent svg { transform: rotate(90deg); }
 /* 詳しい画面の絵：種類で分けずに同じ大きさで並べ、種類は左下の札で見分ける（一覧の枠の札も同じ） */
@@ -564,19 +565,8 @@ a { color: inherit; text-decoration: none; }
 .csumrow .n { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; }
 .csumrow + .csumrow { border-top: 1px solid var(--line); }
 .circle .chead { margin-top: 24px; }
-/* 押すと ✓ が付く行（持ち物。js/comike-plan.js） */
-.list .ccheck { width: 100%; text-align: left; font-size: 16px; }
-.cbox { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--ink3); display: inline-flex; align-items: center; justify-content: center; color: transparent; }
-.ccheck[aria-checked="true"] .cbox { background: #127A4A; border-color: #127A4A; color: #FFFFFF; }
-.ccheck[aria-checked="true"] .grow { opacity: 0.55; }
-.list .cbudget { flex-direction: column; align-items: stretch; gap: 4px; }
-.cb-in { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.cb-in b { flex: 1; }
-.cmemo-box[hidden] { display: none; }
-.list .ccheck .cbox svg { color: inherit; }
 .ctotal span { display: inline-block; }
-.cbudget input, .cres-in input { width: 116px; min-height: 44px; padding: 0 12px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-align: right; }
-.cbudget .short { color: var(--danger); font-weight: 700; }
+.cres-in input { width: 116px; min-height: 44px; padding: 0 12px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; text-align: right; }
 /* 買えた・買えなかったを付けるシート（js/comike-result.js） */
 .cres-head { display: flex; align-items: center; gap: 12px; }
 .cres-head b, .cres-head .note { display: block; }
@@ -621,10 +611,10 @@ a { color: inherit; text-decoration: none; }
 .ctotal:empty { display: none; }
 .ccard { display: flex; align-items: center; max-width: 720px; margin: 0 auto; padding-right: 12px; }
 .ccard .crow { flex: 1; min-width: 0; }
-/* 4 種類の絵を並べた行（高さは js/comike.js の lazyList と合わせる） */
+/* 種類ごとの絵を並べた行（高さは js/comike.js の lazyList と合わせる） */
 .crow.pics { display: grid; grid-template: auto minmax(0, 1fr) / 44px minmax(0, 1fr) 40px; gap: 8px 12px; height: 212px; padding: 10px 12px 12px 16px; }
 .crow.pics .cdone { grid-area: 1 / 3; }
-.cslots { grid-area: 2 / 1 / auto / -1; align-self: stretch; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cslots { grid-area: 2 / 1 / auto / -1; align-self: stretch; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .cslot { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-book); background: var(--wash); font-size: 13px; color: var(--ink3); text-align: center; }
 .cslot.none { background: none; border: 1px dashed var(--line); }
 .cslot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--white); }
@@ -933,7 +923,7 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .cbar .btn { padding: 0 13px; }
 @media (max-width: 480px) { .cbar .btn svg { display: none; } }   /* 「お気に入り（32）」が切れないように */
 @media (max-width: 374px) { .top:has([data-act="pics"]) { gap: 0; } .top:has([data-act="pics"]) h1 { font-size: 20px; } }   /* 「ギャラリー」が 2 行に折れないように */
-@media (max-width: 359px) { .cdays .chip { padding: 4px 2px; } .cbar { flex-wrap: wrap; } .cbar .sort { flex: 1 0 100%; } .cbar .sort select { width: 100%; } .cbar .btn { flex: 1; } }
+@media (max-width: 359px) { .cdays .chip { padding: 4px 2px; } .cdays .chip b { font-size: 14px; } .cbar { flex-wrap: wrap; } .cbar .sort { flex: 1 0 100%; } .cbar .sort select { width: 100%; } .cbar .btn { flex: 1; } }
 .chip.cgenre { max-width: 100%; gap: 6px; }
 .chip.cgenre b { min-width: 0; }
 .list button.item { width: 100%; text-align: left; }

@@ -1,4 +1,4 @@
-// 即売会の絵を大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」）。
+// 即売会の絵を大きく見る（2026-12-26 ユーザー希望「サークルカットと新刊とサンプルとお品書きを見れるようにしたい」。サンプルは新刊に含める）。
 // 横のスワイプでそのサークルの絵を順に、終わりまで来たら次のサークルへ。下の「前へ・次へ」は、同じ種類の絵だけをたどる（お品書きだけを次々に見られる）
 // 開いた一覧の並びをそのままたどるので、日・ホール・探した言葉の絞り込みがそのまま効く。端末に保存した絵は sw.js が返す。
 import { comike, lostPicture, resultOf, resultText } from './comike-data.js';
@@ -25,7 +25,7 @@ window.addEventListener('popstate', closeComikeView);
 window.addEventListener('msgo:comike-undo', () => { if (view) marks(); });
 const leave = () => (history.state?.viewer ? history.back() : closeComikeView());
 
-/** その人の、出せる絵を全部（お品書き → 新刊 → サンプル → カット） */
+/** その人の、出せる絵を全部（お品書き → 新刊 → カット） */
 const allOf = (c) => KINDS.flatMap(([kind]) => picturesOf(c, kind));
 const now = () => comike.byId.get(view.list[view.at].id) ?? view.list[view.at];
 
@@ -118,7 +118,7 @@ function draw() {
     const count = view.pics.filter((p) => p.kind === kind).length;
     return `<button data-kind="${kind}" aria-pressed="${kind === pic.kind}" ${count ? '' : 'disabled'}>${name}${kind === pic.kind && count > 1 ? `<small>${same.indexOf(pic) + 1}/${count}</small>` : count > 1 ? `<small>${count}</small>` : ''}</button>`;
   }).join('')}</div>
-      ${pic.badge ? `<p class="note cv-from">${pic.kind === 'new' ? '新刊の絵がまだないので、通販の商品の絵を出しています' : 'サンプルの絵がまだないので、作品の絵を出しています'}（<a href="${esc(pic.url)}" target="_blank" rel="noopener noreferrer">${esc(pic.site)}</a>）</p>` : ''}
+      ${pic.badge ? `<p class="note cv-from">新刊の絵がまだないので、${pic.badge === '通販' ? '通販の商品' : 'ほかの作品'}の絵を出しています（<a href="${esc(pic.url)}" target="_blank" rel="noopener noreferrer">${esc(pic.site)}</a>）</p>` : ''}
       ${resHtml(c)}
       <div class="cv-bar"><button class="icon-btn" data-go="-1" aria-label="前のサークルの${pic.name}" ${back ? '' : 'disabled'}>${icon.back()}</button>
         <div class="cmarks" role="group" aria-label="行きたさ">${Object.entries(MARKS).map(([k, [sign, name]]) => `<button data-mark="${k}" aria-label="${name}"><span class="cmark ${k}">${sign}</span></button>`).join('')}</div>

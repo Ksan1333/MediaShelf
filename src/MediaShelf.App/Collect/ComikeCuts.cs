@@ -46,7 +46,7 @@ public static class ComikeCuts
     /// <summary>カットを PNG で保存する（前のカットは置き換える）。</summary>
     public static void Save(ComikeFiles files, long circleId, BitmapSource image) => Write(files.CutPath(circleId), image, LongestSide, new PngBitmapEncoder());
 
-    /// <summary>絵を足して、その場所を返す。お品書き・新刊・サンプルは、値段などの細かい字が読めるように、カットより大きく残す。</summary>
+    /// <summary>絵を足して、その場所を返す。お品書きと新刊は、値段などの細かい字が読めるように、カットより大きく残す。</summary>
     public static string SavePicture(ComikeFiles files, ComikePictureKind kind, long circleId, BitmapSource image)
     {
         var path = files.NextPicturePath(kind, circleId);
@@ -97,12 +97,13 @@ public static class ComikeCuts
             return null;
         try
         {
+            // 読んでいる間も、移す・消すができるように開く（保存した直後に種類を変えると、まだ絵を読んでいて移せないことがある）
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache; // 保存し直したカットを出す
             image.DecodePixelWidth = width; // 0 なら縮めない
-            image.UriSource = new Uri(path);
+            image.StreamSource = file;
             image.EndInit();
             image.Freeze();
             return image;

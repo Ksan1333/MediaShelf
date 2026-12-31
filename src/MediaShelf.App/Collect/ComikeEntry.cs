@@ -152,7 +152,7 @@ public sealed partial class ComikeEntry : ObservableObject
         OnPropertyChanged(string.Empty);
     }
 
-    // ───────────── 絵（カット・お品書き・新刊・サンプルの 4 つの枠） ─────────────
+    // ───────────── 絵（カット・お品書き・新刊の 3 つの枠） ─────────────
 
     ComikeSlot[]? slots;
 
@@ -160,7 +160,7 @@ public sealed partial class ComikeEntry : ObservableObject
     public bool HasCuts => Circle.Hall != ComikeEvent.Whole.Key && !ComikeCompanies.IsCompany(Circle);
 
     /// <summary>絵の枠。画面に出て初めて作る。</summary>
-    public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. Enum.GetValues<ComikePictureKind>().Where(k => HasCuts || k != ComikePictureKind.Cut)
+    public IReadOnlyList<ComikeSlot> Slots => slots ??= [.. ((ComikePictureKind[])[ComikePictureKind.Cut, ComikePictureKind.Menu, ComikePictureKind.New]).Where(k => HasCuts || k != ComikePictureKind.Cut)
         .Select(kind => new ComikeSlot(this, kind, loadImage))];
 
     internal ComikeSlot? SlotOf(ComikePictureKind kind) => Slots.FirstOrDefault(s => s.Kind == kind);
@@ -201,7 +201,7 @@ public sealed partial class ComikeEntry : ObservableObject
     }
 }
 
-/// <summary>サークルの絵の枠 1 つ。入れた絵がなければ、通販の表紙（新刊）か作品の絵（サンプル。それもなければ、作者の手元の作品）で代わりをする。</summary>
+/// <summary>サークルの絵の枠 1 つ。新刊の絵を入れていなければ、通販の表紙・ほかの作品の絵・作者の手元の作品の順に、あるもので代わりをする。</summary>
 public sealed partial class ComikeSlot(ComikeEntry entry, ComikePictureKind kind, Action<ComikeSlot>? load) : ObservableObject
 {
     public ComikeEntry Entry { get; } = entry;

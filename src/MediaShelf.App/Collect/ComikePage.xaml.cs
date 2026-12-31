@@ -19,12 +19,18 @@ using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>日・ホールのタブ（数は絞り込みに合わせて変わる）。</summary>
+/// <summary>日・ホールのタブ（数は絞り込みに合わせて変わる）。日のタブの右端は「振り返り」。</summary>
 public sealed partial class ComikeTab(int day, string key, string text) : ObservableObject
 {
     public int Day { get; } = day;
     public string Key { get; } = key;
     public string Text { get; } = text;
+
+    /// <summary>「振り返り」（日ではない。数は出さない）。</summary>
+    public bool IsReview { get; init; }
+
+    /// <summary>出さないもの（1 日だけの催しの「すべての日」）。</summary>
+    public bool IsHidden { get; init; }
 
     [ObservableProperty]
     public partial int Count { get; set; }
@@ -189,10 +195,7 @@ public partial class ComikePage : UserControl
             if (e.NewValue is true)
                 _ = ReloadAsync();
             else
-            {
                 SaveMemo();
-                SaveItems();
-            }
             WatchTweet();
             ShowInside();
         };
@@ -216,7 +219,7 @@ public partial class ComikePage : UserControl
 
     void OnWindowActivated(object? sender, EventArgs e) => _ = RefreshAsync();
 
-    /// <summary>お気に入りか準備が、外で（スマホから）変わっていたら読み直す。</summary>
+    /// <summary>お気に入りか回る順の決め方が、外で（スマホから）変わっていたら読み直す。</summary>
     internal async Task RefreshAsync()
     {
         if (!loaded || !IsVisible && window is not null || tweets is not null)
@@ -257,10 +260,13 @@ public partial class ComikePage : UserControl
     void ShowEventParts()
     {
         loading = true;
-        days = [new(0, "", "すべての日"), .. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayText(d)))];
+        var reviewing = Reviewing; // 同じ回のデータを取り直しただけなら、そのまま
+        days = [new(0, "", "すべての日") { IsHidden = comike.DayCount == 1 }, .. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayCount == 1 ? "サークル" : comike.DayText(d))), // 1 日だけなら、日付は回の名前の横にある
+            new(-1, "", "振り返り") { IsReview = true }];
         halls = [new(0, "", "すべて"), .. comike.Halls.Select(h => new ComikeTab(0, h.Key, h.Name.Replace("ホール", "")))];
         DayTabs.ItemsSource = days;
-        DayTabs.SelectedIndex = Math.Clamp(comike.DayFor(clock()) ?? 1, 1, comike.DayCount); // 0 は「すべての日」
+        dayBefore = Math.Clamp(comike.DayFor(clock()) ?? 1, 1, comike.DayCount);
+        DayTabs.SelectedItem = reviewing ? days[^1] : days[dayBefore]; // 0 は「すべての日」
         backToAllDays = backToAllHalls = false;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
@@ -488,19 +494,16 @@ public partial class ComikePage : UserControl
         var tweet = mode == View.Site && tweets is not null;
         var shelf = !tweet && mode is View.Cuts or View.Map;
         var bulk = shelf && bulkOpen;
-        var preparing = shelf && !bulk && planOpen && ready;
-        var detail = !tweet && !bulk && !preparing && selected is not null && (mode == View.Site || ready && (mode == View.Cuts || detailOpen && mode == View.Map));
-        var list = !detail && !bulk && !preparing && mode == View.Map && MapPane.Visibility == Visibility.Visible;
+        var detail = !tweet && !bulk && selected is not null && (mode == View.Site || ready && (mode == View.Cuts || detailOpen && mode == View.Map));
+        var list = !detail && !bulk && mode == View.Map && MapPane.Visibility == Visibility.Visible;
         TweetPane.Visibility = tweet ? Visibility.Visible : Visibility.Collapsed;
         DetailPane.Visibility = detail ? Visibility.Visible : Visibility.Collapsed;
         MapListPane.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
         DetailClose.Visibility = mode == View.Map ? Visibility.Visible : Visibility.Collapsed;
         BulkPane.Visibility = bulk ? Visibility.Visible : Visibility.Collapsed;
-        PlanPane.Visibility = preparing ? Visibility.Visible : Visibility.Collapsed;
-        ShowPlan();
         ShowSaveHint();
         ShowPlaceMap();
-        if (mode == View.Cuts && (detail || preparing || bulk))
+        if (mode == View.Cuts && (detail || bulk))
         {
             var width = Math.Round(Math.Clamp(ActualWidth * 0.26, 260, 340)); // 作者別の一覧は 260
             CenterColumn.Width = new GridLength(width);
@@ -510,7 +513,7 @@ public partial class ComikePage : UserControl
         }
         CenterColumn.Width = new GridLength(1, GridUnitType.Star);
         // サイトでは、投稿を開いても閉じても、ページの幅を変えない
-        DetailColumn.Width = new GridLength(tweet || detail && mode == View.Site ? ActualWidth < 900 ? 330 : 420 : !detail && !list && !preparing && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
+        DetailColumn.Width = new GridLength(tweet || detail && mode == View.Site ? ActualWidth < 900 ? 330 : 420 : !detail && !list && !bulk ? 0 : ActualWidth < 900 ? 296 : ActualWidth < 1500 ? 340 : 400);
     }
 
     /// <summary>X か pixiv を開いていて、まだ投稿を開いていないときに、保存のしかたを書く。</summary>
@@ -521,7 +524,7 @@ public partial class ComikePage : UserControl
         SaveHint.Visibility = pixiv || host is "x.com" or "twitter.com" ? Visibility.Visible : Visibility.Collapsed;
         SaveShown.Visibility = !pixiv && selected is { } entry && XOf(entry).Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SaveHintText.Text = pixiv ? "左の画面で作品を押して開くと、ここに絵と「保存」が出ます。"
-            : SaveShown.Visibility == Visibility.Visible ? "左に出ている本人の投稿から、お品書き・新刊・サンプルの絵をまとめて入れられます。1 件ずつ見て入れるときは、左の画面で投稿を押してください。"
+            : SaveShown.Visibility == Visibility.Visible ? "左に出ている本人の投稿から、お品書きと新刊の絵をまとめて入れられます。1 件ずつ見て入れるときは、左の画面で投稿を押してください。"
             : "左の画面で投稿を押して開くと、ここに絵と「保存」が出ます。";
     }
 
@@ -534,7 +537,7 @@ public partial class ComikePage : UserControl
 
     void OpenDetail(ComikeEntry entry)
     {
-        (detailOpen, planOpen, bulkOpen) = (true, false, false);
+        (detailOpen, bulkOpen) = (true, false);
         Select(entry);
         ShowPane();
     }
@@ -614,14 +617,13 @@ public partial class ComikePage : UserControl
     /// <summary>前に読んだときの、スマホで登録した投稿の数（同じ知らせを何度も出さない）。</summary>
     int phonePosts;
 
-    /// <summary>この画面から、印・買うもの・メモ・準備を書き込んだ回数。</summary>
+    /// <summary>この画面から、印・買えたかの記録・メモ・回る順の決め方を書き込んだ回数。</summary>
     int writes;
 
     /// <summary>書いている途中の文を入れる。返すのは、それまでに書き込んだ回数。</summary>
     int SaveTexts()
     {
         SaveMemo();
-        SaveItems();
         return writes;
     }
 
@@ -708,15 +710,9 @@ public partial class ComikePage : UserControl
     {
         dayFor = clock();
         ShowPastDays();
-        if (Reviewing && comike.DayCount > 1)
-        {
-            PickDay(0); // 振り返りは、どの日のものもまとめて出す
-            return;
-        }
-        var first = comike.DayFor(dayFor) ?? favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min();
-        loading = true;
-        DayTabs.SelectedIndex = Math.Clamp(first, 1, comike.DayCount); // 0 は「すべての日」
-        loading = false;
+        dayBefore = Math.Clamp(comike.DayFor(dayFor) ?? favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min(), 1, comike.DayCount);
+        if (!Reviewing)
+            PickDay(dayBefore);
     }
 
     /// <summary>前の日から開いたままなら、今日のタブへ移る（自分で選んだ「すべての日」と、寄り道の途中は、そのまま）。</summary>
@@ -729,7 +725,9 @@ public partial class ComikePage : UserControl
         ShowPastDays();
         if (comike.DayFor(today) is not { } day)
             return;
-        if (before is { Day: not 0 } seen)
+        if (Reviewing)
+            dayBefore = dayBefore == 0 ? 0 : day;
+        else if (before is { Day: not 0 } seen)
             before = seen with { Day = day };
         else if (before is null && Day != 0)
             PickDay(day);
@@ -750,8 +748,8 @@ public partial class ComikePage : UserControl
 
     View Mode => over ?? (MapMode.IsChecked == true ? View.Map : View.Cuts);
 
-    /// <summary>選んでいる日（0 は、すべての日）。</summary>
-    int Day => (DayTabs.SelectedItem as ComikeTab)?.Day ?? 1;
+    /// <summary>選んでいる日（0 は、すべての日。振り返りは、どの日のものもまとめて出す）。</summary>
+    int Day => DayTabs.SelectedItem is not ComikeTab tab ? 1 : !tab.IsReview ? tab.Day : comike.DayCount > 1 ? 0 : 1;
 
     /// <summary>「すべての日」から配置図へ移った（図は 1 日ずつなので日を選び、戻ったら「すべての日」に返す）。</summary>
     bool backToAllDays;
@@ -759,15 +757,19 @@ public partial class ComikePage : UserControl
     /// <summary>「すべて」のホールから配置図へ移った（図は 1 ホールずつなのでホールを選び、戻ったら「すべて」に返す）。</summary>
     bool backToAllHalls;
 
-    string Hall => (HallTabs.SelectedItem as ComikeTab)?.Key ?? "";
+    string Hall => Reviewing ? "" : (HallTabs.SelectedItem as ComikeTab)?.Key ?? "";
 
-    IEnumerable<ComikeEntry> Source => ShowEverything.IsChecked == true ? circles.Select(EntryOf) : ShowKnown.IsChecked == true ? known : favorites;
+    /// <summary>選んでいる範囲のサークル。</summary>
+    IEnumerable<ComikeEntry> InScope => ShowEverything.IsChecked == true ? circles.Select(EntryOf) : ShowKnown.IsChecked == true ? known : favorites;
+
+    IEnumerable<ComikeEntry> Source => Reviewing ? favorites : InScope;
 
     /// <param name="visitedToo">「まだ回っていないだけ」を見ない（全部回ったのか、もとからいないのかを分けるため）。</param>
-    bool PassesMark(ComikeEntry entry, bool visitedToo = false)
+    bool PassesMark(ComikeEntry entry, bool visitedToo = false) => Reviewing ? GroupOf(entry) is not null : PassesFilter(entry, visitedToo);
+
+    bool PassesFilter(ComikeEntry entry, bool visitedToo = false)
     {
-        if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo
-            || Reviewing && GroupOf(entry) is null)
+        if (OnlyNoMenu.IsChecked == true && Has(entry, ComikePictureKind.Menu) || OnlyNotVisited.IsChecked == true && entry.IsVisited && !visitedToo)
             return false;
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
         if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
@@ -789,8 +791,9 @@ public partial class ComikePage : UserControl
         GenreButton.Visibility = HasGenres && !Reviewing ? Visibility.Visible : Visibility.Collapsed;
         GenreText.Text = genre ?? original ?? "ジャンル";
         GenreButton.Tag = genre is not null || original is not null; // 絞り込んでいるときは、青い枠
+        var onDays = Reviewing ? InScope.Where(e => PassesFilter(e) && e.Matches(words)).ToList() : matched; // 日のタブの数は、押したら出る数
         foreach (var tab in days)
-            tab.Count = tab.Day == 0 ? matched.Count : matched.Count(e => e.Circle.Day == tab.Day);
+            tab.Count = tab.Day == 0 ? onDays.Count : onDays.Count(e => e.Circle.Day == tab.Day);
         var today = Day == 0 ? [.. matched.OrderBy(e => e.Circle.Day)] : matched.Where(e => e.Circle.Day == Day).ToList();
         foreach (var tab in halls)
             tab.Count = tab.Key.Length == 0 ? today.Count : today.Count(e => e.Circle.Hall == tab.Key);
@@ -827,7 +830,6 @@ public partial class ComikePage : UserControl
     void ShowTotals()
     {
         var visited = shown.Count(e => e.IsVisited);
-        ShowPlan();
         ShowDayTotal();
         ShownText.Text = $"{shown.Count:N0} サークル　うち、お品書きあり {shown.Count(e => Has(e, ComikePictureKind.Menu)):N0}"
             + (visited > 0 ? $"　回った {visited:N0}" : "");
@@ -868,8 +870,7 @@ public partial class ComikePage : UserControl
         ScopeButton.Visibility = Reviewing ? Visibility.Collapsed : Visibility.Visible;
         foreach (var mark in Marks)
             mark.Visibility = ScopeButton.Visibility; // 振り返りは、付けたものを全部出す
-        ReviewButton.Visibility = nothing ? Visibility.Collapsed : Visibility.Visible;
-        DayTabs.Visibility = DaysBelow.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
+        DayTabs.Visibility = DaysBelow.Visibility = nothing ? Visibility.Collapsed : Visibility.Visible;
         HallPick.Visibility = comike.Halls.Count > 1 && !nothing && !Reviewing ? Visibility.Visible : Visibility.Collapsed;
         ShowPane();
         ShowOthersBar();
@@ -911,8 +912,15 @@ public partial class ComikePage : UserControl
 
     void OnDayChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!loading)
-            backToAllDays = false; // 自分で日を選んだ
+        if (loading || !IsInitialized)
+            return;
+        if (Reviewing)
+        {
+            PickTab(e.RemovedItems.OfType<ComikeTab>().FirstOrDefault() ?? days[dayBefore]); // 開いているもの（地図・サイト・ジャンル）を閉じて、元の日を覚えてから替える
+            SetReview(true);
+            return;
+        }
+        backToAllDays = false; // 自分で日を選んだ
         FilterChanged();
     }
 
@@ -1092,11 +1100,13 @@ public partial class ComikePage : UserControl
     }
 
     /// <summary>日のタブだけを替える（一覧は描き直さない）。</summary>
-    void PickDay(int day)
+    void PickDay(int day) => PickTab(days.First(d => d.Day == day));
+
+    void PickTab(ComikeTab tab)
     {
         var before = loading;
         loading = true;
-        DayTabs.SelectedItem = days.First(d => d.Day == day);
+        DayTabs.SelectedItem = tab;
         loading = before;
     }
 
@@ -1843,12 +1853,12 @@ public partial class ComikePage : UserControl
     void SwitchTo(string eventId)
     {
         SaveMemo();
-        SaveItems();
         ShowLarge(null);
         if (tweets is not null)
             CloseOver();
+        LeaveReview();
         // 前の回のサークルを、今の回に入れないように
-        (tweetRest, plan, pressedCard, BulkLines.ItemsSource, ItemsEdit.IsChecked) = ([], [], null, null, false);
+        (tweetRest, plan, pressedCard, BulkLines.ItemsSource) = ([], [], null, null);
         tweetOwners.Clear();
         tweetInto.Clear();
         files = new ComikeFiles(root, eventId);
@@ -1861,8 +1871,7 @@ public partial class ComikePage : UserControl
         Cards.ItemsSource = MapList.ItemsSource = null;
         ShowJumps(false);
         selected = null;
-        detailOpen = bulkOpen = planOpen = false;
-        (ReviewButton.IsChecked, beforeReview) = (false, null);
+        detailOpen = bulkOpen = false;
         places = null;
         othersBarHidden = false;
         people = new([]);
@@ -2001,8 +2010,6 @@ public partial class ComikePage : UserControl
             DayTabs.SelectedIndex = 0;
         if (mode == "detail" && selected is { } open)
             OpenDetail(open);
-        if (mode == "plan")
-            OnPlan(this, new RoutedEventArgs());
         if (mode == "bulk")
         {
             OpenBulk();
@@ -2033,7 +2040,7 @@ public partial class ComikePage : UserControl
             SetReview(true);
         if (mode == "mixed" && favorites.FirstOrDefault(f => f.Circle.Day == Day && Kinds.Count(k => Has(f, k)) > 1) is { } mixed)
         {
-            foreach (var path in files.PicturesOf(ComikePictureKind.Sample, mixed.Circle.Id).Concat(files.PicturesOf(ComikePictureKind.New, mixed.Circle.Id)))
+            foreach (var path in files.PicturesOf(ComikePictureKind.New, mixed.Circle.Id))
                 files.SetSource(path, "https://x.com/fic_other/status/1000000009");
             Select(mixed);
             ShowShots(mixed);

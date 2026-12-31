@@ -57,17 +57,6 @@ public class ComikeTextMergeTests
         Assert.Null(Saved().Memo);
     }
 
-    /// <summary>持ち物を全部消したら、はじめの一覧に戻さない。軍資金は空なら行ごと消す。</summary>
-    [Fact]
-    public void Plan_RemembersThatTheItemsWereCleared()
-    {
-        using var db = new TestDb();
-        db.Store.SetComikePlan("C109", ComikePlan.Items, "");
-        db.Store.SetComikePlan("C109", ComikePlan.Budget(1), "10000");
-        db.Store.SetComikePlan("C109", ComikePlan.Budget(1), "");
-        Assert.Equal([new(ComikePlan.Items, "")], db.Store.GetComikePlan("C109"));
-    }
-
     [Theory]
     [InlineData(500, "しおり 500")]
     [InlineData(50, "しおり 50円")]

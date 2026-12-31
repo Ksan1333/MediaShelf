@@ -32,7 +32,7 @@ public partial class ComikePage
 
     internal void OpenBulk()
     {
-        (bulkOpen, planOpen) = (true, false);
+        bulkOpen = true;
         CloseOver();
         ShowPane();
         ShowMapList();

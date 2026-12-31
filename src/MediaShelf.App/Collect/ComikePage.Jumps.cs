@@ -52,7 +52,7 @@ public partial class ComikePage
     // ───────────── 1 つも出せないとき ─────────────
 
     /// <summary>印・ジャンル・ホールで絞っている（地図はいつも 1 つのホールなので、ホールは数えない）。</summary>
-    bool IsNarrowed => genre is not null || original is not null || Marks.Any(m => m.IsChecked == true) || Mode == View.Cuts && Hall.Length > 0;
+    bool IsNarrowed => genre is not null || original is not null || !Reviewing && Marks.Any(m => m.IsChecked == true) || Mode == View.Cuts && Hall.Length > 0;
 
     /// <summary>探した言葉が、すべてのサークルにもなかった。</summary>
     bool nowhere;
@@ -61,7 +61,7 @@ public partial class ComikePage
     {
         var place = PlaceName(Day, Hall);
         var at = place.Length > 0 ? place + "に、" : "";
-        var scope = ShowEverything.IsChecked == true ? "" : ShowKnown.IsChecked == true ? "作者別の人" : "お気に入り";
+        var scope = Reviewing ? "振り返り" : ShowEverything.IsChecked == true ? "" : ShowKnown.IsChecked == true ? "作者別の人" : "お気に入り";
         if (SearchBox.Text.Trim() is { Length: > 0 } text)
             return ("見つかりません", $"{(scope.Length > 0 ? $"{(place.Length > 0 ? place + "の" : "")}{scope}に、" : at)}「{text}」に合うサークルはありません。" + (nowhere ? "\nすべてのサークルにもありません。別の言葉で探してください。" : ""));
         if (Reviewing)
@@ -92,7 +92,7 @@ public partial class ComikePage
         }
         var (words, onMap) = (ComikeEntry.WordsOf(SearchBox.Text), Mode == View.Map);
         var places = PlacesOf(onMap).ToList();
-        var wider = ShowEverything.IsChecked != true && circles.Count > 0;
+        var wider = (Reviewing || ShowEverything.IsChecked != true) && circles.Count > 0;
         Put(null);
         if (wider && words.Count > 0)
             JumpsTask = CountAsync();
