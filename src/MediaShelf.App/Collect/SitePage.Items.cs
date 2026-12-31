@@ -38,6 +38,9 @@ internal sealed partial class SitePage
     readonly Dictionary<bool, Button> modes = [];
     TextBlock? hint;
 
+    /// <summary>絞り込みと、並べ方の切り替えの段。</summary>
+    FrameworkElement? strip;
+
     /// <summary>作品を並べて見せているか。</summary>
     internal bool ShowsItems => items is not null && onList && !IsPlain && !IsList;
 
@@ -99,7 +102,9 @@ internal sealed partial class SitePage
             status("続きのページが届きませんでした。もう一度「続きを読む」を押すか、「サイトのページ」で確かめてください。");
         };
         ContentHost.Children.Add(items);
-        StripHost.Content = MakeStrip();
+        strip = MakeStrip();
+        finder = source == Sources.Pawchive ? MakeFinder() : null;
+        StripHost.Content = finder is null ? strip : new StackPanel { Children = { finder, strip } };
         UpdateItems();
     }
 
@@ -154,9 +159,12 @@ internal sealed partial class SitePage
         ShowFilters();
         // 切り替えの段は、作品の並ぶページと、絞り込みで 1 つもなくなったページだけ。読み込みの間は、ページの高さが変わらないようにそのまま
         if (IsList || !onList && filters.Count == 0)
-            StripHost.Visibility = Visibility.Collapsed;
+            strip!.Visibility = Visibility.Collapsed;
         else if (shows || filters.Count > 0 || page is { Kind: SitePageKind.List or SitePageKind.Creator })
-            StripHost.Visibility = Visibility.Visible;
+            strip!.Visibility = Visibility.Visible;
+        // 調べる欄は、作品のページ・作者の一覧など、どのページでも出す（ほかのサイトへ出ている間だけ隠す）
+        finder?.Visibility = IsList || IsAway ? Visibility.Collapsed : Visibility.Visible;
+        StripHost.Visibility = strip!.Visibility == Visibility.Visible || finder is { Visibility: Visibility.Visible } ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (plain, button) in modes)
             button.Tag = plain == IsPlain;
         UpdateHint();
@@ -180,7 +188,7 @@ internal sealed partial class SitePage
         }
         DockPanel.SetDock(buttons, Dock.Right);
         DockPanel.SetDock(filterRow, Dock.Left);
-        return new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { buttons, filterRow, hint } };
+        return new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { buttons, filterRow, hint }, Visibility = Visibility.Collapsed };
     }
 
     void UpdateHint()
@@ -315,6 +323,8 @@ internal sealed partial class SitePage
         Add("確認済みにする", () => Confirm([AsPageItem(item)]), !item.IsReviewed);
         menu.Items.Add(new Separator());
         Add("作品のページを開く", () => Navigate(item.Url));
+        if (source == Sources.Pawchive && CreatorAccounts.AccountOfItem(source, item.Id, item.Url) is { } by && CreatorAccounts.FromId(source, by) is { } account)
+            Add("この作者の投稿を見る", () => Navigate(account.Url));
         Add("既定のブラウザーで開く", () => CreatePages.OpenUrl(item.Url));
         Add("URL をコピー", () => status(CreatePages.Copy(item.Url) ? "URL をコピーしました。" : "URL をコピーできませんでした。"));
         if (store.StopsOftenDeleted && AuthorOf(item) is { } author)

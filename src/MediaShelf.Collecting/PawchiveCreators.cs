@@ -12,7 +12,13 @@ namespace MediaShelf.Collecting;
 /// </summary>
 public sealed class PawchiveCreators
 {
-    public sealed record Entry(string Service, string Id, string Name, string? PublicId);
+    public sealed record Entry(string Service, string Id, string Name, string? PublicId)
+    {
+        public string Url => $"https://pawchive.pw/{Service}/user/{Id}";
+
+        /// <summary>名前（か、サイトでの名前）が、この言葉そのものか。</summary>
+        public bool IsNamed(string words) => Squeeze(words) is { Length: > 0 } key && (Squeeze(Name) == key || Squeeze(PublicId) == key);
+    }
 
     readonly Dictionary<(string, string), Entry> byId = [];
     readonly Dictionary<(string, string), Entry> byPublicId = [];
@@ -55,6 +61,17 @@ public sealed class PawchiveCreators
     public string? NameOf(string itemId) =>
         itemId.Split('.') is [var service, var user, _] && byId.TryGetValue((service, user), out var e) && !string.IsNullOrWhiteSpace(e.Name) ? e.Name.Trim() : null;
 
+    /// <summary>名前に言葉が入っている作者。名前が同じ、言葉で始まる、入っている、の順。同じ順の中では、名前の短いものから。</summary>
+    public IReadOnlyList<Entry> Search(string words, int limit)
+    {
+        var key = Squeeze(words);
+        if (key.Length == 0) return [];
+        int Rank(string? name) => Squeeze(name) is var n && n == key ? 0 : n.StartsWith(key, StringComparison.Ordinal) ? 1 : n.Contains(key, StringComparison.Ordinal) ? 2 : 3;
+        return [.. byId.Values.Where(e => !string.IsNullOrWhiteSpace(e.Name)).Select(e => (Entry: e, Rank: Math.Min(Rank(e.Name), Rank(e.PublicId))))
+            .Where(t => t.Rank < 3).OrderBy(t => t.Rank).ThenBy(t => t.Entry.Name.Length).ThenBy(t => t.Entry.Name, StringComparer.Ordinal).ThenBy(t => t.Entry.Service, StringComparer.Ordinal)
+            .Take(limit).Select(t => t.Entry)];
+    }
+
     /// <summary>
     /// 作者の名前とアカウントから、Pawchive の作者ページ（アカウント）を探す。すでに持っているアカウントは返さない。
     /// </summary>
@@ -93,10 +110,11 @@ public sealed class PawchiveCreators
     /// <summary>名前を比べるための形（大文字小文字・空白を無視）。短すぎる名前は別人と取り違えやすいので使わない。</summary>
     static string? Key(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        var k = new string(name.Where(ch => !char.IsWhiteSpace(ch)).ToArray()).ToLowerInvariant();
+        var k = Squeeze(name);
         return k.Length >= 3 ? k : null;
     }
+
+    static string Squeeze(string? name) => string.IsNullOrWhiteSpace(name) ? "" : string.Concat(name.Where(ch => !char.IsWhiteSpace(ch))).ToLowerInvariant();
 
     static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ValueKind switch
     {

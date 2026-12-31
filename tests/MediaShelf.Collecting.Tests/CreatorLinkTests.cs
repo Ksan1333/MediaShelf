@@ -119,6 +119,29 @@ public class PawchiveCreatorsTests
         Assert.Null(list.NameOf("9001"));
     }
 
+    /// <summary>「作者で調べる」（2026-12-31 ユーザー希望）。同じ名前、言葉で始まる名前、言葉の入った名前の順。</summary>
+    [Fact]
+    public void 名前の一部から作者を探す()
+    {
+        var list = PawchiveCreators.Parse("""
+            [{"id":"1","name":"大きな架空の作者","service":"patreon"},
+             {"id":"2","name":"架空の作者 二人目","service":"patreon"},
+             {"id":"3","name":"架空の 作者","public_id":"Kaku","service":"fanbox"},
+             {"id":"4","name":"べつの人","public_id":"kakuyo","service":"fanbox"},
+             {"id":"5","name":"","public_id":"kaku5","service":"fanbox"}]
+            """);
+        string[] Ids(string words, int limit = 10) => [.. list.Search(words, limit).Select(e => e.Id)];
+        Assert.Equal(["3", "2", "1"], Ids("架空の作者"));
+        Assert.Equal(["3", "2"], Ids("架空の作者", 2));
+        Assert.Equal(["3", "4"], Ids(" KAKU ")); // サイトでの名前でも。名前のない人は出さない
+        Assert.Equal(["4"], Ids("べつ")); // 2 文字でも探せる
+        Assert.Empty(Ids("いない人"));
+        Assert.Empty(Ids("  "));
+        var only = list.Search("架空の作者", 1)[0];
+        Assert.Equal("https://pawchive.pw/fanbox/user/3", only.Url);
+        Assert.Equal((true, true, false, false), (only.IsNamed("架空の作者"), only.IsNamed("kaku"), only.IsNamed("架空"), only.IsNamed("")));
+    }
+
     [Fact]
     public void pixivのIDはFANBOXのIDとして探す() =>
         Assert.Equal(["https://pawchive.pw/fanbox/user/222"], Find("別の名前", "https://www.pixiv.net/users/222"));

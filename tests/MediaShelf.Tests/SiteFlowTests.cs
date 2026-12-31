@@ -396,10 +396,10 @@ public sealed class SiteFlowTests : IDisposable
             Assert.True(collect.View.OpenTyped("架空 の言葉"));
             await CollectWindow.WaitAsync(() => collect.Opened(Sources.Hitomi).Any(u => u.StartsWith("https://hitomi.la/search.html?", StringComparison.Ordinal)), "hitomi.la の中の検索");
 
-            collect.View.SelectTab("Pawchive");
+            collect.View.SelectTab("ASMR Online");
             Assert.False(collect.View.OpenTyped("架空の言葉")); // 検索のページの形が分からないサイト: 何も開かず、下の帯で知らせる
-            Assert.Contains("Pawchive の中は", collect.Shell.StatusText);
-            Assert.Equal(["Pawchive"], collect.ShownPages);
+            Assert.Contains("ASMR Online の中は", collect.Shell.StatusText);
+            Assert.Equal(["ASMR Online"], collect.ShownPages);
 
             Assert.True(collect.View.OpenTyped("https://x.com/fictional/status/1000000000000000001\nhttps://x.com/fictional/status/1000000000000000002"));
             Assert.Equal(["X"], collect.ShownPages);
@@ -485,6 +485,54 @@ public sealed class SiteFlowTests : IDisposable
             Assert.Equal((null, "2019/3/3"), (items[2].Author, items[2].PostedText)); // 控えに載っていない作者は、日付だけ
             Assert.Contains("架空の作者 100", (string)page.ItemsView.Tiles[0].ToolTip, StringComparison.Ordinal);
             Assert.All(items, i => Assert.Null(i.Thumb)); // 架空のページの絵は data: なので渡らない。絵のない投稿に、隅の小さい印（patreon.png）を絵として出さない
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>
+    /// Pawchive の「作者で調べる」「タイトルで調べる」（2026-12-31 ユーザー希望）。作者は、この PC の控えから候補を出して選ぶ（1 人だけなら、すぐその人のページ）。
+    /// 題名は、サイトの投稿の検索を開く。URL の欄に言葉を入れたときも同じ。
+    /// </summary>
+    [Fact]
+    public void Pawchive_FindsByAuthorOrByTitle() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            collect.View.SelectTab("Pawchive");
+            var page = Page(collect, "Pawchive");
+            await CollectWindow.WaitAsync(() => page.ShowsItems, "最初のページ");
+            async Task Find(string words, string button, Func<bool> done)
+            {
+                page.FindBox!.Text = words;
+                await CollectWindow.PressAsync(((StackPanel)page.FindBox.Parent).Children.OfType<Chip>().Single(c => c.Text == button), button);
+                await CollectWindow.WaitAsync(done, $"{button}：{words}");
+            }
+
+            await Find("架空の作者 101", "作者で調べる", () => page.Address == "https://pawchive.pw/patreon/user/101" && page.ShowsItems);
+
+            // 何人もいれば、候補から選ぶ
+            await Find("架空の作者 15", "作者で調べる", () => page.AuthorMenu is not null); // 見えない窓では、開いたままにはならない
+            var choices = page.AuthorMenu!.Items.OfType<MenuItem>().ToList();
+            Assert.Equal(["架空の作者 150", "架空の作者 151"], choices.Take(2).Select(c => (string)c.Header));
+            Assert.Equal((11, "patreon", "サイトの作者の一覧で探す"), (choices.Count, choices[0].InputGestureText, (string)choices[^1].Header));
+            choices[1].RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+            page.AuthorMenu.IsOpen = false;
+            await CollectWindow.WaitAsync(() => page.Address == "https://pawchive.pw/patreon/user/151" && page.ShowsItems, "選んだ作者のページ");
+
+            await Find("夏の 本", "タイトルで調べる", () => page.Address == "https://pawchive.pw/posts?q=" + Uri.EscapeDataString("夏の 本") && page.ShowsItems);
+            Assert.True(collect.View.OpenTyped("冬の本"));
+            await CollectWindow.WaitAsync(() => page.Address == "https://pawchive.pw/posts?q=" + Uri.EscapeDataString("冬の本"), "URL の欄の言葉");
+
+            // 作品のページでも、欄はそのまま使える
+            Assert.True(page.FindBox!.IsVisible);
+            page.Open("https://pawchive.pw/patreon/user/101/post/700101");
+            await CollectWindow.WaitAsync(() => page.Address.Contains("/post/", StringComparison.Ordinal) && !page.ShowsItems, "作品のページ");
+            Assert.True(page.FindBox.IsVisible);
         }
         finally
         {

@@ -904,6 +904,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
         Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
         Sources.Dlsite => $"https://www.dlsite.com/maniax/fsr/=/keyword/{Uri.EscapeDataString(words)}/",
+        Sources.Pawchive => "https://pawchive.pw/posts?q=" + Uri.EscapeDataString(words),
         _ => null,
     };
 
