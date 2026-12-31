@@ -70,6 +70,29 @@ public class EventTests
 
         Assert.Empty(CircleListReader.Read("<p>第3回 12 月に開催します。</p><p>お楽しみに</p>"));
         Assert.Empty(CircleListReader.Read(""));
+        Assert.Empty(CircleListReader.Read("<ul><li>読書会（第3）</li><li>お茶会（第3）</li><li>お知らせ（12/26）</li></ul>"));
+    }
+
+    /// <summary>関西コミティアの形：「サークル名（場所）」のリスト。リンクのあるものとないものが混ざる。</summary>
+    [Fact]
+    public void 名前のうしろに場所のある一覧を読む()
+    {
+        var list = CircleListReader.Read("""
+            <ul><li><a href="#a">あ</a></li><li><a href="/contact/">お問い合わせ</a></li></ul><ul><li>架空工房（U-23）</li>
+            <li><a href="https://x.com/@fic_one">ＡＢＣ★（仮）</a>（I-15）</li><li><a href="https://fiction.example/">架空&amp;本棚</a>（ア-5）</li></ul>
+            """);
+        Assert.Equal([("U23", "架空工房", null, null), ("I15", "ＡＢＣ★（仮）", "fic_one", null), ("ア05", "架空&本棚", null, "https://fiction.example/")], list.Select(c => (c.Place, c.Name, c.X, c.Url)));
+        Assert.Equal([("U23", "架空工房"), ("I15", "架空の本棚")], CircleListReader.Read("・架空工房（U-23）\n・架空の本棚（I-15）").Select(c => (c.Place, c.Name)));
+    }
+
+    /// <summary>COMIC1 の形：場所が最後の列にある。文字の並びとして読むと、場所が次のサークルにずれる。</summary>
+    [Fact]
+    public void 場所が最後の列にある表を_ずらさずに読む()
+    {
+        const string head = "<table><tr><th>サークル名</th><th>フリガナ</th><th>twitter</th><th>Pixiv</th><th>配置</th></tr>";
+        var list = CircleListReader.Read(head + "<tr><td>架空カンパニー２</td><td>カクウカンパニーツー</td><td><a href='https://twitter.com/fic_one'>@fic_one</a></td><td></td><td>F09a</td></tr>"
+            + "<tr><td>架空の本棚</td><td>カクウノホンダナ</td><td></td><td></td><td>M13a</td></tr><tr><td>架空の灯</td><td>カクウノヒ</td><td></td><td></td><td>A05b</td></tr></table>");
+        Assert.Equal([("F09a", "架空カンパニー２", "fic_one"), ("M13a", "架空の本棚", null), ("A05b", "架空の灯", null)], list.Select(c => (c.Place, c.Name, c.X)));
     }
 
     [Fact]
@@ -230,7 +253,7 @@ public class EventTests
             "https://reitaisai.com/" => (HttpStatusCode.OK, "<a href=\"/rts98\"></a><a href=\"/rts99\"></a><a href=\"/arts88\"></a>"),
             "https://reitaisai.com/rts99/" => (HttpStatusCode.OK, "<dt>日付</dt><dd>2027年5月5日（水・祝）10:30〜15:30（予定）</dd><dt>会場</dt><dd>架空ホール</dd>"),
             "https://reitaisai.com/arts88/" => (HttpStatusCode.OK, "<dt>日付</dt><dd>2025年10月4日（日）</dd>"),
-            _ => (HttpStatusCode.NotFound, ""),
+            _ => Others(url),
         });
         Task<EventCheck> Check(bool force = false) => new EventFinder(root, site, () => now).CheckAsync(force, CancellationToken.None);
 
@@ -257,16 +280,91 @@ public class EventTests
         Assert.Equal(("2027/2/21", "架空の会場 東1ホール"), new ComikeFiles(root, "COMITIA999").Info is var kept ? (kept.DateSpan, kept.Venue) : default);
     }
 
+    /// <summary>ほかの主催者のページ（どれも 2020 年の、もう終わった回だけ）。</summary>
+    static (HttpStatusCode, string) Others(string url) => url switch
+    {
+        "https://www.k-comitia.com/" => (HttpStatusCode.OK, "<p>『関西コミティア10』</p><dl><dt>開催日</dt><dd>2020年1月5日（日）</dd><dt>開催場所</dt><dd>架空の会場</dd></dl>"),
+        "https://www.creation.gr.jp/" => (HttpStatusCode.OK, "<p>2020 Winter</p><p>2020年01月05日（日）</p><p>架空の会場</p>"),
+        "https://aoboo.jp/api/next-event" => (HttpStatusCode.OK, """{"items":[{"title":"こみっくトレジャー10","heldOn":"2020-01-05","place":"架空の会場","hall":"1号館"}]}"""),
+        "https://www.comic1.jp/circle.htm" => (HttpStatusCode.OK, "<h2>COMIC1☆10 イベント概要</h2><p>開催日時</p><p>2020年1月5日(日)</p><p>開催場所</p><p>架空の会場</p>"),
+        "https://www.m3net.jp/circle/" => (HttpStatusCode.OK, "<p>M3-2020春</p><p>開催日時</p><p>2020年 1月5日(日)</p><p>会 場</p><p>架空の会場</p>"),
+        _ => (HttpStatusCode.NotFound, ""),
+    };
+
+    /// <summary>それぞれの主催者のページの、実際の並び（2026-12-31 に確かめた。名前と場所は架空）。</summary>
+    [Fact]
+    public async Task 近いイベントを_主催者のページから足し_公開されたら一覧を取る()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "comike");
+        var now = new DateTimeOffset(2026, 12, 31, 9, 0, 0, TimeSpan.FromHours(9));
+        var lists = new Dictionary<string, string>();
+        var kansai = "『関西コミティア98』</p><p>開催日</p><p>2027年1月24日（日）11:00 ～ 15:00</p><p>開催場所</p><p>架空の展示場 2号館</p><p>見本誌読書会</p><p>開催日</p><p>2027年2月20日（土）</p><p>『関西コミティア99』</p><p>開催日</p><p>2027年5月16日（日）11:00 ～ 15:00</p><p>開催場所</p><p>架空の展示場 3号館";
+        var site = new Site(url => url switch
+        {
+            "https://www.k-comitia.com/" => (HttpStatusCode.OK, $"<p>{kansai}</p>"),
+            "https://www.creation.gr.jp/" => (HttpStatusCode.OK, "<a href='/sc2027spr/'>2027 Spring</a><p>初参加の方へ</p><p>2027 Spring</p><p>2027年03月07日（日）</p><p>架空シティ</p>"),
+            "https://aoboo.jp/api/next-event" => (HttpStatusCode.OK, """{"items":[{"title":"こみっくトレジャー49","heldOn":"2027-01-17","heldStart":"11:00","place":"架空の展示場","hall":"4-5号館","events":[]}]}"""),
+            "https://www.comic1.jp/circle.htm" => (HttpStatusCode.OK, "<h2>COMIC1☆30 イベント概要</h2><p>開催日時</p><p>2027年5月2日(日) 11:00 ～ 15:00（予定）</p><p>開催場所</p><p>東京都架空区『架空国際展示場 (架空サイト）』南ホール</p>"),
+            "https://www.m3net.jp/circle/" => (HttpStatusCode.OK, "<dt>名 称</dt><dd>M3-2027春</dd><dt>開催日時</dt><dd>2027年 4月25日(日) 10:30～15:30 [予定]</dd><dt>会 場</dt><dd>架空センター</dd>"),
+            _ => lists.TryGetValue(url, out var page) ? (HttpStatusCode.OK, page) : (HttpStatusCode.NotFound, ""),
+        });
+        async Task<EventCheck> Check(int days = 0, bool force = false)
+        {
+            now = now.AddDays(days);
+            return await new EventFinder(root, site, () => now).CheckAsync(force, CancellationToken.None);
+        }
+        ComikeEvent Info(string id) => new ComikeFiles(root, id).Info;
+        static string Names(int count) => "<ul>" + string.Concat(Enumerable.Range(1, count).Select(i => $"<li>架空サークル{i}（A-{i}）</li>")) + "</ul>";
+
+        lists["https://www.k-comitia.com/list98/"] = Names(40);
+        var first = await Check();
+        Assert.Equal("関西コミティア98", Assert.Single(first.Listed).Id);
+        Assert.Equal([("こみトレ49", "2027/1/17", "架空の展示場 4-5号館"), ("関西コミティア98", "2027/1/24", "架空の展示場 2号館"), ("サンクリ2027Spring", "2027/3/7", "架空シティ"), ("M3-2027春", "2027/4/25", "架空センター"), ("COMIC1☆30", "2027/5/2", "架空サイト 南ホール")],
+            first.Added.Select(e => (e.Id, e.DateSpan, e.Venue!)));
+        Assert.Equal((40, "サンクリ 2027 Spring"), (new ComikeFiles(root, "関西コミティア98").LoadCircles().Count, Info("サンクリ2027Spring").Title));
+        Assert.Contains("https://www.creation.gr.jp/sc2027spr/circle-list/", site.Asked);
+        Assert.DoesNotContain(site.Asked, u => u.Contains("attendance") || u.Contains("circle_list")); // 100 日より先の一覧は、まだ見に行かない
+
+        // 主催者のページが次の回に替わっても、いまの回は開催の日まで残し、一覧も取り直す。次の回は、いまの回が終わってから
+        kansai = kansai[kansai.IndexOf("『関西コミティア99』", StringComparison.Ordinal)..];
+        lists["https://www.k-comitia.com/list98/"] = Names(41);
+        Assert.Equal(("関西コミティア98", 41), Assert.Single((await Check(4)).Listed) is var again ? (again.Id, again.CircleCount) : default);
+        var asked = site.Asked.Count(u => u.EndsWith("list98/"));
+        now = new(2027, 1, 23, 9, 0, 0, TimeSpan.FromHours(9)); // 前の日からは取り直さない
+        await Check();
+        Assert.Equal(asked, site.Asked.Count(u => u.EndsWith("list98/")));
+
+        // 一覧のない催しに、写した文字から入れたものは、次に調べても残る
+        new EventFinder(root, site, () => now).AddFromText(Info("こみトレ49"), "A01a 架空工房\nA01b 架空の本棚");
+        await Check(1);
+        Assert.Equal((2, true, false), (Info("こみトレ49").CircleCount, new ComikeFiles(root, "こみトレ49").HasData, EventFinder.FindsList(Info("こみトレ49").Series)));
+
+        // COMIC1：申し込んだサークルだけの一覧 → 場所の決まった一覧
+        static string Table(bool places) => "<table><tr><th>サークル名</th><th>フリガナ</th><th>twitter</th><th>Pixiv</th>" + (places ? "<th>配置</th>" : "") + "</tr>"
+            + string.Concat(Enumerable.Range(1, 30).Select(i => $"<tr><td>架空サークル{i}</td><td>カクウ</td><td>@fic_{i}</td><td></td>{(places ? $"<td>B{i:00}a</td>" : "")}</tr>")) + "</table>";
+        lists["https://www.comic1.jp/CM30_circle_list.htm"] = Table(false);
+        now = new(2027, 3, 15, 9, 0, 0, TimeSpan.FromHours(9));
+        Assert.Contains((await Check()).Listed, e => e.Id == "COMIC1☆30");
+        var early = new ComikeFiles(root, "COMIC1☆30").LoadCircles();
+        var one = early.Single(c => c.Name == "架空サークル1");
+        Assert.Equal((30, "", "fic_1"), (early.Count, one.Place, one.X));
+        lists["https://www.comic1.jp/CM30_circle_list2.htm"] = Table(true);
+        await Check(4);
+        var placed = new ComikeFiles(root, "COMIC1☆30").LoadCircles();
+        Assert.Equal(("B01a", one.Id), placed.Single(c => c.Name == one.Name) is var same ? (same.Place, same.Id) : default); // 場所が決まっても、お気に入りは外れない
+    }
+
     [Fact]
     public async Task つながらない催しは_次にまた見に行く()
     {
         using var db = new TestDb();
         var site = new Site(url => url.Contains("comitia") ? (HttpStatusCode.InternalServerError, "") : (HttpStatusCode.OK, "<p>工事中</p>"));
         var finder = new EventFinder(Path.Combine(db.Folder, "comike"), site);
-        Assert.Equal(["コミケ", "コミティア", "例大祭"], (await finder.CheckAsync(false, CancellationToken.None)).Failed);
+        Assert.Equal(EventFinder.Series.Select(s => s.Name), (await finder.CheckAsync(false, CancellationToken.None)).Failed);
         var asked = site.Asked.Count;
         await finder.CheckAsync(false, CancellationToken.None);
-        Assert.Equal(asked * 2 - 1, site.Asked.Count); // 形が変わって読めなかったもの（コミケ）は、次の日に
+        Assert.Equal(["https://www.comitia.co.jp/", "https://www.k-comitia.com/", "https://reitaisai.com/"], site.Asked.Skip(asked)); // 形が変わって読めなかったもの（コミケなど）は、次の日に
     }
 
     /// <summary>公式サイトのトップの、実際の並び（2026-12-30 に確かめた）。</summary>
@@ -358,6 +456,19 @@ public class EventTests
         now = new DateTimeOffset(first.AddDays(-1).ToDateTime(new(9, 0)));
         Assert.Empty(await Check(0));
         Assert.Equal(asked, Data());
+    }
+
+    [Fact]
+    public void はじめに見せる回は_お気に入りのある回を先にし_終わって2週間は振り返りを残す()
+    {
+        ComikeEvent On(string id, int month, int day) => new(id, [new(2027, month, day)]);
+        string? First(DateOnly today, string favorites) => ComikeFiles.First(ComikeFiles.Sorted([On("終", 1, 1), On("近", 1, 24), On("先", 3, 7)], today), today, e => favorites.Contains(e.Id), e => e.Id != "先")?.Id;
+        Assert.Equal("終", First(new(2027, 1, 1), "終")); // 当日
+        Assert.Equal("終", First(new(2027, 1, 15), "終")); // お気に入りのない近い回より、終わったばかりの回
+        Assert.Equal("近", First(new(2027, 1, 16), "終"));
+        Assert.Equal("先", First(new(2027, 1, 5), "終先")); // 次に行く回を選び始めたら、そちら
+        Assert.Equal("近", First(new(2027, 1, 5), ""));
+        Assert.Equal("近", First(new(2027, 4, 1), "終")); // 全部終わったら、いちばん最近の回
     }
 
     [Fact]

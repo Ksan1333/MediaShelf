@@ -277,6 +277,19 @@ public sealed class ComikeFiles(string root, string eventId, HttpMessageHandler?
             .. list.Where(e => e.IsOver(today)).OrderByDescending(e => e.Days[^1]).ThenBy(e => e.Id, StringComparer.OrdinalIgnoreCase)];
     }
 
+    /// <summary>お気に入りのある回を、終わったあともはじめに見せる日数（振り返りと、委託を探すため）。</summary>
+    const int ReviewDays = 14;
+
+    /// <summary>
+    /// はじめに見せる回：これから開かれるお気に入りのある回 → 終わって 2 週間までのお気に入りのある回 → これから開かれる一覧のある回 → いちばん最近の回。
+    /// 近いイベントが自動で増えても、終わったばかりの回の振り返りを隠さない（2026-12-31）。
+    /// </summary>
+    /// <param name="sorted"><see cref="Sorted"/> の順。</param>
+    public static ComikeEvent? First(IReadOnlyList<ComikeEvent> sorted, DateOnly today, Func<ComikeEvent, bool> hasFavorites, Func<ComikeEvent, bool> hasData) =>
+        sorted.FirstOrDefault(e => !e.IsOver(today) && hasFavorites(e))
+        ?? sorted.FirstOrDefault(e => e.IsOver(today) && e.Days[^1].AddDays(ReviewDays) >= today && hasFavorites(e))
+        ?? sorted.FirstOrDefault(e => hasFavorites(e) || hasData(e));
+
     /// <summary>サークルの一覧（コミケは配置図も）がそろっているか。</summary>
     public bool HasData => Comike.IsComike(EventId) ? KnowsHalls && Comike.DataFiles(Info).All(f => File.Exists(FileOf(f.File))) : File.Exists(FileOf(ListFile));
 

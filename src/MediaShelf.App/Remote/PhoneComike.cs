@@ -63,9 +63,12 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             // お気に入りがまだなくても、PC が一覧を取っていれば見られる
             var today = DateOnly.FromDateTime(DateTime.Today);
             var events = ComikeFiles.EventsIn(_root, today).Where(e => Files(e.Id).HasData).ToList();
-            events.AddRange(store.GetComikeEvents().Where(id => !events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(id => Files(id).Info));
+            var picked = store.GetComikeEvents();
+            events.AddRange(picked.Where(id => !events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(id => Files(id).Info));
             var missing = store.CountComikeMissing();
-            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan) { Missing = missing.GetValueOrDefault(e.Id) })];
+            var sorted = ComikeFiles.Sorted(events, today);
+            var first = ComikeFiles.First(sorted, today, e => picked.Contains(e.Id, StringComparer.OrdinalIgnoreCase), _ => true);
+            return [.. sorted.Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan) { Missing = missing.GetValueOrDefault(e.Id), IsFirst = e == first })];
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {

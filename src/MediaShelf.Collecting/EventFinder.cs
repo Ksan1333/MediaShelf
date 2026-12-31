@@ -8,26 +8,38 @@ namespace MediaShelf.Collecting;
 /// <summary>見に行った結果。</summary>
 /// <param name="Listed">サークルの一覧を新しく取った・取り直した回。</param>
 /// <param name="Failed">つながらなかった・読めなかった催しの名前。</param>
-public sealed record EventCheck(IReadOnlyList<ComikeEvent> Listed, IReadOnlyList<string> Failed);
+public sealed record EventCheck(IReadOnlyList<ComikeEvent> Listed, IReadOnlyList<string> Failed)
+{
+    /// <summary>新しく覚えた回（一覧はまだのものも）。</summary>
+    public IReadOnlyList<ComikeEvent> Added { get; init; } = [];
+}
 
 /// <summary>
 /// 即売会のサークルの一覧を、主催者のページから取る（2026-12-23 ユーザー希望「コミケだけでなく他のイベントを自動で紐づけたり」）。
-/// コミケ・コミティア・例大祭（春・秋・静岡）は、新しい回が出ていないか 1 日に 1 回だけ見に行く。ほかの催しは、一覧のページの URL か、写した文字から足す。
+/// <see cref="Series"/> の催しは、次の回と一覧が出ていないか 1 日に 1 回だけ見に行く。ほかの催しは、一覧のページの URL か、写した文字から足す。
 /// 誰でも見られるページだけを、2 秒ずつ空けて 1 ページずつ読む。
 /// </summary>
 /// <param name="root">回ごとのフォルダーを置く場所（collect\comike）。</param>
 public sealed partial class EventFinder(string root, HttpMessageHandler? handler = null, Func<DateTimeOffset>? now = null)
 {
-    public const string Comiket = "comiket", Comitia = "comitia", Reitaisai = "reitaisai";
+    public const string Comiket = "comiket", Comitia = "comitia", KansaiComitia = "kansai-comitia", Reitaisai = "reitaisai", SunshineCreation = "sunshine-creation",
+        ComicTreasure = "comic-treasure", Comic1 = "comic1", M3 = "m3";
 
     /// <summary>自動で見に行く催し。</summary>
-    public static IReadOnlyList<(string Key, string Name)> Series { get; } = [(Comiket, "コミケ"), (Comitia, "コミティア"), (Reitaisai, "例大祭")];
+    public static IReadOnlyList<(string Key, string Name)> Series { get; } = [(Comiket, "コミケ"), (Comitia, "コミティア"), (KansaiComitia, "関西コミティア"), (Reitaisai, "例大祭"),
+        (SunshineCreation, "サンクリ"), (ComicTreasure, "こみトレ"), (Comic1, "COMIC1"), (M3, "M3")];
 
-    /// <summary>公開のあとも、取りやめや場所の変更があるので、開催の日までは 3 日おきに取り直す。</summary>
+    /// <summary>サークルの一覧を、主催者のページから自動で取れる催しか（こみトレは、ログインの要るカタログにだけ載る）。</summary>
+    public static bool FindsList(string? series) => series is not null and not ComicTreasure;
+
+    /// <summary>公開のあとも、取りやめや場所の変更があるので、開催の 2 日前までは 3 日おきに取り直す。</summary>
     private static readonly TimeSpan Again = TimeSpan.FromDays(3), Every = TimeSpan.FromHours(20);
 
     /// <summary>終わって 60 日より前の回は、わざわざ取りに行かない。</summary>
     private const int OldDays = 60;
+
+    /// <summary>一覧のページは、開催の 100 日前から見に行く（どの催しも、もっと近くなってから公開する）。</summary>
+    private const int ListDays = 100;
 
     private readonly TimeSpan _gap = handler is null ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
     private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.Now);
@@ -47,6 +59,7 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
     public async Task<EventCheck> CheckAsync(bool force, CancellationToken ct)
     {
         var (listed, failed) = (new List<ComikeEvent>(), new List<string>());
+        var before = Ids();
         using var http = Client();
         foreach (var (key, name) in Series)
         {
@@ -55,8 +68,12 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
             {
                 if (key == Comiket)
                     await CheckComiketAsync(http, force, listed, ct);
-                else foreach (var found in key == Comitia ? await FindComitiaAsync(http, ct) : await FindReitaisaiAsync(http, ct))
-                    if (await TakeAsync(http, found, force, ct) is { } taken) listed.Add(taken);
+                else
+                {
+                    var found = await FindAsync(http, key, ct);
+                    foreach (var info in found.Concat(Known(key).Where(k => !found.Any(f => f.Id.Equals(k.Id, StringComparison.OrdinalIgnoreCase)))))
+                        if (await TakeAsync(http, info, force, ct) is { } taken) listed.Add(taken);
+                }
                 Stamp(key);
             }
             catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException || e is TaskCanceledException && !ct.IsCancellationRequested)
@@ -65,7 +82,23 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
                 if (e is FormatException) Stamp(key); // 形が変わったものは、すぐ取り直しても同じなので、次の日に
             }
         }
-        return new(listed, failed);
+        return new(listed, failed) { Added = [.. ComikeFiles.EventsIn(root, DateOnly.FromDateTime(_now().LocalDateTime)).Where(e => !before.Contains(e.Id))] };
+    }
+
+    private HashSet<string> Ids() => ComikeFiles.EventsIn(root, DateOnly.FromDateTime(_now().LocalDateTime)).Select(e => e.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private async Task<IReadOnlyList<ComikeEvent>> FindAsync(HttpClient http, string series, CancellationToken ct) => series switch
+    {
+        Comitia => await FindComitiaAsync(http, ct),
+        Reitaisai => await FindReitaisaiAsync(http, ct),
+        _ => await FindNextAsync(http, series, ct),
+    };
+
+    /// <summary>もう覚えている、これから開かれる回。主催者のページが次の回に替わったあとも、開催の日までは一覧を取り直す。</summary>
+    private IEnumerable<ComikeEvent> Known(string series)
+    {
+        var today = DateOnly.FromDateTime(_now().LocalDateTime);
+        return ComikeFiles.EventsIn(root, today).Where(e => e.Series == series && e.Days.Count > 0 && !e.IsOver(today));
     }
 
     private void Stamp(string series)
@@ -148,9 +181,19 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
             // 主催者のページの形が変わって読めなくなったら、前に読んだ日付と会場を使う
             Days = found.Days.Count > 0 ? found.Days : before?.Days ?? [], Venue = found.Venue ?? before?.Venue,
             ListedAt = before?.ListedAt, CircleCount = before?.CircleCount ?? 0, MapUrl = before?.MapUrl ?? found.MapUrl,
+            ListUrl = found.ListUrl ?? before?.ListUrl, // 一覧のない催しに、自分で入れたページ
         };
-        var due = info.ListedAt is not { } at || !info.IsOver(today) && (force || _now() - at >= Again);
-        var circles = due && await ReadAsync(http, info.ListUrl!, sameAddress: true, ct) is { } page ? CircleListReader.Read(page) : [];
+        // 直前と当日は取り直さない（スマホに保存した一覧が古い版になり、会場で開けなくなる）
+        var soon = info.Days.Count > 0 && today >= info.Days[0].AddDays(-1);
+        var due = info.ListUrl is not null && (info.ListedAt is { } at ? !info.IsOver(today) && (force || _now() - at >= Again && !soon)
+            : force || info.Days.Count == 0 || info.Days[0].AddDays(-ListDays) <= today);
+        List<ComikeCircle> circles = [];
+        foreach (var url in due ? ListPages(info) : [])
+        {
+            if (await ReadAsync(http, url, sameAddress: true, ct) is not { } page || CircleListReader.Read(page) is not { Count: >= 20 } read) continue;
+            (circles, info) = (read, info with { ListUrl = url });
+            break;
+        }
         // 作りかけのページや、形が変わって読めなくなったページで、前の一覧を消さない
         if (circles.Count < 20 || circles.Count * 2 < info.CircleCount)
         {

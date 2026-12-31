@@ -249,11 +249,11 @@ public partial class ComikePage : UserControl
         return ComikeFiles.Sorted(events, today);
     }
 
-    /// <summary>はじめに見せる回: これから開かれる、一覧かお気に入りのあるもののうち、いちばん近い回。なければ、いちばん最近の回。</summary>
+    /// <summary>はじめに見せる回（決まりは <see cref="ComikeFiles.First"/>。スマホも同じ）。</summary>
     ComikeEvent FirstEvent()
     {
         var saved = store.GetComikeEvents().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return EventsNow().FirstOrDefault(e => saved.Contains(e.Id) || new ComikeFiles(root, e.Id).HasData) ?? Comike.Event(DefaultEvent);
+        return ComikeFiles.First(EventsNow(), clock(), e => saved.Contains(e.Id), e => new ComikeFiles(root, e.Id).HasData) ?? Comike.Event(DefaultEvent);
     }
 
     /// <summary>回の名前・日とホールのタブ・コミケだけの部品を、今の回に合わせる。</summary>
@@ -311,7 +311,9 @@ public partial class ComikePage : UserControl
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("イベントを足す…", () => EditEvent(null)));
-        menu.Items.Add(Item("コミケ・コミティア・例大祭の新しい回を今すぐ調べる", () => _ = LookForEventsAsync()));
+        var look = Item("近いイベントを今すぐ調べる", () => _ = LookForEventsAsync());
+        look.ToolTip = string.Join("・", EventFinder.Series.Select(s => s.Name)) + " の次の回と、サークルの一覧を調べます";
+        menu.Items.Add(look);
         menu.IsOpen = true;
     }
 
@@ -331,9 +333,10 @@ public partial class ComikePage : UserControl
 
     async Task LookForEventsAsync()
     {
-        status("コミケ・コミティア・例大祭の、新しい回を調べています…");
+        status("近いイベントを調べています…");
         var check = await shell.LookForEventsAsync(force: true, CancellationToken.None);
-        status((check.Listed.Count > 0 ? $"{string.Join("・", check.Listed.Select(e => $"{e.Title}（{e.CircleCount:N0} サークル）"))}の一覧を取りました。" : check.Failed.Count == 0 ? "新しい一覧は、まだ公開されていません。" : "")
+        status((check.Added.Count > 0 ? $"{string.Join("・", check.Added.Select(e => e.Title))}を足しました。" : "")
+            + (check.Listed.Count > 0 ? $"{string.Join("・", check.Listed.Select(e => $"{e.Title}（{e.CircleCount:N0} サークル）"))}の一覧を取りました。" : check.Failed.Count == 0 && check.Added.Count == 0 ? "新しい一覧は、まだ公開されていません。" : "")
             + (check.Failed.Count > 0 ? $"{string.Join("・", check.Failed)}は調べられませんでした。" : ""));
         if (check.Listed.FirstOrDefault(e => e.Id == comike.Id) is not null)
         {
@@ -881,7 +884,8 @@ public partial class ComikePage : UserControl
         ShowJumps(loaded && shown.Count == 0 && !nothing && !needsMap && !noCompanies && mode is View.Cuts or View.Map); // 前に探した言葉の数を、下の文に使わないように、先に
         (EmptyTitle.Text, EmptyText.Text) =
             nothing && !comike.IsComike ? ("サークルの一覧は、まだありません", comike.Series is null ? "右上の「…」の「このイベントを直す」で、一覧のページの URL か、写した文字を入れてください。"
-                : "主催者のページに公開されたら、自動で取ります。1 日に 1 回調べます。")
+                : !EventFinder.FindsList(comike.Series) ? "この催しの一覧は、ログインの要るカタログにだけ載るので、自動では取れません。\n右上の「…」の「このイベントを直す」で、写した文字を入れると、ここに並びます。"
+                : "主催者のページに公開されたら、自動で取ります。\n開催の 100 日前から、1 日に 1 回調べます。")
             : companies ? ("企業ブースの地図はありません", "場所のデータがありません。ブース番号は一覧に出しています。\n場所は、公式の配置図で確かめてください。")
             : noPlaces ? ("場所は、まだ決まっていません", "一覧に場所（A01a など）が入ったら、地図を描きます。")
             : nothing && comike.Series is not null && !files.HasData ? ("サークルの一覧は、まだ取れていません", "コミケラボ（非公式）に出たら、自動で取ります。1 日に 1 回調べます。\n近くなっても出ないときは、上の回の名前の「イベントを足す…」で、写した一覧からも入れられます。")
@@ -1715,23 +1719,24 @@ public partial class ComikePage : UserControl
     }
 
     /// <summary>コミケ以外の催しの「…」。</summary>
-    void FillEventMenu(ContextMenu menu)
+    internal void FillEventMenu(ContextMenu menu)
     {
         menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
         AddPostsItem(menu);
         if (comike.ListUrl is not null)
-            menu.Items.Add(Item(files.FetchedAt is { } at ? $"一覧を取り直す（前回 {at:M/d H:mm}）" : "一覧を今すぐ取る", () => _ = comike.Series is null ? RereadAsync() : LookForEventsAsync()));
+            menu.Items.Add(Item(files.FetchedAt is { } at ? $"一覧を取り直す（前回 {at:M/d H:mm}）" : "一覧を今すぐ取る", () => _ = EventFinder.FindsList(comike.Series) ? LookForEventsAsync() : RereadAsync()));
         if (comike.Site is { } site)
             menu.Items.Add(Item("公式のページを開く", () => OpenPage(new(Home, "", site))));
         if (comike.MapUrl is { } map)
             menu.Items.Add(Item("公式の配置図を開く", () => OpenPage(new(Home, "", map))));
         if (comike.ListUrl is { } list)
             menu.Items.Add(Item("一覧のページを開く", () => OpenPage(new(Home, "", list))));
-        if (comike.Series is not null)
+        if (EventFinder.FindsList(comike.Series))
             return;
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("このイベントを直す…", () => EditEvent(comike)));
-        menu.Items.Add(Item("このイベントを消す…", DeleteEvent));
+        if (comike.Series is null) // 自動で足した回は、消しても次の日にまた足される
+            menu.Items.Add(Item("このイベントを消す…", DeleteEvent));
     }
 
     /// <summary>手で足した催しの一覧を、同じページから取り直す。</summary>

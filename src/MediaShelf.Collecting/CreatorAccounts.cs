@@ -222,7 +222,7 @@ public static partial class CreatorAccounts
     }
 
     // /user、/user/media、/user/status/123 など（先頭の部分がユーザー名）
-    [GeneratedRegex(@"^/([A-Za-z0-9_]{1,15})(?:/|$)")]
+    [GeneratedRegex(@"^/@?([A-Za-z0-9_]{1,15})(?:/|$)")] // 「twitter.com/@名前」と書いてある一覧もある
     private static partial Regex XUser();
 
     [GeneratedRegex(@"^/([A-Za-z0-9_]{1,15})/status(?:es)?/\d+")]

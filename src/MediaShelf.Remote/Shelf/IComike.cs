@@ -93,6 +93,8 @@ public sealed record ComikeBoardEvent(string Id, string Title, string Days)
 {
     /// <summary>買えなかったままの（まだ手に入れていない）サークルの数。</summary>
     public int Missing { get; init; }
+    /// <summary>端末で選んでいないときに、はじめに見せる回（なければ、並びの先頭）。</summary>
+    public bool IsFirst { get; init; }
 }
 
 /// <summary>端末で変えたこと。変えていないものは null。</summary>

@@ -343,6 +343,20 @@ public sealed class PhoneComikeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>端末で回を選んでいないとき：近いイベントが自動で増えても、終わったばかりのお気に入りのある回から始める。</summary>
+    [Fact]
+    public void TheEventThatJustEnded_StaysFirst() => UiThread.Run(() =>
+    {
+        var store = OpenStore(favorites: false);
+        DemoComike.WriteOther(store, CollectView.CollectFolder(Data));
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var ended = new ComikeFiles(Path.Combine(CollectView.CollectFolder(Data), "comike"), DemoComike.OtherEvent);
+        ended.SaveInfo(ended.Info with { Days = [today.AddDays(-3)] });
+        using var phone = new PhoneComike(Data);
+        Assert.Equal(DemoComike.OtherEvent, Assert.Single(phone.Events(), e => e.IsFirst).Id);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void BeforeCollectIsSetUp_NothingIsShownAndNothingIsCreated()
     {

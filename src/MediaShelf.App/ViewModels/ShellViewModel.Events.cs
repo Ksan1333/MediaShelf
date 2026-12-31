@@ -8,7 +8,7 @@ namespace MediaShelf.App.ViewModels;
 
 /// <summary>
 /// 即売会と作者の結び付け（2026-12-23。中身は <see cref="EventWatcher"/>）。起動して少したったら、この PC にある一覧と作者を結び付け、
-/// 1 日に 1 回、コミケ・コミティア・例大祭の新しい回を調べる。ホームのカード・作者のページの札・作者別の絞り込みが、ここの一覧を使う。
+/// 1 日に 1 回、コミケ・コミティアなど（<see cref="EventFinder.Series"/>）の新しい回を調べる。ホームのカード・作者のページの札・作者別の絞り込みが、ここの一覧を使う。
 /// </summary>
 public sealed partial class ShellViewModel
 {

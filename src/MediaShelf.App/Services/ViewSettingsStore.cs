@@ -141,7 +141,7 @@ public sealed record ViewSettings(
     bool LookUpSeriesNames = true, // 2026-12-19: 漫画の題名と作者を Wikipedia と国立国会図書館サーチで調べて入れる
     bool CheckNewReleases = true, // 2026-12-18: 持っている漫画の新刊を国立国会図書館サーチで調べる（ホームのカード）
     bool CheckShoots = true, // 2026-12-23: 撮影会・コスプレイベントの日程を、1 日に 1 回読む
-    bool CheckEvents = true, // 2026-12-23: 即売会（コミティア・例大祭）の新しい回と一覧を、1 日に 1 回調べる
+    bool CheckEvents = true, // 2026-12-23: 即売会（コミケ・コミティアなど）の新しい回と一覧を、1 日に 1 回調べる
     bool CheckShopNews = true, // 2026-12-23: 登録した作者の新作を店のページで調べる（ホームのカード・おすすめの段）
     bool FindAuthorShops = true, // 2026-12-23: 作者の店を自動で探して登録する
     bool ShopNewsAdult = false, // 2026-12-23: 作者の新作で、R-18 の店・品も見る（18 歳以上の人がオンにしたとき）

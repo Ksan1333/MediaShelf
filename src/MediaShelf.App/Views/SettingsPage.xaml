@@ -596,10 +596,10 @@
                                               Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
-                <views:SettingsGroup Header="イベント" Margin="0,0,0,20" Words="即売会 撮影会 コスプレ イベント コミケ コミティア 例大祭 作者 サークル 一覧 自動 調べる">
+                <views:SettingsGroup Header="イベント" Margin="0,0,0,20" Words="即売会 撮影会 コスプレ イベント コミケ コミティア 関西コミティア 例大祭 サンクリ こみトレ COMIC1 M3 作者 サークル 一覧 自動 調べる">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="CheckEventsCheck" Content="即売会の新しい回を調べる" IsChecked="{Binding CheckEvents}"
-                                              Note="コミケ・コミティア・例大祭のサークルの一覧が公開されたら取り、登録した作者と結び付けます"
+                                              Note="コミケ・コミティア・関西コミティア・例大祭・サンクリ・こみトレ・COMIC1・M3 の次の回を足し、サークルの一覧が公開されたら、登録した作者と結び付けます"
                                               Help="主催者のページを、1 日に 1 回読みます。ほかのイベントは、即売会の画面の左上の名前を押して「イベントを足す」で入れられます" />
                         <views:SettingsSwitch x:Name="CheckShootsCheck" Content="撮影会・コスプレイベントの日程を読む" IsChecked="{Binding CheckShoots}"
                                               Note="登録した主催者のページと、コスプレイベントの一覧（コスナビ）を、1 日に 1 回読みます"

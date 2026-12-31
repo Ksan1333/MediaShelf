@@ -88,6 +88,38 @@ public sealed class EventPageTests : IDisposable
         Assert.Null(shell.WantedEvent);
     });
 
+    /// <summary>自動で足した回（一覧はまだ）: いつ取るのかを書く。一覧のないカタログの催しは、自分で入れられるようにする。</summary>
+    [Fact]
+    public void AutomaticEvents_WithoutAList_SayWhatHappensNext() => UiThread.Run(async () =>
+    {
+        DemoComike.WriteOther(_library.Store, Folder);
+        var day = DateOnly.FromDateTime(DateTime.Today).AddDays(17);
+        new ComikeFiles(Root, "こみトレ99").SaveInfo(new("こみトレ99", [day]) { Name = "こみトレ99", Series = EventFinder.ComicTreasure, Site = "https://fiction.example/" });
+        new ComikeFiles(Root, "サンクリ2099Spring").SaveInfo(new("サンクリ2099Spring", [day.AddDays(40)]) { Name = "サンクリ 2099 Spring", Series = EventFinder.SunshineCreation, ListUrl = "https://fiction.example/list/" });
+        var (page, _) = Open(_library.Open());
+        await page.ReloadAsync();
+        Assert.Equal(DemoComike.OtherEvent, page.EventId); // 近くても、一覧のない回からは始めない
+        List<string> Menu()
+        {
+            var menu = new ContextMenu();
+            page.FillEventMenu(menu);
+            return [.. menu.Items.OfType<MenuItem>().Select(i => (string)i.Header)];
+        }
+
+        await page.ShowEventAsync("こみトレ99");
+        UiThread.Layout(page, 1200, 800);
+        Assert.Equal("サークルの一覧は、まだありません", Find<TextBlock>(page, "EmptyTitle").Text);
+        Assert.Contains("写した文字を入れると", Find<TextBlock>(page, "EmptyText").Text);
+        Assert.Contains("このイベントを直す…", Menu());
+        Assert.DoesNotContain("このイベントを消す…", Menu());
+
+        await page.ShowEventAsync("サンクリ2099Spring");
+        UiThread.Layout(page, 1200, 800);
+        Assert.Contains("公開されたら、自動で取ります", Find<TextBlock>(page, "EmptyText").Text);
+        Assert.Contains("一覧を今すぐ取る", Menu());
+        Assert.DoesNotContain("このイベントを直す…", Menu());
+    });
+
     /// <summary>裏の見張りが一覧を取り直したら、次に開いたときに新しい場所で出す。書きかけのメモは残す。</summary>
     [Fact]
     public void ListTakenAgainInTheBackground_IsReadOnTheNextOpen() => UiThread.Run(async () =>

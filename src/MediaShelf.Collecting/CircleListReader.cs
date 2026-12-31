@@ -8,7 +8,7 @@ namespace MediaShelf.Collecting;
 
 /// <summary>
 /// 即売会のサークルの一覧を読む（2026-12-23 ユーザー希望「どんなイベントにも対応したい」）。主催者ごとに形が違うので、ページの中のデータ（JSON）・表・
-/// 「場所、サークル名」と並んだ文字の 3 通りで読んでみて、いちばん多く読めたものを使う。表計算やページから写した文字（タブ・カンマ区切り）も読める。
+/// 「場所、サークル名」と並んだ文字・「サークル名（場所）」の並びの 4 通りで読んでみて、確かなものから選ぶ。表計算やページから写した文字（タブ・カンマ区切り）も読める。
 /// </summary>
 public static partial class CircleListReader
 {
@@ -22,9 +22,12 @@ public static partial class CircleListReader
     public static List<ComikeCircle> Read(string text)
     {
         var html = Hidden().Replace(Ignored().Replace(text, ""), "");
-        List<Row>[] ways = [ReadData(text), ReadTables(html), ReadLines(html)];
-        // 場所まで読めたものを先に。同じなら、上のほうが確か
-        var best = ways.OrderByDescending(rows => rows.Count(r => r.Place.Length > 0)).ThenByDescending(rows => rows.Count).First();
+        List<Row>[] ways = [ReadData(text), ReadTables(html), ReadLines(html), ReadPlaceLast(html)];
+        // 場所まで読めたものを先に。上のほうが確かなので、数がほとんど同じなら上のものを使う
+        // （場所が最後の列にある表を、文字の並びとして読むと、場所が次のサークルにずれる）
+        int Places(List<Row> rows) => rows.Count(r => r.Place.Length > 0);
+        var (places, most) = (ways.Max(Places), ways.Max(rows => rows.Count));
+        var best = ways.First(rows => places > 0 ? Places(rows) * 10 >= places * 8 : rows.Count * 10 >= most * 8);
         var seen = new HashSet<Row>();
         var used = new Dictionary<string, int>(StringComparer.Ordinal);
         var circles = new List<ComikeCircle>();
@@ -210,6 +213,18 @@ public static partial class CircleListReader
         return sided * 2 > rows.Count ? rows : []; // 「第3」「12」のような、場所ではない文字ばかりを拾わない
     }
 
+    // ───────────── 「サークル名（場所）」の並び（関西コミティアなど。写した文字も） ─────────────
+
+    private static List<Row> ReadPlaceLast(string html)
+    {
+        var items = ListItems().Matches(html).Select(m => m.Groups[1].Value).ToList();
+        var rows = (items.Count > 0 ? items : [.. html.Split('\n')]).Select(CellOf)
+            .Select(c => (Cell: c, Match: PlaceLast().Match(c.Text))).Where(c => c.Match.Success && IsPlace(c.Match.Groups[2].Value))
+            .Select(c => new Row(PlaceOf(c.Match.Groups[2].Value), c.Match.Groups[1].Value.Trim(' ', '・', '　'), "", c.Cell.Links.Select(XOf).FirstOrDefault(x => x is not null),
+                c.Cell.Links.Select(PixivOf).FirstOrDefault(p => p is not null), c.Cell.Links.FirstOrDefault(IsHome))).ToList();
+        return rows.Select(r => r.Place).Distinct().Count() * 2 > rows.Count ? rows : []; // 「（第3）」のような、同じ文字ばかりを拾わない
+    }
+
     // ───────────── 部品 ─────────────
 
     private static bool IsPlace(string text) => text.Length is > 1 and <= 14 && ComikePlace.Parse(PlaceOf(text)) is not null;
@@ -263,6 +278,10 @@ public static partial class CircleListReader
     private static partial Regex PlaceFirst();
     [GeneratedRegex(@"\d\s?(?:ab|[a-z])$", RegexOptions.IgnoreCase)]
     private static partial Regex SideAtEnd();
+    [GeneratedRegex(@"<li\b[^>]*>(.*?)(?=<li\b|</li|</ul|</ol|$)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ListItems();
+    [GeneratedRegex(@"^(.+?)\s*[（(]\s*([^\s\d（()）]{1,3}[-‐－]?\d{1,3}(?:ab|[a-zａ-ｚ])?)\s*[）)]$")]
+    private static partial Regex PlaceLast();
     [GeneratedRegex(@"^@?([A-Za-z0-9_]{1,15})$")]
     private static partial Regex XName();
     [GeneratedRegex(@"かな|カナ|フリガナ|ふりがな|kana|ruby|よみ|読み", RegexOptions.IgnoreCase)]

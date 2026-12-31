@@ -33,7 +33,7 @@ internal static class ComikeApi
                 if (events.Count == 0) throw Unavailable();
                 var asked = Req.QueryStr(ctx, "event");
                 // 知らない回の名前は、ファイルの場所に使わせない
-                var name = asked.Length == 0 ? events[0].Id : events.FirstOrDefault(e => e.Id.Equals(asked, StringComparison.OrdinalIgnoreCase))?.Id ?? throw ApiError.NotFound("その回のデータは PC にありません");
+                var name = asked.Length == 0 ? (events.FirstOrDefault(e => e.IsFirst) ?? events[0]).Id : events.FirstOrDefault(e => e.Id.Equals(asked, StringComparison.OrdinalIgnoreCase))?.Id ?? throw ApiError.NotFound("その回のデータは PC にありません");
                 return await h(ctx, comike, name);
             });
 
