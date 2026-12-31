@@ -37,6 +37,7 @@ public sealed class DlsiteShelfTests : IDisposable
         new("RJ01000003", "架空の森のささやき", "別の架空サークル"),
         new("RJ01000004", "架空の森のささやき 夜の部", "別の架空サークル"),
         new("RJ01000005", "大人のための架空の夜話", "夜の架空サークル", Adult: true),
+        new("RJ01000006", "朝の架空！　鳥の声と 目覚まし", "架空サークル"),
     ];
 
     private sealed class FakeDlsite : HttpMessageHandler
@@ -50,6 +51,8 @@ public sealed class DlsiteShelfTests : IDisposable
             lock (Asked) Asked.Add(url);
             if (IsBusy)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+            if (request.RequestUri.AbsoluteUri.Contains("%20", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)); // 本物も、空白を %20 で書いた検索を断る
             if (request.RequestUri.Host == "img.dlsite.jp")
             {
                 var picture = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
@@ -191,6 +194,26 @@ public sealed class DlsiteShelfTests : IDisposable
         Assert.True(await shelf.RoundAsync());
         Assert.Equal(asked, shelf.Site.Asked.Count);
         Assert.Single(shelf.Collect.GetCreators());
+    }
+
+    [Fact]
+    public void SearchFromTheSitePage_WritesSpacesAsPlus() =>
+        Assert.EndsWith("/keyword/a+b/", SitePage.SearchUrl(Sources.Dlsite, "a b"), StringComparison.Ordinal);
+
+    [Fact]
+    public async Task TitlesWithSpacesAndMarks_AreSearched_AndDoNotStopTheRest()
+    {
+        const string spaced = @"音声\[架空サークル] 朝の架空！　鳥の声と 目覚まし.zip";
+        var shelf = Open();
+        WriteZip(_temp.Combine("E", "棚", spaced));
+        shelf.Library.ScanRoot(shelf.Library.GetRoots().Single());
+        shelf.Shell.Reload();
+
+        Assert.True(await shelf.RoundAsync()); // 断られると、そこで止まって false になる
+        Assert.False(shelf.Info.IsResting);
+        Check(shelf.Work(spaced), Items[5]);
+        Check(shelf.Work(ByTitle), Items[1]);
+        Assert.Contains(shelf.Site.Asked, u => u.Contains("/keyword/朝の架空+鳥の声と+目覚まし/", StringComparison.Ordinal));
     }
 
     [Fact]

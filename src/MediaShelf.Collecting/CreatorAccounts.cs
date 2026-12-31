@@ -109,7 +109,7 @@ public static partial class CreatorAccounts
                     return new(Sources.Dlsite, rg, Dlsite.CircleUrl(rg));
                 }
                 m = DlsiteCreater().Match(path);
-                if (m.Success && Uri.UnescapeDataString(m.Groups[1].Value).Trim().Trim('"', '“', '”').Trim() is { Length: > 0 } cname)
+                if (m.Success && Uri.UnescapeDataString(m.Groups[1].Value.Replace('+', ' ')).Trim().Trim('"', '“', '”').Trim() is { Length: > 0 } cname)
                     return new(Sources.Dlsite, Dlsite.CreatorAccountId(cname), Dlsite.CreatorUrl(cname));
                 break;
             case "pawchive.pw":

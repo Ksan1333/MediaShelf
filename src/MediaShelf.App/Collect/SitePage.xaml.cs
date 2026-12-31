@@ -923,7 +923,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Nhentai => $"{Nhentai.Origin}/search/?q={Uri.EscapeDataString(words)}",
         Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
         Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
-        Sources.Dlsite => $"https://www.dlsite.com/maniax/fsr/=/keyword/{Uri.EscapeDataString(words)}/",
+        Sources.Dlsite => $"{Dlsite.Origin}/maniax/fsr/=/keyword/{Dlsite.SearchWords(words)}/",
         Sources.Pawchive => "https://pawchive.pw/posts?q=" + Uri.EscapeDataString(words),
         _ => null,
     };

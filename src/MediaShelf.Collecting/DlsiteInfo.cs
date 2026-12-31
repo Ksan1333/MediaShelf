@@ -88,7 +88,7 @@ public static partial class DlsiteLookup
 
     /// <summary>音声の作品を題名で探すページ（floor は home か maniax）。</summary>
     public static ShopPage SearchPage(string query, string floor) =>
-        new(Shops.Dlsite, $"{Dlsite.Origin}/{floor}/fsr/=/language/jp/keyword/{Uri.EscapeDataString(query)}/work_type_category%5B0%5D/audio/", floor == "maniax");
+        new(Shops.Dlsite, $"{Dlsite.Origin}/{floor}/fsr/=/language/jp/keyword/{Dlsite.SearchWords(query)}/work_type_category%5B0%5D/audio/", floor == "maniax");
 
     public static ShopPage ProductPage(string id) => new(Shops.Dlsite, Dlsite.ProductApi(id));
 

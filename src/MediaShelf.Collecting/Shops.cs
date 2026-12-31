@@ -83,7 +83,7 @@ public static partial class Shops
         {
             Booth => [new(shop, $"https://{circle}.booth.pm/items", adult)],
             Dlsite => [.. DlsiteFloors(adult).Select(f => new ShopPage(shop, circle.StartsWith("creater/", StringComparison.Ordinal)
-                ? $"{Collecting.Dlsite.Origin}/{f}/fsr/=/keyword_creater/{Quoted(circle["creater/".Length..])}/order/release_d/"
+                ? $"{Collecting.Dlsite.Origin}/{f}/fsr/=/keyword_creater/{Collecting.Dlsite.SearchPhrase(circle["creater/".Length..])}/order/release_d/"
                 : $"{Collecting.Dlsite.Origin}/{f}/circle/profile/=/maker_id/{circle}.html", adult))],
             Melonbooks => [new(shop, $"https://www.melonbooks.co.jp/circle/index.php?circle_id={circle}{(adult ? MelonYes : "")}", adult)],
             _ => [.. ToraFloors(adult).Select(f => new ShopPage(shop, $"https://ecs.toranoana.jp/{f}/ec/cot/circle/{circle}/all/", adult))],
@@ -100,7 +100,7 @@ public static partial class Shops
         return
         [
             new(Booth, $"https://booth.pm/ja/search/{q}{(adult ? "?adult=include" : "")}", adult),
-            .. DlsiteFloors(adult).Select(f => new ShopPage(Dlsite, $"{Collecting.Dlsite.Origin}/{f}/fsr/=/keyword/{Quoted(name)}/", adult)),
+            .. DlsiteFloors(adult).Select(f => new ShopPage(Dlsite, $"{Collecting.Dlsite.Origin}/{f}/fsr/=/keyword/{Collecting.Dlsite.SearchPhrase(name)}/", adult)),
             .. new[] { "circle", "author" }.Select(by => new ShopPage(Melonbooks,
                 $"https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type={by}&name={q}{(adult ? MelonYes : "")}", adult)),
             .. ToraFloors(adult).Select(f => new ShopPage(Toranoana, $"https://ecs.toranoana.jp/{f}/ec/app/catalog/list/?searchWord={q}", adult)),
@@ -129,8 +129,6 @@ public static partial class Shops
     private static string[] DlsiteFloors(bool adult) => adult ? ["home", "maniax"] : ["home"];
 
     private static string[] ToraFloors(bool adult) => adult ? ["tora", "tora_r"] : ["tora"];
-
-    private static string Quoted(string name) => Uri.EscapeDataString("\"" + name.Replace("\"", "", StringComparison.Ordinal) + "\"");
 
     /// <summary>ページに並ぶ品（同じ品は 1 つ）。</summary>
     public static IReadOnlyList<ShopItem> ItemsOn(ShopPage page, string html) => [.. RowsOn(page, html).Select(r => r.Item).DistinctBy(i => i.Id)];

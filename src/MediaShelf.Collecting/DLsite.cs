@@ -59,8 +59,14 @@ public static partial class Dlsite
     /// <summary>声優のアカウントの識別子（DLsite の「クリエイター」の検索で見分ける）。</summary>
     public static string CreatorAccountId(string name) => "creater/" + name.Trim().ToLowerInvariant();
 
+    /// <summary>検索のアドレスに入れる言葉。DLsite は、空白を %20 で書いたアドレスをすべて断る（403。断られると、その店を 1 日休む）ので、「+」で書く。</summary>
+    public static string SearchWords(string words) => Uri.EscapeDataString(words.Trim()).Replace("%20", "+", StringComparison.Ordinal);
+
+    /// <summary>ひと続きの言葉として探す（引用符で囲む）。</summary>
+    public static string SearchPhrase(string words) => SearchWords("\"" + words.Replace("\"", "", StringComparison.Ordinal).Trim() + "\"");
+
     /// <summary>クリエイター（声優など）の名前で検索するページ。</summary>
-    public static string CreatorUrl(string name) => $"{Origin}/maniax/fsr/=/keyword_creater/{Uri.EscapeDataString("\"" + name.Trim() + "\"")}/";
+    public static string CreatorUrl(string name) => $"{Origin}/maniax/fsr/=/keyword_creater/{SearchPhrase(name)}/";
 
     /// <summary>作品のページ（/maniax/work/=/product_id/RJ01234567.html など）の作品番号。</summary>
     /// DLsite Play（play.dlsite.com）の作品（/work/RJ01234567/… や #/work/RJ01234567）も読む。

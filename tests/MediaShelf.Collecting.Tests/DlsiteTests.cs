@@ -245,6 +245,25 @@ public class DlsiteTests
         Assert.Equal(a.AccountId, CreatorAccounts.Parse(a.Url)!.AccountId);
     }
 
+    /// <summary>DLsite は、空白を %20 で書いた検索を断る（403。2027-01-01 に確かめた）。「+」なら通る。</summary>
+    [Fact]
+    public void SearchAddresses_WriteSpacesAsPlus()
+    {
+        const string name = " 架空 花子　A+B ";
+        var voice = CreatorAccounts.Parse(Dlsite.CreatorUrl(name))!;
+        Assert.Equal(("a+b%2Bc", "%22a+b%22"), (Dlsite.SearchWords(" a b+c "), Dlsite.SearchPhrase("a \"b")));
+        Assert.Equal(Dlsite.CreatorAccountId(name), voice.AccountId); // 全角の空白と「+」は、そのまま残す
+        Assert.Equal(voice.AccountId, CreatorAccounts.Parse("https://www.dlsite.com/maniax/fsr/=/keyword_creater/%22架空%20花子%E3%80%80A%2BB%22/")!.AccountId); // 前に足したアドレスとも同じ
+        string[] urls =
+        [
+            DlsiteLookup.SearchPage(DlsiteLookup.Query("【耳かき】架空の 屋台！～夜の部～"), "home").Url, Dlsite.CreatorUrl(name), voice.Url,
+            .. Shops.PagesOf(voice.Url, adult: true).Select(p => p.Url), .. Shops.SearchPages(name, adult: true).Where(p => p.Shop == Shops.Dlsite).Select(p => p.Url),
+            .. CreatorSearch.Links(name, adult: true).Where(l => l.Url.Contains("dlsite.com", StringComparison.Ordinal) && !l.Url.Contains("google", StringComparison.Ordinal)).Select(l => l.Url),
+        ];
+        Assert.Equal(8, urls.Length);
+        Assert.All(urls, u => { Assert.DoesNotContain("%20", u); Assert.Contains("+", u); });
+    }
+
     [Theory]
     [InlineData("https://play.dlsite.com/work/RJ01000001/tree")]
     [InlineData("https://play.dlsite.com/#/work/RJ01000001")]

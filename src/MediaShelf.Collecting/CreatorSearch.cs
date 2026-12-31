@@ -34,7 +34,7 @@ public static class CreatorSearch
             new("Fantia", $"https://fantia.jp/fanclubs?keyword={q}"),
             new("BOOTH", $"https://booth.pm/ja/search/{q}"),
             new("YouTube", $"https://www.youtube.com/results?search_query={q}"),
-            new("DLsite", adult ? $"https://www.dlsite.com/maniax/fsr/=/keyword/{q}/" : $"https://www.dlsite.com/home/fsr/=/keyword/{q}/"),
+            new("DLsite", $"{Dlsite.Origin}/{(adult ? "maniax" : "home")}/fsr/=/keyword/{Dlsite.SearchWords(name)}/"),
             new("FANZA", $"https://www.dmm.co.jp/search/=/searchstr={q}/", Adult: true),
             new("hitomi.la", $"https://hitomi.la/search.html?{q}", Adult: true),
             new("nhentai", $"{Nhentai.Origin}/search/?q={q}", Adult: true),
