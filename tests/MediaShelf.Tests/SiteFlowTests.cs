@@ -468,6 +468,30 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
+    /// <summary>Pawchive の一覧に、投稿日と作者の名前を出す（2026-12-31 ユーザー希望）。日付はカードから、名前は作者の一覧の控えから。</summary>
+    [Fact]
+    public void Pawchive_ShowsTheDayAndTheAuthor() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            collect.View.SelectTab("Pawchive");
+            var page = Page(collect, "Pawchive");
+            await CollectWindow.WaitAsync(() => page.ItemsView is { Tiles: { Count: 50 } tiles } && tiles[0].Item.Author is not null, "一覧と作者の名前");
+            var items = page.ItemsView!.Tiles.Select(t => t.Item).ToList();
+            Assert.Equal(("架空の作者 100", "2019/3/1"), (items[0].Author, items[0].PostedText));
+            Assert.Equal(("架空の作者 149", "2019/3/22"), (items[49].Author, items[49].PostedText));
+            Assert.Equal((null, "2019/3/3"), (items[2].Author, items[2].PostedText)); // 控えに載っていない作者は、日付だけ
+            Assert.Contains("架空の作者 100", (string)page.ItemsView.Tiles[0].ToolTip, StringComparison.Ordinal);
+            Assert.All(items, i => Assert.Null(i.Thumb)); // 架空のページの絵は data: なので渡らない。絵のない投稿に、隅の小さい印（patreon.png）を絵として出さない
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
     /// <summary>Pawchive の人気の投稿は、サイトと同じように、前の日・前の月などへ送れる。</summary>
     [Fact]
     public void Pawchive_StepsThroughTheDays() => UiThread.Run(async () =>

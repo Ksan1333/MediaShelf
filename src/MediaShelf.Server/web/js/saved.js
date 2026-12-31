@@ -7,7 +7,8 @@ import { kindIcon, KINDS, say } from './desk.js';
 import { fmtBytes, openSaved, savedEntries } from './files.js';
 import { icon } from './icons.js';
 import { actionSheet, applyPendingScroll, ask, awayBanner, bindBanner, bindPress, bindShelf, bookHtml, currentRoute, esc, savedAsItem, setScreen, startSaving } from './main.js';
-import { enqueueMedia, fmtSize, isPlayable, offlineSupported, pauseAll, prefs, queue, removeSaved, resumeWifi, saved, soundSizes, takeUp } from './offline.js';
+import { moving } from './moveold.js';
+import { cancelSave, enqueueMedia, fmtSize, isPlayable, offlineSupported, pauseAll, prefs, queue, removeSaved, resumeWifi, saved, soundSizes, takeUp } from './offline.js';
 
 const V = { q: '', searching: false, kind: '' };
 const kindOf = (m) => m.kind ?? 'manga';   // 種類を覚える前に保存したものは漫画
@@ -22,7 +23,7 @@ export function queueActions(q) {
   const see = () => { location.hash = '#/saved'; };
   return [q.state === 'error' ? { icon: icon.download(20), label: '止まった保存を再開する', val: pctOf(q), run: () => { resumeWifi(q.id); say('続きから保存します。', { label: '見る', run: see }); } }
     : { icon: icon.download(20), label: q.state === 'wifi' ? stateText(q) : '保存しています', val: pctOf(q), run: see },
-  { icon: icon.trash(20), label: '保存をやめる（途中の分を消す）', danger: true, run: () => removeSaved(q.id) }];
+  { icon: icon.trash(20), label: saved.has(q.id) ? '取り直すのをやめる' : '保存をやめる（途中の分を消す）', danger: true, run: () => cancelSave(q.id) }];
 }
 /** 作品の操作のシートに足す行（保存済みなら消す、保存中なら進み具合とやめる、ほかは保存） */
 export function offlineAction(works) {
@@ -101,8 +102,11 @@ let drawn = '';
 const tile = (m) => `<div class="dwork" role="button" tabindex="0" data-id="${esc(m.id)}" aria-label="${esc(m.title)}"><span class="dpic"><span class="ph">${kindIcon(kindOf(m))}</span><img src="${esc(thumbOf(m.id))}" alt="" loading="lazy" draggable="false"></span>
   <span class="t">${esc(m.title)}</span><span class="a">${esc([m.author, fmtSize(m.size)].filter(Boolean).join('・'))}</span></div>`;
 
+const movingText = () => (moving.left ? `保存したものを、早く開ける場所へ移しています（残り ${moving.left} 件）。移している間も使えます。` : '');
 /** 保存の進み具合が変わった：並びが同じなら、数字と棒だけを直す（絵を読み直さない） */
 export function refreshSaved() {
+  const note = document.querySelector('[data-moving]');
+  if (note) { note.textContent = movingText(); note.hidden = !moving.left; }
   if (signature() !== drawn) {
     // 言葉を打っている間は作り直さない（入力が途切れる）。打ち終わったら直す
     const box = document.activeElement?.matches?.('.screen .search input') ? document.activeElement : null;
@@ -126,6 +130,7 @@ export async function showSaved(id, keepScroll = false) {
   const paused = items.filter(isPaused).length, busy = items.length > paused;
   const root = setScreen(`<div class="top"><h1>保存済み</h1><button class="icon-btn" data-act="search" aria-label="${V.searching ? '探すのをやめる' : '探す'}">${V.searching ? icon.close() : icon.search()}</button></div>
     ${awayBanner()}
+    <p class="note" data-moving style="margin:0 4px 12px" ${moving.left ? '' : 'hidden'}>${movingText()}</p>
     ${V.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(V.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
     ${items.length ? `<div class="qbox"><div class="list">${items.map((q) => `<div class="item col" data-q="${esc(q.id)}"><div class="saverow"><span class="grow ellipsis">${esc(q.title)}</span>
         <button class="icon-btn small" data-cancel="${esc(q.id)}" aria-label="${esc(q.title)}の保存をやめる">${icon.close(18)}</button></div><div class="prog"><i style="width:${pctOf(q)}"></i></div>
@@ -151,7 +156,7 @@ export async function showSaved(id, keepScroll = false) {
   };
   draw();
   bindShelf(body);
-  body.addEventListener('error', (e) => { if (e.target.matches?.('.dpic img')) e.target.remove(); }, true);
+  body.addEventListener('error', (e) => { if (e.target.matches?.('.dpic img, .cover img')) e.target.remove(); }, true);
   const of = (x) => saved.get(x.dataset.id);
   bindPress(body, '.dwork', (x) => openSaved(of(x)), (x) => {
     const m = of(x);
@@ -163,7 +168,7 @@ export async function showSaved(id, keepScroll = false) {
   root.querySelector('[data-act="resume"]')?.addEventListener('click', calm(() => resumeWifi()));
   root.querySelector('[data-act="pause"]')?.addEventListener('click', calm(() => pauseAll()));
   root.querySelectorAll('[data-again]').forEach((b) => b.addEventListener('click', calm(() => resumeWifi(b.dataset.again))));
-  root.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', calm(() => removeSaved(b.dataset.cancel))));
+  root.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', calm(() => cancelSave(b.dataset.cancel))));
   applyPendingScroll();
   if (!all.length) return;
 

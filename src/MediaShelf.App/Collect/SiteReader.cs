@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.Core;
 namespace MediaShelf.App.Collect;
 
 /// <summary>サイトの一覧の作品 1 つ。</summary>
-internal sealed record SiteEntry(string Id, string Url, string? Title, string? Thumb);
+internal sealed record SiteEntry(string Id, string Url, string? Title, string? Thumb, string? Author = null, DateTimeOffset? Posted = null);
 
 /// <summary>読んだ分。Fresh は前に渡していない作品。More は続きがありそうか。</summary>
 internal sealed record SiteRead(int Session, IReadOnlyList<SiteEntry> Fresh, bool More, string Url);
@@ -141,7 +141,7 @@ internal sealed class SiteReader : IDisposable
             var thumb = Read("thumb");
             if (!(Uri.TryCreate(thumb, UriKind.Absolute, out var picture) && picture.Scheme is "https" or "http" && thumb!.Length <= 2000))
                 thumb = null;
-            yield return new SiteEntry(id, url!, Read("title")?.Trim(), thumb);
+            yield return new SiteEntry(id, url!, Read("title")?.Trim(), thumb, Read("author")?.Trim() is { Length: > 0 and <= 200 } author ? author : null, SiteFound.ReadPosted(Read("posted")));
         }
     }
 

@@ -1243,18 +1243,22 @@ public sealed class ReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task ActionBar_DeleteCancelled_KeepsTheViewerAsItIs()
+    public async Task ActionBar_DeleteRefused_ReturnsToTheViewedWork()
     {
         var (_, shell, _) = DemoShell();
         await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
-        var before = shell.Viewer;
+        var pages = shell.Viewer!.PageText;
 
-        await shell.WorkActionCommand.ExecuteAsync("delete"); // 確認の画面で「いいえ」（NullDialogs）
+        await shell.WorkActionCommand.ExecuteAsync("delete"); // ごみ箱が使えない（計画を作れない）
 
-        // 2026-11-08 ユーザー希望「ビュワーにいたまま」: 確認の間も閉じない（読み直さない）
-        Assert.Same(before, shell.Viewer);
+        // 2026-11-08 ユーザー希望「ビュワーにいたまま」: 消せなかったら、見ていた作品のまま
+        Assert.Contains("削除できません", shell.StatusText, StringComparison.Ordinal);
         Assert.Contains(shell.Works, w => w.Title.Contains("第1巻", StringComparison.Ordinal));
         Assert.Contains("第1巻", shell.ActionWork!.Title, StringComparison.Ordinal);
+        Assert.Contains("第1巻", shell.ViewerCurrent!.Title, StringComparison.Ordinal);
+        Assert.Contains("第1巻", shell.Viewer!.Title, StringComparison.Ordinal);
+        Assert.Equal(pages, shell.Viewer.PageText);
+        Assert.Contains(shell.ViewerItems, r => r.Title.Contains("第1巻", StringComparison.Ordinal));
         shell.CloseViewerCommand.Execute(null);
     }
 

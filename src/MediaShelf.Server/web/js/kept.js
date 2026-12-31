@@ -1,26 +1,22 @@
-// 端末の保存場所（Cache Storage）から読む（2026-12-27 ユーザー指摘「本当にオフラインだと画像が読み込まれないし、読み込みが遅い。保存済みなのに」）。
-// iPhone のブラウザー（WebKit）は、使い終わった保存場所を閉じ、次に開くと、入っているものの名前を全部読み直す（入れた数だけ遅い）。
-// 閉じるのと開くのが重なると、入っているのに「ない」と答える。電波があると PC から取り直すので気付かず、つながらないときだけ絵が欠ける。
-// そこで、1 度開いたら持ったままにし、見つからなければ開き直してもう一度だけ探す（sw.js の find も同じ）。
+// 端末の保存場所から読む（場所の決まりは box.js。Service Worker と同じものを使う）。
+// 端末に入れたものは、電波があると PC から取り直せてしまうので、読めなくなっていても気付かない（2026-12-27 ユーザー指摘「本当にオフラインだと画像が読み込まれないし、読み込みが遅い。保存済みなのに」）。
+import './box.js';
 
-const held = new Map();
-/** 開いて、持ったままにする */
-export async function hold(name) { try { if (!held.has(name)) held.set(name, await caches.open(name)); } catch { /* 使うときに、また開く */ } }
-
-/** 入っているもの。なければ undefined */
-export async function find(name, key) {
-  const old = held.get(name);
-  try { const hit = await old?.match(key); if (hit) return hit; } catch { /* 閉じられていた */ }
-  const cache = await caches.open(name), hit = await cache.match(key);
-  if (hit || !old) held.set(name, cache);
-  return hit;
+export const box = self.msgoBox;
+/** 入っているもの（Response）。なければ undefined */
+export const { find } = box;
+const pathOf = (r) => { const u = new URL(r.url); return u.pathname + u.search; };
+/** 前の版の保存場所に入っているものの名前 */
+export async function oldNamesIn(place) {
+  if (!(await box.oldNames()).has(place)) return [];
+  return (await (await caches.open(place)).keys()).map(pathOf);
 }
-/** 入っているものの名前（API の道）を全部 */
-export async function namesIn(name) {
-  await hold(name);
-  let list = [];
-  for (let i = 0; i < 2 && !list.length; i++) list = await (await caches.open(name)).keys();
-  return list.map((r) => { const u = new URL(r.url); return u.pathname + u.search; });
+/** 入っているものの名前（API の道）を全部。移している途中なら、前の版の保存場所の分も */
+export const namesIn = async (place) => [...new Set([...await box.keys(place), ...await oldNamesIn(place)])];
+/** 入れる。中身は Response（PC の返事）か、文字や JSON にするもの */
+export async function putIn(place, key, what, head = {}) {
+  const res = what instanceof Response ? what : new Response(typeof what === 'string' ? what : JSON.stringify(what), { headers: { 'Content-Type': 'application/json' } });
+  await box.put(place, key, await res.arrayBuffer(), { 'Content-Type': res.headers.get('Content-Type') ?? '', ...head });
 }
 
 // ---------- 絵 ----------
@@ -39,7 +35,7 @@ function placeOf(src) {
 const tried = new WeakMap();
 document.addEventListener('error', async (e) => {
   const img = e.target, src = img instanceof HTMLImageElement ? img.getAttribute('src') : '';
-  const place = src && tried.get(img) !== src && typeof caches !== 'undefined' ? placeOf(src) : null;
+  const place = src && tried.get(img) !== src && window.isSecureContext ? placeOf(src) : null;
   if (!place) return;
   e.stopImmediatePropagation();
   tried.set(img, src);

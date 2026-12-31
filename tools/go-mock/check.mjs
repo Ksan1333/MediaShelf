@@ -41,7 +41,7 @@ const js = async (expression) => { const r = await send('Runtime.evaluate', { ex
 const until = async (expression, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) if (await js(expression)) return true; return false; };
 const go = async (hash) => { await js(`location.hash = ${JSON.stringify(hash)}`); await sleep(250); };
 let failed = 0;
-const check = async (name, ok) => { if (!ok) failed++; console.log(`${ok ? '  ok  ' : '  だめ'}  ${name}`); if (shots) { fs.mkdirSync(shots, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(shots, `${name.replace(/[\\/:*?"<>|\s]/g, '_')}.png`), Buffer.from(r.data, 'base64')); } };
+const check = async (name, ok, seen = null) => { if (!ok) failed++; console.log(`${ok ? '  ok  ' : '  だめ'}  ${name}${ok || !seen ? '' : `\n          見えたもの：${await seen()}`}`); if (shots) { fs.mkdirSync(shots, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(shots, `${name.replace(/[\\/:*?"<>|\s]/g, '_')}.png`), Buffer.from(r.data, 'base64')); } };
 /** 押す（短く）・長押し。画面の指の処理は pointer の出来事で動く */
 const press = (selector, hold = 0) => js(`(async () => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect();
   const at = { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 };
@@ -128,6 +128,67 @@ try {
   await go('#/settings'); await go('#/desk');
   await check('ほかのメディアの新着が残っていれば、「すべて」に戻して出す', await until(`document.querySelectorAll('.dwork').length > 3 && document.querySelector('.view-btn').textContent.startsWith('すべて')`));
   await askDesk('undo', JSON.stringify({ label: moved.undo }));
+
+  // ---------- 新着の整理：押したその場で外れる・戻る（2026-12-31 ユーザー指摘。PC へは裏で頼む） ----------
+  {
+    await go('#/settings'); await go('#/desk'); await until(`document.querySelectorAll('.dgrid .dwork').length === 60`);
+    const cards = () => js(`[...document.querySelectorAll('.dgrid .dwork')].map((x) => x.dataset.id)`), notice = () => js(`document.querySelector('.note-toast')?.textContent ?? ''`);
+    const mock = (q = '') => js(`fetch('/api/mock/desk?${q}').then((r) => r.json())`), onPc = async (id, there, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) if ((await mock()).inbox.includes(id) === there) return true; return false; };
+    const trash = async (id) => { await menu(`.dwork[data-id="${id}"]`); await until(`!!document.querySelector('.ask .item')`); await item('PC のごみ箱へ'); };
+    const takeBack = () => js(`document.querySelector('.note-toast button').click()`);
+    await js(`window.blank = 0; new MutationObserver(() => { if (location.hash === '#/desk' && document.querySelector('[data-body]') && !document.querySelector('.dgrid .dwork')) window.blank++; }).observe(document.body, { childList: true, subtree: true })`);
+    const fresh = await cards(), total = await js(`parseInt(document.querySelector('.files-head .note').textContent)`);
+    await mock('slow=2200&clear=1');
+    await trash(fresh[0]);
+    await check('ごみ箱へ移すと、PC が終える前に一覧から外れる', (await cards())[0] === fresh[1] && (await js(`parseInt(document.querySelector('.files-head .note').textContent)`)) === total - 1 && (await notice()).includes('ごみ箱へ移しています'), notice);
+    await check('そのとき PC は、まだ終えていない', (await mock()).inbox.includes(fresh[0]));
+    await trash(fresh[1]);
+    await check('続けて次を消せる', (await cards())[0] === fresh[2]);
+    await takeBack();
+    await check('「元に戻す」で、すぐ元の位置に出る', (await cards())[0] === fresh[1]);
+    await check('PC が終えたら、消したものだけなくなる（途中でやめた分は、頼まない）', await onPc(fresh[0], false) && (await sleep(500), (await mock()).asked.join() === 'delete') && (await cards())[0] === fresh[1], async () => (await mock()).asked.join());
+    await until(`!document.querySelector('[data-act="undo"]').hidden`);
+    await js(`document.querySelector('.top [data-act="undo"]').click()`); await until(`!!document.querySelector('.ask')`);
+    await check('上の「元に戻す」は、消したものの名前を出す', (await text('.ask')).includes('をごみ箱へ移した'), () => text('.ask'));
+    await js(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent === '元に戻す').click()`); await sleep(50);
+    await check('上の「元に戻す」でも、すぐ元の位置に出る', (await cards())[0] === fresh[0]);
+    await check('PC でも戻る', await onPc(fresh[0], true));
+    await trash(fresh[0]); await sleep(1800); await takeBack();   // PC が動かしている途中で戻す
+    let flicker = 0;
+    for (const end = Date.now() + 5200; Date.now() < end; await sleep(100)) if ((await cards())[0] !== fresh[0]) flicker++;
+    await check('PC が動かしている途中で戻しても、出たまま（ちらつかない）。PC でも戻る', flicker === 0 && (await mock()).inbox.includes(fresh[0]) && (await mock()).asked.slice(-2).join() === 'delete,undo', async () => `${flicker} 回・${(await mock()).asked}`);
+    await mock('slow=700&refuse=1&clear=1');
+    await menu(`.dwork[data-id="${fresh[1]}"]`); await until(`!!document.querySelector('.ask .item')`); await item('フォルダーへ移す'); await until(`!!document.querySelector('.places-box .item')`); await sleep(450); await js(`document.querySelector('.places-box .item').click()`);
+    await check('フォルダーへ移しても、すぐ外れる', (await cards())[1] === fresh[2] && (await notice()).includes('へ移しています'), notice);
+    await check('PC で移せなければ、元の位置に戻して理由を出す', await until(`document.querySelector('.ask')?.textContent.includes('同じ名前のファイル')`) && (await cards())[1] === fresh[1], () => text('.ask'));
+    await js(`[...document.querySelectorAll('.ask button')].at(-1).click()`);
+    await mock('slow=0&drop=1&clear=1');
+    await trash(fresh[2]);
+    await check('返事が届かなくても、頼み直して 1 回だけ消す', await onPc(fresh[2], false) && await until(`document.querySelector('.note-toast')?.textContent.includes('ごみ箱へ移しました')`, 8000) && (await mock()).asked.join() === 'delete' && !(await js(`!!document.querySelector('.ask')`)), notice);
+    await takeBack(); await onPc(fresh[2], true); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
+    await js(`document.querySelector('.top [data-act="select"]').click()`);
+    await check('「選ぶ」を押しても、一覧を読み直さない', (await cards()).slice(0, 60).join() === fresh.join() && await js(`!!document.querySelector('.selbar')`), async () => `${(await cards()).length} 件`);
+    for (const id of fresh.slice(3, 5)) await press(`.dwork[data-id="${id}"]`);
+    await check('選ぶと数が出る', (await text('[data-count]')) === '2 件');
+    await mock('slow=600'); await js(`document.querySelector('.selbar [data-act="more"]').click()`); await until(`!!document.querySelector('.ask .item')`); await item('PC のごみ箱へ'); await until(`document.querySelector('.ask')?.textContent.includes('移しますか')`);
+    await js(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent === 'ごみ箱へ').click()`); await sleep(50);
+    await check('まとめて消すと、すぐ外れて、選ぶのも終わる', !(await cards()).some((id) => fresh.slice(3, 5).includes(id)) && await js(`!document.querySelector('.selbar')`), async () => (await cards()).slice(0, 8).join());
+    await check('PC が終えたら、知らせも変わる', await until(`document.querySelector('.note-toast')?.textContent.includes('2 件をごみ箱へ移しました')`), notice);
+    await takeBack(); await sleep(50);
+    await check('まとめて戻すと、それぞれ元の位置に出る', (await cards()).slice(0, 6).join() === fresh.slice(0, 6).join(), async () => (await cards()).slice(0, 8).join());
+    await onPc(fresh[4], true); await sleep(700);
+    await check('ここまで、一覧を消して読み直したことがない', (await js(`window.blank`)) === 0 && (await cards()).slice(0, 60).join() === fresh.join() && (await cards()).length < 70, async () => `${await js('window.blank')} 回・${(await cards()).length} 件`);
+    await mock('slow=1500'); await go('#/gallery?m=m6'); await until(`!!document.querySelector('.shelf .book, .shelf-folder')`);
+    for (let i = 0; i < 4 && !(await js(`!!document.querySelector('.book[data-key^="work:"]')`)); i++) { await js(`document.querySelector('.shelf-folder')?.click()`); await sleep(400); }
+    const bookKey = await js(`document.querySelector('.book[data-key^="work:"]')?.dataset.key`), seenBook = `!!document.querySelector('.book[data-key="${bookKey}"]')?.checkVisibility()`;
+    await menu(`.book[data-key="${bookKey}"]`); await until(`!!document.querySelector('.ask .item')`); await item('整理する'); await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('PC のごみ箱へ'))`); await item('PC のごみ箱へ'); await sleep(50);
+    await check('漫画の棚でも、消すとすぐ外れる', !!bookKey && !(await js(seenBook)), () => bookKey);
+    await sleep(2300);
+    await check('漫画の棚：PC が終えて読み直しても、出てこない', !(await js(seenBook)));
+    await takeBack(); await sleep(50);
+    await check('漫画の棚：元に戻すと、PC でも戻って、また並ぶ', await until(seenBook, 5000));
+    await mock('slow=0');
+  }
 
   // ---------- 作者別 ----------
   await go('#/authors'); await until(`document.querySelector('.dwork')`);
@@ -474,7 +535,7 @@ try {
   await js(`document.querySelector('.ask [data-r="ok"]').click()`);
   await go('#/saved');
   await check('動画を保存する', await until(`!!JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')['${movie}']`, 30000));
-  const range = (from, to) => js(`(async () => { const c = await caches.open('msgo-saved'); const [f] = await (await c.match('/saved/${movie}/files')).json();
+  const range = (from, to) => js(`(async () => { const [f] = await (await import('/js/offline.js')).savedFiles('${movie}');
     const r = await fetch('/saved/${movie}/f/0?' + new URLSearchParams({ size: f.stored, part: 8 * 1048576, type: f.type }), { headers: { Range: 'bytes=${from}-${to}' } }); const b = new DataView(await r.arrayBuffer());
     return [r.status, r.headers.get('Content-Range'), b.byteLength, b.getUint32(0, true), b.byteLength >= 4 ? b.getUint32(b.byteLength - 4, true) : 0].join(); })()`);
   await check('保存した動画を途中から読む（かけらをまたぐ）', (await range(8388600, 16777223)) === '206,bytes 8388600-16777223/20971643,8388624,8388600,16777220');
@@ -490,14 +551,14 @@ try {
   await js(`document.querySelector('[data-act="search"]').click()`);
   // 保存したあとに PC で文字に起こし直した曲：つながったときに、端末の字幕も新しくする
   await check('保存した曲の字幕を新しくする', await js(`(async () => {
-    const { enqueueMedia, removeSaved, renewCaption, saved, savedFiles } = await import('/js/offline.js'), { findWorks } = await import('/js/desk.js'), c = await caches.open('msgo-saved');
+    const { enqueueMedia, removeSaved, renewCaption, saved, savedFiles } = await import('/js/offline.js'), { findWorks } = await import('/js/desk.js'), { find, putIn } = await import('/js/kept.js');
     await enqueueMedia((await findWorks(['w3']))[0]);
     for (let i = 0; i < 100 && !saved.has('w3'); i++) await new Promise((r) => setTimeout(r, 100));
     const f = (await savedFiles('w3')).find((x) => x.path.endsWith('01_架空の一曲目.mp3')), place = '/saved/w3/s/' + f.i;
-    await c.put(place, new Response('WEBVTT\\n\\n古い字幕'));
-    const first = await renewCaption('w3', f), text = await (await c.match(place)).text(), again = await renewCaption('w3', f);
+    await putIn('msgo-saved', place, 'WEBVTT\\n\\n古い字幕');
+    const first = await renewCaption('w3', f), text = await (await find('msgo-saved', place)).text(), again = await renewCaption('w3', f);
     await removeSaved('w3');
-    return first?.changed && text.includes('架空の島') && again === null && !(await c.match(place));
+    return first?.changed && text.includes('架空の島') && again === null && !(await find('msgo-saved', place));
   })()`) === true);
   // 音声の軽い版（2026-12-24）：同じ曲の mp3 があれば wav は運ばず、wav だけの曲は PC が小さくしたものを、いくつか並べて受け取る
   await check('同じ曲の mp3 と wav を見分ける', await js(`(async () => {
@@ -532,10 +593,10 @@ try {
   const stuck = (answer) => js(`(async () => { window.fetch = async (u, o) => (o?.headers?.['X-MediaShelf-Save'] ? ${answer} : parts.plain(u, o)); await (await import('/js/offline.js')).enqueueMedia((await (await import('/js/desk.js')).findWorks(['w3']))[0]); })()`);
   await stuck(`new Response('', { status: 404 })`);
   await check('止まった保存は、題名と理由と「再開」が出る', await until(`${rowOf}?.textContent.includes('404') && !!${rowOf}.querySelector('[data-again]') && ${rowOf}.querySelector('.ellipsis').getBoundingClientRect().width > 150`));
-  await sleep(600); await js(`caches.constructor.prototype.plainOpen = caches.open; caches.constructor.prototype.open = () => Promise.reject(new DOMException('架空の故障', 'UnknownError')); ${rowOf}.querySelector('[data-cancel]').click()`);
+  await sleep(600); await js(`IDBDatabase.prototype.plain = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = () => { throw new DOMException('架空の故障', 'UnknownError'); }; ${rowOf}.querySelector('[data-cancel]').click()`);
   await check('端末の保存場所が故障していても、一覧からすぐ消える', await until(`!${rowOf}`) && await js(`JSON.parse(localStorage.getItem('msgo.wipes')).join() === 'w3'`));
-  await js(`(async () => { caches.constructor.prototype.open = caches.constructor.prototype.plainOpen; await (await import('/js/offline.js')).finishWipes(); })()`);
-  await check('消し残した中身は、あとで消す', await js(`(async () => localStorage.getItem('msgo.wipes') === '[]' && !(await (await caches.open('msgo-saved')).keys()).some((r) => r.url.includes('/saved/w3/')))()`));
+  await js(`(async () => { IDBDatabase.prototype.transaction = IDBDatabase.prototype.plain; await (await import('/js/offline.js')).finishWipes(); })()`);
+  await check('消し残した中身は、あとで消す', await js(`(async () => localStorage.getItem('msgo.wipes') === '[]' && !(await msgoBox.keys('msgo-saved', 'w3')).length && !(await msgoBox.keys('msgo-saved')).some((k) => k.startsWith('/saved/w3/')))()`));
   await stuck(`new Promise(() => {})`); await until(`!!${rowOf}`); await sleep(700);
   await js(`window.fetch = parts.plain; document.querySelector('[data-act="pause"]')?.click()`); await until(`!!${rowOf}?.querySelector('[data-again]')`); await sleep(600);
   await js(`${rowOf}.querySelector('[data-again]').click()`);
@@ -543,9 +604,36 @@ try {
   await js(`import('/js/offline.js').then((m) => m.removeSaved('w3'))`);
   // 止まっている間に PC のファイルが変わった：前のかけらと混ぜない
   await check('変わったファイルのかけらを混ぜない', await js(`(async () => {
-    const c = await caches.open('msgo-saved'), all = (await c.keys()).filter((r) => /\\/saved\\/[^/]+\\/f\\/\\d+\\/\\d+$/.test(new URL(r.url).pathname));
-    return all.length > 0 && (await Promise.all(all.map((r) => c.match(r)))).every((r) => !!r.headers.get('X-Stamp'));
+    const all = [];
+    for (const id of Object.keys(JSON.parse(localStorage.getItem('msgo.saved')))) all.push(...(await msgoBox.keys('msgo-saved', encodeURIComponent(id))).filter((k) => k.startsWith('f/')).map((k) => '/saved/' + encodeURIComponent(id) + '/' + k));
+    return all.length > 0 && (await Promise.all(all.map((k) => msgoBox.headOf('msgo-saved', k)))).every((head) => !!head['X-Stamp']);
   })()`));
+  // 2026-12-31 ユーザー指摘「保存してるはずなのに、保存してる漫画を読めないときがある」
+  const bookOf = (id) => `.book[data-key="work:${id}"]`, reading = `document.querySelector('.reader .spread img')?.naturalWidth > 0`;
+  await js(`(async () => { const { enqueue, enqueueMedia } = await import('/js/offline.js'); await enqueueMedia((await (await import('/js/desk.js')).findWorks(['w56']))[0]); await enqueue({ id: 'w5', title: '架空の本' }); })()`);
+  await until(isIn('w56'), 15000); await until(isIn('w5'), 15000);
+  await until(`document.querySelector('${bookOf('w56')}')`); await press(bookOf('w56'));
+  await check('PC の棚にない漫画（新着で保存したもの）も、保存済みから漫画として読む', await until(`location.hash === '#/read/w56' && ${reading} && document.querySelector('.reader [data-k="pos"]').textContent === '1 / 5'`));
+  await js(`document.querySelector('.reader [data-act="pages"]').click()`);
+  await check('その漫画の、ページの一覧も端末の絵で出る', await until(`document.querySelectorAll('.thumbs img').length === 5 && [...document.querySelectorAll('.thumbs img')].every((i) => i.naturalWidth > 0 && i.getAttribute('src').startsWith('/saved/w56/'))`));
+  await js(`history.back()`); await until(`location.hash === '#/saved' && !document.querySelector('.reader')`);
+  await js(`fetch('/api/mock/gone?ids=w5')`); await press(bookOf('w5'));
+  await check('PC で移した・消した漫画も、保存した分で読める', await until(`location.hash === '#/read/w5' && ${reading}`));
+  await js(`history.back()`); await until(`location.hash === '#/saved' && !document.querySelector('.reader')`);
+  await js(`fetch('/api/mock/gone?ids=w5&locked=1')`); await press(bookOf('w5'));
+  await check('鍵付きのコレクションに入れた漫画は、保存してあっても出さない', await until(`document.querySelector('.reader .loading')?.textContent.includes('読めませんでした')`));
+  await until(`!document.querySelector('.reader')`); await js(`fetch('/api/mock/gone')`);
+  await js(`import('/js/offline.js').then((m) => m.removeSaved('w5'))`);
+  // iPhone は、離れて戻ると、保存場所のつながりが切れていることがある
+  await check('保存場所のつながりが切れていても、開き直して読む。20 枚読んでも、開くのは 1 回', await js(`(async () => {
+    const { find } = await import('/js/kept.js'), real = IDBDatabase.prototype.transaction, open = IDBFactory.prototype.open, page = '/saved/w56/f/0/0'; let cut = 1, opens = 0;
+    IDBFactory.prototype.open = function (...a) { opens++; return open.apply(this, a); };
+    await find('msgo-saved', page); const before = opens;
+    for (let i = 0; i < 20; i++) if (!(await find('msgo-saved', page))) return false;
+    const steady = opens === before;
+    IDBDatabase.prototype.transaction = function (...a) { if (cut-- > 0) throw new DOMException('架空の切断', 'InvalidStateError'); return real.apply(this, a); };
+    try { return steady && (await find('msgo-saved', page))?.status === 200 && cut < 0; } finally { IDBDatabase.prototype.transaction = real; IDBFactory.prototype.open = open; }
+  })()`) === true);
   // PC につながらなくても開ける
   await js(`document.querySelector('[data-kinds] [data-v="audio"]').click()`); await sleep(200);
   await js(`window.fetch = ((f) => (u, o) => (String(u).startsWith('/api/') ? Promise.reject(new TypeError('offline')) : f(u, o)))(window.fetch)`);
@@ -566,7 +654,7 @@ try {
   await go('#/saved'); await until(`document.querySelector('.dwork')`); await js(`document.querySelector('[data-kinds] [data-v=""]').click()`); await sleep(200);
   const kept = await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`);
   await menu(`.dwork[data-id="${movie}"]`); await item('この端末から消す'); await js(`document.querySelector('.ask [data-r="ok"]').click()`); await sleep(500);
-  await check('端末から消す', (await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`)) === kept - 1 && (await js(`caches.open('msgo-saved').then(async (c) => (await c.keys()).filter((r) => r.url.includes('/saved/${movie}/')).length)`)) === 0);
+  await check('端末から消す', (await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`)) === kept - 1 && (await js(`msgoBox.keys('msgo-saved', '${movie}').then((k) => k.length)`)) === 0);
   await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav')`);
   await go('#/saved/w8'); await until(`document.querySelector('.list.rows .item')`); await js(`document.querySelector('.list.rows .item').click()`);
   await check('起動してすぐ（フォルダーの画面を開く前）、保存した絵を開く', await until(`document.querySelector('.fv-img')?.naturalWidth > 0`));
@@ -623,7 +711,9 @@ try {
   await press('.job[data-id="j4"]'); await until(`document.querySelector('.ask .item')`); await item('それでも保存する');
   await check('「それでも保存する」で、保存に回る', await until(`document.querySelectorAll('[data-jobs] .section-title').length === 2`) && (await sections()) === '保存しています（3）,取れなかったもの（1）');
   const tileOf = (id) => js(`document.querySelector('.dwork[data-id="${id}"]')?.getAttribute('aria-label') ?? ''`);
-  await go('#/desk/site?s=pawchive'); await until(`document.querySelector('.dwork[data-id="s3"]')`); await press('.dwork[data-id="s3"]');
+  await go('#/desk/site?s=pawchive'); await until(`document.querySelector('.dwork[data-id="s3"]')`);
+  await check('題名の下に、投稿日と作者を出す（作者が分からなければ、投稿日だけ）', (await js(`['s0', 's4'].map((id) => document.querySelector('.dwork[data-id="' + id + '"] .a').textContent).join()`)) === '12/30・架空の星屑,12/30');
+  await press('.dwork[data-id="s3"]');
   await check('サイトの一覧でも、止めたと分かる', await until(`document.querySelector('.dwork[data-id="s3"]').getAttribute('aria-label').includes('止めました')`) && await js(`document.body.textContent.includes('もう一度押すと保存します')`));
   await sleep(700); await press('.dwork[data-id="s3"]'); await sleep(300);
   await check('もう一度押すと保存する', (await tileOf('s3')).includes('保存します') && !(await tileOf('s3')).includes('止めました'));
@@ -728,8 +818,9 @@ try {
   await check('即売会：振り返りで、使った額と、買えなかったものから順に出す', await until(`document.querySelectorAll('.crow').length === 3`) && (await review()) === '買えなかった　委託あり1:3|追加で買った1:1|◎ のほかで、買えなかった1:2'
     && (await js(`document.querySelector('.csums').innerText.replace(/\\s+/g, ' ').trim()`)) === '12/30（水） 700 円 ◎ 1 のうち 買えた 0・買えなかった 1 追加で買った 1' && (await js(`document.querySelector('.crow .cdone.lost').textContent`)) === '〒');
   await hit('.crow .cdone'); await js(`[...document.querySelectorAll('.ask [data-lost]')].at(-1).click()`);
-  await until(`document.querySelectorAll('.body section').length === 3 && document.querySelector('.body h2').textContent.startsWith('追加で')`); const given = await review(); await sleep(420); await js(`document.querySelector('.note-toast button').click()`);
-  await check('即売会：振り返りから「買わない」にすると、見出しが替わる。元に戻せる', given === '追加で買った1:1|買わないことにした1:3|◎ のほかで、買えなかった1:2' && await until(`document.querySelector('.body h2').textContent === '買えなかった　委託あり1'`) && await js(`m0.comike.byId.get(3).buys === '〒 委託あり'`));
+  await until(`(() => { const s = [...document.querySelectorAll('.body section')]; return s.length === 3 && s[0].querySelector('h2').textContent.startsWith('追加で') && s.every((x) => x.querySelector('.crow')); })()`); const given = await review(); await sleep(420); await js(`document.querySelector('.note-toast button').click()`);
+  await check('即売会：振り返りから「買わない」にすると、見出しが替わる。元に戻せる', given === '追加で買った1:1|買わないことにした1:3|◎ のほかで、買えなかった1:2' && await until(`document.querySelector('.body h2').textContent === '買えなかった　委託あり1'`) && await js(`m0.comike.byId.get(3).buys === '〒 委託あり'`),
+    async () => `${given} / ${await review()} / ${await js(`m0.comike.byId.get(3).buys + ' / 知らせ：' + (document.querySelector('.note-toast')?.textContent ?? 'なし')`)}`);
   await js(`(m0.setResult(m0.comike.byId.get(3), m0.NO_RESULT), m0.setResult(m0.comike.byId.get(1), m0.NO_RESULT), true)`);
   await go('#/comike/2'); await until(`document.querySelector('.cres-top')`); await hit('.cres [data-act="missed"]');
   await check('即売会：もう一度押して外すと、「回った」も外れる', (await res()) === '買えた 買えなかった 回った||');
@@ -944,19 +1035,50 @@ try {
   await check('設定に、起動にかかった時間を出す', await until(`/画面が出るまで \\d+\\.\\d\\d 秒.*PC の返事まで \\d+\\.\\d\\d 秒/.test(document.querySelector('.screen').textContent)`));
   await go('#/gallery');
 
-  // ---------- 本当につながらないとき（2026-12-27。iPhone の保存場所は、使い終わると閉じ、閉じている間は「ない」と答える） ----------
+  // ---------- 起動に、端末の保存場所も PC の返事も要らない（2026-12-31 ユーザー指摘「立ち上がりに 15 秒かかる」。わけは js/box.js） ----------
   {
-    let opens = 0, asked = 0, closed = false, onFetch;
-    const cache = { match: async (key) => (closed ? undefined : String(key).includes('/menus/1') ? new Response('絵') : undefined), put: async () => {} };
-    const self = { addEventListener: (type, f) => { if (type === 'fetch') onFetch = f; }, location: { origin: 'http://x' }, navigator: { onLine: false } };
-    vm.runInNewContext(fs.readFileSync(path.join(here, '../../src/MediaShelf.Server/web/sw.js'), 'utf8'), { self, URL, Response, Headers, caches: { open: async () => { opens++; closed = false; return cache; } }, fetch: async () => { asked++; throw new TypeError('offline'); } });
-    const get = (p) => new Promise((ok) => onFetch({ request: { method: 'GET', url: `http://x${p}`, headers: new Headers() }, waitUntil() {}, respondWith: (r) => ok(r.then((x) => x.text(), () => null)) }));
-    const pic = '/api/comike/circles/2/menus/1?v=1-a&event=c1', many = [];
-    for (let i = 0; i < 20; i++) many.push(await get(pic));
-    await check('保存した絵を 20 枚出しても、保存場所を開くのは 1 回', many.every((x) => x === '絵') && opens === 1 && !asked);
-    closed = true;
-    await check('保存場所が閉じられていたら、開き直して出す', (await get(pic)) === '絵' && opens === 2 && !asked);
+    const web = path.join(here, '../../src/MediaShelf.Server/web'), files = { 'js/box.js': fs.readFileSync(path.join(web, 'js/box.js'), 'utf8'), 'shell.js': await (await fetch(`http://127.0.0.1:${PORT}/shell.js`)).text() };
+    let onFetch, waited = 0;
+    const stuck = new Proxy({}, { get: () => () => { waited++; return new Promise(() => {}); } });   // 聞いても答えない保存場所
+    const self = { addEventListener: (type, f) => { if (type === 'fetch') onFetch = f; }, location: { origin: 'http://x' } };
+    const world = vm.createContext({ self, URL, Response, Headers, ReadableStream, DOMException, setTimeout, clearTimeout, caches: stuck, indexedDB: stuck, fetch: stuck.fetch, importScripts: (...all) => all.forEach((n) => vm.runInContext(files[n.split('?')[0]], world)) });
+    vm.runInContext(fs.readFileSync(path.join(web, 'sw.js'), 'utf8'), world);
+    const get = (p, mode = 'cors') => new Promise((ok) => { onFetch({ request: { method: 'GET', mode, url: `http://x${p}`, headers: new Headers() }, waitUntil() {}, respondWith: async (r) => ok(await (await r).text()) }); });
+    const html = await Promise.race([get('/', 'navigate'), sleep(500)]), names = fs.readdirSync(path.join(web, 'js'));
+    let same = 0;
+    for (const n of names) if (await Promise.race([get(`/js/${n}`), sleep(500)]) === fs.readFileSync(path.join(web, 'js', n), 'utf8')) same++;
+    await check('画面と部品は、保存場所にも PC にも聞かずに、すぐ返す', html?.includes('<title>MediaShelf Go</title>') && same === names.length && !waited);
+    await check('部品が全部、index.html に並んでいる（一度に取りに行ける）', names.every((n) => html.includes(`"js/${n}"`)));
   }
+
+  // ---------- 前の版が Cache Storage に入れたものを引き継ぐ（2026-12-31） ----------
+  await js(`import('/js/offline.js').then(async (m) => { if (!m.saved.has('w8')) await m.enqueueMedia((await (await import('/js/desk.js')).findWorks(['w8']))[0]); })`); await until(isIn('w8'), 15000);
+  const oldWays = await js(`(async () => {
+    const saves = await caches.open('msgo-saved'), fair = await caches.open('msgo-comike'); let n = 0;
+    for (const id of ['${kept1}', 'w8']) {
+      const lists = (await msgoBox.keys('msgo-saved')).filter((k) => k.startsWith('/saved/' + id + '/')), all = [...lists, ...(await msgoBox.keys('msgo-saved', id)).map((k) => '/saved/' + id + '/' + k)];
+      for (const key of all) { const hit = await msgoBox.get('msgo-saved', key); if (key !== '/saved/${kept1}/page/1') { await saves.put(key, new Response(hit.data, { headers: hit.head })); n++; } }
+      await msgoBox.dropWork(id);
+    }
+    await saves.put('/saved/途中の作品/page/0', new Response('途中'));
+    await fair.put('/api/comike/circles/2/menus/1-a?mine=1', new Response('自分の絵', { headers: { 'Content-Type': 'image/jpeg' } }));
+    await fair.put('/api/comike/faces/7', new Response('顔', { headers: { 'Content-Type': 'image/jpeg' } })); await fair.put('/comike/names', new Response(JSON.stringify(['/api/comike/faces/7'])));
+    for (const name of ['msgo-media', 'msgo-shell-0123456789abcdef']) await (await caches.open(name)).put('/', new Response('前の版'));
+    localStorage.setItem('msgo.saved', JSON.stringify({ ...JSON.parse(localStorage.getItem('msgo.saved')), 'w8': { ...JSON.parse(localStorage.getItem('msgo.saved'))['w8'], savedAt: '2026-01-05T00:00:00.000Z' } }));
+    return n;
+  })()`);
+  await start(`#/read/${kept1}`);
+  await check('引き継ぐ前でも、前の版で保存した本が開く', oldWays > 10 && await until(opens, 4000) && (await js(`caches.has('msgo-saved')`)));
+  await check('前の保存場所は、移し終えたら消える', await until(`caches.keys().then((all) => !all.some((n) => n.startsWith('msgo-')))`, 20000));
+  await check('漫画・音声の作品・自分で足した絵が、消えずに移っている', await js(`(async () => {
+    const { saved, savedFiles, piecesOf } = await import('/js/offline.js'), files = await savedFiles('w8'), have = new Set(await msgoBox.keys('msgo-saved', 'w8'));
+    const mine = await msgoBox.find('msgo-comike', '/api/comike/circles/2/menus/1-a?mine=1'), face = await msgoBox.find('msgo-comike', '/api/comike/faces/7');
+    return files.length === 6 && piecesOf(files).every((k) => have.has(k)) && !!(await msgoBox.headOf('msgo-saved', '/saved/w8/f/0/0'))['X-Stamp'] && saved.get('w8').savedAt === '2026-01-05T00:00:00.000Z'
+      && await mine.text() === '自分の絵' && await face.text() === '顔' && !(await msgoBox.keys('msgo-comike')).includes('/comike/names');
+  })()`) === true);
+  await check('前の版で欠けていたページは、PC から取り直す', await until(`(async () => { const { queue, saved } = await import('/js/offline.js'), n = saved.get('${kept1}').pages, have = await msgoBox.keys('msgo-saved', '${kept1}'); return !queue.get('${kept1}') && have.filter((k) => k.startsWith('page/')).length === n; })()`, 15000));
+
+  // ---------- 本当につながらないとき（2026-12-27） ----------
   await start('#/settings'); await until(`document.querySelector('.nav')`);
   await js(`(() => { const real = window.fetch, board = { event: 'c9', title: '架空の催し', dataVersion: null, allCount: 0, events: [{ id: 'c9', title: '架空の催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {},
       circles: [1, 2, 3].map((id) => ({ id, day: 1, hall: 'e1', place: '東ア0' + id + 'a', name: '架空サークル' + id, author: '架空', genre: '創作', mark: 'want', shots: ['1-a'], news: ['1-a'], samples: ['1-a', '2-a'] })) };
@@ -973,7 +1095,7 @@ try {
   await send('Network.enable'); await send('Network.setBypassServiceWorker', { bypass: true }); await send('Network.setCacheDisabled', { cacheDisabled: true });
   await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
   await check('Service Worker が答えなくても、保存場所から直接読んで出す', await until(slotsIn(9), 4000) && await js(`[...document.querySelectorAll('.cslot img')].every((i) => i.src.startsWith('blob:'))`));
-  await js(`caches.open('msgo-comike').then((c) => c.delete('/api/comike/circles/1/menus/1?v=1-a&event=c9&size=400'))`);
+  await js(`msgoBox.remove('msgo-comike', '/api/comike/circles/1/menus/1?v=1-a&event=c9&size=400')`);
   await js(`(() => { const b = document.querySelector('[data-act="pics"]'); b.click(); b.click(); })()`);
   await check('端末にない絵は枠の名前だけにして、取り直すことを知らせる', await until(`document.querySelector('.cstate').textContent.includes('読めない絵が 1 枚') && document.querySelectorAll('.cslot img').length === 8`, 4000));
   await send('Network.setBypassServiceWorker', { bypass: false }); await send('Network.setCacheDisabled', { cacheDisabled: false });

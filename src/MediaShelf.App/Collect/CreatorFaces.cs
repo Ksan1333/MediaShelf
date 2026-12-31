@@ -71,7 +71,7 @@ public sealed record XReloadResult(List<AccountRef> Added, bool Avatar);
 /// 調べたこと（見つからなかったときも）は記録し、アカウントを変えるか「アイコンを取り直す」まで調べ直さない。
 /// 利用者が作者から外したアカウントは、もう足さない。
 /// </summary>
-public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadService downloads)
+public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadService downloads, PawchiveDirectory pawchive)
 {
     const long MaxBytes = 5 << 20;
     static readonly HttpClient http = CreateClient();
@@ -83,8 +83,6 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
     readonly Queue<long> queue = new();
     readonly HashSet<long> queued = [];
     bool running;
-    PawchiveCreators? pawchive;
-    DateTime pawchiveFailedAt = DateTime.MinValue;
 
     /// <summary>リンクや Pawchive から作者のアカウントを足したとき（作者・足したアカウント）。</summary>
     public event Action<CreatorSummary, List<AccountRef>>? AccountsAdded;
@@ -328,7 +326,7 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
             foreach (var link in info.Links.Distinct())
                 if (await ExpandAsync(link) is { } url && CreatorLinks.ToAccount(url) is { } a) found.Add(a);
         }
-        var paw = await LoadPawchiveAsync();
+        var paw = await pawchive.GetAsync(fresh: true);
         if (paw != null) found.AddRange(paw.Find(c.Name, c.Accounts.Concat(found)));
         // hitomi.la・Rule34Video を名前で検索し、検索結果の 1 ページ目に名前が同じ作者のページがあれば足す（2026-11-22 ユーザー希望）。
         // 見つけたアカウントの名前も探す名前に入れるので、X のユーザー名などで見つかったものから、もう一方のサイトも探せる
@@ -396,40 +394,6 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
             }
         }
         return CreatorLinks.IsShortened(url) ? null : url;
-    }
-
-    /// <summary>
-    /// Pawchive の作者の一覧。データフォルダの cache に保存して 1 日使い回す（一覧は大きいので、毎回は取りに行かない）。
-    /// 取れないときは null（10 分は取りに行かない）。
-    /// </summary>
-    async Task<PawchiveCreators?> LoadPawchiveAsync()
-    {
-        if (pawchive != null) return pawchive;
-        if (DateTime.UtcNow - pawchiveFailedAt < TimeSpan.FromMinutes(10)) return null;
-        var path = Path.Combine(dataFolder, "cache", "pawchive-creators.json");
-        try
-        {
-            string json;
-            if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(1))
-                json = await File.ReadAllTextAsync(path);
-            else
-            {
-                json = await DownloadService.GetPawchiveCreatorsJsonAsync(CancellationToken.None);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllTextAsync(path + ".tmp", json);
-                File.Move(path + ".tmp", path, overwrite: true);
-            }
-            pawchive = await Task.Run(() => PawchiveCreators.Parse(json));
-            downloads.Log($"Pawchive の作者の一覧 {pawchive.Count}人");
-            return pawchive;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException
-            or System.Text.Json.JsonException or FormatException)
-        {
-            pawchiveFailedAt = DateTime.UtcNow;
-            downloads.Log($"Pawchive の作者の一覧を取れない：{ex.GetType().Name} {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>画像を取得して、読める画像なら保存する。</summary>

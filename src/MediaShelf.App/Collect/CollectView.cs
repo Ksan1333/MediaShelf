@@ -55,6 +55,7 @@ public sealed partial class CollectView : UserControl
 
     Store? store;
     DownloadService? downloads;
+    PawchiveDirectory? pawchive;
     SiteIcons? icons;
 
     CreatorTools? creatorTools;
@@ -241,7 +242,8 @@ public sealed partial class CollectView : UserControl
         icons = new SiteIcons(Path.Combine(folder, "icons"));
 
         // アーティストの画面（段階4）: 作者のアイコン・アカウントの自動の足し・作品を作者のフォルダーへ移す
-        var avatars = new CreatorAutoFill(folder, store, downloads);
+        pawchive = new PawchiveDirectory(folder, downloads.Log);
+        var avatars = new CreatorAutoFill(folder, store, downloads, pawchive);
         var mover = new CreatorWorksMover(store, downloads, SetStatus);
         this.mover = mover;
         mover.PathsMoved += paths => Dispatcher.BeginInvoke(() => _ = shell.TakeInSavedAsync(paths));
@@ -276,7 +278,7 @@ public sealed partial class CollectView : UserControl
             pages.Add((name, () =>
             {
                 // 2026-11-13: 前は窓の右端までくっついていた。上の帯と同じ 16 の余白を左右にとる
-                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path), Blur = SiteBlur };
+                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path), Blur = SiteBlur, PawchiveNames = pawchive.GetAsync };
                 page.RegisterCreatorRequested += RegisterCreator;
                 page.ElsewhereRequested += url => OpenLinked(url, name);
                 // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える

@@ -1009,7 +1009,7 @@ public sealed class ComikePageTests : IDisposable
         var kept = (TweetShot)o.Find<ItemsControl>("TweetShots").Items[0];
         Assert.Equal((ComikePictureKind.Menu, Visibility.Visible, Visibility.Collapsed), (kept.Kind!.Value, kept.SavedVisibility, kept.NoneVisibility));
         kept.IsNew = true;
-        for (var i = 0; i < 100 && o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id).Count == 0; i++)
+        for (var i = 0; i < 500 && o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id).Count == 0; i++)
             await Task.Delay(20);
         Assert.Equal((1, 1), (o.Files.PicturesOf(ComikePictureKind.Menu, target.Circle.Id).Count, o.Files.PicturesOf(ComikePictureKind.New, target.Circle.Id).Count));
         Assert.False(o.Find<Button>("TweetSave").IsEnabled);

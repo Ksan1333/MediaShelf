@@ -179,16 +179,16 @@ public partial class App : Application
         // 再生中に閉じても、続きからの位置を保存する
         // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
         Task? stopping = null;
-        var waitedForRecycling = false;
+        var waitedForFiles = false;
         MainWindow.Closing += (_, args) =>
         {
-            if (!waitedForRecycling && !shell.Recycling.IsCompleted)
+            if (!waitedForFiles && shell.AllFileWork is { IsCompleted: false } files)
             {
-                // 一覧から消したものを、ごみ箱へ移し終えてから閉じる（待てなければ、もう一度押すと閉じる）
-                waitedForRecycling = true;
+                // 消した・移したもののファイルを、動かし終えてから閉じる（待てなければ、もう一度押すと閉じる）
+                waitedForFiles = true;
                 args.Cancel = true;
-                shell.StatusText = "消したものをごみ箱へ移し終わったら閉じます";
-                _ = shell.Recycling.ContinueWith(_ => MainWindow?.Close(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+                shell.StatusText = "消した・移したもののファイルを動かし終わったら閉じます（待たずに閉じるときは、もう一度押してください）";
+                _ = files.ContinueWith(_ => MainWindow?.Close(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
                 return;
             }
             if (create.Unfinished is var (now, lost) && !shell.ConfirmCreate(now + "MediaShelf を閉じますか？", lost, [], "閉じる"))
@@ -384,7 +384,7 @@ public partial class App : Application
     {
         var window = MainWindow!;
         new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); // 保存のための見えないブラウザの親になる
-        bool IsBusy() => shell.IsPhoneBusy || shell.IsGameRunning || shell.IsExecuting || !shell.Recycling.IsCompleted || shell.IsScanning || shell.IsBackupInProgress || desk.IsCollecting || isCreating();
+        bool IsBusy() => shell.IsPhoneBusy || shell.IsGameRunning || shell.IsExecuting || !shell.AllFileWork.IsCompleted || shell.IsScanning || shell.IsBackupInProgress || desk.IsCollecting || isCreating();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         var quitWanted = false;
         void Stop()
@@ -400,7 +400,7 @@ public partial class App : Application
         _quitHidden = () =>
         {
             // ファイルを移している・生成している途中なら、終わってから閉じる（待っている保存は、次に起きたときに続ける）
-            if (shell.IsPhoneBusy || shell.IsExecuting || isCreating())
+            if (shell.IsPhoneBusy || shell.IsExecuting || !shell.AllFileWork.IsCompleted || isCreating())
             {
                 quitWanted = true;
                 timer.Interval = TimeSpan.FromSeconds(1);

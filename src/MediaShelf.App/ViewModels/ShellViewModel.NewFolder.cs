@@ -35,7 +35,7 @@ public sealed partial class ShellViewModel
         var relative = place.RelativePath.Length == 0 ? answer.Name : place.RelativePath + "\\" + answer.Name;
         await move(MoveDestination.Leaf(DestinationKind.Found, place.PathText + " › " + answer.Name, place.RootId, relative,
             place.FolderText + "\\" + answer.Name, asked.Command));
-        _destinationIndex = null; // 作ったフォルダーも探せるように、次に探すときに読み直す
+        ForgetDestinationFolders(); // 作ったフォルダーも探せるように
         _foldersByName = null;
     }
 

@@ -1,8 +1,9 @@
 // 即売会のデータ（コミケモードとして作り、2026-12-23 にコミティア・例大祭などほかの催しも。回は ?event= で分ける。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：PC から読む・端末に保存する・変えたことをあとから送る。
-// - 一覧・すべてのサークル・配置図・カット・作品の絵を Cache Storage の「msgo-comike」に API の道のまま入れる（絵は sw.js が返す）。会場で電波がなくても見られる
+// - 一覧・すべてのサークル・配置図・カット・作品の絵を、端末の保存場所（box.js）の「msgo-comike」に API の道のまま入れる（絵は sw.js が返す）。会場で電波がなくても見られる
 // - 印（◎○△）・メモ・登録した URL と絵は、まず端末で変えて並びに入れ、つながったときに PC へ送る。小さいので、外出先でもモバイル通信で送る
 import { after, net, reconnect, request, store } from './api.js';
-import { find, namesIn } from './kept.js';
+import { box, find, namesIn, putIn } from './kept.js';
+import { moved } from './moveold.js';
 import { offlineSupported } from './offline.js';
 
 const CACHE = 'msgo-comike';
@@ -55,23 +56,18 @@ async function kept(path) {
 }
 async function keep(path, data) {
   if (!offlineSupported) return;
-  try {
-    await (await caches.open(CACHE)).put(path, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
-    comike.files.add(path);
-  } catch { /* 空きがないなど。保存できないだけで、見ることはできる */ }
+  try { await putIn(CACHE, path, data); comike.files.add(path); } catch { /* 空きがないなど。保存できないだけで、見ることはできる */ }
 }
-// 保存したものの名前は 1 つにまとめても入れておく（中を全部数えると、数が多いほど一覧が出るのが遅れる）
-const NAMES = '/comike/names';
 let listed = false;
 async function readFiles(exact = false) {
   if (!offlineSupported || (listed && !exact)) return;
   try {
-    const names = (!exact && await kept(NAMES)) || await namesIn(CACHE);
-    if (exact && names.length) comike.files.clear();
-    for (const path of names) { comike.files.add(path); listed = true; }
+    const names = await namesIn(CACHE);
+    if (exact) comike.files.clear();
+    for (const path of names) comike.files.add(path);
+    listed = true;
   } catch { /* 次に開いたときに、また読む */ }
 }
-const keepNames = async (cache) => cache.put(NAMES, new Response(JSON.stringify([...comike.files]), { headers: { 'Content-Type': 'application/json' } }));
 /** 端末の絵を読めなかった：保存していないことにして、次につながったときに取り直す */
 export function lostPicture(src) {
   if (!comike.files.delete(src)) return;
@@ -220,11 +216,11 @@ export async function saveForVenue(how = '') {
   comike.saving = { done: 0, total: 0 };
   let missed = 0;
   try {
-    const cache = await caches.open(CACHE);
+    await moved();           // 前の版で入れた分を、取り直さない
     await readFiles(true);   // 前に途中で閉じた分も数える
     for (const p of comike.lost) comike.files.delete(p);
-    const { lists, pics, big } = wantedOf(b), want = new Set([NAMES, ...lists, ...(pictures ? [...pics, ...big] : [])]);
-    const todo = [...want].filter((p) => !comike.files.has(p) && p !== NAMES);
+    const { lists, pics, big } = wantedOf(b), want = new Set([...lists, ...(pictures ? [...pics, ...big] : [])]);
+    const todo = [...want].filter((p) => !comike.files.has(p));
     comike.saving.total = todo.length;
     if (todo.length) changed();
     const worker = async () => {
@@ -232,7 +228,7 @@ export async function saveForVenue(how = '') {
         try {
           const res = await fetch(p, { credentials: 'same-origin' });
           if (!res.ok) throw new Error(String(res.status));
-          await cache.put(p, res);
+          await putIn(CACHE, p, res);
           comike.files.add(p);
           comike.lost.delete(p);
         } catch {
@@ -241,17 +237,15 @@ export async function saveForVenue(how = '') {
         }
         comike.saving.done++;
         if (comike.saving.done % (comike.saving.total < 100 ? 1 : 10) === 0) changed();
-        if (comike.saving.done % 100 === 0) await keepNames(cache);
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
     missed += todo.length;   // 電波が切れて、頼まずにやめた分
     // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない（ほかの回の分は、そのまま残す）
     const other = (p) => { const e = new URLSearchParams(p.split('?')[1] ?? '').get('event'); return !!e && e !== b.event && (b.events ?? []).some((x) => x.id === e); };
-    if (pictures) for (const p of [...comike.files]) if (!want.has(p) && !other(p) && !isMine(p)) { await cache.delete(p); comike.files.delete(p); }
+    if (pictures) for (const p of [...comike.files]) if (!want.has(p) && !other(p) && !isMine(p)) { await box.remove(CACHE, p); comike.files.delete(p); }
     const before = savedEvents();
     store.set('comike.saved', { ...before, [b.event]: { at: Date.now(), missed, pictures: pictures || !!before[b.event]?.pictures, title: b.title } });
-    await keepNames(cache);
     try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
   } catch { missed++; } finally { comike.saving = null; changed(); }
   if (comike.board && comike.board !== b) await saveForVenue(comike.board.event === b.event ? how : '');   // 保存している間に切り替えた回か、読み直して増えた絵
@@ -419,7 +413,7 @@ function applyChange(p) {
   if (!c) {
     if (!p.circle) return;
     c = { ...p.circle };
-    putIn(c);
+    slotIn(c);
   }
   if (p.links) putLinks(c, linksOf(p.links));
   if (p.mark === 'none') { for (const k of ['mark', 'memo', 'buys', 'visited']) delete c[k]; return; }
@@ -429,9 +423,9 @@ function applyChange(p) {
 /** PC の答えのとおりにする（画面が持っているものを、そのまま書き換える） */
 function putNow(now) {
   const old = comike.byId.get(now.id);
-  if (old) { for (const k of Object.keys(old)) delete old[k]; Object.assign(old, now); } else putIn(now);
+  if (old) { for (const k of Object.keys(old)) delete old[k]; Object.assign(old, now); } else slotIn(now);
 }
-function putIn(c) {
+function slotIn(c) {
   const list = comike.board.circles;
   const at = list.findIndex((x) => order(c, x) < 0);
   list.splice(at < 0 ? list.length : at, 0, c);
@@ -490,8 +484,7 @@ export function putBack(c, was) {
 export async function addPhoto(c, kind, blob) {
   const p = { event: comike.board.event, id: c.id, kind, key: Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
   if (!offlineSupported) { tookPhoto(p, await postPhoto(p, blob)); return; }
-  const cache = await caches.open(CACHE);
-  await cache.put(minePath(p), new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } }));
+  await box.put(CACHE, minePath(p), await blob.arrayBuffer(), { 'Content-Type': 'image/jpeg' });
   photos.push(p);
   persistPhotos();
   if (!(comike.byId.get(c.id) ?? c).mark) changeCircle(c, { mark: 'want' });
@@ -512,7 +505,7 @@ function tookPhoto(p, now) {
 /** 絵を PC へ送る。送れたら、PC での名前で保存し直す（会場では、送ったあとも PC から読めないため）。あとで送り直すなら false */
 async function sendPhotos() {
   for (const p of [...photos]) {
-    const blob = await (await find(CACHE, minePath(p)))?.blob(), cache = await caches.open(CACHE);
+    const blob = await (await find(CACHE, minePath(p)))?.blob();
     let now = null;
     try { if (blob?.size) now = await postPhoto(p, blob); } catch (e) {
       if (e.status !== 400 && e.status !== 404) return false;
@@ -520,14 +513,13 @@ async function sendPhotos() {
     }
     if (now && p.event === comike.board?.event) {
       const url = p.kind === 'cut' ? cutUrl(now) : shotUrls(now, p.kind).at(-1);
-      for (const path of url ? (p.kind === 'cut' ? [url] : [url, smallOf(url)]) : []) { await cache.put(path, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); comike.files.add(path); }
-      await keepNames(cache);
+      for (const path of url ? (p.kind === 'cut' ? [url] : [url, smallOf(url)]) : []) { await box.put(CACHE, path, await blob.arrayBuffer(), { 'Content-Type': 'image/jpeg' }); comike.files.add(path); }
     }
     photos = photos.filter((x) => x.key !== p.key);
     persistPhotos();
     if (now) tookPhoto(p, now);
     changed();
-    await cache.delete(minePath(p));
+    await box.remove(CACHE, minePath(p));
   }
   return true;
 }

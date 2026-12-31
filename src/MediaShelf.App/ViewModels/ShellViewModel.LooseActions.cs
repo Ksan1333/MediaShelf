@@ -49,7 +49,7 @@ public sealed partial class ShellViewModel
                 break;
             case "delete":
                 // 2026-11-20: 確認なしでごみ箱へ移し（Ctrl+Z で戻せる）、見ているファイルなら先に次を開く（ShellViewModel.ViewedOrganize）
-                await PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync);
+                await DeleteViewedAsync(targets);
                 await LeaveViewerOnlyIfNothingOpenAsync();
                 break;
             case "collect":

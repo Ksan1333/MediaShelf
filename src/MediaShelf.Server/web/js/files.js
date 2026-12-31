@@ -11,7 +11,7 @@ import { finder, scriptPane, soundTools, toolsHtml, wakeIfUsed } from './listen.
 import { barHtml, captions, clock, lineAt, parseVtt, playBar } from './playbar.js';
 import { findWorks } from './desk.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, goBack, h, replaceHash, setScreen, stillHere, whyClosed, workPlace } from './main.js';
-import { saved, savedFiles, savedUrl, renewCaption } from './offline.js';
+import { isLoose, looseOf, saved, savedFiles, savedUrl, renewCaption } from './offline.js';
 import { bindPhoto } from './photo.js';
 import { keepOffline, offlineAction, thumbOf } from './saved.js';
 import { pushOver } from './trail.js';
@@ -399,7 +399,7 @@ export async function savedEntries(m) {
 }
 /** 保存した作品を開く。path があれば、その中のファイルから */
 export async function openSaved(m, path = null) {
-  if ((m.kind ?? 'manga') === 'manga' && m.pages) { location.hash = `#/read/${encodeURIComponent(m.id)}`; return; }
+  if ((m.kind ?? 'manga') === 'manga' && (m.pages || (isLoose(m) && (await looseOf(m.id)).length))) { location.hash = `#/read/${encodeURIComponent(m.id)}`; return; }
   const all = !m.single && path == null && m.kind === 'audio' ? await savedEntries(m) : null;
   if (all) path = all.filter((x) => x.open === 'audio').sort((a, b) => trackRank(a.path) - trackRank(b.path) || a.path.localeCompare(b.path, 'ja', { numeric: true }))[0]?.path ?? null;
   if (!m.single && path == null) { location.hash = `#/saved/${encodeURIComponent(m.id)}`; return; }
@@ -1049,13 +1049,22 @@ async function openText() {
 // ---------- 小さな知らせ ----------
 let toastEl = null, toastTimer = 0;
 function hideToast() { toastEl?.remove(); toastEl = null; }
-/** action：右に出すボタン { label, run }（「元に戻す」など。run が false を返したら、押さなかったことにする）。返すのは、この知らせだけを消す関数 */
+/**
+ * action：右に出すボタン { label, run }（「元に戻す」など。run が false を返したら、押さなかったことにする）。返すのは、この知らせだけを消す関数。
+ * その change(文, ボタンを残すか) は、まだ出ていれば、同じ知らせの文を替えて出し直す
+ */
 export function toast(msg, ms = 3200, action = null) {
   hideToast();
   const el = toastEl = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}</div>`), close = () => { if (toastEl === el) hideToast(); };
   el.querySelector('button')?.addEventListener('click', () => { if (action.run() !== false) close(); });
   document.body.append(el);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, ms);
+  const stay = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms); };
+  stay();
+  close.change = (text, keep = false) => {
+    if (toastEl !== el) return;
+    el.querySelector('.grow').textContent = text;
+    if (!keep) el.querySelector('button')?.remove();
+    stay();
+  };
   return close;
 }

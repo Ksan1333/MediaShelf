@@ -197,6 +197,8 @@ public sealed partial class ShellViewModel
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
         FollowViewing(); // 見た記録（画像は、送るたびに作品が替わる）
+        if (!_syncingSelection)
+            _openingNext = null; // 消したあとの次の作品を待たずに、自分で選んだ
         NotifyActionWork();
         UpdateTabTitle();
         if (_syncingSelection || value is null)
@@ -298,7 +300,7 @@ public sealed partial class ShellViewModel
     /// <summary>開く（ダブルクリック・Enter）: 一覧の上に重ねてビューアで開く。</summary>
     private async Task OpenViewerAsync(WorkRow row)
     {
-        if ((Viewer is not null && ViewerShows(row)) || _viewerLoadingId == row.Work.Id)
+        if ((Viewer is not null && ViewerShows(row)) || _viewerLoadingId == row.Work.Id || !await IsBackAsync(row))
             return;
         // ライブラリの外のファイル（エクスプローラーから開いたフォルダーの動画・ZIP・PDF。v1.14.1）
         if (IsLoose(row.Work))
@@ -319,6 +321,7 @@ public sealed partial class ShellViewModel
         var roots = _roots;
         var open = ++_viewerOpen;
         _viewerLoadingId = work.Id;
+        var isNext = ReferenceEquals(_openingNext, row); // 消した・移したあとの次の作品: 結果の知らせを、開いた知らせで上書きしない
         var saved = _progressSave;
         var (source, progress, bookmarks, error) = await Task.Run<(IPageSource?, WorkProgress?, IReadOnlyList<int>, string?)>(() =>
         {
@@ -373,6 +376,8 @@ public sealed partial class ShellViewModel
         SetViewerCurrent(row);
         EndViewedSwap();
         SaveProgress(work, viewer.BookPage); // 最後に開いた日時も残す
+        if (isNext)
+            return;
         var page = start - viewer.PageOffset; // 巻の中のページ
         StatusText = start > 0
             ? $"「{row.Title}」{VolumeText(viewer)}を{(page > 0 ? $" {page + 1} ページ目から" : "")}開きました（続きから）"
@@ -387,6 +392,7 @@ public sealed partial class ShellViewModel
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
+        var isNext = ReferenceEquals(_openingNext, row);
         BeginViewedSwap();
         var kept = images is null ? KeptViewerList(row) : (null, ""); // 同じフォルダーの投稿の中で移るなら、左の一覧は絞ったまま
         if (IsVideoOpen)
@@ -418,7 +424,8 @@ public sealed partial class ShellViewModel
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        Note($"「{row.Title}」を開きました（{index + 1} / {rows.Count}）");
+        if (!isNext)
+            Note($"「{row.Title}」を開きました（{index + 1} / {rows.Count}）");
     }
 
     /// <summary>画像のフルパス（ライブラリの外の画像はそのパス。ドライブが接続されていなければ null）。</summary>
@@ -471,8 +478,8 @@ public sealed partial class ShellViewModel
         _syncingSelection = true;
         try
         {
-            var viewed = ViewedRow();
-            List<WorkRow> items = !IsMediaListVisible ? [] : _viewerList is { } only ? [.. only] : ViewableRows();
+            var viewed = _openingNext ?? ViewedRow();
+            List<WorkRow> items = !IsMediaListVisible ? [] : _viewerList is { } only ? [.. only.Where(r => !_leaving.Contains(r.Work.Id))] : ViewableRows();
             if (IsMediaListVisible && viewed is not null && !items.Contains(viewed))
             {
                 // 同じ作品の別の行（ライブラリの外のファイルは開くたびに行を作る）なら、見ている行に置き換える（v1.14.1）
@@ -510,7 +517,7 @@ public sealed partial class ShellViewModel
                 return;
             }
         }
-        var books = (_viewerList ?? ViewableRows()).Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work)).ToList();
+        var books = (_viewerList ?? ViewableRows()).Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work) && !_leaving.Contains(r.Work.Id)).ToList();
         var at = books.FindIndex(r => r.Work.Id == current.Work.Id);
         var index = at + delta;
         if (at < 0 || index < 0 || index >= books.Count)
@@ -540,6 +547,7 @@ public sealed partial class ShellViewModel
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
+        _openingNext = null;
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)

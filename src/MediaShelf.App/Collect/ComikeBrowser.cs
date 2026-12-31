@@ -433,6 +433,41 @@ public sealed partial class ComikeBrowser : UserControl
         })()
         """;
 
+    /// <summary>一覧のページ（X の検索の結果・その人のページ）に今出ている、絵の付いた投稿とその文。利用者がボタンを押したときに、出ているものを 1 回だけ読む（下へ送ったり、取りに行ったりはしない）。</summary>
+    public async Task<IReadOnlyList<(PostLink Post, string Text)>> ReadListAsync()
+    {
+        if (view.CoreWebView2 is not { } core)
+            return [];
+        try
+        {
+            var found = JsonSerializer.Deserialize<string>(await core.ExecuteScriptAsync(FindList));
+            if (string.IsNullOrEmpty(found))
+                return [];
+            using var doc = JsonDocument.Parse(found);
+            return [.. doc.RootElement.EnumerateArray().Select(p => (Post: PostLink.Find(p.GetProperty("url").GetString()), Text: p.GetProperty("text").GetString() ?? ""))
+                .Where(p => p.Post is [{ IsPixiv: false }]).Select(p => (p.Post[0], p.Text))];
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or KeyNotFoundException)
+        {
+            return []; // ページを移っている途中
+        }
+    }
+
+    /// <summary>投稿は article で、日時のリンクがその投稿の URL。絵は「/status/番号/photo/1」へのリンク（引用した別の投稿の絵は番号が違うので数えない）。</summary>
+    internal const string FindList = """
+        (() => {
+          if (!/^(\w+\.)?(x|twitter)\.com$/.test(location.hostname)) return '';
+          const posts = new Map();
+          for (const article of document.querySelectorAll('article')) {
+            const own = [...article.querySelectorAll('a[href*="/status/"]')].find((a) => a.querySelector('time'));
+            const m = own && /^\/(\w+)\/status\/(\d+)/.exec(new URL(own.getAttribute('href'), location.href).pathname);
+            if (!m || posts.has(m[2]) || !article.querySelector(`a[href*="/status/${m[2]}/photo/"]`)) continue;
+            posts.set(m[2], { url: `https://x.com/${m[1]}/status/${m[2]}`, text: [...(article.querySelector('[data-testid="tweetText"]')?.innerText || '')].slice(0, 2000).join('') });
+          }
+          return JSON.stringify([...posts.values()]);
+        })()
+        """;
+
     // ───────────── カットを読む ─────────────
 
     /// <summary>

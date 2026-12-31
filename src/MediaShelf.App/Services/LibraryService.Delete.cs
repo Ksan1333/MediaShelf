@@ -70,15 +70,15 @@ public sealed partial class LibraryService
         return null;
     }
 
-    /// <summary>一覧から先に外し、ごみ箱へ移している途中の作品。DB ではまだ見えるので、読み直しても <see cref="WithoutLocked"/> で外す。</summary>
+    /// <summary>一覧から先に外し、まだファイルを動かし終わっていない作品（ごみ箱へ・新着の整理から移す）。DB ではまだ前の場所にあるので、読み直しても <see cref="WithoutLocked"/> で外す。</summary>
     private System.Collections.Immutable.ImmutableHashSet<string> _removing = System.Collections.Immutable.ImmutableHashSet.Create<string>(StringComparer.Ordinal);
 
     public void BeginRemoval(IReadOnlyCollection<string> ids) => System.Collections.Immutable.ImmutableInterlocked.Update(ref _removing, s => s.Union(ids));
 
-    /// <summary>ごみ箱へ移さなかった: また一覧に出す。</summary>
+    /// <summary>動かし終わったか、動かさなかった: また一覧に出す。</summary>
     public void EndRemoval(IReadOnlyCollection<string> ids) => System.Collections.Immutable.ImmutableInterlocked.Update(ref _removing, s => s.Except(ids));
 
-    /// <summary>まだごみ箱へ移し終わっていない（移し終えたものは、<see cref="Recycle"/> が外す）。</summary>
+    /// <summary>まだ動かし終わっていない（ごみ箱へ移し終えたものは、<see cref="Recycle"/> が外す）。</summary>
     public bool IsBeingRemoved(string id) => Volatile.Read(ref _removing).Contains(id);
 
     /// <summary>

@@ -142,6 +142,7 @@ public sealed partial class CollectView
             return DeskChannel.Refuse("一覧が閉じています。もう一度開いてください");
         if (shownToPhone.Count > 4000)
             shownToPhone.Clear();
+        var names = source == Sources.Pawchive && page.Fresh.Count > 0 && pawchive is not null ? await pawchive.GetAsync(fresh: false) : null;
         var states = store!.GetStates(source, page.Fresh.Select(e => e.Id));
         var items = new JsonArray();
         foreach (var entry in page.Fresh)
@@ -150,7 +151,7 @@ public sealed partial class CollectView
             var state = states.GetValueOrDefault(entry.Id);
             items.Add(new JsonObject
             {
-                ["id"] = entry.Id, ["title"] = entry.Title, ["picture"] = entry.Thumb is not null, ["seen"] = state?.Reviewed ?? false,
+                ["id"] = entry.Id, ["title"] = entry.Title, ["author"] = entry.Author ?? names?.NameOf(entry.Id), ["posted"] = SiteFound.DayText(entry.Posted), ["picture"] = entry.Thumb is not null, ["seen"] = state?.Reviewed ?? false,
                 ["saved"] = downloads!.IsSaved(source, entry.Id), ["job"] = JobText(downloads.Find(source, entry.Id)),
             });
         }

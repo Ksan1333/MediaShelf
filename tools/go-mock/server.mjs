@@ -7,11 +7,11 @@
 //   ペアリングのコードは --code（既定 123456）。--paired でペアリングなしに見られる（画面を撮るとき）。
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { handleDesk, handlePlay, handlePlayUpgrade } from './desk.mjs';
+import { deskTest, handleDesk, handlePlay, handlePlayUpgrade, isTrashed } from './desk.mjs';
 import { handleFiles } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +22,7 @@ const port = Number(opt('port', '8766'));
 let place = opt('place', 'home');
 const pageDown = new Map();   // ページの番号 → 503 を返す残りの回数
 let off = [];   // PC の設定で切ってある機能
+let gone = [], locked = [];   // PC の棚からなくなった作品（移した・消したなど）と、そのうち鍵付きのコレクションに入れたもの
 let asleep = null;   // PC が眠っている間、返さずに待たせている /api/ の要求（眠っていなければ null）
 const slow = Number(opt('slow', '0'));
 const pairCode = opt('code', '123456');
@@ -205,6 +206,17 @@ function pageSvg(w, n, width) {
 // ---------- HTTP ----------
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+/** 画面のファイルをまとめた shell.js と、版の印（PC の WebAssets.cs と同じ） */
+async function shellOf() {
+  const names = (await readdir(webRoot, { recursive: true })).map((n) => n.replaceAll('\\', '/')).filter((n) => types[extname(n)]).sort();
+  const all = createHash('sha256'), files = {};
+  for (const n of names) {
+    const body = await readFile(join(webRoot, n));
+    all.update(n).update(body);
+    if (n !== 'sw.js' && extname(n) !== '.png') files[n] = { head: { 'Content-Type': types[extname(n)] }, text: body.toString('utf8') };
+  }
+  return { mark: all.digest('hex').slice(0, 16), text: `self.msgoShell = ${JSON.stringify(files)};\n` };
+}
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
@@ -237,11 +249,13 @@ createServer(async (req, res) => {
     if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
     if (/^\/api\/comike\/(faces\/\d+$|circles\/\d+\/(new|samples|menus|works)\/)/.test(p)) return send(res, 200, coverSvg([...works.values()][p.length % 7], 640), types['.svg']);   // 即売会の絵（一覧は check.mjs が作る）
     if (await handleFiles(req, res, p, url, send)) return;
+    if (p === '/api/mock/desk') return send(res, 200, deskTest(url.searchParams));
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
     if (await handlePlay(req, res, p, url, send)) return;
     if (p === '/api/mock/page-down') { pageDown.set(Number(url.searchParams.get('n')), Number(url.searchParams.get('times'))); return send(res, 200, {}); }
     if (p === '/api/mock/off') { off = url.searchParams.get('keys')?.split(',').filter(Boolean) ?? []; return send(res, 200, {}); }
-    if (p === '/api/saved/check') return send(res, 200, { locked: ((await readBody(req)).ids ?? []).filter((id) => id === 'locked') });
+    if (p === '/api/mock/gone') { const ids = url.searchParams.get('ids')?.split(',').filter(Boolean) ?? []; gone = ids; locked = url.searchParams.get('locked') === '1' ? ids : []; return send(res, 200, {}); }
+    if (p === '/api/saved/check') return send(res, 200, { locked: ((await readBody(req)).ids ?? []).filter((id) => id === 'locked' || locked.includes(id)) });
     if (p === '/api/me') return send(res, 200, { off, desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     // メディア別（PC のサイドバーの並び）。漫画は棚のフォルダー、ほかは本体（desk.mjs）に聞く
     if (p === '/api/shelf/media') return send(res, 200, [['m2', '漫画', 'manga', ['r1/', 'r2/']], ['m3', '動画', 'video', ['r1/動画']], ['m4', '音声', 'audio', ['r1/音声']], ['m1', 'イラスト', 'image', ['r1/イラスト']], ['m5', 'ゲーム', 'game', ['r1/ゲーム']],
@@ -250,7 +264,7 @@ createServer(async (req, res) => {
     if (cover) return cover[1] === '5' ? send(res, 404, { error: 'not_found' }) : send(res, 200, coverSvg(works.get(`w${Number(cover[1]) * 3}`), 640), types['.svg']);
     if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));
     if (p === '/api/shelf/works') {
-      const items = listItems({ ...Object.fromEntries(url.searchParams), folder: url.searchParams.getAll('folder') });
+      const items = listItems({ ...Object.fromEntries(url.searchParams), folder: url.searchParams.getAll('folder') }).filter((i) => i.type === 'series' || !isTrashed(i.id));
       const from = Number(url.searchParams.get('offset') ?? 0), to = from + Number(url.searchParams.get('limit') ?? 200);
       return send(res, 200, { items: items.slice(from, to), total: items.length, next: to < items.length ? String(to) : null });
     }
@@ -264,7 +278,7 @@ createServer(async (req, res) => {
       return s ? send(res, 200, seriesJson(s, true)) : send(res, 404, { error: 'not_found' });
     }
     if ((m = p.match(/^\/api\/shelf\/works\/([^/]+)(\/.*)?$/))) {
-      const w = workOf(m[1]);
+      const w = gone.includes(m[1]) ? null : workOf(m[1]);
       if (!w) return send(res, 404, { error: 'not_found' });
       const rest = m[2] ?? '';
       if (rest === '') {
@@ -313,7 +327,9 @@ createServer(async (req, res) => {
     const rel = normalize(p === '/' ? '/index.html' : p).replace(/^([/\\])+/, '');
     const file = join(webRoot, rel);
     if (!file.startsWith(webRoot)) return send(res, 403, 'forbidden', 'text/plain');
-    const body = await readFile(file), mark = `W/"${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`;
+    const made = rel === 'sw.js' || rel === 'shell.js' ? await shellOf() : null;
+    const body = !made ? await readFile(file) : Buffer.from(rel === 'shell.js' ? made.text : (await readFile(file, 'utf8')).replaceAll('?v=dev', `?v=${made.mark}`));
+    const mark = `W/"${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`;
     const keep = { ETag: mark, 'Cache-Control': 'no-cache' };
     if (req.headers['if-none-match'] === mark) { res.writeHead(304, keep); return res.end(); }
     return send(res, 200, body, types[extname(file)] ?? 'application/octet-stream', keep);

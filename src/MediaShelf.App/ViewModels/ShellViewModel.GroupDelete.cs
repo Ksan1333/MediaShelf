@@ -24,14 +24,12 @@ public sealed partial class ShellViewModel
             .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var protectedFolders = _roots.Select(r => r.CurrentPath).OfType<string>().Select(Path.TrimEndingDirectorySeparator)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!await DeleteFromListAsync(works))
-            return;
-        await Task.Run(() =>
+        await DeleteAtOnceAsync(works, then: () => Task.Run(() =>
         {
             using var own = _library.OwnChanges.Begin();
             foreach (var parent in parents)
                 RemoveIfEmpty(parent, protectedFolders);
-        });
+        }));
     }
 
     /// <summary>空のフォルダーなら消す（登録したフォルダーそのもの・@tmp・中に何かあるフォルダーは消さない）。</summary>

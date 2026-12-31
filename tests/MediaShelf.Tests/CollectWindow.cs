@@ -88,6 +88,12 @@ internal sealed class CollectWindow
         using (var file = File.Create(Path.Combine(icons, Sources.YouTube + ".png")))
             encoder.Save(file);
 
+        // Pawchive の作者の一覧の控え（ないとインターネットへ取りに行く）。patreon.102 は載っていない作者
+        var cache = Path.Combine(CollectView.CollectFolder(data), "cache");
+        Directory.CreateDirectory(cache);
+        File.WriteAllText(Path.Combine(cache, "pawchive-creators.json"), "[" + string.Join(",", Enumerable.Range(100, 60).Where(n => n != 102)
+            .Select(n => $$"""{"service":"patreon","id":"{{n}}","name":"架空の作者 {{n}}","public_id":"sample{{n}}"}""")) + "]");
+
         var database = new CatalogDatabase(temp.Combine("library.db"));
         database.Migrate();
         var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));

@@ -205,6 +205,41 @@ public partial class ComikePage
         }
     }
 
+    /// <summary>まとめて入れるときに、続けて開く投稿の数。</summary>
+    const int ShownMost = 10;
+
+    async void OnSaveShown(object sender, RoutedEventArgs e) => await SaveShownAsync();
+
+    /// <summary>
+    /// 「出ている投稿をまとめて入れる」：X の検索の結果か本人のページに今出ている、この人のお品書き・新刊・サンプルの投稿を、順に開いてこのサークルに保存する
+    /// （2026-12-31 ユーザー希望「外したけど、自動で新しく登録してくれないの？」）。X は自動の読み取りを断っているので、利用者が開いたページに出ているものを、押したときにだけ読む。
+    /// </summary>
+    internal async Task SaveShownAsync()
+    {
+        if (selected is not { } entry || tweets is not null || XOf(entry) is not { Count: > 0 } own)
+            return;
+        SaveShown.IsEnabled = false;
+        try
+        {
+            var from = files;
+            var shown = (await browser.ReadListAsync()).Where(p => p.Post.User is { } user && own.Contains(user)).ToList();
+            var about = shown.Where(p => p.Post.IsFor(comike, p.Text)).Select(p => p.Post).ToList();
+            var fresh = await Run(() => about.Where(p => !from.HasSource(p.Key)).Take(ShownMost).ToList());
+            if (selected != entry || tweets is not null || !ReferenceEquals(from, files))
+                return;
+            if (fresh.Count == 0)
+            {
+                status(about.Count > 0 ? "出ている投稿の絵は、もう入れてあります。左の画面を下へ送ってから、もう一度押してください。"
+                    : shown.Count > 0 ? "出ている投稿には、お品書き・新刊・サンプルと書いてあるものがありません。入れたい投稿を押して開いてください。"
+                    : $"本人（@{own.First()}）の絵の付いた投稿が、まだ出ていません。左の画面に投稿が出てから、もう一度押してください。");
+                return;
+            }
+            StartTweets(fresh, _ => entry);
+            status($"「{entry.Name}」の投稿を {fresh.Count:N0} 件、順に開いて絵を入れます。");
+        }
+        finally { SaveShown.IsEnabled = true; }
+    }
+
     void OnPostBoxChanged(object sender, TextChangedEventArgs e) => PostButton.IsEnabled = PostBox.Text.Trim().Length > 0;
 
     void OnPostBoxKey(object sender, KeyEventArgs e)

@@ -166,7 +166,7 @@ public static partial class Comike
         _ => [],
     });
 
-    /// <summary>X で、そのサークルのお品書き・新刊の投稿を探すページ（X が分からなければ空）。X は自動の読み取りを断っているので、開くだけで、読み取らない。</summary>
+    /// <summary>X で、そのサークルのお品書き・新刊の投稿を探すページ（X が分からなければ空）。X は自動の読み取りを断っているので、開くだけ。出ている投稿は、利用者がボタンを押したときに 1 回だけ読む。</summary>
     public static string MenuSearchUrl(string eventId, ComikeCircle circle) => circle.X is not { } name ? ""
         : "https://x.com/search?q=" + Uri.EscapeDataString($"from:{name} (お品書き OR おしながき OR 新刊 OR 頒布 OR {eventId})") + "&f=live";
 

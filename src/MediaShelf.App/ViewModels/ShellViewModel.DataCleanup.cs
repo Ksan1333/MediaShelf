@@ -159,7 +159,7 @@ public sealed partial class ShellViewModel
         var shells = Group?.Shells ?? [this];
         if (shells.Any(s => s.IsScanning))
             return "走査が終わってから、もう一度押してください。";
-        if (shells.Any(s => s.IsExecuting || s._undoing))
+        if (shells.Any(s => s.IsExecuting || s._undoing || !s.FileWork.IsCompleted))
             return "ファイルの操作が終わってから、もう一度押してください。";
         var running = shells.SelectMany(s => s.WorkActivities).Select(a => a.Text.Split('…', '（', ':')[0].Trim()).Where(t => t.Length > 0).Distinct().ToList();
         return running.Count == 0 ? null : $"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、左の一覧の下の「動いている」から中止してから、もう一度押してください。";

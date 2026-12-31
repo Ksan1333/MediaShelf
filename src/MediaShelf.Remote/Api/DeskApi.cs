@@ -22,6 +22,9 @@ internal static class DeskApi
         "create", "create-start", "create-stop", "create-results", "create-fit", "create-recipes", "create-keep",
     };
 
+    /// <summary>作品を変える操作（漫画の棚にも関わるもの）。</summary>
+    private static readonly HashSet<string> Changes = new(StringComparer.Ordinal) { "move", "delete", "reviewed", "unreview", "rename", "tags", "age", "undo", "collect", "uncollect" };
+
     /// <summary>中身を開ける作品の一覧（返事の実際の場所を、仮の公開フォルダーの番号に替える）。</summary>
     private static readonly HashSet<string> Listings = new(StringComparer.Ordinal) { "works", "create-results" };
 
@@ -36,6 +39,8 @@ internal static class DeskApi
             if (!Ops.Contains(op)) throw ApiError.NotFound("その操作はありません");
             var reply = await AskAsync(st, op, await Req.JsonAsync(ctx), ctx.RequestAborted);
             if (Listings.Contains(op)) st.Works.Attach(reply.Json, st.Options.Books);
+            // 作品を変え終わったら（長い操作は、終わったと分かったときに）、漫画の棚もすぐ読み直す
+            if (Changes.Contains(op) || reply.Json["done"] is JsonValue done && done.TryGetValue<bool>(out var over) && over) st.Options.Shelf?.Refresh();
             return Endpoints.Json(reply.Json);
         });
         app.MapGet("/api/desk/{op}", async (HttpContext ctx, string op) =>

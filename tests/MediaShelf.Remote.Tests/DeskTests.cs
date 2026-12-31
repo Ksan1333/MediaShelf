@@ -49,6 +49,40 @@ internal static class DeskTests
         Check.Eq((desk.Asked.Single().Op, (string)desk.Asked.Single().Args["path"]!), ("move", "架空"));
     }
 
+    /// <summary>作品を変え終わったら、漫画の棚も間を空けずに読み直す（2026-12-31 ユーザー指摘「すぐに一覧やギャラリーに反映されない」）。</summary>
+    [Test]
+    public static async Task AChange_RefreshesTheMangaShelf()
+    {
+        var desk = new FakeDesk();
+        DevShelf shelf = null!;
+        var e = await Env.StartAsync((env, o) => new RemoteOptions
+        {
+            DataDir = o.DataDir, CacheDir = o.CacheDir, OwnerKey = o.OwnerKey, Port = o.Port, LoopbackOnly = o.LoopbackOnly, Version = o.Version,
+            PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Desk = desk, Shelf = shelf = DevShelf.Create(env.Data.Path, draw: false),
+        });
+        await using var _ = e;
+        var dev = Env.Dev(await e.PairDevice());
+        async Task Ask(string op, bool ok = true) =>
+            Check.Eq((await e.Send(dev, "POST", $"/api/desk/{op}", new JsonObject { ["ids"] = new JsonArray("a") })).Status, ok ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+
+        await Ask("works");
+        await Ask("status");
+        Check.Eq(shelf.Refreshed, 0, "見るだけなら、読み直さない");
+        await Ask("delete");
+        await Ask("move");
+        await Ask("undo");
+        Check.Eq(shelf.Refreshed, 3);
+        desk.Answer = _ => new DeskReply(409, new JsonObject { ["message"] = "架空の理由" });
+        await Ask("delete", ok: false);
+        Check.Eq(shelf.Refreshed, 3, "断られたら、変わっていない");
+        desk.Answer = _ => new DeskReply(200, new JsonObject { ["known"] = true, ["done"] = false });
+        await Ask("status");
+        Check.Eq(shelf.Refreshed, 3, "まだ終わっていない");
+        desk.Answer = _ => new DeskReply(200, new JsonObject { ["known"] = true, ["done"] = true });
+        await Ask("status");
+        Check.Eq(shelf.Refreshed, 4, "長い操作は、終わったと分かったとき");
+    }
+
     [Test]
     public static async Task WakingAndRefusals_AreTold_WithoutLookingLikeAClosedPc()
     {

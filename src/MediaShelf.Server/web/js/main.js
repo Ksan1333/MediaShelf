@@ -5,6 +5,7 @@ import { after, api, coverUrl, isOff, marks, net, progress, recheck, reconnect, 
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
+import { isGone } from './change.js';
 import { showCollections } from './collections.js';
 import { showCreate } from './create.js';
 import { bindDeliver, deliverRow, startDelivery } from './deliver.js';
@@ -12,10 +13,12 @@ import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWor
 import { bindDrawer, openDrawer } from './drawer.js';
 import { showGuide } from './guide.js';
 import { icon } from './icons.js';
-import { dropLocked, enqueue, finishWipes, fmtSize, isKept, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved, takeUp } from './offline.js';
-import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
+import { dropLocked, enqueue, finishWipes, fmtSize, isKept, isLoose, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved, takeUp } from './offline.js';
+import { box } from './kept.js';
+import { moveOld } from './moveold.js';
+import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, openSaved, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
-import { queueActions, refreshSaved, showSaved } from './saved.js';
+import { queueActions, refreshSaved, showSaved, thumbOf } from './saved.js';
 import { attachScrollbar } from './scrollbar.js';
 import { goBack, goUpTo, isMoving, rename, settleTrail, swapTo } from './trail.js';
 
@@ -116,6 +119,7 @@ function begin() {
   finishWipes().catch(() => { /* 次に開いたとき */ });
   dropLocked().catch(() => { /* つながったときに、また確かめる */ });
   sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
+  setTimeout(moveOld, 3000);   // 出したばかりの画面の絵を先に
 }
 /** 先に画面を出したあと、PC の返事が届いた（か、あきらめた） */
 function settle() {
@@ -219,7 +223,8 @@ async function refreshRecent() {
   if (local && (!item || Date.parse(local.at) > Date.parse(item.lastOpenedAt ?? 0)) && local.kind) {
     item = net.online || saved.has(local.id) ? { ...local, media: true } : null;
   } else if (local && !local.kind && (!item || Date.parse(local.at) > Date.parse(item.lastOpenedAt ?? 0)) && canOpen(local.id)) {
-    try { item = await api.work(local.id); } catch { item = saved.get(local.id); }
+    const m = saved.get(local.id);
+    try { item = isLoose(m) ? savedAsItem(m) : await api.work(local.id); } catch { item = m; }
   }
   if (n !== recentAsked) return;   // 聞いている間に、新しく聞き直した
   if (item && !item.media && !canOpen(item.id)) item = null;
@@ -481,7 +486,7 @@ export function bookHtml(item) {
     <span class="t">${esc(item.title)}</span><span class="a">${esc(sub)}</span></div>`;
 }
 export function savedAsItem(m) {
-  return { type: 'work', id: m.id, title: m.series ? `${m.series.title} ${m.series.label}` : m.title, author: m.author, pages: m.pages, cover: m.cover,
+  return { type: 'work', id: m.id, title: m.series ? `${m.series.title} ${m.series.label}` : m.title, author: m.author, pages: m.pages ?? m.count, cover: m.cover ?? thumbOf(m.id),
     progress: null, addedAt: m.addedAt ?? m.savedAt };
 }
 /** 保存の進み具合が変わったら、出ている表紙の印だけ描き直す */
@@ -571,6 +576,7 @@ async function openItem(key, el = null) {
   const it = shelfItems.get(key);
   if (!it) return;
   if (it.type === 'series') { location.hash = `#/series/${encodeURIComponent(it.id)}`; return; }
+  if (isLoose(saved.get(it.id))) { openSaved(saved.get(it.id)); return; }   // PC の棚にないので、巻は聞かない
   let vols = null;
   const here = stillHere();
   if (!bundleOf.has(it.id)) el?.classList.add('busy');
@@ -633,8 +639,8 @@ function openMenu(key) {
     actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
   }
   const at = location.hash;
-  if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (location.hash === at && currentRoute() === 'gallery') showGallery(true); }) });
-  if (net.canReadPc) actions.push({ icon: icon.file(20), label: marks.bookmarks ? '作品の情報（しおり・タグ）' : '作品の情報（タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
+  if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (location.hash === at) renewShelf?.(); }, (op) => op === 'delete' || op === 'move') });
+  if (net.canReadPc && !isLoose(m)) actions.push({ icon: icon.file(20), label: marks.bookmarks ? '作品の情報（しおり・タグ）' : '作品の情報（タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
   actionSheet({ ...it, sub: [it.author, it.pages ? `${it.pages} ページ` : null, p?.finished ? '読了' : reading ? `${p.page + 1} ページまで` : null].filter(Boolean).join('・') }, actions);
 }
 
@@ -709,7 +715,7 @@ async function showMedia(params) {
 }
 const isHere = (t) => newTurn.now() === t;
 const mediaPicture = (id) => `/api/shelf/media/${encodeURIComponent(id)}/thumb`;
-const dropMediaPictures = () => (typeof caches === 'undefined' ? null : caches.delete('msgo-media').catch(() => { /* 次に変わったとき */ }));
+const dropMediaPictures = () => box.drop('msgo-media').catch(() => { /* 次に変わったとき */ });
 /** 覚えておいた一覧を出してあれば、並びはそのままにして、絵だけ今のものに替える（描き直すと、ちらつき、押そうとした指が外れる） */
 function freshen() {
   const cards = screen.querySelector('.mcards.kept');
@@ -807,8 +813,17 @@ export function viewSheet(groups) {
   el.querySelector('[aria-pressed="true"]')?.focus();
 }
 
+// スマホから消した・移した本は、PC が終えるのを待たずに外す（戻す）。全部終わったら、裏で読み直す（change.js の知らせ）
+let renewShelf = null;   // 今出している棚を読み直す
+window.addEventListener('msgo:works', ({ detail: { kind, job } }) => {
+  if (kind === 'renew') { renewShelf?.(); return; }
+  if (kind === 'over') return;
+  for (const id of job.ids) screen?.querySelectorAll(`.book[data-key="${CSS.escape(`work:${id}`)}"]`).forEach((x) => { x.hidden = kind === 'leave'; });
+});
+
 let shelfAsked = 0;
 async function loadShelf(root, body, quiet) {
+  renewShelf = () => { if (body.isConnected) loadShelf(root, body, true); };
   const n = ++shelfAsked, stale = () => n !== shelfAsked || !body.isConnected;   // 打ち直した・ほかの画面へ移った
   if (!quiet) body.innerHTML = '<p class="note">読み込んでいます…</p>';
   const folder = view.folder, media = view.media, bases = media.folders;
@@ -832,9 +847,10 @@ async function loadShelf(root, body, quiet) {
     let folders = tree?.folders ?? [];
     // いちばん上（対象フォルダーがいくつもある）は、棚の全部ではなく、このメディアの対象フォルダーを並べる
     if (!folder && !q && bases.length) folders = (await Promise.all(bases.map(async (id) => { const f = await api.folders(id).catch(() => null); return f && { id, name: f.path?.at(-1)?.name ?? media.name, count: f.here + f.folders.reduce((n, x) => n + x.count, 0) }; }))).filter(Boolean);
-    let items = list?.items ?? [];
+    const staying = (all) => all.filter((i) => i.type === 'series' || !isGone(i.id));
+    let items = staying(list?.items ?? []);
     // 登録したフォルダーが 1 つもない（古い PC）ときは、今までどおり全部を出す
-    if (!folder && !q && !folders.length) { list = await api.works(ask); items = list.items; }
+    if (!folder && !q && !folders.length) { list = await api.works(ask); items = staying(list.items); }
     if (!recent && !q && view.filter === 'all') await refreshRecent();
     if (stale()) return;
     const cont = !q && (!folder || bases.includes(folder)) && view.filter === 'all' && recent && !recent.media ? continueHtml(recent) : '';
@@ -855,7 +871,7 @@ async function loadShelf(root, body, quiet) {
           const more = await api.works({ ...ask, offset: r.next });
           if (stale()) return;
           foot.remove();
-          body.querySelector('.shelf').insertAdjacentHTML('beforeend', more.items.map(bookHtml).join(''));
+          body.querySelector('.shelf').insertAdjacentHTML('beforeend', staying(more.items).map(bookHtml).join(''));
           rest(more);
         } catch (err) { e.target.disabled = false; say(err.message); }
       });

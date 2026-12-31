@@ -110,6 +110,16 @@ public class PawchiveCreatorsTests
     public void 一覧を読む() => Assert.Equal(5, PawchiveCreators.Parse(Json).Count);
 
     [Fact]
+    public void 作品の番号から作者の名前を引く()
+    {
+        var list = PawchiveCreators.Parse(Json);
+        Assert.Equal("Sample Artist", list.NameOf("patreon.111.9001"));
+        Assert.Equal("サンプル作者あ", list.NameOf("fanbox.222.9002"));
+        Assert.Null(list.NameOf("fanbox.111.9001")); // サービスが違えば別の人
+        Assert.Null(list.NameOf("9001"));
+    }
+
+    [Fact]
     public void pixivのIDはFANBOXのIDとして探す() =>
         Assert.Equal(["https://pawchive.pw/fanbox/user/222"], Find("別の名前", "https://www.pixiv.net/users/222"));
 

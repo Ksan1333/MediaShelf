@@ -110,6 +110,8 @@ public sealed partial class ShellViewModel
     /// </summary>
     private async Task OpenVideoAsync(WorkRow row)
     {
+        if (!await IsBackAsync(row))
+            return;
         if (await IsVideoPostWithPicturesAsync(row))
             await OpenViewerAsync(row);
         else
@@ -152,6 +154,9 @@ public sealed partial class ShellViewModel
             open.Resume();
             return;
         }
+        if (!await IsBackAsync(row))
+            return;
+        var isNext = ReferenceEquals(_openingNext, row); // 消した・移したあとの次の作品: 結果の知らせを上書きしない
         if (AlbumOf(work) is { } album)
         {
             await PlayAlbumAsync(album, work, fromStart, at);
@@ -192,9 +197,10 @@ public sealed partial class ShellViewModel
         var start = fromStart ? 0 : (at ?? progress?.PositionMs ?? 0) / 1000.0;
         if (!StartPlayer(row, items, index, start, i => i, isResume: at is null))
             return;
-        Note(start > 0 || index > 0
-            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}"
-            : $"「{row.Title}」を再生します");
+        if (!isNext)
+            Note(start > 0 || index > 0
+                ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}"
+                : $"「{row.Title}」を再生します");
         if (isLate)
             await CloseIfMissingAsync(row, checking, Player!);
     }
@@ -475,7 +481,7 @@ public sealed partial class ShellViewModel
             return null;
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
-        var works = (_viewerList ?? (kind == MediaKind.Audio && IsTreeView ? TracksInView : ViewedSource)).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        var works = (_viewerList ?? (kind == MediaKind.Audio && IsTreeView ? TracksInView : ViewedSource)).Where(r => r.Work.Kind == kind && CanPlay(r.Work) && !_leaving.Contains(r.Work.Id)).ToList();
         var playing = AlbumOf(current.Work); // 同じフォルダーの曲は、もう続けて流した
         bool IsPlaying(WorkRow r) => r.Work.Id == current.Work.Id || playing?.Contains(r.Work.Id) == true;
         var index = (delta > 0 ? works.FindLastIndex(IsPlaying) : works.FindIndex(IsPlaying)) + delta;
@@ -531,6 +537,8 @@ public sealed partial class ShellViewModel
         if (YieldSaves)
             SaveGate.Release();
         ++_playerOpen;
+        if (player.IsVideo)
+            _openingNext = null;
         if (IsVideoAway && _playerTab is { Place: { } place } tab)
             (tab.Title, tab.Glyph, tab.TileKey, tab.Path) = place;
         _playerWork = null;

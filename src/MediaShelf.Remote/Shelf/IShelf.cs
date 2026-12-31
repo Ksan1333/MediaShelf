@@ -47,6 +47,9 @@ public interface IShelf
     /// <summary>棚が変わるたびに変わる値（一覧の ETag と、シリーズのまとめを覚えておく鍵）。</summary>
     string Revision { get; }
 
+    /// <summary>スマホから作品を変えたあと: 次に聞かれたら、間を空けずに読み直す（変えたものが一覧に残らないように）。</summary>
+    void Refresh() { }
+
     /// <summary>PC のメディア別の並び（隠したメディアは入れない）。公開フォルダーに登録していなくても出す（2026-12-17）。</summary>
     IReadOnlyList<ShelfMedia> Media() => [];
 

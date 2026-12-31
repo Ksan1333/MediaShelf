@@ -26,6 +26,7 @@ const work = (m, inbox, folder) => {
     color: i % 7 === 2 ? 'blue' : 'none', favorite: i % 6 === 1, tags: i % 2 ? ['風景', '海'] : [], candidates: ['灯台', '夜'], inbox, review: false, kept: false, v: '1' };
 };
 let works = [...Array.from({ length: 74 }, (_, i) => work(media[i % 5 % 4][0], true, 'PC\\@tmp\\架空サークル')), ...Array.from({ length: 30 }, (_, i) => work(media[i % 5][0], false, 'PC\\架空のフォルダー'))];
+const first = new Set(works.map((w) => w.id));
 const svg = (i, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${palette[i % palette.length]}"/><circle cx="${w * 0.3}" cy="${h * 0.4}" r="${h * 0.22}" fill="#fff" opacity=".35"/><path d="M0 ${h} L${w * 0.45} ${h * 0.55} L${w * 0.7} ${h * 0.75} L${w} ${h * 0.5} V${h}Z" fill="#000" opacity=".25"/></svg>`;
 const sites = [['rule34video', '動画のサイト'], ['hitomi', '漫画のサイト'], ['pawchive', '投稿のサイト'], ['x', 'X'], ['pixiv', 'pixiv'], ['dlsite', 'DLsite'], ['asmrone', '音声のサイト']];
 let jobs = [{ source: 'pixiv', site: 'pixiv', id: 'j1', title: '灯台の朝', state: 'saving', percent: 42, text: '42%（12 MB / 28 MB）', paused: false }, { source: 'x', site: 'X', id: 'j2', title: '海辺の自販機', state: 'waiting', percent: -1, text: '待っています', paused: false }];
@@ -70,10 +71,46 @@ export async function handleDesk(req, res, p, url, send, readBody, wake) {
     if (n % 11 === 10) send(res, 404, { error: 'not_found' }); else send(res, 200, op === 'pic' ? svg(n, 400, 300) : svg(n, 300, 300), 'image/svg+xml');
     return true;
   }
-  const [status, json] = answer(op, await readBody(req).catch(() => ({})) ?? {});
+  const a = await readBody(req).catch(() => ({})) ?? {};
+  if (dropReply > 0 && a.ticket && op !== 'status') { dropReply--; ticketed(op, a); res.destroy(); return true; }   // 頼みは届いたが、返事が届かない
+  const [status, json] = a.ticket && op === 'status' ? jobState(a.ticket) : a.ticket ? await ticketed(op, a) : answer(op, a);
   send(res, status, json);
   return true;
 }
+
+// 番号（ticket）を付けた頼みごと（本物は ShellViewModel.Phone.cs の PhoneJob）：1 つずつ順に行い、1.5 秒で終わらなければ「続けています」を返す。同じ番号は 2 回しない
+const tickets = new Map();
+let lane = Promise.resolve(), slowMs = 0, refusals = 0, asked = [], dropReply = 0;
+export const deskTest = (q) => {
+  if (q.has('slow')) slowMs = Number(q.get('slow'));
+  if (q.has('refuse')) refusals = Number(q.get('refuse'));
+  if (q.has('drop')) dropReply = Number(q.get('drop'));
+  if (q.has('clear')) asked = [];
+  return { asked, inbox: works.filter((w) => w.inbox).map((w) => w.id), undo: undo?.label ?? null };
+};
+const jobState = (ticket) => { const j = tickets.get(ticket); return [200, j ? { ...(j.reply?.[1] ?? {}), known: true, done: !!j.reply, ok: j.reply?.[0] === 200 } : { known: false }]; };
+async function ticketed(op, a) {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  let job = tickets.get(a.ticket);
+  if (!job) {
+    asked.push(op);
+    const of = op === 'undo' && a.of ? tickets.get(a.of) : null;
+    if (op === 'undo' && a.of && !of) return refuse('元に戻せる操作がありません');
+    if (of && !of.started && !of.reply) { of.calledOff = true; return say('取りやめました'); }
+    tickets.set(a.ticket, job = {});
+    job.running = lane = lane.then(async () => {
+      if (job.calledOff) return refuse('取りやめました');
+      job.started = true;
+      await pause(slowMs);
+      if (of) { if (of.reply[0] !== 200) return say('元のままです'); return answer('undo', { label: of.reply[1].undo }); }
+      if (refusals > 0) { refusals--; return refuse('同じ名前のファイルが、もうあります'); }
+      return answer(op, a);
+    }).then((r) => (job.reply = r));
+  }
+  return Promise.race([job.running, pause(1500).then(() => [200, { running: true, message: 'PC で続けています。終わったら知らせます' }])]);
+}
+/** 整理でごみ箱へ移した作品か（棚の一覧からも外す） */
+export const isTrashed = (id) => first.has(id) && !works.some((w) => w.id === id);
 
 function answer(op, a) {
   if (op === 'works' && a.ids?.length && a.ids.every((id) => !id.startsWith('w'))) return [200, { total: 0, offset: 0, items: [], media: [], current: null, folders: [] }];
@@ -127,6 +164,7 @@ function answer(op, a) {
     case 'delete': { const u = keep(`${named}をごみ箱へ移した`); works = works.filter((w) => !ids.has(w.id)); return say(`${named}をごみ箱へ移しました`, u); }
     case 'undo': if (undo?.label !== a.label) return refuse('PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください'); undo.run(); undo = null; return say('元に戻しました');
     case 'reviewed': for (const w of picked) w.inbox = false; return say(`${named}を確認済みにしました`);
+    case 'unreview': for (const w of picked) w.inbox = true; return say(`${named}を新着の整理に戻しました`);
     case 'favorite': for (const w of picked) w.favorite = a.on; return say(a.on ? `${named}をお気に入りに入れました` : `${named}をお気に入りから外しました`);
     case 'rating': for (const w of picked) w.rating = a.value; return say(`${named}を★${a.value}にしました`);
     case 'color': for (const w of picked) w.color = a.value; return say(`${named}の色ラベルを変えました`);
@@ -142,7 +180,7 @@ function answer(op, a) {
     case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
     case 'site-open': page = 0; // 続けて 1 ページ目を返す
     // falls through
-    case 'site-more': { const n = page++; return [200, { session: 1, source: a.source, url: '', more: page < 3, items: Array.from({ length: 24 }, (_, i) => { const k = n * 24 + i; return { id: `s${k}`, title: names[k % names.length], picture: true, seen: k % 9 === 5, saved: k % 9 === 7, job: null }; }) }]; }
+    case 'site-more': { const n = page++; return [200, { session: 1, source: a.source, url: '', more: page < 3, items: Array.from({ length: 24 }, (_, i) => { const k = n * 24 + i; return { id: `s${k}`, title: names[k % names.length], picture: true, seen: k % 9 === 5, saved: k % 9 === 7, job: null, ...(a.source === 'pawchive' ? { posted: `12/${30 - n}`, author: k % 5 === 4 ? null : ['架空の星屑', '架空のとても長い名前の作者工房'][k % 2] } : {}) }; }) }]; }
     case 'site-seen': return say(`${a.ids.length} 件を確認済みにしました`);
     case 'save': return held.delete(a.ids[0]) ? [200, { message: '「架空の作者」は、新着の整理で 8 件中 7 件を消した作者です。保存を止めました（もう一度押すと保存します）', job: 'stopped' }] : [200, { message: 'PC に保存を頼みました', job: 'waiting' }];
     case 'jobs': { const off = a.offset ?? 0; return [200, { active: jobs, problems, paused, arrived: arrived.slice(off, off + 60), total: arrived.length, offset: off }]; }

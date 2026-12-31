@@ -1,19 +1,18 @@
-// オフライン保存（設計書 8 章）。漫画は 1 巻ずつ、PC が小さくしたページを Cache Storage に入れる。動画・音声・画像などは下の「漫画のほか」。
+// オフライン保存（設計書 8 章）。漫画は 1 巻ずつ、PC が小さくしたページを端末の保存場所（box.js）に入れる。動画・音声・画像などは下の「漫画のほか」。
 // - 入れる名前は /saved/<作品 ID>/page/<番号>・/thumb・/work・/pages（sw.js が同じ名前で返す）
 // - 何を保存したかはこの端末の localStorage に覚える（作品の名前・巻・大きさ・保存した日時）
 // - 途中で止まっても、入れ終えたページは飛ばして続きから進める
 // - 外出先（モバイル通信かもしれない）では、使う量を出して確かめてから始める（9.1）
 import { api, net, request, store } from './api.js';
 import { findWorks } from './desk.js';
-import { find, hold } from './kept.js';
+import { box, find, putIn } from './kept.js';
 import { isHeavy, lightFiles, lightSize } from './lightaudio.js';
 
 const CACHE = 'msgo-saved';
 const MB = 1024 * 1024;
 export const fmtSize = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} GB` : `${Math.max(1, Math.round(b / MB))} MB`);
 
-export const offlineSupported = typeof caches !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext;
-if (offlineSupported) hold(CACHE);   // 起動したら開き始め、閉じさせない
+export const offlineSupported = typeof indexedDB !== 'undefined' && 'serviceWorker' in navigator && window.isSecureContext;
 
 export const prefs = {
   get autoNext() { return store.get('autoNext', true); },      // 保存した巻を家で読んだら、次の巻も保存する
@@ -47,10 +46,10 @@ export const saved = {
   total() { return this.list().reduce((n, m) => n + (m.size || 0), 0); },
 };
 
+const keyOf = (id) => encodeURIComponent(id);
 /** 端末に入れたもの（ページ・かけら・絵）を消す。途中のものも。still が false なら消さない（消している間に頼み直された分を、消さないように） */
 async function wipe(id, still = () => !saved.has(id) && !queue.get(id)) {
-  const cache = await caches.open(CACHE), mine = (await cache.keys()).filter((req) => new URL(req.url).pathname.startsWith(`/saved/${encodeURIComponent(id)}/`));
-  if (still()) await Promise.all(mine.map((req) => cache.delete(req)));
+  if (still()) await box.dropWork(keyOf(id));
 }
 // 消す途中のもの。端末の保存場所がエラーを返しても（iPhone は、しばらく離れて戻るとあることがある）、覚えておいて次に開いたときに消す
 const wipes = { get all() { return store.get('wipes', []); }, set all(ids) { store.set('wipes', ids); } };
@@ -70,6 +69,17 @@ export async function removeSaved(id) {
   if (q && job?.q === q) job.leave();
   changed();
   await wipeLater(id);
+}
+
+/** 保存をやめる。欠けた所を取り直しているだけ（もう端末にある作品）なら、並びから外すだけで、端末の分は消さない */
+export async function cancelSave(id) {
+  if (!saved.has(id)) { await removeSaved(id); return; }
+  const q = queue.get(id);
+  queue.items = queue.items.filter((x) => x.id !== id);
+  if (q) q.state = 'gone';
+  queue.persist();
+  if (q && job?.q === q) job.leave();
+  changed();
 }
 
 /** PC で鍵付きのコレクションに入れた作品を、端末からも消す */
@@ -119,6 +129,13 @@ export async function enqueue(work, pkg = null, { wifi = false } = {}) {
   try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
   changed();
   run();
+}
+
+/** 端末に入れた漫画の中身が欠けていた：足りないページだけを取り直す（外出先では、家に戻ったとき）。一覧には残し、あるページは読める */
+export function resave(m) {
+  if (!m.pages || queue.get(m.id)) return;
+  queue.items.push({ id: m.id, title: m.title, size: 0, total: m.pages + 3, done: 0, state: net.online && net.place === 'home' ? 'waiting' : 'wifi', version: m.version });
+  queue.persist(); changed(); run();
 }
 
 /** 「Wi-Fi を待つ」にしたもの・止まったものを始める（「今は Wi-Fi」・家に戻ったとき・「再開」）。only を渡せば、その 1 つだけ */
@@ -173,40 +190,52 @@ document.addEventListener('visibilitychange', () => {
 
 async function saveOne(t) {
   const { q } = t;
-  const cache = await caches.open(CACHE);
   const pkg = await within(t, packageOf(q.id));
-  const base = `/saved/${encodeURIComponent(q.id)}`;
+  const id = keyOf(q.id), base = `/saved/${id}`;
   stopped(t);
-  if (q.version && q.version !== pkg.version) await wipe(q.id, () => !t.signal.aborted);   // 止まっている間に PC の本が変わった：前のページと混ぜない
+  if (q.version !== pkg.version) await wipe(q.id, () => !t.signal.aborted);   // 止まっている間に PC の本が変わった・前に消し残した：前のページと混ぜない
   stopped(t);
   q.version = pkg.version;
   queue.persist();
   q.total = pkg.pages.length + 3;
   let done = 0;
-  const put = async (key, url) => {
-    stopped(t);
-    if (!(await cache.match(key))) await cache.put(key, asResponse(await fetchAgain(t, url)));
-    stopped(t);
-    q.done = ++done; changed();
-  };
+  const have = new Set(await box.keys(CACHE, id));
   // ページは 2 枚ずつ並べて取る
   const pages = [...pkg.pages];
-  const worker = async () => { for (let p = pages.shift(); p; p = pages.shift()) await put(`${base}/page/${p.n}`, p.url); };
+  const worker = async () => {
+    for (let p = pages.shift(); p; p = pages.shift()) {
+      stopped(t);
+      if (!have.has(`page/${p.n}`)) await keep(t, `${base}/page/${p.n}`, await fetchAgain(t, p.url));
+      stopped(t);
+      q.done = ++done; changed();
+    }
+  };
   await Promise.all([worker(), worker()]);
-  // 作品の情報と表紙は最後に入れ直す（PC の版が変わっていれば新しいものに）
-  for (const [k, u] of [['work', `/api/shelf/works/${encodeURIComponent(q.id)}`], ['pages', `/api/shelf/works/${encodeURIComponent(q.id)}/pages`], ['thumb', pkg.cover]]) {
+  await allIn(id, pkg.pages.map((p) => `page/${p.n}`));
+  // 表紙と作品の情報は最後に入れ直す（PC の版が変わっていれば新しいものに）。ページの一覧が入ると、端末にある作品として読める（box.js）
+  for (const [k, u] of [['thumb', pkg.cover], ['work', `/api/shelf/works/${id}`], ['pages', `/api/shelf/works/${id}/pages`]]) {
     const got = await fetchAgain(t, u, { cache: 'no-store' });
-    await cache.put(`${base}/${k}`, asResponse(got));
+    await keep(t, `${base}/${k}`, got);
     if (k === 'work') q.work = JSON.parse(await got.blob.text());
-    stopped(t);
     q.done = ++done; changed();
   }
   stopped(t);   // 終わり際に「やめる」を押したら、保存済みにしない
   const w = q.work;
-  saved.put({ id: q.id, title: w.title, author: w.author, tags: w.tags ?? [], pages: w.pages, size: pkg.size, version: pkg.version, savedAt: new Date().toISOString(),
-    cover: `/api/shelf/works/${encodeURIComponent(q.id)}/thumb`, rtl: w.rtl,
+  saved.put({ id: q.id, title: w.title, author: w.author, tags: w.tags ?? [], pages: w.pages, size: pkg.size, version: pkg.version, savedAt: saved.get(q.id)?.savedAt ?? new Date().toISOString(),
+    cover: `/api/shelf/works/${id}/thumb`, rtl: w.rtl,
     series: w.series ? { id: w.series.id, title: w.series.title, label: w.series.label } : null, addedAt: w.addedAt });
   delete q.work;
+}
+/** 受け取ったものを端末に入れる。受け取る間に止めた・消したなら、入れない */
+async function keep(t, key, { blob, headers }, head = {}) {
+  const data = await blob.arrayBuffer();
+  stopped(t);
+  await box.put(CACHE, key, data, { 'Content-Type': headers.get('Content-Type') ?? '', ...head });
+}
+/** 全部入ったかを、入れ終えたときに数える（足りないまま「保存済み」にすると、開いたときに初めて分かる） */
+async function allIn(id, names) {
+  const have = new Set(await box.keys(CACHE, id));
+  if (names.some((n) => !have.has(n))) throw new Error('端末に入れた分が足りません。「再開」で続きから取れます');
 }
 
 // ---------- 漫画のほか（動画・音声・画像・フォルダーの作品。2026-12-17） ----------
@@ -218,6 +247,12 @@ const extOf = (name) => String(name ?? '').toLowerCase().split('.').pop();
 const VIDEO = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm' };
 /** この端末がそのまま再生できそうな動画か */
 export const isPlayable = (name) => !!VIDEO[extOf(name)] && document.createElement('video').canPlayType(VIDEO[extOf(name)]) !== '';
+/**
+ * PC の漫画の棚に入っていない漫画（新着・スマホから集めたもの）を、絵のファイルのまま保存したものか。読むのは棚の漫画と同じ画面で、ページは looseOf の並び
+ * （2026-12-31 ユーザー指摘「保存してるはずなのに、保存してる漫画を読めないときがある」：保存済みから開くと、必ず「読めませんでした」になっていた）
+ */
+export const isLoose = (m) => !!m && m.kind === 'manga' && !m.pages;
+export const looseOf = async (id) => (await savedFiles(id)).filter((f) => f.kind === 'image').sort((a, b) => a.path.localeCompare(b.path, 'ja', { numeric: true }));
 /** 入れたファイルのアドレス（Service Worker が答える） */
 export const savedUrl = (id, f) => `/saved/${encodeURIComponent(id)}/f/${f.i}?${qs({ size: f.stored, part: PART, type: f.type })}`;
 
@@ -281,8 +316,7 @@ async function together(groups, work) {
 
 async function saveMedia(t) {
   const { q } = t;
-  const cache = await caches.open(CACHE);
-  const base = `/saved/${encodeURIComponent(q.id)}`;
+  const id = keyOf(q.id), base = `/saved/${id}`;
   let w = q.media;
   const open = w.id.startsWith('f:');   // 公開フォルダーのファイル
   if (!open) {
@@ -307,11 +341,11 @@ async function saveMedia(t) {
     else if (f.kind === 'video') f.type = VIDEO[extOf(f.name)];
     else if (f.kind === 'image' && ['heic', 'heif', 'tif', 'tiff', 'dng', 'avif'].includes(extOf(f.name))) { url = `/api/preview?${qs({ ...at, size: 2400 })}`; f.type = 'image/jpeg'; }
     else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
-    const put = await savePieces(t, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')), go);
+    const put = await savePieces(t, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')), go);
     f.stored = put.size;
     if (f.kind === 'video' || f.open === 'audio') {   // PC で文字に起こしていれば、字幕も入れる（2026-12-21）
       const sub = await fetchAgain(t, `/api/subtitles?${qs(at)}`).catch(() => null);
-      if (sub) { stopped(t); await cache.put(`${base}/s/${i}`, asResponse(sub)); f.sub = true; }
+      if (sub) { await keep(t, `${base}/s/${i}`, sub); f.sub = true; }
     }
     if (f.kind !== 'video' && put.type) f.type = put.type;   // PC が返した種類のまま出す
     tell(f.stored);
@@ -323,8 +357,10 @@ async function saveMedia(t) {
   const before = sum();
   const pic = await fetchAgain(t, open ? `/api/thumb?${qs({ root, path: w.path, size: 320 })}` : `/api/desk/thumb?${qs({ id: q.id, v: w.v })}`).catch(() => null);
   stopped(t);
-  if (pic) await cache.put(`${base}/thumb`, asResponse(pic));
-  await cache.put(`${base}/files`, new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } }));
+  if (pic) await keep(t, `${base}/thumb`, pic);
+  await allIn(id, piecesOf(files));
+  stopped(t);
+  await putIn(CACHE, `${base}/files`, files);   // これが入ると、端末にある作品になる（box.js）
   stopped(t);
   saved.put({ id: q.id, kind: w.kind ?? 'other', title: w.title, author: w.author, tags: w.tags ?? [], v: w.v, root, size: before, savedAt: new Date().toISOString(), addedAt: w.added, single: w.file.kind !== 'dir', count: files.length });
 }
@@ -351,16 +387,19 @@ async function makeLite(t, at, go, every = 1500, show = () => true) {
   return size;
 }
 
+/** ファイルの一覧から、入っているはずのかけらの名前 */
+export const piecesOf = (files) => files.flatMap((f) => Array.from({ length: Math.ceil((f.stored ?? 0) / PART) }, (_, n) => `f/${f.i}/${n}`));
+
 /** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す。stamp はどのファイルのかけらかの印（止まっている間に中身や並びが変わったら、前のかけらを使わない） */
-async function savePieces(t, cache, base, url, tell, stamp, go) {
+async function savePieces(t, base, url, tell, stamp, go) {
   const check = () => { stopped(t); go(); };
-  const put = (n, blob, size) => { stopped(t); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp } })); };
+  const put = async (n, blob, size) => { const data = await blob.arrayBuffer(); stopped(t); await box.put(CACHE, `${base}/${n}`, data, { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp }); };
   let size = null, type = '', whole = false, have = 0;
   const arrived = (n) => tell(Math.min(size, have += Math.min(PART, size - n * PART)));
   const piece = async (n) => {
     check();
-    const hit = await cache.match(`${base}/${n}`);
-    if (hit && hit.headers.get('X-Stamp') === stamp) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; arrived(n); return; }
+    const hit = await box.headOf(CACHE, `${base}/${n}`);
+    if (hit?.['X-Stamp'] === stamp) { size = Number(hit['X-Size']); type = hit['X-Type'] ?? ''; arrived(n); return; }
     await slot(async () => {
       check();
       // no-store：かけらは自分で入れるので、ブラウザーの控えには書かせない（同じものを 2 回書いて遅くなる）
@@ -430,13 +469,6 @@ async function fetchAgain(t, url, options = {}) {
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
 }
-/** 受け取ったものを、端末に入れる形に（中身はもう開いてあるので、詰めた印と長さは外す） */
-function asResponse({ blob, headers }) {
-  const kept = new Headers(headers);
-  for (const name of ['Content-Encoding', 'Content-Length']) kept.delete(name);
-  return new Response(blob, { headers: kept });
-}
-
 /**
  * 保存した曲の字幕を、PC につながるときに新しくする（あとから文字に起こした・時刻を直したもの）。字幕がそろった曲は、開いている間は聞き直さない。
  * words は、PC にある字幕の元（none・file・heard・rough・silent）。where は PC の中の場所。PC に聞けないか、もう新しければ null
@@ -455,11 +487,11 @@ export async function renewCaption(id, f) {
     settled.add(track);
     const res = await fetch(`/api/subtitles?${qs(where)}`, { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) return result;
-    const cache = await caches.open(CACHE), text = await res.clone().text();
-    if (text === await (await cache.match(place))?.text()) return result;
-    await cache.put(place, res);
+    const text = await res.clone().text();
+    if (text === await (await find(CACHE, place))?.text()) return result;
+    await putIn(CACHE, place, res);
     const files = await savedFiles(id), mine = files.find((x) => x.i === f.i);
-    if (mine && !mine.sub) { mine.sub = true; await cache.put(`/saved/${encodeURIComponent(id)}/files`, new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } })); }
+    if (mine && !mine.sub) { mine.sub = true; await putIn(CACHE, `/saved/${keyOf(id)}/files`, files); }
     f.subs = place;
     return { ...result, changed: true };
   } catch { roots.delete(id); return null; }   // PC に聞けなくても、入れてある字幕は出る

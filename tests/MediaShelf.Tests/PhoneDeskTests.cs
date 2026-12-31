@@ -369,6 +369,38 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(409, (await AskAsync(shell, "delete", For(id))).Status); // もうない
     });
 
+    /// <summary>
+    /// 番号（ticket）を付けた頼みごと: 返事が届かずにもう一度頼まれても 2 回はせず、終わったかと「元に戻す」は番号で聞ける
+    /// （2026-12-31。スマホは、押したその場で一覧から外して、裏で頼む）。
+    /// </summary>
+    [Fact]
+    public void ATicket_RunsOnce_AndCanBeAskedAndUndone() => UiThread.Run(async () =>
+    {
+        var shell = Shell();
+        var id = IdOf(await InboxAsync(shell), "架空の新着音声");
+        Assert.False((await AskAsync(shell, "status", new JsonObject { ["ticket"] = "t1" })).Json["known"]!.GetValue<bool>());
+
+        var reply = await AskAsync(shell, "delete", For(id, ("ticket", "t1")));
+        Assert.True(reply.Status == 200, Message(reply));
+        var again = await AskAsync(shell, "delete", For(id, ("ticket", "t1")));
+        Assert.Equal((200, Message(reply)), (again.Status, Message(again)));
+        Assert.Single(_recycleBin.Recycled);
+        var state = (await AskAsync(shell, "status", new JsonObject { ["ticket"] = "t1" })).Json;
+        Assert.True(state["done"]!.GetValue<bool>() && state["ok"]!.GetValue<bool>());
+        Assert.Equal(shell.UndoText, "元に戻す: " + state["undo"]!.GetValue<string>());
+        Assert.Single(await InboxAsync(shell));
+
+        var failed = await AskAsync(shell, "delete", For(id, ("ticket", "t2")));
+        Assert.Equal(409, failed.Status); // もうない
+        Assert.Equal("元のままです", Message(await AskAsync(shell, "undo", new JsonObject { ["of"] = "t2", ["ticket"] = "t3" })));
+        Assert.Single(await InboxAsync(shell));
+        Assert.Equal(409, (await AskAsync(shell, "undo", new JsonObject { ["of"] = "知らない番号", ["ticket"] = "t4" })).Status);
+
+        Assert.Equal(200, (await AskAsync(shell, "undo", new JsonObject { ["of"] = "t1", ["ticket"] = "t5" })).Status);
+        Assert.Equal(2, (await InboxAsync(shell)).Count);
+        Assert.Equal(409, (await AskAsync(shell, "undo", new JsonObject { ["of"] = "t1", ["ticket"] = "t6" })).Status); // もう戻した
+    });
+
     [Fact]
     public void Marks_Tags_AndTheName_CanBeChanged() => UiThread.Run(async () =>
     {
@@ -617,6 +649,14 @@ public sealed class PhoneCollectTests : IDisposable
             Assert.NotEqual(200, (await collect.View.AnswerPhoneAsync(new DeskRequest("save-url", new JsonObject { ["url"] = "https://example.com/watch/1" }, false), default))?.Status ?? 404);
             Assert.Equal(200, (await Ask("cancel", Site(("id", "1003")))).Status);
             Assert.Equal(404, (await Ask("pic", Site(("id", "../1003")))).Status);
+
+            // Pawchive は、投稿日と作者の名前も渡す（2026-12-31）
+            html = File.ReadAllText(Path.Combine(Folder(), "pawchive.html"));
+            var posts = ((JsonArray)(await Ask("site-open", new JsonObject { ["source"] = Sources.Pawchive })).Json["items"]!).Cast<JsonObject>().ToList();
+            Assert.Equal(50, posts.Count);
+            Assert.Equal(("架空の投稿 700100", "架空の作者 100", "2019/3/1"), (posts[0]["title"]!.GetValue<string>(), posts[0]["author"]!.GetValue<string>(), posts[0]["posted"]!.GetValue<string>()));
+            Assert.Equal((null, "2019/3/3"), (posts[2]["author"]?.GetValue<string>(), posts[2]["posted"]!.GetValue<string>())); // 控えに載っていない作者は、日付だけ
+            Assert.Equal((true, false), (posts[0]["picture"]!.GetValue<bool>(), posts[6]["picture"]!.GetValue<bool>()));
         }
         finally
         {

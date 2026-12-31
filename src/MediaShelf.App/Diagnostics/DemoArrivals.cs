@@ -173,7 +173,7 @@ internal static class DemoArrivals
         {
             var id = source == Sources.Pawchive ? $"patreon.{100 + i}.{900000 + i}" : (900000 + i).ToString();
             items.Add(new SiteFound(id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id, null, source == Sources.Rule34Video ? $"{(i * 7 + 2) % 23}:{(i * 13 + 5) % 60:00}" : null,
-                source == Sources.Hitomi ? (i % 5 == 4 ? "架空の作者・もうひとりの架空の作者" : "架空の作者") : null, source == Sources.Hitomi ? 18 + i * 37 % 210 : 0, source == Sources.Hitomi ? Now.AddDays(-i * 9) : null));
+                source == Sources.Rule34Video ? null : i % 5 == 4 ? "架空の作者・もうひとりの架空の作者" : "架空の作者", source == Sources.Hitomi ? 18 + i * 37 % 210 : 0, source == Sources.Rule34Video ? null : Now.AddDays(-i * 9)));
             SavePicture(downloads.Thumbs.Browsing, source, id, 6000 + i * 13);
         }
         store.MarkReviewed(source, items.Skip(25 - seen).Select(i => (i.Id, (string?)i.Url, i.Title)));

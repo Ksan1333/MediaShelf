@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace MediaShelf.Collecting;
@@ -18,6 +19,9 @@ public sealed partial record PostLink(string Site, string? User, string Id)
     public static IReadOnlyList<PostLink> Find(string? text) =>
         [.. Pattern().Matches(text ?? "").Select(m => m.Groups["work"] is { Success: true } work ? new PostLink(Sources.Pixiv, null, work.Value)
             : new PostLink(Sources.X, m.Groups["user"].Value is var user && user.Equals("i", StringComparison.OrdinalIgnoreCase) ? null : user, m.Groups["post"].Value)).DistinctBy(t => t.Key)];
+
+    /// <summary>X の投稿の日時（番号に入っている。pixiv の作品は null）。</summary>
+    public DateTimeOffset? PostedAt => !IsPixiv && long.TryParse(Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? DateTimeOffset.FromUnixTimeMilliseconds((id >> 22) + 1_288_834_974_657) : null;
 
     /// <summary>投稿か作品の URL なら、その番号（同じものなら、書き方が違っても同じ）。</summary>
     public static string? KeyOf(string? url) => Find(url) is [var one, ..] ? one.Key : null;
@@ -40,6 +44,14 @@ public sealed partial record PostLink(string Site, string? User, string Id)
             kinds[1] = ComikePictureKind.New;
         return kinds;
     }
+
+    /// <summary>
+    /// その回のお品書き・新刊・サンプルの投稿か（まとめて入れるときに、ふだんの絵や、前の回のものを入れないように）。
+    /// 文に手がかりがあり、開催の 60 日前から 2 週間後までに投稿されたもの。開催の日が分からなければ、文だけで見る。
+    /// </summary>
+    public bool IsFor(ComikeEvent comike, string text) =>
+        (Menu().IsMatch(text) || Sample().IsMatch(text) || text.Contains("新刊", StringComparison.Ordinal) || text.Contains("表紙", StringComparison.Ordinal))
+        && (comike.Days.Count == 0 || PostedAt is not { } at || DateOnly.FromDateTime(at.LocalDateTime) is var day && day >= comike.Days[0].AddDays(-60) && day <= comike.Days[^1].AddDays(14));
 
     [GeneratedRegex("お?品書き?|おしながき|頒布物|頒布情報")]
     private static partial Regex Menu();

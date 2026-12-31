@@ -20,6 +20,11 @@ public sealed class DevShelf : IShelf
 
     private DevShelf(byte[][] pages) => _pages = pages;
 
+    /// <summary>「変えたので読み直して」と言われた回数。</summary>
+    public int Refreshed { get; private set; }
+
+    public void Refresh() => Refreshed++;
+
     /// <summary>文字に起こした文（ファイルの名前ごと）。</summary>
     public Dictionary<string, IReadOnlyList<ShelfSpokenLine>> Spoken { get; } = new(StringComparer.OrdinalIgnoreCase);
 

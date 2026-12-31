@@ -8,8 +8,8 @@ namespace MediaShelf.App.ViewModels;
 // ビューア・動画の画面のまま整理する（2026-11-08 ユーザー「整理のときに何か操作をするとビュワーが閉じてその操作が実行されるので、ビュワーにいたまま行ってほしい。
 // ビュワーの一覧からも操作したい（一括操作とかも）」）。
 //
-// 作品を移す・消すとき: 先に次の作品へ切り替えて（開いていたファイルはここで放す）、それから裏でファイルを動かす。一覧には戻らない。
-// 次の作品がなければ（一覧が空になる）そのときだけ一覧に戻る。続けて押した操作は順に行う（押した分だけ次の作品へ進む）。
+// 作品を移す・消すとき: 左の一覧はすぐ直し、次の作品へ切り替えて（開いていたファイルはここで放す）、それから裏でファイルを動かす。一覧には戻らない。
+// 次の作品がなければ（一覧が空になる）そのときだけ一覧に戻る。続けて押した操作は順に行う（押した分だけ次の作品へ進む。ShellViewModel.FileWork）。
 // 名前を変えるときは同じ作品を見続けるので、ファイルを放す間だけ幕（IsViewedHolding）で隠して開き直す。
 //
 // 左の一覧の複数選択（Ctrl / Shift / チェック）: 選んだ作品（Picks）があれば、下の帯と右クリックの操作の相手は選んだ作品になる。
@@ -22,8 +22,10 @@ public sealed partial class ShellViewModel
     /// <summary>これから移す・消す作品（裏で動かしている間、一覧と「次の作品」から除く）。</summary>
     private readonly HashSet<string> _leaving = [];
 
+    /// <summary>消した・移した作品の次に、開いている途中の作品（左の一覧は、映るのを待たずにこの作品を選ぶ）。</summary>
+    private WorkRow? _openingNext;
+
     private string? _pickAnchor;
-    private Task _viewedChanges = Task.CompletedTask;
     private IReadOnlyList<WorkRow>? _targetsOverride;
     private int _viewedSwaps;
 
@@ -239,57 +241,102 @@ public sealed partial class ShellViewModel
     /// </summary>
     private async Task ChangeViewedAsync(IReadOnlyList<WorkRow> rows, Func<Func<Task>, Task> apply)
     {
-        var ids = rows.Select(r => r.Work.Id).ToHashSet();
+        var ids = IdsOf(rows);
         var wasInGroup = _openGroup is not null;
-        _leaving.UnionWith(ids);
-        _picked.ExceptWith(ids);
-        var previous = _viewedChanges;
-        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _viewedChanges = released.Task;
         var settled = false;
         async Task Settle()
         {
             if (settled)
                 return;
             settled = true;
+            await SettleViewedAsync(ids, wasInGroup);
+        }
+        var left = LeaveViewedAsync(ids);
+        await InTurnAsync(async () =>
+        {
             try
             {
-                await SettleViewedAsync(ids, wasInGroup);
+                await left;
+                await apply(Settle);
             }
             finally
             {
-                released.TrySetResult(); // 返さないと、次からの移動・削除がずっと待つ
+                await Settle();
             }
-        }
-        try
-        {
-            await LeaveViewedAsync(ids);
-            UpdateViewerItems();
-            await previous;
-            await apply(Settle);
-        }
-        finally
-        {
-            await Settle();
-        }
+        });
     }
 
-    /// <summary>見ている作品が ids にあれば、次の作品へ切り替える（開けなければその次。どれも開けなければ閉じる）。切り替えるとファイルは放される。</summary>
-    private async Task LeaveViewedAsync(IReadOnlySet<string> ids)
+    /// <summary>pending の作品を、ビューアを出したまま外す。左の一覧とギャラリーはすぐ直し、見ている作品が入っていれば次の作品を開く。</summary>
+    private async Task LeaveViewerAsync(PendingChange pending)
     {
-        if (ActionWork is not { } viewed || !ids.Contains(viewed.Work.Id))
+        var ids = IdsOf(pending.Rows);
+        var viewed = ActionWork is { } shown && ids.Contains(shown.Work.Id) ? shown : null;
+        await LeaveViewedAsync(ids, () => TakeOut(pending.Rows));
+        if (pending.Cancelled)
             return;
-        var status = StatusText;
-        foreach (var next in NextViewedCandidates(viewed.Work.Id).Take(5))
+        if (viewed is not null)
+            pending.MovedOn = (viewed, ViewedRow()?.Work.Id);
+        RefreshImageList(ids);
+        RebindViewedRows();
+        await LeaveViewerOnlyIfNothingOpenAsync();
+    }
+
+    /// <summary>
+    /// ids の作品を左の一覧から外し、見ている作品が入っていれば次の作品へ切り替える（開けなければその次。どれも開けなければ閉じる）。
+    /// 切り替えると、開いていたファイルは放される。左の一覧は、次の作品が映るのを待たずに直す。takeOut は、ギャラリーから外す手続き。
+    /// </summary>
+    private async Task LeaveViewedAsync(IReadOnlySet<string> ids, Action? takeOut = null)
+    {
+        _leaving.UnionWith(ids);
+        _picked.ExceptWith(ids);
+        var viewed = ActionWork is { } shown && ids.Contains(shown.Work.Id) ? shown : null;
+        List<WorkRow> nexts = viewed is null ? [] : [.. NextViewedCandidates(viewed.Work.Id).Take(5)];
+        if (nexts is [var first, ..])
         {
+            _openingNext = first;
+            EnterGroupOf(first);
+            FocusViewedWork(first);
+        }
+        takeOut?.Invoke();
+        UpdateViewerItems();
+        if (viewed is null)
+            return;
+        using var loading = BeginLoading("次の作品を開いています…");
+        foreach (var next in nexts)
+        {
+            _openingNext = next;
             await OpenViewedAsync(next);
-            if (ActionWork?.Work.Id == next.Work.Id)
+            if (!ReferenceEquals(_openingNext, next))
+                return; // 映った。か、その間に、自分でほかの作品を選んだ・閉じた・やめた
+            if (ViewedRow()?.Work.Id == next.Work.Id)
             {
-                StatusText = status;
+                _openingNext = null;
                 return;
             }
         }
+        _openingNext = null;
         CloseViewed();
+    }
+
+    /// <summary>row を開く（左の一覧ではすぐ選び、開いた知らせは出さない）。</summary>
+    private async Task OpenQuietlyAsync(WorkRow row)
+    {
+        _openingNext = row;
+        UpdateViewerItems();
+        await OpenViewedAsync(row);
+        if (ReferenceEquals(_openingNext, row))
+            _openingNext = null;
+    }
+
+    /// <summary>次の作品を開いている途中なら、開くのをやめて、見ていた作品のままにする（外すのをやめたとき）。</summary>
+    private void StayOnViewed(IReadOnlySet<string> ids)
+    {
+        if (_openingNext is null || ViewedRow() is not { } viewed || !ids.Contains(viewed.Work.Id))
+            return;
+        _openingNext = null;
+        _viewerLoadingId = null;
+        ++_viewerOpen;
+        ++_playerOpen;
     }
 
     /// <summary>
@@ -382,18 +429,26 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// Ctrl+Z で戻したあと、左の一覧を絞っていれば（同じ投稿・同じフォルダー）、消す・移す前の並びに戻す（戻したファイルも元の位置に出す）。
-    /// before・label は消す・移す前の左の一覧。別のものを開いていれば何もしない。
+    /// before は消す・移す前の左の一覧。別のものを開いていれば何もしない。
     /// </summary>
-    private async Task RestoreViewerListAsync(IReadOnlyList<WorkRow>? before, string label)
+    private async Task RestoreViewerListAsync((IReadOnlyList<WorkRow>? List, string Label) before)
     {
-        if (before is null || _viewerList is not { } now || _viewerListLabel != label)
+        if (before.List is not { } list || _viewerList is not { } now || _viewerListLabel != before.Label)
+            return;
+        var shown = IdsOf(now);
+        var back = await OnDiskAsync(list.Where(r => !shown.Contains(r.Work.Id)));
+        if (back.Count > 0 && ReferenceEquals(now, _viewerList))
+            RestoreViewerList(before, back);
+    }
+
+    /// <summary>絞った左の一覧に、back の行を before の位置で入れ直す（ファイルが戻るのは待たない）。</summary>
+    private void RestoreViewerList((IReadOnlyList<WorkRow>? List, string Label) before, IReadOnlySet<string> back)
+    {
+        if (before.List is not { } list || _viewerList is not { } now || _viewerListLabel != before.Label)
             return;
         var shown = now.ToDictionary(r => r.Work.Id, StringComparer.Ordinal);
-        var back = await OnDiskAsync(before.Where(r => !shown.ContainsKey(r.Work.Id)));
-        if (back.Count == 0 || !ReferenceEquals(now, _viewerList))
-            return;
-        var known = before.Select(r => r.Work.Id).ToHashSet(StringComparer.Ordinal);
-        _viewerList = [.. before.Where(r => shown.ContainsKey(r.Work.Id) || back.Contains(r.Work.Id)).Select(r => shown.GetValueOrDefault(r.Work.Id, r)),
+        var known = IdsOf(list);
+        _viewerList = [.. list.Where(r => shown.ContainsKey(r.Work.Id) || back.Contains(r.Work.Id)).Select(r => shown.GetValueOrDefault(r.Work.Id, r)),
             .. now.Where(r => !known.Contains(r.Work.Id))];
     }
 
@@ -451,7 +506,7 @@ public sealed partial class ShellViewModel
     {
         if (AskRename(row) is not { } name)
             return;
-        await _viewedChanges;
+        await FileWork;
         var ids = new HashSet<string> { row.Work.Id };
         var wasInGroup = _openGroup is not null;
         if (ActionWork?.Work.Id != row.Work.Id)

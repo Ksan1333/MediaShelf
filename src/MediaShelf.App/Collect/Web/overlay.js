@@ -48,13 +48,13 @@
 
 
   // ───── サムネイルの URL（ダウンロード一覧に表示するため、押した時点で見えている画像を送る） ─────
-  const absUrl = (s) => { try { const u = new URL(s, location.href); return /^https?:$/.test(u.protocol) ? u.href.slice(0, 2000) : ''; } catch { return ''; } };
+  const absUrl = (s) => { if (!s) return ''; try { const u = new URL(s, location.href); return /^https?:$/.test(u.protocol) ? u.href.slice(0, 2000) : ''; } catch { return ''; } };
   function thumbOf(a) {
     // hitomi.la は <picture> の WebP を優先（AVIF は Windows で表示できないことがあるため）
     const webp = a.querySelector('picture source[type="image/webp"]');
     const set = webp && (webp.getAttribute('srcset') || webp.getAttribute('data-srcset'));
     if (set) { const u = absUrl(set.split(',')[0].trim().split(/\s+/)[0]); if (u) return u; }
-    const img = a.querySelector('img');
+    const img = [...a.querySelectorAll('img')].find((i) => !i.closest('.post-card__footer'));   // Pawchive の絵のない投稿には、下の段の小さい印（patreon.png）だけがある
     if (!img) {
       // ASMR Online のカバー（q-img）は背景の画像
       const bg = a.querySelector('[role="img"] [style*="background-image"]')?.style.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
@@ -80,6 +80,8 @@
     }
     return '';
   };
+  // 投稿した日時（Pawchive のカードの下の段。「2026-12-30 15:04:05」）
+  const postedOf = (a) => (cfg.source === 'pawchive' && (a.closest('article') || a).querySelector('time[datetime]')?.getAttribute('datetime')) || '';
   function withThumb(id) {
     let thumb = '';
     if (id === pageId) thumb = absUrl(document.querySelector('meta[property="og:image"]')?.content || '');
@@ -545,11 +547,12 @@
     const links = [...entries].filter(([a]) => a.isConnected).sort(([a], [b]) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     for (const [a, { id }] of links) {
       if (!known[id].title) known[id].title = titleOf(a); // 読み取ったときは、題名がまだ出ていなかった
-      const row = rows.get(id) || { ...known[id], thumb: '', preview: '', time: '', author: '' };
+      const row = rows.get(id) || { ...known[id], thumb: '', preview: '', time: '', author: '', posted: '' };
       if (!row.thumb) row.thumb = thumbOf(a);
       if (!row.preview) row.preview = previewOf(a);
       if (!row.time) row.time = timeOf(a);
       if (!row.author) row.author = authorOf(a);
+      if (!row.posted) row.posted = postedOf(a);
       rows.set(id, row);
     }
     if (!rows.size) return;
@@ -671,15 +674,23 @@
   }
   // スマホの「集める」（SiteReader）が読む一覧（2026-12-17）：見えないブラウザで開いたページから、作品を出てきた順に渡す
   if (cfg.reader) {
-    const thumbs = Object.create(null);   // X は見えなくなった投稿を消すので、見えたときの絵を覚えておく
-    const keepThumbs = () => { for (const [a, e] of entries) if (!thumbs[e.id] && a.isConnected) thumbs[e.id] = thumbOf(a) || absUrl(a.querySelector('video')?.getAttribute('poster') || ''); };
+    const seen = Object.create(null);   // X は見えなくなった投稿を消すので、見えたときの絵（と作者・投稿日）を覚えておく
+    const keepSeen = () => {
+      for (const [a, { id }] of entries) {
+        if (!a.isConnected) continue;
+        const s = seen[id] ??= { thumb: '', author: '', posted: '' };
+        s.thumb ||= thumbOf(a) || absUrl(a.querySelector('video')?.getAttribute('poster') || '');
+        s.author ||= authorOf(a);
+        s.posted ||= postedOf(a);
+      }
+    };
     window.__mediaDeskRead = () => {
       scan();
-      keepThumbs();
-      return { items: Object.values(known).filter((k) => k.id !== pageId).map((k) => ({ ...k, thumb: thumbs[k.id] || '' })), next: !!findNext(), url: location.href };
+      keepSeen();
+      return { items: Object.values(known).filter((k) => k.id !== pageId).map((k) => ({ ...k, ...seen[k.id] })), next: !!findNext(), url: location.href };
     };
     window.__mediaDeskMore = () => {
-      keepThumbs();
+      keepSeen();
       if (findNext()) { goNext(); return 'next'; }
       const before = scrollY;
       scrollTo(0, document.documentElement.scrollHeight);

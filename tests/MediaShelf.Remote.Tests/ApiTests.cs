@@ -171,11 +171,22 @@ internal static class ApiTests
         Check.Eq((await e.Get("anon", "/gallery")).Status, HttpStatusCode.OK, "拡張子のない道は index.html");
         var script = await e.Get("anon", "/js/main.js");
         Check.Eq(script.Header("Content-Type"), "text/javascript; charset=utf-8");
-        // 端末は画面のファイルを 1 つずつ確かめず、sw.js が変わったときにまとめて入れ直す：版の印が入り、部品がどれも一覧にあること
-        var worker = (await e.Get("anon", "/sw.js")).Text;
-        Check.True(System.Text.RegularExpressions.Regex.IsMatch(worker, "'msgo-shell-[0-9a-f]{16}'"), "版の印");
-        foreach (var name in typeof(RemoteServer).Assembly.GetManifestResourceNames().Select(n => n.Replace('\\', '/')).Where(n => n.StartsWith("web/js/", StringComparison.Ordinal)))
-            Check.True(worker.Contains($"'{name[4..]}'"), $"sw.js の SHELL_FILES に {name[4..]}");
+        // 端末は画面のファイルを 1 つずつ確かめず、sw.js が変わったときに、1 つにまとめた shell.js で入れ直す：版の印が入り、部品がどれも、PC から直に返すものと同じ中身で入っていること
+        var marks = System.Text.RegularExpressions.Regex.Matches((await e.Get("anon", "/sw.js")).Text, @"'(js/box\.js|shell\.js)\?v=([0-9a-f]{16})'");
+        Check.Eq(marks.Count, 2, "版の印");
+        var bundle = await e.Get("anon", $"/shell.js?v={marks[0].Groups[2].Value}");
+        Check.Eq((bundle.Header("Content-Type"), bundle.Header("Cache-Control")), ("text/javascript; charset=utf-8", "max-age=31536000, immutable"));
+        Check.Eq((await e.Get("anon", "/shell.js?v=kakuu")).Header("Cache-Control"), "no-cache", "ほかの版の印では、覚えさせない");
+        const string start = "self.msgoShell = ";
+        Check.True(bundle.Text.StartsWith(start, StringComparison.Ordinal), "まとめたものの形");
+        var files = JsonNode.Parse(bundle.Text[start.Length..].TrimEnd().TrimEnd(';'))!.AsObject();
+        Check.Eq((string?)files["index.html"]!["text"], page.Text);
+        Check.Eq((string?)files["index.html"]!["head"]!["Content-Security-Policy"], page.Header("Content-Security-Policy"));
+        foreach (var name in typeof(RemoteServer).Assembly.GetManifestResourceNames().Select(n => n.Replace('\\', '/')).Where(n => n.StartsWith("web/js/", StringComparison.Ordinal)).Select(n => n[4..]))
+        {
+            Check.Eq((string?)files[name]?["text"], (await e.Get("anon", $"/{name}")).Text, $"shell.js の {name}");
+            Check.True(page.Text.Contains($"\"{name}\""), $"index.html に {name}（一度に取りに行くため）");
+        }
         // 変わっていなければ中身を送らない
         var same = await e.Get("anon", "/js/main.js", ("If-None-Match", script.Header("ETag")!));
         Check.Eq(same.Status, HttpStatusCode.NotModified);

@@ -457,7 +457,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             var time = x.TryGetProperty("time", out var tm) && tm.ValueKind == JsonValueKind.String && tm.GetString() is { } tt
                 && System.Text.RegularExpressions.Regex.IsMatch(tt, @"^\d{1,3}(:\d{2}){1,2}$") ? tt : null;
             yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"), time,
-                x.TryGetProperty("author", out var au) && au.ValueKind == JsonValueKind.String && au.GetString()?.Trim() is { Length: > 0 and <= 200 } author ? author : null);
+                x.TryGetProperty("author", out var au) && au.ValueKind == JsonValueKind.String && au.GetString()?.Trim() is { Length: > 0 and <= 200 } author ? author : null,
+                Posted: x.TryGetProperty("posted", out var at) && at.ValueKind == JsonValueKind.String ? SiteFound.ReadPosted(at.GetString()) : null);
 
             string? Web(string name) => x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 2000 } text
                 && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? text : null;

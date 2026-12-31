@@ -136,7 +136,7 @@ export async function showSite(params) {
   const tile = (i) => {
     const s = stateOf(i);
     return `<div class="dwork${s ? ` s-${s[0]}` : ''}" role="button" tabindex="0" data-id="${esc(i.id)}" aria-label="${esc(i.title ?? i.id)}${s ? `（${s[1]}）` : ''}"><span class="dpic tall"><span class="ph">${icon.image(26)}</span>${i.picture ? `<img src="${esc(pic(source, i.id))}" alt="" loading="lazy" decoding="async" draggable="false">` : ''}
-      ${s ? `<span class="dmarks">${s[0] === 'seen' ? '' : icon.download(13)}${s[1]}</span>` : ''}</span><span class="t">${esc(i.title ?? `ID ${i.id}`)}</span></div>`;
+      ${s ? `<span class="dmarks">${s[0] === 'seen' ? '' : icon.download(13)}${s[1]}</span>` : ''}</span><span class="t">${esc(i.title ?? `ID ${i.id}`)}</span>${i.author || i.posted ? `<span class="a">${esc([i.posted, i.author].filter(Boolean).join('・'))}</span>` : ''}</div>`;
   };
   function draw() {
     const list = shown(), hidden = site.items.length - list.length;

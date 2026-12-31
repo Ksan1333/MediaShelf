@@ -29,7 +29,7 @@ public sealed class CreatorAvatarTests : IDisposable
         WritePng(Path.Combine(folder, "creators", "5.img"), Colors.OrangeRed);
         var store = new Store(Path.Combine(folder, "collect.db"));
         var downloads = new DownloadService(store, System.Windows.Threading.Dispatcher.CurrentDispatcher, new ThumbnailCache(Path.Combine(folder, "thumbs")), folder);
-        var avatars = new CreatorAutoFill(folder, store, downloads);
+        var avatars = new CreatorAutoFill(folder, store, downloads, new PawchiveDirectory(folder, _ => { }));
         CreatorSummary Creator(long id) => new(id, "架空の作者", null, false, [], [], 0, 0, DateTimeOffset.Now, AvatarChecked: true, LinksChecked: true);
 
         var face = new CreatorFace(Creator(5));

@@ -118,6 +118,12 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     public IReadOnlyList<ShelfWork> Works() => Current().Works;
 
+    public void Refresh()
+    {
+        lock (_lock)
+            _loaded = _loaded is { } last ? last with { LoadedAt = default } : null;
+    }
+
     private Loaded Current()
     {
         var hideR18 = HideR18() ? ":1" : ":0";
@@ -137,7 +143,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             return updated;
         }
         // MediaShelf 本体が書き込んでいる間（走査など）は印がすぐ変わるので、読み直すのは 10 秒に 1 回まで
-        // （「R18 を出さない」を切り替えたときは待たない）
+        // （「R18 を出さない」を切り替えたときと、スマホから変えたあと〔Refresh〕は待たない）
         if (IsFresh(last))
             return last;
         lock (_loadGate) // 同時に頼まれても、読むのは 1 回

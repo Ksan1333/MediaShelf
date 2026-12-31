@@ -856,7 +856,11 @@
                     <StackPanel Margin="0,0,12,16">
                         <!-- X・pixiv を開いているとき：保存のしかた -->
                         <Border x:Name="SaveHint" Margin="0,0,0,14" Padding="12,10" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
-                            <TextBlock x:Name="SaveHintText" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                            <StackPanel>
+                                <TextBlock x:Name="SaveHintText" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                <Button x:Name="SaveShown" Style="{StaticResource PrimaryButton}" FontSize="13" Margin="0,10,0,0" HorizontalAlignment="Left" Content="出ている投稿をまとめて入れる" Click="OnSaveShown"
+                                        ToolTip="左の画面に今出ている、この人の投稿を順に開いて、絵をこのサークルに保存する"/>
+                            </StackPanel>
                         </Border>
                         <!-- 上から 1 列：だれ・どこ → 印 → 買えたか → リンク → 絵 → 告知・メモ（2026-12-30 ユーザー希望「作者詳細で２カラムみたいになってるので、１カラムにしたい」） -->
                         <!-- 作者別のページの見出し（AuthorHeader）と同じ形（2026-12-30 ユーザー希望「作者別と即売会の作者のレイアウトを同じにしよう」） -->

@@ -22,19 +22,41 @@ public sealed partial class ShellViewModel
     /// Works は、戻すまで記録を「見つからない」にしてある作品（データの掃除で消さないように。2026-12-15）。
     /// </summary>
     private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null, IReadOnlyCollection<string>? Works = null,
-        IReadOnlyList<(string Id, string FullPath)>? Recycled = null);
+        IReadOnlyList<(string Id, string FullPath)>? Recycled = null)
+    {
+        /// <summary>押した順（PushUndo が入れる）。</summary>
+        public long Order { get; set; }
 
-    /// <summary>覚えている操作（古い順。最後が次に戻すもの）。</summary>
+        /// <summary>消す・移す前の作品。戻すときは、ファイルが戻るのを待たずに一覧へ出す（Undo が戻すのはファイルだけ）。</summary>
+        public IReadOnlyList<WorkSummary> Shows { get; init; } = [];
+
+        /// <summary>消す・移す前のビューアの左の一覧（絞っていたとき。戻したら元の並びに戻す）。</summary>
+        public (IReadOnlyList<WorkRow>? List, string Label) ViewerBefore { get; init; }
+    }
+
+    /// <summary>覚えている操作（押した順。最後が次に戻すもの）。</summary>
     private readonly List<UndoStep> _undoSteps = [];
 
     private bool _undoing;
 
-    /// <summary>戻せる操作がある（ごみ箱へ移している途中のものも。戻している途中は押せない）。</summary>
-    public bool CanUndo => (_undoSteps.Count > 0 || LastPendingDelete is not null) && !_undoing;
+    /// <summary>最後に操作を押した順の番号。</summary>
+    private long _undoOrder;
+
+    /// <summary>次に戻すもの: 覚えている操作と、まだファイルを動かし終わっていない操作のうち、あとから押したほう。</summary>
+    private (PendingChange? Pending, UndoStep? Step) NextUndo()
+    {
+        var step = _undoSteps.LastOrDefault();
+        return LastPending is { } pending && pending.Order > (step?.Order ?? 0) ? (pending, null) : (null, step);
+    }
+
+    /// <summary>次に戻す操作の名前（戻せる操作がなければ null）。</summary>
+    private string? NextUndoLabel => NextUndo() is var (pending, step) ? pending?.Label ?? step?.Label : null;
+
+    /// <summary>戻せる操作がある（ファイルを動かしている途中のものも。ほかの操作を戻している途中は押せない）。</summary>
+    public bool CanUndo => !_undoing && NextUndoLabel is not null;
 
     /// <summary>状態欄の「元に戻す」に添える、次に戻す操作。</summary>
-    public string UndoText => LastPendingDelete is { } pending ? $"元に戻す: {pending.What}をごみ箱へ移した"
-        : _undoSteps.Count > 0 ? $"元に戻す: {_undoSteps[^1].Label}" : "元に戻す";
+    public string UndoText => NextUndoLabel is { } label ? $"元に戻す: {label}" : "元に戻す";
 
     /// <summary>覚えている操作の数（テスト用）。</summary>
     public int UndoCount => _undoSteps.Count;
@@ -54,9 +76,12 @@ public sealed partial class ShellViewModel
         return name[..cut].TrimEnd() + "…";
     }
 
+    /// <summary>操作を覚える（一覧に先に反映した操作は、ファイルを動かし終えてから、押した順の位置に入る）。</summary>
     private void PushUndo(UndoStep step)
     {
-        _undoSteps.Add(step);
+        if (step.Order == 0)
+            step.Order = ++_undoOrder;
+        _undoSteps.Insert(_undoSteps.FindLastIndex(s => s.Order < step.Order) + 1, step);
         while (_undoSteps.Count > UndoLimit)
         {
             var oldest = _undoSteps[0];
@@ -80,50 +105,75 @@ public sealed partial class ShellViewModel
 
     private UndoStep? _failedUndo;
 
-    /// <summary>Ctrl+Z・状態欄の「元に戻す」: いちばん新しい操作を戻す。</summary>
-    [RelayCommand(CanExecute = nameof(CanUndo))]
+    /// <summary>
+    /// Ctrl+Z・状態欄の「元に戻す」: いちばん新しい操作を戻す。消した・移した作品は、押したその場で一覧に出し、ファイルは裏で戻す（続けて押せる）。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanUndo), AllowConcurrentExecutions = true)]
     private async Task UndoAsync()
     {
         if (!CanUndo)
             return;
-        var pending = LastPendingDelete;
+        var (pending, step) = NextUndo();
         if (pending is { Started: false })
         {
-            CancelPendingDelete(pending);
+            CancelPending(pending);
+            return;
+        }
+        if (pending is not null)
+        {
+            pending.Undone = true; // 動かし終わりしだい戻す
+            await ReturnAsync([.. pending.Rows.Where(r => !IsLoose(r.Work)).Select(r => r.Work)], () => pending.Step, pending.ViewerBefore);
+            return;
+        }
+        _undoSteps.Remove(step!);
+        if (step!.Shows.Count > 0 && !IsFolderMode)
+        {
+            await ReturnAsync(step.Shows, () => step, step.ViewerBefore);
             return;
         }
         _undoing = true;
         NotifyUndo();
-        if (pending is not null)
-            await pending.Done; // 消したばかりのもの: ごみ箱へ移し終わってから、それを戻す（その前の操作を戻さない）
-        if (_undoSteps.Count == 0)
-        {
-            _undoing = false;
-            NotifyUndo();
-            return;
-        }
-        var step = _undoSteps[^1];
-        _undoSteps.RemoveAt(_undoSteps.Count - 1);
-        NotifyUndo();
         try
         {
             using var loading = BeginLoading("元に戻しています…");
-            var error = await step.Undo();
-            await FollowUndoInContentsAsync();
-            StatusText = error is null ? step.Undone : $"{step.Undone}。戻せなかったものがあります: {error}";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException)
-        {
-            StatusText = $"元に戻せませんでした: {ex.Message}";
-            if (!ReferenceEquals(step, _failedUndo))
-                _undoSteps.Add(step); // もう一度だけ試せる（何度も失敗する操作で、前の操作を戻せなくしない）
-            _failedUndo = step;
+            await InTurnAsync(() => UndoInTurnAsync(step));
         }
         finally
         {
             _undoing = false;
             NotifyUndo();
         }
+    }
+
+    private async Task UndoInTurnAsync(UndoStep step)
+    {
+        try
+        {
+            var error = await step.Undo();
+            if (step.Shows.Count > 0)
+            {
+                await MergeWorksAsync(Ids(step.Shows));
+                await AfterFilesReturnedAsync(step.ViewerBefore);
+            }
+            await FollowUndoInContentsAsync();
+            StatusText = UndoneText(step, error);
+        }
+        catch (Exception ex) when (IsUndoFailure(ex))
+        {
+            NoteFailedUndo(step, ex);
+        }
+    }
+
+    private static string UndoneText(UndoStep step, string? error) => error is null ? step.Undone : $"{step.Undone}。戻せなかったものがあります: {error}";
+
+    private static bool IsUndoFailure(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException;
+
+    private void NoteFailedUndo(UndoStep step, Exception ex)
+    {
+        StatusText = $"元に戻せませんでした: {ex.Message}";
+        if (!ReferenceEquals(step, _failedUndo))
+            PushUndo(step); // もう一度だけ試せる（何度も失敗する操作で、前の操作を戻せなくしない）
+        _failedUndo = step;
     }
 
     /// <summary>窓を閉じる: もう取り消せないので、ごみ箱へ移した作品の記録を DB から消す。</summary>
@@ -148,10 +198,10 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// ごみ箱へ移した作品とライブラリの外のファイル（フォルダー画面のファイルなど）を、1 つの操作として覚える。
     /// 戻すとごみ箱から元の場所へ戻し、作品は一覧に入れ直す。since はごみ箱へ移す前の時刻。
-    /// viewerBefore は消す前のビューアの左の一覧（絞っていたとき。戻したら元の並びに戻す）。
+    /// viewerBefore は消す前のビューアの左の一覧（絞っていたとき。戻したら元の並びに戻す）。pending は、一覧から先に外していた操作。
     /// </summary>
     private void RememberRecycled(IReadOnlyList<(WorkSummary Work, DeletePlan Plan)> works, IReadOnlyList<string> files, DateTime since, string label,
-        (IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default)
+        (IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default, PendingChange? pending = null)
     {
         var count = works.Count + files.Count;
         if (count == 0)
@@ -160,7 +210,7 @@ public sealed partial class ShellViewModel
         var undone = count > 1 ? $"{count:N0} {(works.Count == 0 ? "個の項目" : "件")}をごみ箱から戻しました"
             : works.Count == 1 ? $"「{UndoName(works[0].Work.Title)}」をごみ箱から戻しました"
             : $"「{UndoName(Path.GetFileName(files[0]))}」をごみ箱から戻しました";
-        PushUndo(new UndoStep(label, undone, async () =>
+        Remember(new UndoStep(label, undone, async () =>
         {
             var errors = await Task.Run(() =>
             {
@@ -172,13 +222,28 @@ public sealed partial class ShellViewModel
                 list.AddRange(works.Select(r => _library.Unrecycle(r.Work, r.Plan, since)));
                 return list;
             });
-            if (ids.Count > 0)
-                await MergeWorksAsync(ids);
-            await AfterFilesReturnedAsync(viewerBefore);
+            if (ids.Count == 0)
+                await AfterFilesReturnedAsync(viewerBefore);
             await NoteLooseChangesAsync(files);
             return errors.FirstOrDefault(e => e is not null);
         }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids), ids,
-            [.. works.SelectMany(r => r.Plan.Paths.Select(p => (r.Work.Id, Path.Combine(r.Plan.RootPath, p)))), .. files.Select(f => ("", f))]));
+            [.. works.SelectMany(r => r.Plan.Paths.Select(p => (r.Work.Id, Path.Combine(r.Plan.RootPath, p)))), .. files.Select(f => ("", f))])
+        {
+            Shows = [.. works.Select(r => r.Work)],
+            ViewerBefore = viewerBefore,
+        }, pending);
+    }
+
+    /// <summary>ファイルを動かし終えた操作を覚える。動かしている間に「元に戻す」を押していれば、覚えずに、これから戻す（ReturnAsync）。</summary>
+    private void Remember(UndoStep step, PendingChange? pending)
+    {
+        if (pending is not null)
+        {
+            step.Order = pending.Order;
+            pending.Step = step;
+        }
+        if (pending is not { Undone: true })
+            PushUndo(step);
     }
 
     /// <summary>「ごみ箱を開く」: アプリの画面の上に重ねて出す（<see cref="RecycleBinViewModel"/>）。</summary>
@@ -226,7 +291,7 @@ public sealed partial class ShellViewModel
     {
         if (IsFolderMode)
             await RereadFolderAsync();
-        await RestoreViewerListAsync(viewerBefore.List, viewerBefore.Label ?? "");
+        await RestoreViewerListAsync(viewerBefore);
         if (IsMediaListVisible)
             RebindViewedRows();
         ReopenImageList();

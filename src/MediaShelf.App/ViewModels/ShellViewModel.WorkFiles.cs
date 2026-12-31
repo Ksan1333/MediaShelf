@@ -26,7 +26,7 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task OpenAsync(WorkRow? row)
     {
-        if (!TryResolvePath(ref row, out _))
+        if (!TryResolvePath(ref row, out _) || !await IsBackAsync(row))
             return;
         _galleryActive = false; // 2026-11-22: ギャラリーと並べているとき、開いたらキーは右のビューアに効かせる
         EnterTreeFolderOf(row); // 2026-11-22: フォルダーの階層で今のフォルダーにない作品なら、そのフォルダーに入る（ビューアの一覧もそのフォルダー）
@@ -152,6 +152,8 @@ public sealed partial class ShellViewModel
     {
         var work = row.Work;
         var roots = _roots;
+        if (_comingBack.TryGetValue(work.Id, out var back))
+            await back; // 元に戻している途中なら、ファイルが戻ってから
         var error = await Task.Run(() =>
         {
             var plan = _library.PlanRename(work, roots, name);
@@ -165,27 +167,19 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。確認なしですぐ一覧から外し、Ctrl+Z で戻せる（ShellViewModel.QuickDelete）。
+    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。確認なしですぐ一覧から外し、Ctrl+Z で戻せる（ShellViewModel.FileWork）。
     /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、状態欄に理由を出す。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDelete), AllowConcurrentExecutions = true)]
-    private async Task DeleteAsync(WorkRow? row)
-    {
-        if (IsBesideViewer)
-        {
-            await ChangeBesideViewerAsync(TargetsOf(row), PrepareDeleteAsync); // 2026-11-22: ギャラリーと並べた左のギャラリーから
-            return;
-        }
-        await DeleteFromListAsync(TargetsOf(row));
-    }
+    private Task DeleteAsync(WorkRow? row) => DeleteAtOnceAsync(TargetsOf(row));
 
-    private Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets) => PrepareDeleteAsync(targets, takenOut: false);
+    private Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets) => PrepareDeleteAsync(targets, null);
 
     /// <summary>
     /// 削除の計画を作る（消せる作品がないときは null）。ファイルを変えるのは Run。
-    /// takenOut は、もう今の一覧から外した（<see cref="DeleteFromListAsync"/>。一覧に戻す・タグを数え直すのは、そちらでする）。
+    /// pending は、もう一覧から外した操作（<see cref="DeleteAtOnceAsync"/>。一覧に戻す・タグを数え直すのは、そちらでする）。
     /// </summary>
-    private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets, bool takenOut)
+    private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets, PendingChange? pending)
     {
         if (targets.Count == 0)
             return null;
@@ -227,7 +221,7 @@ public sealed partial class ShellViewModel
         if (single is null && skipped.Count > 0)
             notes += $"。{skipped.Count:N0} 件は移せません（「{skipped[0].Row.Title}」: {skipped[0].Error}）";
         // ビューアの左の一覧を絞っていれば、消す前の並びを覚える（Ctrl+Z で戻したら元の位置に出す。次の作品を開くと絞った一覧から外れるので、ここで覚える）
-        var viewerBefore = (_viewerList, _viewerListLabel);
+        var viewerBefore = pending?.ViewerBefore ?? (_viewerList, _viewerListLabel);
 
         return new PreparedChange([.. ready.Select(p => p.Row), .. readyFiles], async () =>
         {
@@ -242,7 +236,7 @@ public sealed partial class ShellViewModel
             var removed = recycled.Select(r => r.Row).Concat(recycledFiles).ToList();
             var unit = recycled.Count == 0 ? "個の項目" : "件";
             var label = single is not null ? $"「{UndoName(single.Title)}」をごみ箱へ移した" : $"{removed.Count:N0} {unit}をごみ箱へ移した";
-            RememberRecycled([.. recycled.Select(r => (r.Row.Work, r.Plan))], [.. recycledFiles.Select(f => f.Work.SourcePath)], since, label, viewerBefore);
+            RememberRecycled([.. recycled.Select(r => (r.Row.Work, r.Plan))], [.. recycledFiles.Select(f => f.Work.SourcePath)], since, label, viewerBefore, pending);
             var undo = removed.Count > 0 ? "（Ctrl+Z で元に戻せます）" : "";
             StatusText = single is not null
                 ? failed.FirstOrDefault().Error ?? $"「{UndoName(single.Title)}」をごみ箱へ移しました{undo}"
@@ -254,7 +248,7 @@ public sealed partial class ShellViewModel
             // フォルダー画面: 消したファイルをすぐ一覧から外す（ディスクを読み直すまで残っていた。2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）
             ForgetDiskPaths([.. recycled.SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p))), .. recycledFiles.Select(f => f.Work.SourcePath)]);
             await NoteLooseChangesAsync(recycledFiles.Select(f => f.Work.SourcePath));
-            if (takenOut)
+            if (pending is not null)
             {
                 if (recycledFiles.Count > 0)
                     ApplyFilter();

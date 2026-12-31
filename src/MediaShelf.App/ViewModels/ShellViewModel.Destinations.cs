@@ -617,9 +617,28 @@ public sealed partial class ShellViewModel
     partial void OnDestinationQueryChanged(string value)
     {
         if (value.Trim().Length > 0)
+        {
             _ = SearchDestinationsAsync();
-        else
-            UpdateDestinationResults();
+            return;
+        }
+        if (_destinationFoldersChanged)
+            ForgetDestinationFolders();
+        UpdateDestinationResults();
+    }
+
+    private bool _destinationFoldersChanged;
+
+    /// <summary>
+    /// 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーと探す一覧を、次に開く・探すときに読み直す。
+    /// 次の先を探している途中なら、探し終わるまでは今の一覧のまま（読み直す間、Enter が効かなくなる）。
+    /// </summary>
+    private void ForgetDestinationFolders()
+    {
+        foreach (var top in Destinations)
+            top.Forget();
+        _destinationFoldersChanged = DestinationQuery.Trim().Length > 0;
+        if (!_destinationFoldersChanged)
+            _destinationIndex = null;
     }
 
     /// <summary>探す欄に文字があるとき: 入れる先の中のフォルダーを（初めてなら裏で読んでから）名前で絞る。</summary>
@@ -694,7 +713,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>探す欄で Enter: いちばん上の先へ移す。</summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task MoveToFirstResultAsync()
     {
         // 出ている行が、今の言葉より前の言葉のもののことがある（裏で読んでいる間など）。違う先へ移さないよう、ここで絞り直す
@@ -721,9 +740,10 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 入れる先へすぐ移す（受信箱の帯・右クリックの「入れる先」・最近・探した先）。対象は選んでいる作品（複数選択ならすべて）。
-    /// 保管フォルダーの作品とゲームは移さない。移せた作品は一覧から外れ、同じ位置の次の作品が選ばれる。
+    /// 保管フォルダーの作品とゲームは移さない。移す作品は一覧から外れ、同じ位置の次の作品が選ばれる。
+    /// 新着の整理では、ファイルを移し終わるのを待たずに外し、続けて次の作品を移せる（ShellViewModel.FileWork）。
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task MoveToAsync(MoveDestination? destination)
     {
         if (destination is null || !destination.CanMoveHere)
@@ -753,6 +773,12 @@ public sealed partial class ShellViewModel
     {
         if (!destination.CanMoveHere || targets.Count == 0)
             return;
+        if (LeavingOnMove(targets) is { Count: > 0 } leaving)
+        {
+            await MoveAtOnceAsync(leaving, destination, targets.Count(IsUnmovable));
+            return;
+        }
+        var viewerBefore = (_viewerList, _viewerListLabel);
         var free = ClaimViewedTargets(targets);
         if (free.Count == 0)
             return;
@@ -771,11 +797,20 @@ public sealed partial class ShellViewModel
             StatusText = blocked.First(b => b is not null)!;
             return;
         }
-        await ChangeViewedAsync(movable, settle => MoveTargetsAsync(free, destination, settle));
+        await ChangeViewedAsync(movable, settle => MoveAndShowAsync(free, destination, settle, viewerBefore));
         RebindViewedRows();
     }
 
-    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, Func<Task>? afterReload = null)
+    /// <summary>移さない作品（保管フォルダーの作品・ゲーム）。</summary>
+    private static bool IsUnmovable(WorkRow row) => row.Work.IsKept || row.Work.Kind == MediaKind.Game;
+
+    private Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination) =>
+        LeavingOnMove(targets) is { Count: > 0 } leaving ? MoveAtOnceAsync(leaving, destination, targets.Count(IsUnmovable))
+        : MoveAndShowAsync([.. targets.Where(t => !IsLeaving(t))], destination);
+
+    /// <summary>移し終えてから、一覧を直す（新着の整理のほかの画面。移しても同じ一覧に残ることが多い）。</summary>
+    private async Task MoveAndShowAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, Func<Task>? afterReload = null,
+        (IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default)
     {
         if (targets.Count == 0)
             return;
@@ -791,7 +826,7 @@ public sealed partial class ShellViewModel
         while (IsExecuting)
             await Task.Delay(100);
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
-        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, afterReload);
+        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, afterReload, viewerBefore);
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = "";
     }

@@ -171,6 +171,92 @@ public sealed class ComikeBrowserTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// 「出ている投稿をまとめて入れる」（2026-12-31 ユーザー希望「外したけど、自動で新しく登録してくれないの？」）：
+    /// 今出ている本人の投稿のうち、この回のお品書き・新刊・サンプルだけを順に開いて入れる。ほかの人・ふだんの絵・前の回の投稿は入れない。
+    /// </summary>
+    [Fact]
+    public void PostsOnTheList_AreAddedInOnePress() => UiThread.Run(async () =>
+    {
+        var folder = _temp.Combine("collect");
+        Directory.CreateDirectory(folder);
+        var store = new Store(Path.Combine(folder, "collect.db"));
+        DemoComike.Write(store, folder, favorites: false);
+        var files = new ComikeFiles(Path.Combine(folder, "comike"), ComikePage.DefaultEvent);
+        var circle = files.LoadCircles().First(c => c is { Day: 1, Hall: "east123", X: not null });
+        store.SaveComikeFavorites("C109", [(circle, ComikePriority.Want)]);
+        static string Id(int month, int day, int n = 0, int year = 2026) => ((new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() - 1_288_834_974_657 + n) << 22).ToString();
+        string Post(string user, string id, string text, int photos = 1, string more = "") => $"""
+            <article><a href="/{user}">架空の作者</a><div data-testid="tweetText">{text}</div>{string.Concat(Enumerable.Range(1, photos).Select(i => $"<a href=\"/{user}/status/{id}/photo/{i}\"><img src=\"https://pbs.twimg.com/media/{id}{i}?format=png&name=small\"></a>"))}{more}
+            <a href="/{user}/status/{id}"><time datetime="2026-12-26">12月26日</time></a></article>
+            """;
+        var (menu, sample, daily, old, bare) = (Id(12, 27), Id(12, 20), Id(12, 21), Id(8, 10), Id(12, 22));
+        var quoted = $"<div role=\"link\"><a href=\"/fic_other/status/{Id(12, 1)}/photo/1\"><img></a></div>";
+        var pages = new Dictionary<string, string>
+        {
+            [menu] = Post(circle.X!, menu, "【C109】お品書きです", 2), [sample] = Post(circle.X!, sample, "新刊のサンプルです", 1, quoted), [daily] = Post(circle.X!, daily, "今日の落書き"),
+            [old] = Post(circle.X!, old, "夏のお品書き"), [bare] = Post(circle.X!, bare, "お品書きは明日出します", 0, quoted), [Id(12, 23)] = Post("fic_other", Id(12, 23), "お品書きです"),
+        };
+
+        var database = new CatalogDatabase(_temp.Combine("library.db"));
+        database.Migrate();
+        var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector())), new NullOpener(), new Dialogs());
+        var status = new List<string>();
+        var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
+        var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<CoreWebView2Environment?>(environment), _ => { }, _ => { }, DemoComike.Thumbnails, () => new(2026, 12, 29));
+        var root = new Grid { Width = 1200, Height = 800 };
+        root.Children.Add(page);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1200, Height = 800, WindowStyle = Invisible }) { RootVisual = root };
+        var opened = new List<string>();
+        page.Browser.View.CoreWebView2InitializationCompleted += (_, _) =>
+        {
+            var core = page.Browser.View.CoreWebView2;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                var path = new Uri(a.Request.Uri).AbsolutePath;
+                var post = path.Contains("/status/", StringComparison.Ordinal) ? path.Split('/')[3] : null;
+                if (post is not null)
+                    opened.Add(post);
+                var (type, body) = path.StartsWith("/media/", StringComparison.Ordinal) ? ("image/png", Png(1))
+                    : ("text/html; charset=utf-8", Encoding.UTF8.GetBytes("<html><body>" + (post is null ? string.Concat(pages.Values) : pages[post]) + "</body></html>"));
+                a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", $"Content-Type: {type}");
+            };
+        };
+        try
+        {
+            await page.ReloadAsync();
+            var entry = page.Shown.First(e => e.Circle.Id == circle.Id);
+            page.Select(entry);
+            page.OpenPage(new(Sources.X, "X", Comike.MenuSearchUrl("C109", circle)));
+            await LoadedAsync(page, "/search");
+            await UntilAsync(async () => await Script(page, "document.querySelectorAll('article').length") == "6");
+            var button = (Button)page.FindName("SaveShown");
+            await UntilAsync(() => Task.FromResult(button.Visibility == Visibility.Visible));
+
+            await page.SaveShownAsync();
+            Assert.Contains("2 件、順に開いて", status.Last());
+            await UntilAsync(() => Task.FromResult(files.PicturesOf(ComikePictureKind.Menu, circle.Id).Count == 2 && files.PicturesOf(ComikePictureKind.New, circle.Id).Count + files.PicturesOf(ComikePictureKind.Sample, circle.Id).Count == 1));
+            Assert.Equal([menu, sample], opened.Distinct()); // 出ている順に。ほかの投稿は開かない
+            Assert.True(files.HasSource(menu) && files.HasSource(sample));
+
+            // もう入れたものは、もう一度開かない
+            page.OpenPage(new(Sources.X, "X", Comike.MenuSearchUrl("C109", circle)));
+            await LoadedAsync(page, "/search");
+            await UntilAsync(() => Task.FromResult(button.Visibility == Visibility.Visible && button.IsVisible));
+            await page.SaveShownAsync();
+            Assert.Contains("もう入れてあります", status.Last());
+        }
+        finally
+        {
+            var exited = new TaskCompletionSource();
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+            page.Browser.Close();
+            window.Dispose();
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+    });
+
     /// <summary>戻るは、最後に開いたページまで。前に開いたサークルのページへは戻らず、マウスの戻るボタンなら知らせる。</summary>
     [Fact]
     public void Back_StopsAtThePageOpenedLast() => UiThread.Run(async () =>

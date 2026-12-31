@@ -9,8 +9,11 @@ namespace MediaShelf.App.ViewModels;
 // 移す・消す・名前を変えるときもビューア・プレイヤーを閉じない（2026-11-08 ユーザー希望）。「中身を表示」だけは別の画面へ移るので閉じる。
 public sealed partial class ShellViewModel
 {
-    /// <summary>見ている作品: 動画を開いていれば再生中の作品、そうでなければビューアで見ている作品（情報の欄もこの作品）。</summary>
-    public WorkRow? ActionWork => IsVideoOpen ? PlayingWork : ViewerCurrent;
+    /// <summary>
+    /// 見ている作品: 動画を開いていれば再生中の作品、そうでなければビューアで見ている作品（情報の欄もこの作品）。
+    /// 消した・移したあとは、次の作品（映る前から）。
+    /// </summary>
+    public WorkRow? ActionWork => _openingNext ?? (IsVideoOpen ? PlayingWork : ViewerCurrent);
 
     /// <remarks>ライブラリの外のファイルを開いたとき（v1.13.0）は、DB にない作品なので帯を出さない。</remarks>
     public bool HasActionWork => ActionWork is { } work && !IsLoose(work.Work);
@@ -59,7 +62,7 @@ public sealed partial class ShellViewModel
         {
             // 2026-11-20: ライブラリの作品とライブラリの外のファイル（フォルダー画面のファイル）が混ざっていても、確認なしでまとめてごみ箱へ移す。
             // 見ている作品を消すときは先に次の作品を開く（ビューアを閉じない）。Ctrl+Z で戻せる
-            await PrepareAndRunViewedChangeAsync([.. targets, .. LooseTargets], PrepareDeleteAsync);
+            await DeleteViewedAsync([.. targets, .. LooseTargets]);
             RebindViewedRows();
             await LeaveViewerOnlyIfNothingOpenAsync();
             return;
@@ -128,7 +131,7 @@ public sealed partial class ShellViewModel
             return (!IsMediaListVisible || IsGalleryActive) && target is not null && !target.Equals(previous) && !target.Equals(_autoSelected);
         if (!IsMediaListVisible || IsGalleryActive)
             return true;
-        if (Viewer is not { IsPageLoading: true } && _viewerLoadingId is null && !(IsVideoOpen && Player is { IsLoading: true }))
+        if (_openingNext is null && Viewer is not { IsPageLoading: true } && _viewerLoadingId is null && !(IsVideoOpen && Player is { IsLoading: true }))
             return true;
         StatusText = "次の作品を開いています。映ってからもう一度押してください";
         return false;

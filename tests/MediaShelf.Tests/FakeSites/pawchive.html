@@ -19,8 +19,10 @@
   const nav = !day ? '' : `<nav>${period('day', day, '日')}${period('month', first(-1), '前')}${period('month', first(0), '月')}${period('month', first(1), '次')}</nav>`;
   const pager = `<div class="paginator" id="paginator-top"><small>${o + 1} - ${o + PER}</small><menu>${Array.from({ length: LAST }, (_, i) => i + 1 === n
     ? `<li class="pagination-button-disabled pagination-button-current"><b>${n}</b></li>` : `<a href="${url(i + 1)}"><b>${i + 1}</b></a>`).join('')}${n < LAST ? `<a href="${url(n + 1)}" class="next"><b>&gt;</b></a>` : '<li class="pagination-button-disabled"><b>&gt;</b></li>'}</menu></div>`;
-  const card = (id, i) => `<article class="post-card post-card--preview" data-id="${id}"><a class="fancy-link" href="/patreon/user/${user ? user[1] : 100 + i}/post/${id}">
-    <header class="post-card__header">架空の投稿 ${id}</header>${i % 7 === 6 ? '' : `<div class="post-card__image-container"><img class="post-card__image" src="/thumbs/${id}.svg"></div>`}<footer class="post-card__footer"></footer></a></article>`;
+  // カードの下の段には、投稿した日時・添付の数・サービスの小さい印がある（2026-12-31 に、前に開いたページの写しで確かめた形）。作者は番号（data-user）だけ
+  const card = (id, i) => `<article class="post-card post-card--preview" data-id="${id}" data-service="patreon" data-user="${user ? user[1] : 100 + i}"><a href="/patreon/user/${user ? user[1] : 100 + i}/post/${id}">
+    <header class="post-card__header">架空の投稿 ${id}</header>${i % 7 === 6 ? '' : `<div class="post-card__image-container"><img class="post-card__image" src="/thumbs/${id}.svg"></div>`}<footer class="post-card__footer"><div><div>
+      <time class="timestamp " datetime="2019-03-${String(1 + i % 28).padStart(2, '0')} 23:05:00">2019-03-${String(1 + i % 28).padStart(2, '0')} 23:05</time><div>${i % 5} attachments<br>${900 - i} favorites</div></div><img src="/static/small_icons/patreon.png" alt="patreon"></div></footer></a></article>`;
   document.querySelector('main').innerHTML = /\/post\//.test(location.pathname)
     ? '<h1 class="post__title">架空の投稿</h1><a class="post__user-name" href="/patreon/user/101">架空の作者</a><p>本文</p>'
     : `${user ? '<h1 class="user-header__name">架空の作者</h1>' : '<h1>架空の人気の投稿</h1>' + nav}${pager}<div class="card-list"><div class="card-list__items">${Array.from({ length: PER }, (_, i) => card(700000 + n * 100 + i, i)).join('')}</div></div>`;

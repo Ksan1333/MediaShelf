@@ -5,8 +5,9 @@ import './sha256.js';
 import { wordsOf } from './comike-data.js';
 import { after, net, reconnect, request } from './api.js';
 import { icon } from './icons.js';
-import { find } from './kept.js';
+import { box, find, namesIn, putIn } from './kept.js';
 import { applyPendingScroll, esc, setScreen, whyClosed } from './main.js';
+import { moved } from './moveold.js';
 import { offlineSupported } from './offline.js';
 
 const CACHE = 'msgo-guide', INDEX = '/api/guide';
@@ -21,7 +22,7 @@ async function kept(path) {
 }
 async function keep(path, data) {
   if (!offlineSupported) return;
-  try { await (await caches.open(CACHE)).put(path, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })); } catch { /* 空きがない。保存できないだけで、見ることはできる */ }
+  try { await putIn(CACHE, path, data); } catch { /* 空きがない。保存できないだけで、見ることはできる */ }
 }
 /** 目次。PC に聞けるなら聞き、だめなら端末に保存したもの */
 async function loadIndex() {
@@ -57,28 +58,29 @@ export async function saveGuide() {
   G.saving = { done: 0, total: 0 };
   let missed = 0;
   try {
-    const cache = await caches.open(CACHE), want = new Set([INDEX]);
+    await moved();   // 前の版で入れた分を、取り直さない
+    const want = new Set([INDEX]);
     for (const entry of G.index.pages) {
       const page = await loadPage(entry);
       if (!page) { missed++; continue; }
       want.add(pagePath(entry));
       for (const url of picturesOf(page.blocks)) want.add(picturePath(url));
     }
-    const have = new Set((await cache.keys()).map((r) => { const u = new URL(r.url); return u.pathname + u.search; }));
+    const have = new Set(await namesIn(CACHE));
     const todo = [...want].filter((p) => !have.has(p) && p.includes('/pictures/'));
     G.saving.total = todo.length;
     showState();
     for (const path of todo) {
       try {
         const res = await fetch(path, { credentials: 'same-origin' });
-        if (res.ok) await cache.put(path, res);
+        if (res.ok) await putIn(CACHE, path, res);
         else if (res.status !== 404) missed++;   // 404 は、PC にもない絵（あとで PC が読んだら入る）
       } catch { missed++; if (!navigator.onLine) break; }
       G.saving.done++;
       if (G.saving.done % 10 === 0) showState();
     }
     if (!missed) {
-      for (const p of have) if (!want.has(p)) await cache.delete(p);   // 前の版
+      await box.remove(CACHE, [...have].filter((p) => !want.has(p)));   // 前の版
       G.asked = at;
     }
   } catch { /* 次に開いたときに続ける */ } finally { G.saving = null; showState(); }

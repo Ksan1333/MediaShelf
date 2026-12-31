@@ -115,14 +115,23 @@ async function fromSaved(id, kind) {
   return readSaved(id, kind);
 }
 const SOON = 800;   // 保存してある作品は、PC の返事をこれより長く待たない
-/** PC に聞いてだめなら（PC が閉じている・つながらない）か、返事が遅ければ、保存したものを返す。保存していなければ PC の返事を待ち、エラーもそのまま */
+/** PC に聞いてだめなら（PC が閉じている・つながらない・もうない）か、返事が遅ければ、保存したものを返す。保存していなければ PC の返事を待ち、エラーもそのまま */
 async function orSaved(id, kind, ask) {
   const asked = ask();
   try { return (await Promise.race([asked, after(SOON, null)])) ?? (await readSaved(id, kind)) ?? await asked; } catch (e) {
-    const hit = e.status && !downStatus(e.status) ? null : await readSaved(id, kind);
-    if (hit) return hit;
+    const hit = await readSaved(id, kind);
+    if (hit && await mayRead(id, e)) return hit;
     throw e;
   }
+}
+/**
+ * PC が「ない」と答えた作品も、端末に保存してあれば読める（2026-12-31 ユーザー指摘「保存してるはずなのに、保存してる漫画を読めないときがある」：
+ * PC で別のメディアへ移した・消した・ドライブを外した作品は、家にいるときだけ読めなかった）。鍵付きのコレクションに入れたものは出さない（端末からは offline.js の dropLocked が消す）
+ */
+async function mayRead(id, e) {
+  if (!e.status || downStatus(e.status)) return true;
+  if (e.status === 401) return false;   // ペアリングが切れた
+  try { return !(await api.lockedOf([id])).locked.includes(id); } catch { return false; }
 }
 async function readSaved(id, kind) {
   if (typeof caches === 'undefined') return null;

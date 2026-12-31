@@ -68,7 +68,7 @@ internal sealed partial class SitePage
     {
         if (!CanHide)
             return;
-        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Pawchive, authors: source == Sources.Hitomi)
+        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Pawchive, authors: source is Sources.Hitomi or Sources.Pawchive)
         {
             Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
             FetchTeaser = source == Sources.Rule34Video ? (item, ct) => downloads.Thumbs.Browsing.FetchTeaserAsync(source, item.Id, item.Preview, RefererOf(item), ct) : null,
@@ -201,6 +201,26 @@ internal sealed partial class SitePage
         moreLimit.Stop();
         items.Show(found, made => SetStates(made));
         UpdateItems();
+        if (source == Sources.Pawchive)
+            _ = NameAuthorsAsync(items);
+    }
+
+    /// <summary>Pawchive の作者の一覧（true なら、1 日より古い控えを取り直す）。</summary>
+    public Func<bool, Task<PawchiveCreators?>>? PawchiveNames { get; init; }
+
+    /// <summary>Pawchive の投稿の一覧には作者の番号しかないので、名前を作者の一覧から引く。控えに載っていない作者がいるときだけ、控えを新しくする。</summary>
+    async Task NameAuthorsAsync(SiteItemsView view)
+    {
+        foreach (var fresh in new[] { false, true })
+        {
+            var nameless = view.Items.Where(i => i.Author is null).ToList();
+            if (nameless.Count == 0 || PawchiveNames is null || await PawchiveNames(fresh) is not { } names)
+                return;
+            foreach (var item in nameless)
+                if (names.NameOf(item.Id) is { } name)
+                    item.Learn(name);
+            view.Refresh([.. nameless.Where(i => i.Author is not null)]);
+        }
     }
 
     List<SiteItem> SetStates(IReadOnlyList<SiteItem> list)
@@ -279,8 +299,13 @@ internal sealed partial class SitePage
     {
         LearnAuthors(item);
         var author = store.AuthorsOf(source, item.Id, item.Url, pageRead: true).FirstOrDefault();
-        if (author is not null && author.Name == author.AccountId && page is { Kind: SitePageKind.Creator, Bulk: { Length: > 0 } name } && name != PageBarState.ThisUser)
-            author = author with { Name = name };
+        if (author is not null && author.Name == author.AccountId)
+        {
+            if (page is { Kind: SitePageKind.Creator, Bulk: { Length: > 0 } name } && name != PageBarState.ThisUser)
+                author = author with { Name = name };
+            else if (source == Sources.Pawchive && item.Author is { } listed)
+                author = author with { Name = listed };
+        }
         return author is { IsRegistered: false } ? author : null;
     }
 

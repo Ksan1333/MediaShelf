@@ -22,8 +22,33 @@ public sealed partial class ShellViewModel
     /// <summary>返事を待たせる長さ。別のドライブへの移動など、これより長い操作は途中で返し、終わったら status で知らせる。</summary>
     internal TimeSpan PhoneWait { get; set; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>番号を付けた頼みごとの返事を待たせる長さ（スマホは画面に先に反映しているので、届いたことが分かればよい）。</summary>
+    private static readonly TimeSpan PhoneTicketWait = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>覚えておく番号の数。</summary>
+    private const int PhoneTicketLimit = 200;
+
     /// <summary>ライブラリを変える頼みごとは 1 つずつ。</summary>
     private readonly SemaphoreSlim _phoneChanges = new(1, 1);
+
+    /// <summary>
+    /// スマホが番号（ticket）を付けた頼みごと。スマホは終わるのを待たずに次を頼み、終わったかと「元に戻す」は番号で聞く。
+    /// 返事が届かずに同じ番号でもう一度頼まれても、2 回はしない。
+    /// </summary>
+    private sealed class PhoneJob
+    {
+        public Task<DeskReply> Running { get; set; } = null!;
+
+        /// <summary>順番が来て、変え始めた（ここからは、やめずに、終わってから戻す）。</summary>
+        public bool Started { get; set; }
+
+        public bool CalledOff { get; set; }
+
+        public DeskReply? Reply => Running.IsCompletedSuccessfully ? Running.Result : null;
+    }
+
+    private readonly Dictionary<string, PhoneJob> _phoneJobs = new(StringComparer.Ordinal);
+    private readonly Queue<string> _phoneTickets = new();
 
     private int _phoneRunning;
     private int _phoneResultNumber;
@@ -39,7 +64,7 @@ public sealed partial class ShellViewModel
         switch (request.Op)
         {
             case "status":
-                return Answer(await PhoneStatusAsync(request.HideR18));
+                return Answer(Text(args, "ticket") is { Length: > 0 } ticket ? PhoneJobState(ticket) : await PhoneStatusAsync(request.HideR18));
             case "works":
                 return Answer(await PhoneWorksAsync(args, request.HideR18));
             case "authors":
@@ -142,7 +167,7 @@ public sealed partial class ShellViewModel
     private static DeskReply Done(string text) => Answer(new JsonObject { ["message"] = text });
 
     /// <summary>元に戻せる操作の返事（undo は、戻すときにスマホが送り返す操作の名前）。</summary>
-    private DeskReply Undoable(string text) => Answer(new JsonObject { ["message"] = text, ["undo"] = CanUndo ? _undoSteps[^1].Label : null });
+    private DeskReply Undoable(string text) => Answer(new JsonObject { ["message"] = text, ["undo"] = CanUndo ? NextUndoLabel : null });
 
     private static DeskReply Failed(string text) => DeskChannel.Refuse(text);
 
@@ -180,7 +205,7 @@ public sealed partial class ShellViewModel
         var ids = Strings(request.Args["ids"]).Distinct(StringComparer.Ordinal).Take(500).ToList();
         if (ids.Count == 0)
             return Failed("作品が選ばれていません");
-        return await RunForPhoneAsync(async () =>
+        return await RunForPhoneAsync(request.Args, async () =>
         {
             var matchers = PhoneMatchers();
             var works = await Task.Run(() => _library.ListWorks(ids).Where(w => IsForPhone(w, matchers, request.HideR18)).ToList());
@@ -190,26 +215,44 @@ public sealed partial class ShellViewModel
         });
     }
 
-    private async Task<DeskReply> RunForPhoneAsync(Func<Task<DeskReply>> change)
+    private async Task<DeskReply> RunForPhoneAsync(JsonObject args, Func<Task<DeskReply>> change)
     {
-        _phoneRunning++;
-        var running = RunAsync();
-        if (await Task.WhenAny(running, Task.Delay(PhoneWait)) == running)
-            return await running;
-        _ = NoteWhenDoneAsync(running);
+        var ticket = Text(args, "ticket");
+        if (!_phoneJobs.TryGetValue(ticket, out var job))
+        {
+            job = new PhoneJob();
+            if (ticket.Length > 0)
+            {
+                _phoneJobs[ticket] = job;
+                _phoneTickets.Enqueue(ticket);
+                if (_phoneTickets.Count > PhoneTicketLimit)
+                    _phoneJobs.Remove(_phoneTickets.Dequeue());
+            }
+            job.Running = RunAsync();
+        }
+        if (await Task.WhenAny(job.Running, Task.Delay(ticket.Length > 0 && PhoneTicketWait < PhoneWait ? PhoneTicketWait : PhoneWait)) == job.Running)
+            return Copy(await job.Running);
+        if (ticket.Length == 0)
+            _ = NoteWhenDoneAsync(job.Running);
         return Answer(new JsonObject { ["running"] = true, ["message"] = "PC で続けています。終わったら知らせます" });
 
         async Task<DeskReply> RunAsync()
         {
+            _phoneRunning++;
             try
             {
                 await _phoneChanges.WaitAsync();
                 try
                 {
                     // PC の画面で移している途中なら、終わるのを待つ
-                    for (var i = 0; i < 600 && IsExecuting; i++)
+                    for (var i = 0; i < 600 && (IsExecuting || !FileWork.IsCompleted); i++)
                         await Task.Delay(500);
-                    return IsExecuting ? Failed("PC がほかの作品を移している途中です。少し待ってから、もう一度してください") : await change();
+                    if (IsExecuting || !FileWork.IsCompleted)
+                        return Failed("PC がほかの作品を移している途中です。少し待ってから、もう一度してください");
+                    if (job.CalledOff)
+                        return Failed("取りやめました");
+                    job.Started = true;
+                    return await change();
                 }
                 finally
                 {
@@ -233,6 +276,21 @@ public sealed partial class ShellViewModel
         }
     }
 
+    /// <summary>覚えてある返事の写し（返す JSON は、1 度ずつ別のものにする）。</summary>
+    private static DeskReply Copy(DeskReply reply) => reply with { Json = (JsonObject)reply.Json.DeepClone() };
+
+    /// <summary>番号を付けた頼みごとの様子。known が false なら、この番号は届いていない（本体を起こし直したときも）。</summary>
+    private JsonObject PhoneJobState(string ticket)
+    {
+        if (!_phoneJobs.TryGetValue(ticket, out var job))
+            return new JsonObject { ["known"] = false };
+        var json = job.Reply is { } reply ? Copy(reply).Json : [];
+        json["known"] = true;
+        json["done"] = job.Reply is not null;
+        json["ok"] = job.Reply?.Status == 200;
+        return json;
+    }
+
     // ---- 今の様子と一覧 ----
 
     private async Task<JsonObject> PhoneStatusAsync(bool hideR18)
@@ -242,8 +300,8 @@ public sealed partial class ShellViewModel
         return new JsonObject
         {
             ["inbox"] = inbox,
-            ["undo"] = CanUndo ? _undoSteps[^1].Label : null,
-            ["busy"] = IsPhoneBusy || IsExecuting,
+            ["undo"] = CanUndo ? NextUndoLabel : null,
+            ["busy"] = IsPhoneBusy || IsExecuting || !FileWork.IsCompleted,
             ["result"] = _phoneResult,
             ["resultNumber"] = _phoneResultNumber,
         };
@@ -640,17 +698,41 @@ public sealed partial class ShellViewModel
         return error is null ? Done($"名前を「{UndoName(name)}」に変えました") : Failed(error);
     }
 
-    /// <summary>元に戻す。スマホが見ていた操作（label）がいちばん新しいときだけ（PC であとからした操作を、知らずに戻さない）。</summary>
+    /// <summary>
+    /// 元に戻す。スマホが見ていた操作（label）がいちばん新しいときだけ（PC であとからした操作を、知らずに戻さない）。
+    /// of は、戻す操作の番号: まだ始めていなければやめ、途中なら、終わってから戻す。
+    /// </summary>
     private async Task<DeskReply> UndoForPhoneAsync(JsonObject args)
     {
+        const string Later = "PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください";
+        if (Text(args, "of") is { Length: > 0 } of)
+        {
+            if (!_phoneJobs.TryGetValue(of, out var job))
+                return Failed("元に戻せる操作がありません");
+            if (!job.Started && job.Reply is null)
+            {
+                job.CalledOff = true;
+                return Done("取りやめました");
+            }
+            return await RunForPhoneAsync(args, async () =>
+            {
+                var reply = await job.Running; // 順番が来たときには、もう終わっている
+                if (reply.Status != 200)
+                    return Done("元のままです"); // できていなかった
+                if (Text(reply.Json, "undo") is not { Length: > 0 } label || !CanUndo || NextUndoLabel != label)
+                    return Failed(Later);
+                await UndoAsync();
+                return Done(ForPhone(StatusText));
+            });
+        }
         if (!CanUndo)
             return Failed("元に戻せる操作がありません");
-        if (_undoSteps[^1].Label != Text(args, "label"))
-            return Failed("PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください");
-        return await RunForPhoneAsync(async () =>
+        if (NextUndoLabel != Text(args, "label"))
+            return Failed(Later);
+        return await RunForPhoneAsync(args, async () =>
         {
-            if (!CanUndo || _undoSteps[^1].Label != Text(args, "label"))
-                return Failed("PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください"); // 順番を待つ間に変わった
+            if (!CanUndo || NextUndoLabel != Text(args, "label"))
+                return Failed(Later); // 順番を待つ間に変わった
             await UndoAsync();
             return Done(ForPhone(StatusText));
         });

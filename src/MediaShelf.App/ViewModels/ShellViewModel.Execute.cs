@@ -46,10 +46,11 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。
-    /// 1 件でも移せたら、最近使った先に覚える。
+    /// 1 件でも移せたら、最近使った先に覚える。viewerBefore は移す前のビューアの左の一覧（絞っていたとき）。
+    /// pending は、もう一覧から外した操作（<see cref="MoveAtOnceAsync"/>。一覧を直すのは、そちらでする）。
     /// </summary>
     private async Task<string> RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped,
-        Func<Task>? afterReload = null)
+        Func<Task>? afterReload = null, (IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default, PendingChange? pending = null)
     {
         IsExecuting = true;
         var roots = _roots;
@@ -143,32 +144,43 @@ public sealed partial class ShellViewModel
         // 2026-12-01 ユーザー指摘「Ctrl+Z を押しても戻せなかった」: 入れる先へ移した作品も、ドラッグで移したときと同じく Ctrl+Z で元の場所へ戻せるようにする
         // （中身だけを移したフォルダーの作品は、作品がなくなるので戻さない）
         var undoable = moved.Where(m => m.Result.ContentsMovedTo is null).Select(m => m.Work).ToList();
+        _library.EndRemoval([.. moved.Select(m => m.Work.Id)]); // 一覧から先に外していたもの: 新しい場所で出してよい
         if (undoable.Count > 0)
         {
             text += "（Ctrl+Z で元に戻せます）";
-            PushUndo(new UndoStep(
+            Remember(new UndoStep(
                 undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を{UndoName(where)}へ移した" : $"{undoable.Count:N0} 件を{UndoName(where)}へ移した",
                 undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を元の場所へ戻しました" : $"{undoable.Count:N0} 件を元の場所へ戻しました",
                 async () =>
                 {
-                    var ids = undoable.Select(w => w.Id).ToHashSet();
                     var undoRoots = _roots;
                     var errors = await Task.Run(() =>
                     {
-                        var current = _library.ListWorks(ids).ToDictionary(w => w.Id);
+                        var current = _library.ListWorks([.. undoable.Select(w => w.Id)]).ToDictionary(w => w.Id);
                         return undoable.Select(w => current.TryGetValue(w.Id, out var now)
                             ? _library.MoveWorkTo(now, w.RootId, Path.GetDirectoryName(w.SourcePath) ?? "", undoRoots).Error
                             : $"「{w.Title}」が見つかりません").ToList();
                     });
-                    await MergeWorksAsync(ids);
                     return errors.FirstOrDefault(e => e is not null);
-                }));
+                })
+                {
+                    Shows = undoable,
+                    ViewerBefore = pending?.ViewerBefore ?? viewerBefore,
+                }, pending);
         }
-        StatusText = text;
+        if (pending is not { Undone: true })
+            StatusText = text;
         if (moved.Count > 0)
             RememberDestination(destination.RootId, destination.RelativePath);
         var contents = moved.Where(m => m.Result.ContentsMovedTo is not null).ToList();
-        await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
+        if (pending is null)
+            await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
+        else
+        {
+            _rootCountsStale |= moved.Exists(m => m.Work.RootId != destination.RootId);
+            ForgetDestinationFolders();
+            await LoadInterruptedAsync();
+        }
         if (contents.Count > 0)
         {
             // 中身だけを移したフォルダーの作品はなくなった（DB から外した）。入れる先を走査して、移した中身を作品にする
@@ -176,8 +188,17 @@ public sealed partial class ShellViewModel
             {
                 [destination.RootId] = Collapse(contents.Select(m => m.Result.ContentsMovedTo!)),
             };
-            await ScanDroppedAsync(folders, where);
-            StatusText = text; // 走査の知らせで、移した結果の文を上書きしない
+            if (pending is null)
+                await ScanAsWorksAsync();
+            else
+                pending.Then = ScanAsWorksAsync;
+
+            async Task ScanAsWorksAsync()
+            {
+                await ScanDroppedAsync(folders, where);
+                if (pending is null || pending.Order == _undoOrder)
+                    StatusText = text; // 走査の知らせで、移した結果の文を上書きしない（あとからほかの操作をしていれば、そのまま）
+            }
         }
         return text;
     }
@@ -221,9 +242,7 @@ public sealed partial class ShellViewModel
         {
             // 2026-11-17: 移した作品だけを入れ替え、ルートの件数は数え直す（前はライブラリ全体を読み直していた）
             await MergeWorksAsync(ids);
-            foreach (var top in Destinations)
-                top.Forget();
-            _destinationIndex = null;
+            ForgetDestinationFolders();
             return;
         }
         Interlocked.Increment(ref _worksVersion);
@@ -231,10 +250,7 @@ public sealed partial class ShellViewModel
         // 差し替える・タブの件数（要確認は作品ごとにメディアの定義と照らす）を数え直す・今の画面の一覧を作り直す、をやめ、移した作品の分だけ直す
         var changes = Changes(_allWorks, updated, moved, locked);
         SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
-        // 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーと探す一覧は次に開くときに読み直す
-        foreach (var top in Destinations)
-            top.Forget();
-        _destinationIndex = null;
+        ForgetDestinationFolders();
         ApplyWorkChanges(changes); // 新着の整理から出た作品を外す（ほかの行・カードはそのまま）
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }

@@ -123,22 +123,57 @@ public sealed class SitePreviewTests : IDisposable
         }
     });
 
-    /// <summary>Pawchive も絵の形に合わせて並べる（2026-12-19 ユーザー希望）。作者の行はなく、絵のない投稿も混ざる。</summary>
+    /// <summary>Pawchive も絵の形に合わせて並べ（2026-12-19 ユーザー希望）、作者と投稿日を出す（2026-12-31 ユーザー希望）。絵のない投稿も混ざる。</summary>
     [Fact]
-    public void Pawchive_FitsPictureShapes_WithoutAuthors() => UiThread.Run(async () =>
+    public void Pawchive_FitsPictureShapes_AndShowsAuthorsAndDates() => UiThread.Run(async () =>
     {
         var shapes = new (int W, int H)[] { (400, 500), (420, 420), (600, 420), (400, 640), (0, 0), (640, 360), (400, 480), (420, 420), (400, 500) };
         var paths = shapes.Select((s, i) => s.W == 0 ? null : Picture($"p{i}.png", Color.FromRgb((byte)(40 + i * 12), (byte)(150 - i * 8), 120), s.W, s.H)).ToList();
-        var view = new SiteItemsView(wide: false, fits: true) { FetchPicture = (item, _) => Task.FromResult(paths[int.Parse(item.Id)]) };
-        view.Show([.. shapes.Select((s, i) => new SiteFound($"{i}", $"https://example.invalid/{i}", $"架空の投稿 {i}", s.W == 0 ? null : $"https://example.invalid/{i}.jpg"))], _ => { });
+        var view = new SiteItemsView(wide: false, fits: true, authors: true) { FetchPicture = (item, _) => Task.FromResult(paths[int.Parse(item.Id)]) };
+        view.Show([.. shapes.Select((s, i) => new SiteFound($"{i}", $"https://example.invalid/{i}", $"架空の投稿 {i}", s.W == 0 ? null : $"https://example.invalid/{i}.jpg",
+            Author: i == 2 ? null : i == 3 ? "とても長い名前の架空の作者とそのなかまたち" : "架空の作者", Posted: SiteFound.ReadPosted("2019-03-04 23:05:00")))], _ => { });
         Draw(view, 1000, 800, "site-pawchive.png");
         await CollectWindow.WaitAsync(() => view.Tiles.All(t => t.Item.Picture is not null || t.Item.HasNoPicture), "絵");
         Draw(view, 1000, 800, "site-pawchive.png");
         for (var i = 0; i < shapes.Length; i++)
         {
             if (shapes[i].W > 0)
-                Assert.Equal(shapes[i].W / (double)shapes[i].H, view.Tiles[i].ActualWidth / (view.Tiles[i].ActualHeight - SiteItemTile.CaptionHeightOf(false)), 0.04);
+                Assert.Equal(shapes[i].W / (double)shapes[i].H, view.Tiles[i].ActualWidth / (view.Tiles[i].ActualHeight - SiteItemTile.CaptionHeightOf(true)), 0.04);
         }
+        Assert.All(view.Tiles, t => Assert.Equal("2019/3/4", t.Item.PostedText));
+        Assert.Contains("2019/3/4 23:05 に投稿", (string)view.Tiles[0].ToolTip, StringComparison.Ordinal);
+    });
+
+    /// <summary>ページに書いてある投稿の日時。サイトに出ている日のままにする（時差は直さない）。</summary>
+    [Theory]
+    [InlineData("2019-12-30 15:04:05", "2019/12/30")]
+    [InlineData("2019-12-30T23:59:59.123", "2019/12/30")]
+    [InlineData("2019-12-30 00:01", "2019/12/30")]
+    [InlineData("2019-12-30", "2019/12/30")]
+    [InlineData("3 日前", "")]
+    [InlineData("0000-00-00 00:00:00", "")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void PostedDate_IsTheOneOnTheSite(string? text, string expected) => Assert.Equal(expected, SiteFound.DayText(SiteFound.ReadPosted(text)));
+
+    /// <summary>今年の投稿は、年を省く。</summary>
+    [Fact]
+    public void PostedDate_OmitsThisYear() => Assert.Equal("1/2", SiteFound.DayText(SiteFound.ReadPosted($"{DateTime.Now.Year}-01-02 12:00:00")));
+
+    /// <summary>Pawchive の作者の一覧の控えは、古くてもそのまま名前に使う（取りに行くのは、載っていない作者がいるときだけ）。</summary>
+    [Fact]
+    public void PawchiveNames_ComeFromTheCopyOnThisPc() => UiThread.Run(async () =>
+    {
+        var path = _temp.Combine("cache", "pawchive-creators.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """[{"service":"patreon","id":"100","name":" 架空の作者 "},{"service":"fanbox","id":"100","name":"べつの作者"}]""");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-40));
+        var lines = new List<string>();
+        var names = new PawchiveDirectory(_temp.Path, lines.Add);
+        var both = await Task.WhenAll(names.GetAsync(fresh: false), names.GetAsync(fresh: false));
+        Assert.Same(both[0], both[1]);
+        Assert.Single(lines); // 読むのは 1 回
+        Assert.Equal(("架空の作者", "べつの作者", null, null), (both[0]!.NameOf("patreon.100.700101"), both[0]!.NameOf("fanbox.100.1"), both[0]!.NameOf("patreon.999.1"), both[0]!.NameOf("700101")));
     });
 
     /// <summary>保存済みは、この一覧で保存したものも、届いたらすぐ灰色にする。隠すのは、並べたときに保存済みだったものだけ（2026-12-19 ユーザー希望）。</summary>

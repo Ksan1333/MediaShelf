@@ -51,6 +51,10 @@ public sealed class PawchiveCreators
         }
     }
 
+    /// <summary>作品 ID（service.作者.投稿）の作者の名前。一覧に載っていなければ null。</summary>
+    public string? NameOf(string itemId) =>
+        itemId.Split('.') is [var service, var user, _] && byId.TryGetValue((service, user), out var e) && !string.IsNullOrWhiteSpace(e.Name) ? e.Name.Trim() : null;
+
     /// <summary>
     /// 作者の名前とアカウントから、Pawchive の作者ページ（アカウント）を探す。すでに持っているアカウントは返さない。
     /// </summary>

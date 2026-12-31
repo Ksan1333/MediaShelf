@@ -519,7 +519,10 @@ public partial class ComikePage : UserControl
         var host = Mode == View.Site && tweets is null && Uri.TryCreate(browser.Url, UriKind.Absolute, out var url) ? url.Host : "";
         var pixiv = host.EndsWith("pixiv.net", StringComparison.OrdinalIgnoreCase);
         SaveHint.Visibility = pixiv || host is "x.com" or "twitter.com" ? Visibility.Visible : Visibility.Collapsed;
-        SaveHintText.Text = pixiv ? "左の画面で作品を押して開くと、ここに絵と「保存」が出ます。" : "左の画面で投稿を押して開くと、ここに絵と「保存」が出ます。";
+        SaveShown.Visibility = !pixiv && selected is { } entry && XOf(entry).Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SaveHintText.Text = pixiv ? "左の画面で作品を押して開くと、ここに絵と「保存」が出ます。"
+            : SaveShown.Visibility == Visibility.Visible ? "左に出ている本人の投稿から、お品書き・新刊・サンプルの絵をまとめて入れられます。1 件ずつ見て入れるときは、左の画面で投稿を押してください。"
+            : "左の画面で投稿を押して開くと、ここに絵と「保存」が出ます。";
     }
 
     void OnDetailClose(object sender, RoutedEventArgs e)

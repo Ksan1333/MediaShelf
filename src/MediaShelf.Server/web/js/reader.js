@@ -8,7 +8,7 @@
 import { api, isFileBook, marks, net, pageUrl, progress, settings } from './api.js';
 import { icon } from './icons.js';
 import { esc, swallowNextClick } from './main.js';
-import { prefs, removeSaved, saved } from './offline.js';
+import { isLoose, looseOf, prefs, removeSaved, saved, savedUrl } from './offline.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -21,13 +21,22 @@ export function closeReader() {
   document.querySelector('.reader')?.remove();
 }
 
+/** 作品と、そのページ。絵のファイルのまま保存した漫画（offline.js の isLoose）は PC の棚にないので、端末に入れた絵の並びをページにする */
+async function bookOf(id) {
+  const m = saved.get(id);
+  if (!isLoose(m)) return Promise.all([api.work(id), api.pages(id)]);
+  const pages = await looseOf(id);
+  if (!pages.length) throw new Error('絵が入っていません');
+  return [{ id, title: m.title, author: m.author, tags: m.tags ?? [], pages: pages.length, loose: true }, { count: pages.length, urls: pages.map((f) => savedUrl(id, f)) }];
+}
+
 export async function openReader(workId, { page = null, onClose, onNext, onOpen }) {
   closeReader();
   const root = h(`<div class="reader hide-chrome" role="dialog" aria-label="ビューア"><div class="stage"></div><div class="loading">読み込んでいます…</div></div>`);
   document.body.append(root);
   let w, meta;
   try {
-    [w, meta] = await Promise.all([api.work(workId), api.pages(workId)]);
+    [w, meta] = await bookOf(workId);
   } catch {
     if (!root.isConnected) return;
     root.querySelector('.loading').textContent = '作品を読めませんでした。';
@@ -85,7 +94,7 @@ class Reader {
     r.append(h(`<div class="chrome topbar">
       <button class="icon-btn" data-act="close" aria-label="閉じる">${icon.back()}</button>
       <div class="title">${esc(this.titleText)}</div>
-      ${isFileBook(this.w.id) || !marks.bookmarks ? '' : `<button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>`}
+      ${isFileBook(this.w.id) || this.w.loose || !marks.bookmarks ? '' : `<button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>`}
       <button class="icon-btn" data-act="layout" aria-label="表示の設定">${icon.layout()}</button>
     </div>`));
     r.append(h(`<div class="chrome bottombar">
@@ -126,6 +135,9 @@ class Reader {
   }
   viewOf(page) { return Math.max(0, this.views.findIndex((v) => v.includes(page))); }
 
+  /** ページの絵の場所。small は、ページの一覧などに出す小さい絵 */
+  srcOf(n, small = false) { return this.meta.urls?.[n] ?? (small ? `/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60` : pageUrl(this.w.id, n)); }
+
   // ---------- 描く ----------
   spreadEl(viewIdx) {
     const pages = this.views[viewIdx] ?? [];
@@ -135,7 +147,7 @@ class Reader {
       const img = new Image();
       img.alt = `${n + 1} ページ`;
       img.decoding = 'async';
-      img.src = pageUrl(this.w.id, n);
+      img.src = this.srcOf(n);
       this.watch(img, n);
       el.append(img);
     }
@@ -146,11 +158,11 @@ class Reader {
     img.addEventListener('error', () => {
       if (!img.getAttribute('src')) return;   // 通り過ぎたので、読むのをやめた
       if (tries < 2) {
-        setTimeout(() => { if (!img.isConnected || !img.getAttribute('src')) return; this.watch(img, n, tries + 1); img.src = pageUrl(this.w.id, n); }, 1000 * (tries + 1));
+        setTimeout(() => { if (!img.isConnected || !img.getAttribute('src')) return; this.watch(img, n, tries + 1); img.src = this.srcOf(n); }, 1000 * (tries + 1));
         return;
       }
       const fail = h(`<div class="page-fail"><p>${n - this.lo + 1} ページを読めませんでした</p><button class="btn">もう一度読む</button></div>`);
-      fail.querySelector('button').addEventListener('click', () => { fail.replaceWith(img); this.watch(img, n); img.src = pageUrl(this.w.id, n); });
+      fail.querySelector('button').addEventListener('click', () => { fail.replaceWith(img); this.watch(img, n); img.src = this.srcOf(n); });
       img.replaceWith(fail);
     }, { once: true });
   }
@@ -200,7 +212,7 @@ class Reader {
     want.push(...(this.views[vi - 1] ?? []));
     const keep = new Set([...want, ...this.views[vi]]);
     for (const [n, img] of this.ahead) if (!keep.has(n)) { if (!img.complete) img.src = ''; this.ahead.delete(n); }
-    for (const n of want) if (!this.ahead.has(n)) { const img = new Image(); img.src = pageUrl(this.w.id, n); this.ahead.set(n, img); }
+    for (const n of want) if (!this.ahead.has(n)) { const img = new Image(); img.src = this.srcOf(n); this.ahead.set(n, img); }
   }
 
   updateChrome() {
@@ -445,7 +457,7 @@ class Reader {
       const x = r.left - pr.left + 11 + along * (r.width - 22);
       peek.style.left = `${Math.max(54, Math.min(pr.width - 54, x))}px`;
       const img = peek.querySelector('img');
-      const src = `/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60`;
+      const src = this.srcOf(n, true);
       if (img.getAttribute('src') !== src) img.src = src;
       peek.querySelector('span').textContent = `${k + 1} / ${this.len}`;
     };
@@ -468,7 +480,7 @@ class Reader {
     const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">${this.vols ? esc(this.vols[this.vi].label) : 'ページ'}</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
       ${this.vols ? `<div class="chips tight" aria-label="巻">${this.vols.map((v, i) => `<button class="chip" data-v="${i}" aria-pressed="${i === this.vi}">${esc(v.label)}</button>`).join('')}</div>` : ''}
       <div class="thumbs">${Array.from({ length: this.len }, (_, k) => lo + k).map((n) => `<button data-p="${n}" ${this.views[this.viewOf(this.page)].includes(n) ? 'aria-current="true"' : ''}>
-        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marked.has(n) ? '★ ' : ''}${n - lo + 1}</span></button>`).join('')}</div>`);
+        <img loading="lazy" src="${esc(this.srcOf(n, true))}" alt=""><span>${marked.has(n) ? '★ ' : ''}${n - lo + 1}</span></button>`).join('')}</div>`);
     el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
       const i = Number(b.dataset.v);

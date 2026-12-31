@@ -405,7 +405,7 @@ public partial class ComikePage
         FindMenuButton.Visibility = entry.Circle.X is not null ? Visibility.Visible : Visibility.Collapsed;
         FindWorkButton.Visibility = entry.Circle.Pixiv is not null ? Visibility.Visible : Visibility.Collapsed;
         MenuHint.Visibility = some ? Visibility.Collapsed : Visibility.Visible;
-        MenuHint.Text = "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
+        MenuHint.Text = (entry.Circle.X is not null ? "「X で探す」で本人の投稿を開き、「出ている投稿をまとめて入れる」を押すと、お品書き・新刊・サンプルの絵が入ります。" : "") + "上の欄に X の投稿か pixiv の作品の URL を貼って「登録」を押すと、絵を保存します。画像をここへ落としても入ります。";
         if (!some || MenuShots.Tag != entry)
             (shots, shotKind) = ([], null);
         FillShots();
@@ -465,8 +465,10 @@ public partial class ComikePage
     // ───────────── ほかの人の投稿から入った絵 ─────────────
 
     /// <summary>そのサークルの人の X のアカウント（一覧に載っているものと、作者別に登録したもの）。「このままでよい」と言ったサークルと、分からない人は空。</summary>
-    HashSet<string> OwnXOf(ComikeEntry entry) => ComikePlan.IdsOf(plan.GetValueOrDefault(ComikePlan.MixedOk)).Contains(entry.Circle.Id) ? []
-        : new(new[] { CreatorAccounts.Parse(entry.Circle.XUrl) }.Concat(entry.Creator?.Accounts ?? []).Where(a => a?.Source == Sources.X).Select(a => a!.AccountId), StringComparer.OrdinalIgnoreCase);
+    HashSet<string> OwnXOf(ComikeEntry entry) => ComikePlan.IdsOf(plan.GetValueOrDefault(ComikePlan.MixedOk)).Contains(entry.Circle.Id) ? [] : XOf(entry);
+
+    static HashSet<string> XOf(ComikeEntry entry) =>
+        new(new[] { CreatorAccounts.Parse(entry.Circle.XUrl) }.Concat(entry.Creator?.Accounts ?? []).Where(a => a?.Source == Sources.X).Select(a => a!.AccountId), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// ほかの人の投稿から入った絵を知らせ、まとめて外せるようにする（2026-12-31 ユーザー指摘「２日目の海鳩堂の画像がめっちゃ混ざりすぎておかしい」。
@@ -499,7 +501,7 @@ public partial class ComikePage
                 if (await RemoveAsync(shot.Entry, shot.Kind, shot.Path))
                     removed++;
             if (removed == strangers.Count) // 外せなかったときは、理由を出したまま
-                status($"「{entry.Name}」から、ほかの人の投稿の絵を {removed:N0} 枚外しました（ごみ箱にあります。Ctrl+Z で 1 枚ずつ戻せます）。");
+                status($"「{entry.Name}」から、ほかの人の投稿の絵を {removed:N0} 枚外しました（ごみ箱にあります。Ctrl+Z で 1 枚ずつ戻せます）。" + (entry.Circle.X is not null ? "正しい絵は「X で探す」から入れ直せます。" : ""));
         }
         finally { StrangerRemove.IsEnabled = StrangerKeep.IsEnabled = true; }
     }

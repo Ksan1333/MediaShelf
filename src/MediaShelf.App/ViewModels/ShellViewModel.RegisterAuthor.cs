@@ -61,12 +61,12 @@ public sealed partial class ShellViewModel
     /// 新着の整理: 作者を登録し、そのまま作者のフォルダーへ作品を移す。もう登録してある作者なら、窓を出さずに移す。
     /// 複数選んでいるときは、押した作品と同じ作者の作品だけを移す。
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task RegisterAuthorAndMoveAsync(WorkRow? row)
     {
         var viewed = IsMediaListVisible && !IsGalleryActive;
         row ??= viewed ? ActionSingle : SelectedWork;
-        if (row is null || !IsInboxPage)
+        if (row is null || !IsInboxPage || !IsNewPress("move", SortPressGap))
             return;
         var before = AuthorNameOf(row);
         var chosen = viewed ? ActionTargets : TargetsOf(null);

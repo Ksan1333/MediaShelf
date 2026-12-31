@@ -211,6 +211,24 @@ public class ComikeFilesTests
         Assert.Equal([ComikePictureKind.New, ComikePictureKind.Sample], PostLink.GuessKinds("新刊", 2, ComikePictureKind.Sample));
     }
 
+    /// <summary>X の投稿の番号には日時が入っている。まとめて入れるのは、その回の前後の、お品書き・新刊・サンプルの投稿だけ。</summary>
+    [Theory]
+    [InlineData("【C109】お品書きです", "2026-12-27", true)]
+    [InlineData("新刊の表紙です", "2026-11-05", true)]
+    [InlineData("サンプル（1/2）", "2027-01-05", true)]
+    [InlineData("お品書きです", "2026-08-10", false)] // 前の回
+    [InlineData("次の回のお品書き", "2027-02-01", false)]
+    [InlineData("今日の落書き", "2026-12-27", false)]
+    [InlineData("", "2026-12-27", false)]
+    public void その回の投稿だけを選ぶ(string text, string day, bool expected)
+    {
+        var at = new DateTimeOffset(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), new(12, 0), TimeSpan.Zero);
+        var post = PostLink.Find($"https://x.com/a/status/{(at.ToUnixTimeMilliseconds() - 1_288_834_974_657) << 22}")[0];
+        Assert.Equal(at, post.PostedAt);
+        Assert.Equal(expected, post.IsFor(Comike.Event("C109"), text));
+        Assert.Null(PostLink.Find("https://www.pixiv.net/artworks/1000001")[0].PostedAt);
+    }
+
     [Theory]
     [InlineData("C109 お品書きです！", "Menu,Menu")]
     [InlineData("【おしながき】新刊1、既刊2", "Menu,New")]

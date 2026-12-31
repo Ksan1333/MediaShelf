@@ -21,7 +21,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
     /// <summary>絵の下の字の高さ（作者も出すなら 1 行多い）。</summary>
     public static double CaptionHeightOf(bool withAuthor) => withAuthor ? TitleHeight + 19 : TitleHeight;
 
-    /// <summary>題名の下に、作者と投稿日を出すか（hitomi.la）。</summary>
+    /// <summary>題名の下に、作者と投稿日を出すか（hitomi.la・Pawchive）。</summary>
     public bool ShowsAuthor { get; init; }
 
     private const double Corner = 10, DimLight = 0.35;
