@@ -158,6 +158,10 @@ public static class SettingKeys
     public const string DimSeen = "dim_seen";
     /// <summary>作品を並べずに、サイトのページをそのまま見せるサイト（提供元のカンマ区切り。2026-12-17）。</summary>
     public const string PlainSites = "plain_sites";
+    /// <summary>X の投稿をまとめて集めると、制限されることがあると伝えたか（"true"）。</summary>
+    public const string CollectXAgreed = "collect_x_agreed";
+    /// <summary>Misskey だと分かったサーバー（「,」区切り。<see cref="Store.KnowMisskey(string)"/>）。</summary>
+    public const string MisskeyHosts = "misskey_hosts";
     /// <summary>「いつもこの条件で開く」で決めた、サイトの最初のページ（提供元ごと。2026-12-30）。</summary>
     public static string SiteHome(string source) => "site_home_" + source;
     /// <summary>hitomi.la の絞り込みで、最後に選んだ言語（なければ日本語）。作品のページから作者の作品を全部保存するときに使う。</summary>

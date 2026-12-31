@@ -9,6 +9,7 @@ public class BulkCollectTests
     [InlineData(Sources.Hitomi, "https://hitomi.la/group/circle-japanese.html?page=2")]
     [InlineData(Sources.Pawchive, "https://pawchive.pw/patreon/user/12345")]
     [InlineData(Sources.Pawchive, "https://pawchive.pw/fanbox/user/abc_def?o=50")]
+    [InlineData(Sources.X, "https://x.com/someone")]
     public void UserPages(string source, string url) => Assert.True(BulkCollect.IsUserUrl(source, url));
 
     [Theory]
@@ -17,7 +18,8 @@ public class BulkCollectTests
     [InlineData(Sources.Hitomi, "https://hitomi.la/galleries/123.html")]
     [InlineData(Sources.Hitomi, "https://hitomi.la/tag/female:big-all.html")]
     [InlineData(Sources.Pawchive, "https://pawchive.pw/patreon/user/12345/post/678")]
-    [InlineData(Sources.X, "https://x.com/someone")]
+    [InlineData(Sources.X, "https://x.com/home")]
+    [InlineData(Sources.YouTube, "https://www.youtube.com/@someone")]
     [InlineData(Sources.Rule34Video, "javascript:alert(1)")]
     public void NotUserPages(string source, string url) => Assert.False(BulkCollect.IsUserUrl(source, url));
 

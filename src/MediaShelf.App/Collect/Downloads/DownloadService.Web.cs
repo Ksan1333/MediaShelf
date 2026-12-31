@@ -37,6 +37,9 @@ public sealed partial class DownloadService
     /// <summary>一括保存で集めた作品 1 件。</summary>
     public sealed record CollectedItem(string Id, string Url, string? Title, string? Thumb);
 
+    /// <summary>作者のページから集めたもの。Note は、確かめる窓に添えること（途中で止めた理由・画像の枚数など）。</summary>
+    public sealed record Collected(IReadOnlyList<CollectedItem> Items, string? Note = null);
+
     sealed record CollectPage(List<CollectedItem> Items, string? Next, bool Click);
 
     /// <summary>
@@ -44,11 +47,13 @@ public sealed partial class DownloadService
     /// 次のページがない・新しい作品が出なくなった・上限（<see cref="BulkCollect.MaxPages"/> ページ、<see cref="BulkCollect.MaxItems"/> 件）で止める。
     /// サイトに負担をかけないよう、ページの間は少し待つ。
     /// </summary>
-    public async Task<List<CollectedItem>> CollectItemsAsync(string startUrl, string hostPattern, string itemPattern,
+    public async Task<Collected> CollectItemsAsync(string startUrl, string hostPattern, string itemPattern,
         Action<int, int> progress, CancellationToken ct, string? preferredUrl = null)
     {
         // pixiv の作者のページは、ページを巡らずに作品一覧の API からまとめて読む
         if (Pixiv.UserIdFromUrl(startUrl) is { } pixivUser) return await CollectPixivAsync(pixivUser, progress, ct);
+        if (CreatorAccounts.Parse(startUrl) is { Source: Sources.X } onX) return await CollectXAsync(onX.AccountId, progress, ct);
+        if (Misskey.UserFromUrl(new Uri(startUrl)) is { } onMisskey) return await CollectMisskeyAsync(onMisskey, progress, ct);
         Log($"一括 開始 {Short(startUrl)}");
         if (environment is null) throw new InvalidOperationException("ブラウザの準備ができていません。");
         var siteUrl = startUrl;
@@ -139,7 +144,7 @@ public sealed partial class DownloadService
                     current = await SettleAsync(null);
                 }
             }
-            return [.. found.Values];
+            return new([.. found.Values]);
         }
         finally
         {

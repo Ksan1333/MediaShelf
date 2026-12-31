@@ -22,7 +22,10 @@ public sealed partial class DownloadService
     /// pixiv の /ajax/… を読むための見えないブラウザを開く（pixiv の軽いページを開いておき、その中から cookie 付きで読む）。
     /// サイトの画面とログイン状態を共有するので、ログインが必要な作品も読める。使い終わったら Close する。
     /// </summary>
-    async Task<CoreWebView2Controller> OpenPixivAsync(CancellationToken ct)
+    Task<CoreWebView2Controller> OpenPixivAsync(CancellationToken ct) => OpenQuietAsync(Pixiv.BlankPage, Pixiv.Origin, ct);
+
+    /// <summary>サイトの中から API を読むために、軽いページを見えないブラウザで開く。使い終わったら Close する。</summary>
+    async Task<CoreWebView2Controller> OpenQuietAsync(string page, string origin, CancellationToken ct)
     {
         var controller = await environment!.CreateCoreWebView2ControllerAsync(hostWindow);
         try
@@ -35,9 +38,9 @@ public sealed partial class DownloadService
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            try { await NavigateAsync(core, Pixiv.BlankPage, ct); }
-            // ページがエラー（404 など）でも、pixiv のページの中にいれば /ajax/… は読める
-            catch (InvalidOperationException) when (core.Source.StartsWith(Pixiv.Origin + "/", StringComparison.OrdinalIgnoreCase)) { }
+            try { await NavigateAsync(core, page, ct); }
+            // ページがエラー（404 など）でも、そのサイトのページの中にいれば API は読める
+            catch (InvalidOperationException) when (core.Source.StartsWith(origin + "/", StringComparison.OrdinalIgnoreCase)) { }
             return controller;
         }
         catch
@@ -53,13 +56,9 @@ public sealed partial class DownloadService
     /// </summary>
     static async Task<string> PixivGetAsync(CoreWebView2 core, string path, CancellationToken ct)
     {
-        var args = JsonSerializer.Serialize(new { expression = Pixiv.FetchScript(path), awaitPromise = true, returnByValue = true });
-        string raw;
-        try { raw = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args).WaitAsync(PageTimeout, ct); }
+        string? value;
+        try { value = await EvaluateAsync(core, Pixiv.FetchScript(path), ct); }
         catch (TimeoutException) { throw new HttpRequestException("pixiv の応答がありませんでした。"); }
-        using var doc = JsonDocument.Parse(raw);
-        var value = doc.RootElement.TryGetProperty("result", out var r) && r.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() : null;
         if (value is null) throw new HttpRequestException("pixiv から読めませんでした。");
         using var res = JsonDocument.Parse(value);
         var status = res.RootElement.GetProperty("status").GetInt32();
@@ -76,6 +75,14 @@ public sealed partial class DownloadService
             >= 500 => $"pixiv 側のエラーです（{status}）。しばらく待ってから再試行してください。",
             _ => $"pixiv から読めませんでした（{status}）。",
         }, null, (System.Net.HttpStatusCode)status);
+    }
+
+    /// <summary>ページの中で、文字列の Promise を返すスクリプトを動かして、その文字列を読む。読めなければ null。</summary>
+    static async Task<string?> EvaluateAsync(CoreWebView2 core, string script, CancellationToken ct)
+    {
+        var args = JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true });
+        using var doc = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args).WaitAsync(PageTimeout, ct));
+        return doc.RootElement.TryGetProperty("result", out var r) && r.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     }
 
     /// <summary>
@@ -303,7 +310,7 @@ public sealed partial class DownloadService
     /// pixiv の作者の作品（イラスト・マンガ）を集める。作品IDの一覧を /ajax/user/…/profile/all から一度に読み、
     /// タイトルとサムネイルを作品一覧のページと同じ数ずつ読む（読めなくても作品は集める）。
     /// </summary>
-    async Task<List<CollectedItem>> CollectPixivAsync(string userId, Action<int, int> progress, CancellationToken ct)
+    async Task<Collected> CollectPixivAsync(string userId, Action<int, int> progress, CancellationToken ct)
     {
         Log($"一括 開始 pixiv users/{userId}");
         if (environment is null) throw new InvalidOperationException("ブラウザの準備ができていません。");
@@ -335,7 +342,7 @@ public sealed partial class DownloadService
                 progress(batch, items.Count);
             }
             Log($"一括 pixiv users/{userId} 計{items.Count}件");
-            return items;
+            return new(items);
         }
         finally
         {

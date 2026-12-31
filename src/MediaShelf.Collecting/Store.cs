@@ -29,6 +29,7 @@ public sealed partial class Store
         Exec(c, ShootSchema);
         Exec(c, CreatorNameSchema);
         Exec(c, PageInfoSchema);
+        Exec(c, PostSchema);
         Exec(c, VerdictSchema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");
@@ -48,7 +49,8 @@ public sealed partial class Store
         EnsureColumn(c, "comike_circle", "visited_at", "TEXT"); // 2026-12-26: 即売会で回った日時
         EnsureColumn(c, "shoot", "image", "TEXT"); // 2026-12-23: 撮影会・コスプレイベントの絵
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
-        MigrateDlsiteAccounts(c);
+        MoveWebAccounts(c, Sources.Dlsite, "%dlsite.com/%/maker_id/%");
+        KnowMisskey(c, []);
         // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）
         if (Scalar(c, "SELECT value FROM meta WHERE key='hitomi_url_rule'") as string != "japanese")
         {
@@ -78,20 +80,51 @@ public sealed partial class Store
         }
     }
 
-    static void MigrateDlsiteAccounts(SqliteConnection c)
+    /// <summary>
+    /// 「Web」（対応していないサイト）として登録したアカウントのうち、今は source の作者のページと分かるものを、source のアカウントにする。
+    /// </summary>
+    /// <param name="like">見る識別子（「ホスト＋パス」）の形。</param>
+    static void MoveWebAccounts(SqliteConnection c, string source, string like)
     {
         var rows = new List<(long Creator, string Account, string Url)>();
-        using (var cmd = Cmd(c, "SELECT creator_id, account_id, url FROM creator_account WHERE source=$w AND account_id LIKE '%dlsite.com/%/maker_id/%'", ("$w", Sources.Web)))
+        using (var cmd = Cmd(c, "SELECT creator_id, account_id, url FROM creator_account WHERE source=$w AND account_id LIKE $l", ("$w", Sources.Web), ("$l", like)))
         using (var r = cmd.ExecuteReader())
             while (r.Read()) rows.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
         foreach (var (creator, account, url) in rows)
         {
-            if (CreatorAccounts.Parse(url) is not { Source: Sources.Dlsite } a) continue;
+            if (CreatorAccounts.Parse(url) is not { } a || a.Source != source) continue;
             Exec(c, "UPDATE OR IGNORE creator_account SET source=$s, account_id=$a, url=$u WHERE creator_id=$c AND source=$w AND account_id=$o",
                 ("$s", a.Source), ("$a", a.AccountId), ("$u", a.Url), ("$c", creator), ("$w", Sources.Web), ("$o", account));
             // 同じ作者に同じサークルが2つあった（別のフロアの URL など）ときは、残った古いほうを消す
             Exec(c, "DELETE FROM creator_account WHERE creator_id=$c AND source=$w AND account_id=$o", ("$c", creator), ("$w", Sources.Web), ("$o", account));
         }
+        // 自分で外した印も直す（直さないと、プロフィールのリンクからまた足される）
+        var removed = new List<(long Creator, string Account)>();
+        using (var cmd = Cmd(c, "SELECT creator_id, account_id FROM creator_account_removed WHERE source=$w AND account_id LIKE $l", ("$w", Sources.Web), ("$l", like)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) removed.Add((r.GetInt64(0), r.GetString(1)));
+        foreach (var (creator, account) in removed)
+        {
+            if (CreatorAccounts.Parse(account) is not { } a || a.Source != source) continue;
+            Exec(c, "UPDATE OR REPLACE creator_account_removed SET source=$s, account_id=$a WHERE creator_id=$c AND source=$w AND account_id=$o",
+                ("$s", a.Source), ("$a", a.AccountId), ("$c", creator), ("$w", Sources.Web), ("$o", account));
+        }
+    }
+
+    /// <summary>Misskey だと確かめたサーバーを覚える（設定）。「Web」として登録していた、そのサーバーの作者のページは、Misskey のアカウントにする。</summary>
+    public void KnowMisskey(string host)
+    {
+        using var c = Open();
+        KnowMisskey(c, [host.ToLowerInvariant()]);
+    }
+
+    static void KnowMisskey(SqliteConnection c, string[] more)
+    {
+        var known = (Scalar(c, "SELECT value FROM meta WHERE key=$k", ("$k", SettingKeys.MisskeyHosts)) as string)?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        Misskey.Know([.. known, .. more]);
+        if (more.Except(known).Any())
+            Exec(c, "INSERT INTO meta(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("$k", SettingKeys.MisskeyHosts), ("$v", string.Join(',', known.Union(more))));
+        MoveWebAccounts(c, Sources.Misskey, "%/@%");
     }
 
     const string Schema = """

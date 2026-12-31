@@ -9,7 +9,7 @@ public sealed record CreatorAsset(string Source, string ExternalId, string Path,
 public sealed record CreatorMove(CreatorAsset Asset, IReadOnlyList<(string From, string To)> Files, string NewPath);
 
 /// <summary>
-/// 作者ごとのフォルダ。Pawchive・X・pixiv・hitomi.la・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
+/// 作者ごとのフォルダ。Pawchive・X・Misskey・pixiv・hitomi.la・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
 /// 登録した作者につながる作品は「保存先\作者名」、ほかは「保存先\@tmp\サイトでの作者の表示名」（分からなければ「保存先\@tmp\サイト名」）。
 /// 保存先はそのサイトの保存先（なければ共通の保存先）。YouTube（再生リストのフォルダ）は対象にしない。
 /// </summary>
@@ -17,7 +17,7 @@ public static partial class CreatorFolders
 {
     /// <summary>作者ごとのフォルダに分けるサイト。</summary>
     public static bool Applies(string source) =>
-        source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X;
+        source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X or Sources.Misskey;
 
     /// <summary>作者ごとのフォルダを置く場所（そのサイトの保存先。なければ共通の保存先）。</summary>
     public static string? Root(Store store, string source) => FileNames.ResolveFolder(store, source);
@@ -180,7 +180,7 @@ public static partial class CreatorFolders
 
     /// <summary>
     /// 作品のファイル。保存済みとして覚えているのは最初のファイルだけなので、同じフォルダから同じ作品のファイルを探す
-    /// （pixiv の複数ページ・Pawchive の添付・X の複数の動画）。
+    /// （pixiv の複数ページ・Pawchive の添付・X と Misskey の何枚もある投稿）。
     /// </summary>
     public static List<string> WorkFiles(string source, string id, string path)
     {
@@ -192,7 +192,7 @@ public static partial class CreatorFolders
             // 前の名前「… [pixiv-ID]…」と、今の名前「元_p番号.拡張子」
             Sources.Pixiv when name.Contains($"[pixiv-{id}]", StringComparison.OrdinalIgnoreCase) => new($@"\[pixiv-{Regex.Escape(id)}\]", RegexOptions.IgnoreCase),
             Sources.Pixiv when PixivPage().Match(name) is { Success: true } m => new($@"^{Regex.Escape(m.Groups[1].Value)}_p\d+\.[^.]+$", RegexOptions.IgnoreCase),
-            Sources.X => new($@"^\d{{8}}-{Regex.Escape(id)}(?:_\d+)?\.[^.]+$", RegexOptions.IgnoreCase),
+            Sources.X or Sources.Misskey => new($@"^\d{{8}}-{Regex.Escape(SitePost.FileKey(id))}(?:_\d+)?\.[^.]+$", RegexOptions.IgnoreCase),
             // まとめた PDF と、PDF に入らなかった添付（動画・zip など）
             Sources.Pawchive when Pawchive.BaseOfPdf(name) is { } merged => new($@"^{Regex.Escape(merged)}_\d+(?:\.[^.]+)?$", RegexOptions.IgnoreCase),
             Sources.Pawchive when PawchiveNumber().Match(name) is { Success: true } m =>

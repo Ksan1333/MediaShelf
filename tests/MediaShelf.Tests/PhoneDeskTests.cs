@@ -591,7 +591,7 @@ public sealed class PhoneCollectTests : IDisposable
         }
         try
         {
-            Assert.Equal(7, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
+            Assert.Equal(8, ((JsonArray)(await Ask("sites")).Json["sites"]!).Count);
             Assert.Empty((JsonArray)(await Ask("sites", hide: true)).Json["sites"]!); // 「R18 を出さない」
             await CollectWindow.WaitAsync(() => collect.Environment is not null, "ブラウザの準備");
 

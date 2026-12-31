@@ -23,6 +23,10 @@ public static class BulkCollect
         Sources.Pawchive => @"^/[a-z]+/user/[A-Za-z0-9_-]+/?$",
         // /users/123・/en/users/123・/users/123/artworks など（作品は作者の作品一覧の API からまとめて読む）
         Sources.Pixiv => @"^/(?:[a-z]{2}/)?users/\d+(?:/(?:artworks|illustrations|manga))?/?$",
+        // /ユーザー名・/ユーザー名/media など（投稿は、本人の「メディア」のページを下へ送りながら集める）
+        Sources.X => $@"^/(?!(?:{CreatorAccounts.XReservedPaths})(?:/|$))[A-Za-z0-9_]{{1,15}}(?:/(?:media|with_replies|highlights))?/?$",
+        // /@名前・/@名前@ほかのサーバー（後ろの /files なども。ノートは API からまとめて読む）
+        Sources.Misskey => @"^/@[A-Za-z0-9_.-]+(?:@[A-Za-z0-9.-]+)?(?:/[a-z-]*)?/?$",
         _ => null,
     };
 
@@ -32,12 +36,12 @@ public static class BulkCollect
 
     /// <summary>
     /// 確かめる窓や進み具合に出す、そのユーザーの名前。ページから読んだ名前を使い、なければ URL から読む。
-    /// hitomi.la の作者のページは、見出し（h1）が作品の題なので、いつも URL の名前を使う。
+    /// hitomi.la の作者のページは見出し（h1）が作品の題で、X と Misskey は名前の場所が決まっていないので、いつも URL の名前を使う。
     /// </summary>
     public static string UserName(string source, string url, string? onPage)
     {
         var name = onPage?.Trim() ?? "";
-        if ((name.Length == 0 || source == Sources.Hitomi) && CreatorAccounts.Parse(url) is { } account
+        if ((name.Length == 0 || source is Sources.Hitomi or Sources.X or Sources.Misskey) && CreatorAccounts.Parse(url) is { } account
             && CreatorAccounts.NameInId(account.Source, account.AccountId) is { Length: > 0 } inUrl)
             name = inUrl;
         return name.Length > 0 ? name : Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimEnd('/').Split('/')[^1]);

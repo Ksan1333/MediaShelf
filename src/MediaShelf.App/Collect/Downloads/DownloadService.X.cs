@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 namespace MediaShelf.App.Collect.Downloads;
 
-/// <summary>X（Twitter）の投稿の保存と、アカウント探し。</summary>
+/// <summary>X（Twitter）の投稿の動画の保存と、アカウント探し（画像と、まとめて集めた投稿は DownloadService.Posts.cs）。</summary>
 public sealed partial class DownloadService
 {
     /// <summary>
@@ -39,14 +39,18 @@ public sealed partial class DownloadService
         }
     }
 
-    /// <summary>X の投稿の動画を yt-dlp で保存する。保存先は「保存先\作者名（登録した作者の名前か X の表示名）\yyyymmdd-投稿ID_番号.拡張子」。</summary>
+    /// <summary>
+    /// X の投稿を保存する。まとめて集めたものと画像の投稿は <see cref="SaveXPostAsync"/>、ほかは動画とみて yt-dlp で保存し、動画がなければ画像を探す。
+    /// 保存先は「保存先\作者名（登録した作者の名前か X の表示名）\yyyymmdd-投稿ID_番号.拡張子」。
+    /// </summary>
     async Task RunXAsync(DownloadJob job)
     {
+        var exe = store.GetSetting(SettingKeys.YtDlpPath);
+        if (await SaveXPostAsync(job, read: XPosts.IsPhotoUrl(job.Url) || !File.Exists(exe))) return;
         var ct = job.Cancellation.Token;
         string? cookieFile = null;
         try
         {
-            var exe = store.GetSetting(SettingKeys.YtDlpPath);
             if (exe is null || !File.Exists(exe))
                 throw new InvalidOperationException("yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
             // 投稿の URL（x.com/ユーザー名/status/…）から投稿者を記録し、登録した作者につなげる
@@ -72,6 +76,7 @@ public sealed partial class DownloadService
                 var failure = XDownload.Classify(error, loggedIn);
                 if (failure.Kind == YtDlpFailureKind.Blocked) { PauseSite(job, failure.Message); return; }
                 if (failure.Kind != YtDlpFailureKind.Unavailable) throw new InvalidOperationException(failure.Message);
+                if (!failure.Deleted && await SaveXPostAsync(job, read: true)) return; // 動画ではなく、画像の投稿だった
                 // 動画のない投稿・削除済みなど、何度やっても取れないもの：完了扱いにして別に管理する
                 store.RecordUnavailable(Sources.X, job.Id, job.Title, job.Url, job.Folder, failure.Message);
                 job.Error = failure.Message;

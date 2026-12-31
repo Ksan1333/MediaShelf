@@ -36,6 +36,7 @@ public sealed partial class CollectView : UserControl
         (Sources.AsmrOne, "ASMR Online", AsmrOne.Home),
         (Sources.Pixiv, "pixiv", "https://www.pixiv.net/"),
         (Sources.X, "X", "https://x.com/home"),
+        (Sources.Misskey, "Misskey", Misskey.Home),
         (Sources.Dlsite, "DLsite", Dlsite.PlayHome),
     ];
 
@@ -663,8 +664,10 @@ public sealed partial class CollectView : UserControl
     {
         if (!SiteList.Any(s => SitePage.IsUrlOf(s.Source, url)) && CreateSites.Of(url) is null)
         {
-            CreatePages.OpenUrl(url); // 対応していないサイトは、いつものブラウザーで
-            SetStatus("いつものブラウザーで開きました：" + url);
+            if (Misskey.LooksLikePage(url))
+                _ = AskAsync();
+            else
+                Outside();
             return;
         }
         window.ShowNavPage(CreateSites.Of(url) is null ? ShellViewModel.SitesLabel : ShellViewModel.CreateSitesLabel);
@@ -676,6 +679,20 @@ public sealed partial class CollectView : UserControl
         else
             OpenCreateSite(url);
         ReturnTo(window, label, back);
+
+        async Task AskAsync()
+        {
+            if (await KnowMisskeyAsync(url))
+                OpenFrom(window, url, label, back);
+            else
+                Outside();
+        }
+
+        void Outside()
+        {
+            CreatePages.OpenUrl(url); // 対応していないサイトは、いつものブラウザーで
+            SetStatus("いつものブラウザーで開きました：" + url);
+        }
     }
 
     /// <summary>帯に「〇〇に戻る」を出す（サイトの画面を出したあとに呼ぶ）。サイトをほかの窓に出していたら、戻るときに頼んだ窓を前に出す。</summary>

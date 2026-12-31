@@ -123,6 +123,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         Sources.Pixiv => "#3A7CA5",
         Sources.Dlsite => "#2C6E8F",
         Sources.AsmrOne => "#5B6E3A",
+        Sources.Misskey => "#5E7F13",
         Sources.Web => "#6B5A42",
         Sources.YouTube => "#7A4E8C",
         _ => "#4A4136",
@@ -166,6 +167,9 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     /// 何枚かに分かれる作品（pixiv・Pawchive）で選んだファイル名の元と、そのフォルダ。再試行のとき、途中まで保存したファイルの続きにする。
     /// </summary>
     public (string Folder, string Base)? FileBase { get; set; }
+
+    /// <summary>X の投稿を、投稿のページを開き直さずに保存した（次の作品までの間を短くしてよい）。</summary>
+    internal bool IsLight { get; set; }
     public string? Error { get => error; set { if (Set(ref error, value)) Notify(nameof(StateText)); } }
 
     public void SetBytes(long received, long total)

@@ -142,6 +142,7 @@ public sealed partial class ShellViewModel
         (Sources.Pawchive, "Pawchive", MediaKind.Image),
         (Sources.Pixiv, "pixiv", MediaKind.Image),
         (Sources.X, "X", MediaKind.Image),
+        (Sources.Misskey, "Misskey", MediaKind.Image),
         (Sources.Dlsite, "DLsite 音声・その他", MediaKind.Audio),
         (Dlsite.SettingSource(Dlsite.Manga), "DLsite マンガ・CG", MediaKind.Manga),
         (Dlsite.SettingSource(Dlsite.Video), "DLsite 動画", MediaKind.Video),

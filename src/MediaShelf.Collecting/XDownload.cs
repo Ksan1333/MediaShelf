@@ -77,7 +77,7 @@ public static partial class XDownload
         if (DiskSpace.IsDiskFullMessage(text))
             return new(YtDlpFailureKind.Other, "保存先の空き容量が足りません。空きを作ってから再試行してください");
         if (Has("No video could be found") || Has("no video formats") || Has("No video formats found"))
-            return new(YtDlpFailureKind.Unavailable, "この投稿には保存できる動画がありません（画像だけ・外部リンクだけの投稿など）");
+            return new(YtDlpFailureKind.Unavailable, "この投稿には保存できる画像も動画もありません（外部リンクだけの投稿など）");
         if (Has("suspended"))
             return new(YtDlpFailureKind.Unavailable, "投稿者のアカウントが凍結されています", Deleted: true);
         if (Has("does not exist") || Has("has been deleted") || Has("was deleted") || Has("Tweet unavailable") || Has("is unavailable"))

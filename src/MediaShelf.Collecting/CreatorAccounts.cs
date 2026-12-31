@@ -46,7 +46,7 @@ public static partial class CreatorAccounts
     /// </summary>
     public static string IconKey(AccountRef account)
     {
-        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube) return account.Source;
+        if (account.Source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Sources.X or Sources.Pixiv or Sources.Dlsite or Sources.YouTube or Sources.Misskey) return account.Source;
         var host = Uri.TryCreate(account.Url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant() : account.Source;
         if (host.StartsWith("www.")) host = host[4..];
         return "site-" + new string(host.Select(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' ? ch : '_').ToArray());
@@ -65,6 +65,9 @@ public static partial class CreatorAccounts
         "login", "logout", "signup", "tos", "privacy", "jobs", "about", "share", "lists", "bookmarks", "communities",
         "premium", "account", "jf", "download", "rules", "help", "sw.js", "manifest.json",
     };
+
+    /// <summary>X のユーザー名として使われないパスを、正規表現の「|」でつないだもの（ページのスクリプトにも渡す）。</summary>
+    internal static string XReservedPaths => string.Join('|', XReserved.Order(StringComparer.Ordinal).Select(Regex.Escape));
 
     /// <summary>
     /// 入力された URL（https:// は省略可）をアカウントにする。対応サイトの作者ページならそのサイトとして、
@@ -133,6 +136,8 @@ public static partial class CreatorAccounts
                 }
                 break;
         }
+        if (Misskey.UserFromUrl(u) is { } onMisskey)
+            return new(Sources.Misskey, onMisskey.AccountId, onMisskey.Url);
         // 対応していないページは、ホスト＋パス＋クエリで見分ける（# と末尾の / は無視）
         var id = host + path.TrimEnd('/') + u.Query;
         return new(Sources.Web, id.ToLowerInvariant(), u.GetLeftPart(UriPartial.Query));
@@ -153,6 +158,7 @@ public static partial class CreatorAccounts
             Sources.Pawchive when dot > 0 => $"https://pawchive.pw/{accountId[..dot]}/user/{accountId[(dot + 1)..]}",
             Sources.Rule34Video => $"https://rule34video.com/{accountId}/",
             Sources.Hitomi when slash > 0 => HitomiJapaneseUrl(accountId[..slash], accountId[(slash + 1)..]),
+            Sources.Misskey => Misskey.UserUrl(accountId),
             Sources.Dlsite => accountId.StartsWith("creater/", StringComparison.Ordinal) ? Dlsite.CreatorUrl(accountId["creater/".Length..]) : Dlsite.CircleUrl(accountId),
             _ => null,
         };
@@ -163,7 +169,7 @@ public static partial class CreatorAccounts
     public static string NameInId(string source, string accountId)
     {
         var last = source is Sources.Rule34Video or Sources.Hitomi || accountId.StartsWith("creater/", StringComparison.Ordinal)
-            ? accountId[(accountId.IndexOf('/') + 1)..] : source == Sources.X ? accountId : "";
+            ? accountId[(accountId.IndexOf('/') + 1)..] : source == Sources.X ? accountId : source == Sources.Misskey ? accountId.Split('@')[0] : "";
         last = Uri.UnescapeDataString(last).Replace('-', ' ').Trim();
         return last.All(char.IsAsciiDigit) ? "" : last;
     }

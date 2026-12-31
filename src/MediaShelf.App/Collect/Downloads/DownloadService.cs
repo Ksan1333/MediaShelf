@@ -414,6 +414,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
             // X も短い間隔で続けるとアカウントを制限されることがあるので長めに空ける
             await Task.Delay(job.Source switch
             {
+                Sources.X when job.IsLight => IntervalBetweenJobs,
                 Sources.YouTube or Sources.X => IntervalBetweenYouTube,
                 Sources.Pixiv or Sources.Dlsite or Sources.AsmrOne => IntervalBetweenPixiv,
                 _ => IntervalBetweenJobs,
@@ -540,6 +541,12 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         if (job.Source == Sources.X)
         {
             await RunXAsync(job);
+            Raise(job.Source, job.Id);
+            return;
+        }
+        if (job.Source == Sources.Misskey)
+        {
+            await RunMisskeyAsync(job);
             Raise(job.Source, job.Id);
             return;
         }

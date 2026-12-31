@@ -96,6 +96,7 @@ public static partial class FileNames
         Sources.X => "x",
         Sources.Pixiv => "pixiv",
         Sources.Dlsite => "dlsite",
+        Sources.Misskey => "misskey",
         Sources.Web => "web",
         _ => null,
     };

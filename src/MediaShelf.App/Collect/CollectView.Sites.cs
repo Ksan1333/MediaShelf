@@ -30,7 +30,7 @@ public sealed partial class CollectView : ISiteBrowser
     SiteRoute? route;
 
     /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ）。</summary>
-    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Dlsite];
+    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Misskey, Sources.Dlsite];
 
     /// <summary>今出している画面の名前。</summary>
     string current = "";
@@ -481,15 +481,10 @@ public sealed partial class CollectView : ISiteBrowser
                 Select(name);
                 Site?.Open(url);
             }
-            else if (!OpenCreateSite(url))
-            {
-                if (Site is not { } here)
-                {
-                    SetStatus("この画面では開けない URL です。上に並んでいるサイトを出してから入れてください。");
-                    return false;
-                }
-                here.Open(url);
-            }
+            else if (Misskey.LooksLikePage(url))
+                _ = OpenMaybeMisskeyAsync(url);
+            else
+                return OpenHere(url);
             return true;
         }
         if (Site is { } site && SitePage.SearchUrl(site.Source, text) is { } search)
@@ -504,6 +499,44 @@ public sealed partial class CollectView : ISiteBrowser
         }
         SetStatus(Site is null && Screen is not CreateSitePage ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
         return false;
+    }
+
+    /// <summary>対応サイトではない URL を、AI のサイトの画面か、今のサイトの画面で開く。開けなければ false。</summary>
+    bool OpenHere(string url)
+    {
+        if (OpenCreateSite(url))
+            return true;
+        if (Site is not { } here)
+        {
+            SetStatus("この画面では開けない URL です。上に並んでいるサイトを出してから入れてください。");
+            return false;
+        }
+        here.Open(url);
+        return true;
+    }
+
+    /// <summary>知らないサーバーの、Misskey らしいページ。Misskey なら Misskey の画面で、違えば今のサイトの画面で開く。</summary>
+    async Task OpenMaybeMisskeyAsync(string url)
+    {
+        if (await KnowMisskeyAsync(url))
+        {
+            Select(NameOf(Sources.Misskey));
+            Site?.Open(url);
+        }
+        else
+            OpenHere(url);
+    }
+
+    /// <summary>Misskey らしいページのサーバーが、本当に Misskey かを確かめる。そうなら覚える（次からは確かめない）。</summary>
+    async Task<bool> KnowMisskeyAsync(string url)
+    {
+        var host = new Uri(url).Host.ToLowerInvariant();
+        SetStatus($"{host} を開いています…");
+        if (!await DownloadService.IsMisskeyAsync(host))
+            return false;
+        store?.KnowMisskey(host);
+        SetStatus($"{host} を Misskey のサーバーとして覚えました。作者のページで「全部保存」が使えます。");
+        return true;
     }
 
     /// <summary>サイトのページで押した、ほかの対応サイトのリンクを、そのサイトの画面で開く（from は押したサイト）。</summary>

@@ -82,12 +82,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         core.Settings.IsStatusBarEnabled = false;
         var config = JsonSerializer.Serialize(new
         {
-            source, host = HostPattern(source), pattern = ItemPattern(source),
+            // Misskey のサーバーはあとから増えるので、スクリプトではどのサイトでも探す（知らないサーバーからの頼みごとは、OnWebMessage が受け付けない）
+            source, host = source == Sources.Misskey ? "." : HostPattern(source), pattern = ItemPattern(source),
             dlHint = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
             canHide = CanHide, hide = Hides, list = CanHide,
-            // X は動画がリンクの中にないので、動画付きの投稿（article）ごとにボタンを付ける
-            // DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す
-            mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
+            mode = ScriptMode(source),
             // ユーザーのページ（作者・モデル）。そのリンクの横に「全部保存」を出す
             userPattern = BulkCollect.UserPattern(source),
         });
@@ -546,18 +545,19 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             status("保存先が未設定です。先に、上の「保存先を選ぶ」で選んでください。");
             return;
         }
+        if (source == Sources.X && !AgreesToCollectX(owner)) return;
         var task = new CollectTask(source, url!, name);
         downloads.Collecting.Add(task);
         try
         {
-            List<DownloadService.CollectedItem> items;
+            DownloadService.Collected found;
             try
             {
                 status($"「{name}」の作品{inLanguage}を集めています…（進み具合は「ダウンロード」に出ます）");
                 // rule34video の投稿者（/members/123/）は、トップに「お気に入り」なども並ぶので、投稿した動画だけの一覧から集める
                 var preferred = source == Sources.Rule34Video && System.Text.RegularExpressions.Regex.IsMatch(new Uri(url!).AbsolutePath, @"^/members/\d+/?$")
                     ? new Uri(url!).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/videos/" : null;
-                items = await downloads.CollectItemsAsync(url!, HostPattern(source), ItemPattern(source),
+                found = await downloads.CollectItemsAsync(url!, HostPattern(source), ItemPattern(source),
                     (page, count) => Dispatcher.BeginInvoke(() => task.Report(page, count)), task.Cancellation.Token, preferred);
             }
             catch (OperationCanceledException)
@@ -580,7 +580,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
             // 作品IDとURLをこちらでも確かめ、正しくないものは捨てる（ページの中身は信用しない）
             var list = new List<SiteFound>();
-            foreach (var i in items)
+            foreach (var i in found.Items)
             {
                 if (!Sources.IsValidId(source, i.Id)) continue;
                 var itemUrl = Sources.TryParseUrl(i.Url, out var s, out var parsed) && s == source && parsed == i.Id ? i.Url : Sources.CanonicalUrl(source, i.Id);
@@ -614,7 +614,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 var waiting = list.Count(i => downloads.Find(source, i.Id) is { IsActive: true });
                 var todo = list.Where(i => !(states.TryGetValue(i.Id, out var st) && st.Saved) && downloads.Find(source, i.Id) is not { IsActive: true }).ToList();
                 var detail = (saved > 0 ? $"保存済み {saved}件" : "") + (saved > 0 && waiting > 0 ? "・" : "") + (waiting > 0 ? $"保存待ち {waiting}件" : "");
-                var limit = list.Count >= BulkCollect.MaxItems ? $"\n（上限の{BulkCollect.MaxItems}件で集めるのを止めました）" : "";
+                var limit = (found.Note is { } note ? $"\n（{note}）" : "") + (list.Count >= BulkCollect.MaxItems ? $"\n（上限の{BulkCollect.MaxItems}件で集めるのを止めました）" : "");
                 if (todo.Count == 0)
                 {
                     status($"「{name}」の作品{inLanguage} {list.Count}件は、すべて保存済みか保存待ちです。");
@@ -646,6 +646,17 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         }
     }
 
+    /// <summary>X の投稿をまとめて集める前に、1 度だけ、アカウントを制限されることがあると伝える。続けるなら true。</summary>
+    bool AgreesToCollectX(Window? owner)
+    {
+        if (store.GetSetting(SettingKeys.CollectXAgreed) == "true") return true;
+        if (MessageBox.Show(owner, "X は、プログラムでたくさんの投稿を読むことを規約で認めていません。続けて多く読むと、しばらく見られなくなったり、アカウントを制限されたりすることがあります。\n\n"
+                + "そうなりにくいように、3 秒以上あけて少しずつ読み、制限されたらそこで止めます（500 件で数分）。続けますか？\n（この確認は 1 度だけです）",
+                "MediaShelf - 全部保存", MessageBoxButton.OKCancel, MessageBoxImage.Information) != System.Windows.MessageBoxResult.OK) return false;
+        store.SetSetting(SettingKeys.CollectXAgreed, "true");
+        return true;
+    }
+
     /// <summary>作者の画面の「全部保存」から呼ぶ。</summary>
     public void StartBulk(string url, string name) => _ = BulkAsync(url, name);
 
@@ -656,6 +667,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     async Task RecordAuthorsAsync(IReadOnlyList<SiteFound> items)
     {
         if (items.Count == 0 || Core is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
+        if (source is Sources.X or Sources.Misskey) return; // 作者のページにも、ほかの人の投稿が並ぶ。投稿した人は、保存するときに記録する
         try
         {
             var page = core.Source;
@@ -898,13 +910,15 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         if (source != Sources.X) return false;
         var parts = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         var ids = new List<string>();
+        var pictures = new HashSet<string>(); // 絵へのリンク（…/photo/1）なら、画像の投稿と分かる
         foreach (var p in parts)
         {
             if (!Sources.TryParseUrl(p, out var s, out var id) || s != source) return false;
             if (!ids.Contains(id)) ids.Add(id);
+            if (XPosts.IsPhotoUrl(p)) pictures.Add(id);
         }
         if (ids.Count == 0) return false;
-        foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id), null), single: false);
+        foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id) + (pictures.Contains(id) ? "/photo/1" : ""), null), single: false);
         if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
         else status($"{ids.Count}件の保存を予約しました。進み具合は右の「ダウンロード」の欄で確認できます。");
         return true;
@@ -941,6 +955,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     bool IsSameSite(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return false;
+        if (source == Sources.Misskey) return Misskey.IsHost(u.Host);
         string[] domains = source switch
         {
             Sources.Rule34Video => ["rule34video.com"],
@@ -974,6 +989,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Pixiv => @"^(www\.)?pixiv\.net$",
         Sources.Dlsite => @"^(www\.|play\.)?dlsite\.com$",
         Sources.AsmrOne => @"^(www\.)?(asmr\.one|asmr-[123]00\.com)$",
+        Sources.Misskey => Misskey.HostPattern,
         _ => "^$",
     };
 
@@ -991,8 +1007,16 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Sources.Dlsite => @"^(?:/[a-z_\-]+/(?:work|announce)/=/product_id/((?:RJ|RE|VJ|BJ)\d{6,8})(?:\.html)?/?$|/#?/?work/((?:RJ|RE|VJ|BJ)\d{6,8})(?:[/?]|$))",
         // 作品のページ（/work/RJ01234567）。VJ・BJ の作品（/work/番号/DLSITE/VJ…）は対象外
         Sources.AsmrOne => @"^/work/(RJ(?:\d{6}|\d{8}))/?$",
+        // ノート（overlay.js が「ノート@サーバー」にする）
+        Sources.Misskey => @"^/notes/([0-9A-Za-z]{8,32})(?:/[a-z-]*)?/?$",
         _ => "^$",
     };
+
+    /// <summary>
+    /// overlay.js の、作品の見つけ方。X と Misskey は投稿（article）ごとに探す（動画や絵がリンクの中にない）。
+    /// DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す。
+    /// </summary>
+    static string ScriptMode(string source) => source switch { Sources.X => "x", Sources.Misskey => "misskey", Sources.Dlsite => "dlsite", _ => "links" };
 
     /// <summary>スマホの「集める」で、見えないブラウザに入れるスクリプト（作品の見つけ方はこの画面と同じ。隠す・薄くするはしない。<see cref="SiteReader"/>）。</summary>
     internal static string ReaderScript(string source)
@@ -1000,7 +1024,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         var config = JsonSerializer.Serialize(new
         {
             source, host = HostPattern(source), pattern = ItemPattern(source), canHide = false, hide = false, reader = true,
-            mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
+            mode = ScriptMode(source),
         });
         return $"window.__mediaDeskConfig = {config};\n{OverlayScript}";
     }

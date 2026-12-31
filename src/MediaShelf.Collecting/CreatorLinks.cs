@@ -172,7 +172,7 @@ public static partial class CreatorLinks
                 if (first is { Length: > 1 } && first[0] == '@') canonical = $"https://www.youtube.com/{first}";
                 else if (first is "channel" or "c" && seg.Length > 1) canonical = $"https://www.youtube.com/{first}/{seg[1]}";
                 break;
-            case "misskey.io" or "tiktok.com":
+            case "tiktok.com":
                 if (first is { Length: > 1 } && first[0] == '@') canonical = $"https://{host}/{first}";
                 break;
             case "instagram.com" or "deviantart.com" or "artstation.com" or "ko-fi.com" or "note.com" or "twitch.tv" or "subscribestar.adult" or "subscribestar.com":
@@ -185,6 +185,7 @@ public static partial class CreatorLinks
                 if (Query(u, "id") is { } nid && Digits().IsMatch(nid) && first is "members.php" or "members_illust.php") canonical = $"https://nijie.info/members.php?id={nid}";
                 break;
             default:
+                canonical = Misskey.UserFromUrl(u)?.Url;
                 // 作者ごとのサブドメインのサイト（abc.fanbox.cc・abc.booth.pm など）
                 foreach (var site in new[] { ".fanbox.cc", ".booth.pm", ".tumblr.com", ".gumroad.com" })
                     if (host.EndsWith(site, StringComparison.Ordinal) && host.Count(ch => ch == '.') == site.Count(ch => ch == '.'))

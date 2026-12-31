@@ -22,6 +22,8 @@
       if (!hostRe.test(u.hostname)) return null;
       // DLsite Play は作品の画面を # 以降で表すことがある
       const m = (cfg.mode === 'dlsite' ? u.pathname + u.hash : u.pathname).match(itemRe);
+      // Misskey はサーバーがいくつもあるので「ノート@サーバー」
+      if (m && cfg.mode === 'misskey') return `${m[1]}@${u.hostname.toLowerCase()}`;
       // グループが複数あるとき（Pawchive の service・作者・投稿）は「.」でつなぐ
       return m ? m.slice(1).filter((g) => g !== undefined).join('.') : null;
     } catch { return null; }
@@ -355,7 +357,18 @@
 
   // X：動画付きの投稿（article）を探し、投稿の日時リンク（/ユーザー名/status/ID）から作品IDを取って、動画の枠にボタンを付ける。
   // 引用された投稿の動画は、引用元の投稿として扱わないよう、その動画に一番近い article の日時リンクを使う。
+  // 画像の投稿と、「メディア」のページの並びは、1 枚目へのリンク（/status/ID/photo/1・/video/1）に付ける。保存するのは、その投稿の全部。
   function scanX(fresh) {
+    for (const a of document.querySelectorAll('a[href*="/status/"][href$="/photo/1"], a[href*="/status/"][href$="/video/1"]')) {
+      const id = a.querySelector('img') && idOf(a.getAttribute('href'));
+      if (!id) continue;
+      if (!known[id]) {
+        const text = a.closest('article')?.querySelector('[data-testid="tweetText"]')?.textContent || '';
+        known[id] = { id, url: a.href, title: `@${a.getAttribute('href').split('/').at(-5)} ${text.replace(/\s+/g, ' ').trim().slice(0, 150)}`.trim() };
+        fresh.push(known[id]);
+      }
+      decorate(a, id);
+    }
     for (const player of document.querySelectorAll('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) {
       const article = player.closest('article');
       if (!article || player.parentElement?.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) continue;
@@ -369,6 +382,25 @@
         fresh.push(known[id]);
       }
       decorate(player, id);
+    }
+  }
+
+  // Misskey：画像か動画のあるノート（article）を、日時のリンク（/notes/ID）で見つけ、いちばん初めの絵にボタンを付ける。保存するのは、そのノートの全部。
+  // 絵の枠の名前（class）は版ごとに変わるので使わず、大きさで見分ける（アイコンと絵文字は小さい）
+  function scanMisskey(fresh) {
+    for (const article of document.querySelectorAll('article')) {
+      const link = [...article.querySelectorAll('a[href*="/notes/"]')].find((a) => a.querySelector('time') && a.closest('article') === article);
+      const id = link && idOf(link.getAttribute('href'));
+      if (!id) continue;
+      const picture = [...article.querySelectorAll('img, video')].find((m) => !m.closest('header, a[href^="/@"]') && m.closest('article') === article && m.getBoundingClientRect().width >= 100);
+      const box = picture?.closest('[title]') || picture?.parentElement;
+      if (!box || box.contains(link)) continue;
+      if (!known[id]) {
+        const user = article.querySelector('header a[href^="/@"], a[href^="/@"]')?.getAttribute('href').slice(1) || '';
+        known[id] = { id, url: new URL(link.getAttribute('href'), location.href).href, title: user || id };
+        fresh.push(known[id]);
+      }
+      decorate(box, id);
     }
   }
 
@@ -424,6 +456,12 @@
   function scanUsers() {
     pageUserLink = null;
     if (!userRe || !pageId) return;   // 一覧のページではユーザーのリンクが並びすぎるので、作品ページだけ
+    if (cfg.mode === 'x') {   // 返信した人のリンクが並ぶので、投稿した人（URL の名前）だけ
+      const url = userUrlOf('/' + location.pathname.split('/')[1]);
+      if (url) pageUserLink = { url, name: '@' + location.pathname.split('/')[1] };
+      return;
+    }
+    if (cfg.mode === 'misskey') return;
     const listed = new Set([...userEntries.values()].map((e) => e.url));
     for (const a of document.querySelectorAll('a[href]')) {
       const url = userUrlOf(a.getAttribute('href'));
@@ -468,7 +506,7 @@
     return m ? parseInt(m[1], 10) || 1 : 1;
   }
   function findNext() {
-    if (cfg.mode === 'x' || pageId) return null;
+    if (cfg.mode === 'x' || cfg.mode === 'misskey' || pageId) return null;
     const mark = document.querySelector('.pagination .active, .pagination .current, .page-container .active, .pager .active, .pagination-holder .page-current, li.page-current, [aria-current="page"]');
     const at = (mark && numberOf(textOf(mark))) || pageNumber(new URL(location.href));
     const inPager = (e) => !!e.closest(PAGER);
@@ -509,6 +547,7 @@
     const fresh = [];
     if (cfg.mode === 'x') scanX(fresh);
     if (cfg.mode === 'dlsite') scanDlsite(fresh);
+    if (cfg.mode === 'misskey') scanMisskey(fresh);
     if (cfg.mode !== 'x') for (const a of document.querySelectorAll('a[href]')) {
       // 画像のない投稿カード（Pawchive の article.post-card）も対象にする
       // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠
