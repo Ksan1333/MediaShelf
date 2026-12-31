@@ -37,6 +37,7 @@ public partial class SettingsPanel : UserControl
     {
         loading = true;
         LoadSavePlaces();
+        LoadExtensions();
         LoadTemplate();
         var numbered = store.GetSetting(SettingKeys.YouTubeOnExisting) == "number";
         ExistingNumber.IsChecked = numbered;

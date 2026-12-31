@@ -354,6 +354,7 @@ public sealed partial class CollectView : ISiteBrowser
                 menu.Items.Add(SavePlaceMenu.Create(shell, store, place, SetStatus, RefreshFolders, () => Window.GetWindow(this)));
         }
         Add(menu, "入れ先のフォルダーを開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
+        Add(menu, "Chrome の拡張機能を使う…", () => Holder.ShowSettings(ShellViewModel.ExtensionSettings));
         if (Site is { } current)
         {
             menu.Items.Add(new Separator());

@@ -41,6 +41,15 @@
             </views:SettingsRows>
         </views:SettingsGroup>
 
+        <views:SettingsGroup x:Name="ExtensionGroup" x:FieldModifier="internal" Header="Chrome の拡張機能" Note="アプリの中のサイトの画面で動きます" Words="アドオン 広告 ブロック extension プラグイン"
+                             Help="この PC の Chrome に入れてある拡張機能から、アプリの中のサイトの画面でも使うものを選びます。MediaShelf のデータの場所へ写して使うので、Chrome のほうは変わりません。Chrome が新しい版にしたら、MediaShelf も次に開いたときに合わせます。ツールバーがないので、ボタンを押して使うものは動かないことがあります。拡張機能は、アプリの中で開いたサイト（ログインしたページも）の中身を読めるので、信用できるものだけを選んでください。">
+            <views:SettingsRows x:Name="ExtensionRows">
+                <views:SettingsRow Header="拡張機能を足す" Note="この PC の Chrome に入っているものから選びます">
+                    <ui:Button Content="選ぶ…" Icon="{ui:SymbolIcon Add24}" Click="OnAddExtension" AutomationProperties.Name="拡張機能を選んで足す"/>
+                </views:SettingsRow>
+            </views:SettingsRows>
+        </views:SettingsGroup>
+
         <views:SettingsGroup Header="YouTube" Words="yt-dlp 動画 再生リスト">
             <views:SettingsRows>
                 <views:SettingsRow Header="ファイル名" IsField="True" Help="yt-dlp の出力テンプレートから選べます。直接入力して自分で書くこともできます（例：%(title)s [%(id)s].%(ext)s）。">

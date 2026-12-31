@@ -221,6 +221,7 @@ public partial class SettingsPage : ShellPage
         "新着の整理" => Part("SettingsGroupInbox"),
         "タグ" => Part("SettingsGroupTag"),
         "削除" => Part("SettingsGroupDelete"),
+        ShellViewModel.ExtensionSettings => (CollectSettingsHost.Content as MediaShelf.App.Collect.SettingsPanel)?.ExtensionGroup,
         _ => null,
     };
 
@@ -240,12 +241,16 @@ public partial class SettingsPage : ShellPage
         }
         var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => ShellHost?.RefreshCollectFolders());
         if (panel is not null)
+        {
             // 2026-12-06: YouTube のログイン（ボット判定の対策）。集めるの画面で Google のログインのページを開く
             panel.OpenInBrowser = url =>
             {
                 shell.ShowNavPage(ShellViewModel.SitesLabel);
                 ShellHost?.OpenCollectLogin(url);
             };
+            panel.ApplyExtensions = () => ShellHost?.ApplyExtensionsAsync() ?? Task.FromResult(MediaShelf.App.Collect.ExtensionStart.WhenOpened);
+            panel.OpenExtensionPage = extension => ShellHost?.OpenExtensionPageAsync(shell, extension) ?? Task.CompletedTask;
+        }
         CollectSettingsHost.Content = panel;
         CollectSettingsEmpty.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -518,14 +518,8 @@ public sealed partial class CollectView : UserControl
                 "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
             var browser = BrowserFolder(dataFolder);
             Directory.CreateDirectory(browser);
-            environment = await CoreWebView2Environment.CreateAsync(null, browser, options);
-            // 保存のための見えないブラウザの親の窓。アプリではメインの窓（2026-11-25: この画面は分けた窓へも移るので、
-            // 置いた窓を親にすると、その窓を閉じたときに保存のブラウザも壊れる）。メインの窓がなければ（見本の画面・テスト）この画面を置いた窓
-            var main = Application.Current is { } app && app.Dispatcher.CheckAccess() && app.MainWindow is MainWindow mainWindow
-                ? new WindowInteropHelper(mainWindow).Handle : IntPtr.Zero;
-            var owner = main != IntPtr.Zero ? main
-                : PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
-            downloads.Attach(environment, owner);
+            environment = await CreateEnvironmentAsync(browser, options);
+            downloads.Attach(environment, BrowserOwner());
             foreach (var page in created.Values.ToList())
                 StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する
         }
@@ -533,6 +527,18 @@ public sealed partial class CollectView : UserControl
         {
             SetStatus("ブラウザ（WebView2）を起動できません：" + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 保存のための見えないブラウザの親の窓。アプリではメインの窓（2026-11-25: この画面は分けた窓へも移るので、
+    /// 置いた窓を親にすると、その窓を閉じたときに保存のブラウザも壊れる）。メインの窓がなければ（見本の画面・テスト）この画面を置いた窓。
+    /// </summary>
+    IntPtr BrowserOwner()
+    {
+        var main = Application.Current is { } app && app.Dispatcher.CheckAccess() && app.MainWindow is MainWindow mainWindow
+            ? new WindowInteropHelper(mainWindow).Handle : IntPtr.Zero;
+        return main != IntPtr.Zero ? main
+            : PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
     }
 
     async Task InitializeSiteAsync(SitePage site, CoreWebView2Environment env)

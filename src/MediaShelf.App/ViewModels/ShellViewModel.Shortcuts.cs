@@ -111,7 +111,8 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ShowShortcuts() => ShowSettings(KeyboardSection);
 
-    private void ShowSettings(string section)
+    /// <summary>設定の節か、その中のまとまり（<see cref="SettingsPlaces"/>）を開く。</summary>
+    internal void ShowSettings(string section)
     {
         SelectedNav = _nav.First(n => n.IsSettings);
         SelectSettingsSection(section);

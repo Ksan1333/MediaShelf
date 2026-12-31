@@ -46,7 +46,7 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 | `index.db` | 似ている動画を探すために覚えた、動画の長さ・形式とコマのベクトル（`video_probe`・`frame_vectors`）と、種類をさらに分けるために作品を読んで分かったこと（`traits`）。壊れていたら作り直す。作り直せるのでバックアップしない |
 | `works.cache` | 起動のキャッシュ（前回 DB から読んだ作品の一覧。6.27。作り直せるのでバックアップしない） |
 | `collect.db` | 集めるの記録（作者・アカウント・サイトの作品・ダウンロード・保存先・日本語版の保存に回した翻訳版［`edition`］。6.25） |
-| `collect\` | 集めるの作者のアイコン・サイトのアイコン・YouTube の保存記録・道具（yt-dlp・ffmpeg）・`crash.log`（起動・終了・予期しない例外・完全バックアップの結果・画面の停止の記録。1 MB を超えたら `.old` に回す。11.6） |
+| `collect\` | 集めるの作者のアイコン・サイトのアイコン・YouTube の保存記録・道具（yt-dlp・ffmpeg）・写した Chrome の拡張機能（`extensions\`）・`crash.log`（起動・終了・予期しない例外・完全バックアップの結果・画面の停止の記録。1 MB を超えたら `.old` に回す。11.6） |
 | `webview\` | 集めるのサイトの画面（WebView2）のデータ・ログイン状態 |
 | `models\wd-vit-tagger-v3\` | AI のタグのモデル（`model.onnx`・`selected_tags.csv`。設定の「モデルを入れる」を押したときだけ作る） |
 | `journal\operations.jsonl` | ファイル操作の予定と結果 |

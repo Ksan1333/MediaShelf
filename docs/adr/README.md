@@ -28,3 +28,4 @@
 | [0022](0022-play-games-inside-go.md) | スマホでゲームを遊ぶのは Sunshine と Moonlight をやめ、MediaShelf が窓の絵を送って Go の中で遊ぶ | 採用（次の版） |
 | [0023](0023-read-raw-disks-in-an-elevated-helper.md) | データの救出では、生のディスクを管理者の小さな Helper だけが読み取り専用で読み、NTFS は自前で読む | 採用（次の版） |
 | [0024](0024-one-zip-per-volume-in-a-work-folder.md) | まとめた漫画は、1 つの zip ではなく、作品のフォルダーに 1 巻 1 zip で置く | 採用（次の版） |
+| [0025](0025-chrome-extensions-in-the-app-browser.md) | アプリの中のブラウザーで Chrome の拡張機能を使うときは、選んだものだけを写して WebView2 に入れる | 採用（次の版） |

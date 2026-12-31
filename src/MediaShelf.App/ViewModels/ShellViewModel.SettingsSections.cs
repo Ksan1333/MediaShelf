@@ -11,6 +11,7 @@ public sealed partial class ShellViewModel
 {
     public const string FeatureSettings = "機能";
     public const string CollectSettings = "集める";
+    public const string ExtensionSettings = "Chrome の拡張機能";
     private const string MediaSettings = "メディア";
     private const string WindowsSettings = "Windows との連携";
     private const string DataSettings = "データと削除";
@@ -24,6 +25,7 @@ public sealed partial class ShellViewModel
         ["新着の整理"] = MediaSettings,
         ["タグ"] = MediaSettings,
         ["削除"] = DataSettings,
+        [ExtensionSettings] = CollectSettings,
     };
 
     /// <summary>いま出している節。</summary>

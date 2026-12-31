@@ -158,6 +158,10 @@ public static class SettingKeys
     public const string DimSeen = "dim_seen";
     /// <summary>作品を並べずに、サイトのページをそのまま見せるサイト（提供元のカンマ区切り。2026-12-17）。</summary>
     public const string PlainSites = "plain_sites";
+    /// <summary>アプリの中のブラウザーで使う Chrome の拡張機能（JSON。<see cref="UsedExtension"/>）。</summary>
+    public const string Extensions = "browser_extensions";
+    /// <summary>この前ブラウザーを始めたときに、拡張機能を使える形にしていたか（"true"）。</summary>
+    public const string ExtensionsWereOn = "browser_extensions_on";
     /// <summary>X の投稿をまとめて集めると、制限されることがあると伝えたか（"true"）。</summary>
     public const string CollectXAgreed = "collect_x_agreed";
     /// <summary>Misskey だと分かったサーバー（「,」区切り。<see cref="Store.KnowMisskey(string)"/>）。</summary>

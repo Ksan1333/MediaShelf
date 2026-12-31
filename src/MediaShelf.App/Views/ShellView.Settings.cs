@@ -25,4 +25,10 @@ public partial class ShellView
     internal void RefreshCollectFolders() => _collect?.RefreshFolders();
 
     internal void OpenCollectLogin(string url) => _collect?.OpenLogin(url);
+
+    /// <summary>設定で変えた拡張機能を、動いているブラウザーに入れる（サイトの画面をまだ開いていなければ、開いたときに入る）。</summary>
+    internal Task<Collect.ExtensionStart> ApplyExtensionsAsync() => _collect?.ApplyExtensionsAsync() ?? Task.FromResult(Collect.ExtensionStart.WhenOpened);
+
+    internal Task OpenExtensionPageAsync(ViewModels.ShellViewModel shell, MediaShelf.Collecting.UsedExtension extension) =>
+        EnsureCollect(shell)?.OpenExtensionPageAsync(extension) ?? Task.CompletedTask;
 }
