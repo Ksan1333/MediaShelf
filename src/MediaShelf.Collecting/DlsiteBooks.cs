@@ -21,13 +21,13 @@ public enum BookAge
 /// <summary>同人誌・CG 集（本）を DLsite で題名から探すときの、探す所と決め方（docs/design/features/doujin-info.md）。</summary>
 public static class DlsiteBooks
 {
-    /// <summary>手元の名前からサークルも作者も分からないとき、題名だけで決めてよい、いちばん短い長さ（仮）。</summary>
+    /// <summary>手元の名前からサークルも作者も分からないとき、題名だけで決めてよい、いちばん短い長さ（100 冊の試しを見て決めた。2027-01-01）。</summary>
     public const int LongTitle = 8;
 
-    /// <summary>候補に出す、いちばん低い似かた（仮）。</summary>
+    /// <summary>候補に出す、いちばん低い似かた。</summary>
     public const double Similar = 0.8;
 
-    /// <summary>サークルか作者が同じときの、いちばん低い似かた（仮）。</summary>
+    /// <summary>サークルか作者が同じときの、いちばん低い似かた。</summary>
     public const double SimilarBySamePerson = 0.6;
 
     private const int MostCandidates = 6;

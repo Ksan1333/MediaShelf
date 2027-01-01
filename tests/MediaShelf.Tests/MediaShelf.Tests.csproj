@@ -27,6 +27,8 @@
     <Compile Include="..\MediaShelf.Recovery.Tests\DeletedFixture.cs" Link="DeletedFixture.cs" />
     <!-- 公式の地図と同じ描き方の、架空のホールの PDF -->
     <Compile Include="..\MediaShelf.Collecting.Tests\FakeHallMap.cs" Link="FakeHallMap.cs" />
+    <!-- 架空の作品だけの hitomi.la -->
+    <Compile Include="..\MediaShelf.Collecting.Tests\FakeHitomiSite.cs" Link="FakeHitomiSite.cs" />
     <None Include="..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip" Link="Fixtures\ntfs-live.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip')" />
   </ItemGroup>
 

@@ -11,7 +11,20 @@ namespace MediaShelf.Collecting;
 /// <param name="Posted">サイトに投稿した日時（分からなければ null）。</param>
 /// <param name="Accounts">作家とサークルのアカウント（「artist/名前」「group/名前」）。</param>
 /// <param name="Title">hitomi.la の一覧に出る題名（日本語があれば日本語）。</param>
-public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null, IReadOnlyList<string>? Accounts = null, string? Title = null);
+public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect, DateTimeOffset? Posted = null, IReadOnlyList<string>? Accounts = null, string? Title = null)
+{
+    /// <summary>「japanese」など。</summary>
+    public string? Language { get; init; }
+
+    /// <summary>原作（英字）。</summary>
+    public IReadOnlyList<string> Parodies { get; init; } = [];
+
+    /// <summary>キャラクター（英字）。</summary>
+    public IReadOnlyList<string> Characters { get; init; } = [];
+
+    /// <summary>タグ（英字）。</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
 
 /// <summary>
 /// hitomi.la の作品の、ページごとの小さい絵の場所。作品の記録（galleries/ID.js）にある絵の番号（hash）から、サイトと同じ決まりで URL を作る。
@@ -50,7 +63,13 @@ public static partial class HitomiPages
             double? aspect = Side(cover, "width") is { } width && Side(cover, "height") is { } height ? width / height : null;
             return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect, PostedAt(json.RootElement),
                 [.. AccountsIn(json.RootElement, "artists"), .. AccountsIn(json.RootElement, "groups")],
-                TextIn(json.RootElement, "japanese_title") ?? TextIn(json.RootElement, "title"));
+                TextIn(json.RootElement, "japanese_title") ?? TextIn(json.RootElement, "title"))
+            {
+                Language = TextIn(json.RootElement, "language"),
+                Parodies = NamesIn(json.RootElement, "parodys", "parody"),
+                Characters = NamesIn(json.RootElement, "characters", "character"),
+                Tags = NamesIn(json.RootElement, "tags", "tag"),
+            };
         }
         catch (JsonException)
         {
@@ -75,15 +94,14 @@ public static partial class HitomiPages
             .Select(p => p.ValueKind == JsonValueKind.Object && p.TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String ? CreatorAccounts.Parse("https://hitomi.la" + url.GetString()) : null)
             .OfType<AccountRef>().Where(a => a.Source == Sources.Hitomi).Select(a => a.AccountId);
 
-    private static string? Names(JsonElement root, string list, string name)
-    {
-        if (!root.TryGetProperty(list, out var people) || people.ValueKind != JsonValueKind.Array)
-            return null;
-        var names = people.EnumerateArray()
+    private static string? Names(JsonElement root, string list, string name) =>
+        NamesIn(root, list, name) is { Count: > 0 } names ? string.Join("・", names) : null;
+
+    private static List<string> NamesIn(JsonElement root, string list, string name) =>
+        !root.TryGetProperty(list, out var people) || people.ValueKind != JsonValueKind.Array ? []
+        : [.. people.EnumerateArray()
             .Select(p => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!.Trim() : "")
-            .Where(n => n.Length > 0).Distinct().ToList();
-        return names.Count > 0 ? string.Join("・", names) : null;
-    }
+            .Where(n => n.Length > 0).Distinct()];
 
     /// <summary>count ページの中から、表紙を除いて均等に most 枚まで選ぶ（0 から数えたページの番号）。</summary>
     public static IReadOnlyList<int> Pick(int count, int most) =>

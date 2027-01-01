@@ -1,6 +1,6 @@
 # ADR 0029: 同人誌・CG 集の名前は、選んだメディアのものだけを DLsite へ送る
 
-- 状態: 採用（次の版。値は 100 冊の試しで決める）
+- 状態: 採用（次の版）。値は 100 冊の試しを見て決めた（2027-01-01）
 - 日付: 2027-01-01
 - 関連: docs/design/features/doujin-info.md、docs/design/features/00-plan.md（決定）
 

@@ -44,6 +44,13 @@ public static class Program
             return;
         }
 
+        // DLsite の試しで決まらなかった本が hitomi.la で何冊見つかるかの試し（tools\hitomi-books-trial.ps1）：画面を出さず、数を書いて終わる
+        if (args.Contains(Collect.HitomiBookTrial.Arg))
+        {
+            Environment.ExitCode = Collect.HitomiBookTrial.RunProcess(args);
+            return;
+        }
+
         // 公式の「サークルスペース地図」を読む部分の試し（tools\comike-map-trial.ps1）：画面を出さず、読めた数を書いて終わる
         if (args.Contains(Collect.ComikeMapTrial.Arg))
         {
