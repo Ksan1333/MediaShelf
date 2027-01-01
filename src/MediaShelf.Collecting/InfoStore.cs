@@ -17,7 +17,7 @@ public abstract class InfoStore<T> where T : class
     private readonly Func<T, T> _fix;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, T> _all = [];
-    private bool _loaded;
+    private bool _loaded, _isWaiting;
 
     /// <param name="list">並びの名前。</param>
     /// <param name="keyOf">1 つの鍵（壊れていて読めないものは null）。</param>
@@ -64,16 +64,40 @@ public abstract class InfoStore<T> where T : class
         lock (_gate) return [.. _all.Values];
     }
 
+    public bool IsEmpty
+    {
+        get { lock (_gate) return _all.Count == 0; }
+    }
+
+    /// <summary>ためてある分を、ファイルに書く。</summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            Load();
+            if (_isWaiting)
+                Write();
+        }
+    }
+
     /// <summary>覚えて、ファイルに書く。</summary>
-    public void Put(T info)
+    /// <param name="later">ファイルには <see cref="Flush"/> まで書かない（何千件も続けて覚えるとき、1 件ごとに全部を書き直さない）。</param>
+    public void Put(T info, bool later = false)
     {
         lock (_gate)
         {
             Load();
             _all[_keyOf(info)!] = info;
-            if (!_loaded)
-                return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
-            KeptText.TryWrite(_path, JsonSerializer.Serialize(new Dictionary<string, List<T>> { [_list] = [.. _all.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => i.Value)] }, Json));
+            _isWaiting = true;
+            if (!later)
+                Write();
         }
+    }
+
+    private void Write()
+    {
+        if (!_loaded)
+            return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
+        _isWaiting = !KeptText.TryWrite(_path, JsonSerializer.Serialize(new Dictionary<string, List<T>> { [_list] = [.. _all.OrderBy(i => i.Key, StringComparer.Ordinal).Select(i => i.Value)] }, Json));
     }
 }

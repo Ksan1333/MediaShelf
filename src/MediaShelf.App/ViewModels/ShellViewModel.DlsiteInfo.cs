@@ -29,7 +29,7 @@ public sealed partial class AlbumChoice(string rootId, string folder, int tracks
 /// </summary>
 public sealed partial class ShellViewModel
 {
-    public const string DlsiteCandidatesLabel = "音声作品の候補";
+    public const string DlsiteCandidatesLabel = "作品の候補";
     public const string AlbumsLabel = "まとめられる音声作品";
 
     private const string NoneOfTheseText = "どれでもない（調べた情報を入れない）";
@@ -56,26 +56,38 @@ public sealed partial class ShellViewModel
         {
             if (!SetProperty(ref _lookUpDlsiteInfo, value)) return;
             SaveSettings();
-            if (value) StartDlsiteLookup();
-            else _dlsiteStop?.Cancel();
+            RestartDlsiteLookup();
         }
     }
 
     /// <summary>成人向けの売り場も探してよいか（「R-18 の店・品も見る」と同じ設定。集めるの DLsite の検索も使う）。</summary>
     internal bool SearchesAdultFloor => ShopNewsAdult && ShowR18;
 
+    private void RestartDlsiteLookup()
+    {
+        _dlsiteStop?.Cancel();
+        StartDlsiteLookup();
+    }
+
     /// <summary>前に調べた情報を使えるようにして（走査のたびに重ねる）、調べ始める。ライブラリを読み終えたあと、走査の前に呼ぶ。</summary>
-    internal void StartDlsiteLookup(TimeSpan? firstDelay = null, DlsiteInfoWatcher? watcher = null)
+    internal void StartDlsiteLookup(TimeSpan? firstDelay = null, DlsiteInfoWatcher? watcher = null, BookInfoWatcher? books = null)
     {
         if (IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || ShopWatcher is not { } shops)
             return;
         _dlsiteInfo = watcher ?? _dlsiteInfo ?? new DlsiteInfoWatcher(_dataDirectory, shops);
-        _library.SiteNames = _dlsiteInfo.NamingOf;
-        _library.SiteRenamed = _dlsiteInfo.Carry;
-        if (!LookUpDlsiteInfo || _dlsiteLoop is { IsCompleted: false } && _dlsiteStop is { IsCancellationRequested: false })
+        _bookInfo = books ?? _bookInfo ?? new BookInfoWatcher(_dataDirectory, _dlsiteInfo, shops, new HitomiReader());
+        _bookInfo.Creators = _hitomiCreators;
+        var (audio, book) = (_dlsiteInfo, _bookInfo);
+        _library.SiteNames = (path, unit, kind) => kind == MediaKind.Audio ? audio.NamingOf(path, unit) : book.NamingOf(path, unit);
+        _library.SiteRenamed = (from, to, unit, kind) =>
+        {
+            if (kind == MediaKind.Audio) audio.Carry(from, to, unit);
+            else book.Carry(from, to, unit);
+        };
+        if (!LookUpDlsiteInfo && !LookUpBookInfo || _dlsiteLoop is { IsCompleted: false } && _dlsiteStop is { IsCancellationRequested: false })
             return;
         _dlsiteStop = new CancellationTokenSource();
-        _dlsiteLoop = WatchDlsiteAsync(_dlsiteInfo, firstDelay ?? TimeSpan.FromSeconds(40), _dlsiteStop.Token);
+        _dlsiteLoop = WatchDlsiteAsync(firstDelay ?? TimeSpan.FromSeconds(40), _dlsiteStop.Token);
     }
 
     /// <summary>音声作品が増えたかもしれない: 休んでいれば、次の回をすぐ始める。</summary>
@@ -84,24 +96,23 @@ public sealed partial class ShellViewModel
     /// <summary>1 回りを終えるまで（テスト用）。</summary>
     internal Task DlsiteRound { get; private set; } = Task.CompletedTask;
 
-    private async Task WatchDlsiteAsync(DlsiteInfoWatcher info, TimeSpan firstDelay, CancellationToken ct)
+    private async Task WatchDlsiteAsync(TimeSpan firstDelay, CancellationToken ct)
     {
         try
         {
             await Task.Delay(firstDelay, ct);
             while (true)
             {
-                _dlsiteWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 TimeSpan pause;
                 try
                 {
-                    var round = LookUpDlsiteAsync(info, ct);
+                    var round = LookUpAllAsync(ct);
                     DlsiteRound = round;
                     pause = await round ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(30);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    CrashLog.Write($"音声作品の情報を調べられなかった: {ex.Message}"); // 1 回の失敗で、次に起動するまで止めない
+                    CrashLog.Write($"音声作品と本の情報を調べられなかった: {ex.Message}"); // 1 回の失敗で、次に起動するまで止めない
                     pause = TimeSpan.FromMinutes(30);
                 }
                 await Task.WhenAny(Task.Delay(pause, ct), _dlsiteWake.Task);
@@ -114,7 +125,14 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>まだのものを順に調べて、作品に入れる。最後まで調べたら true（つながらない・混んでいるときは false）。</summary>
+    /// <summary>1 回り：音声作品のあとに本（スイッチの入っているものだけ）。</summary>
+    internal async Task<bool> LookUpAllAsync(CancellationToken ct)
+    {
+        _dlsiteWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        return (!LookUpDlsiteInfo || _dlsiteInfo is not { } info || await LookUpDlsiteAsync(info, ct)) && (!LookUpBookInfo || _bookInfo is not { } books || await LookUpBooksAsync(books, ct));
+    }
+
+    /// <summary>まだの音声作品を順に調べて、入れる。最後まで調べたら true（つながらない・混んでいるときは false）。</summary>
     internal async Task<bool> LookUpDlsiteAsync(DlsiteInfoWatcher info, CancellationToken ct)
     {
         await ReadDlsiteSubjectsAsync(ct);
@@ -166,36 +184,22 @@ public sealed partial class ShellViewModel
     /// <summary>見つけてある情報を音声作品に入れて、変わった行だけを読み直す。サークルは作者別に足す。</summary>
     private async Task ApplyDlsiteAsync(DlsiteInfoWatcher info, CancellationToken ct = default)
     {
-        await SaveDlsiteCoversAsync(info, ct);
-        var works = _allWorks;
-        var changed = await Task.Run(() =>
-        {
-            try
-            {
-                return _library.ApplySiteInfo(works);
-            }
-            catch (SqliteException)
-            {
-                return []; // DB が使用中。次の回か、次の走査で入る
-            }
-        }, ct);
-        if (changed.Count > 0)
-        {
-            await RefreshWorksAsync(changed);
-            StatusText = $"音声作品 {changed.Count:N0} 件に、DLsite の情報を入れました";
-        }
+        var works = _allWorks.Where(w => w.Kind == MediaKind.Audio).ToList();
+        await SaveCoversAsync(works, info.CoverKeyOf, info.SaveCoverAsync, ct);
+        if (await ApplySiteInfoAsync(works, ct) is > 0 and var count)
+            StatusText = $"音声作品 {count:N0} 件に、DLsite の情報を入れました";
         await AddDlsiteCirclesAsync(info);
     }
 
     /// <summary>中にも曲にも絵のない作品の表紙を取っておく。</summary>
-    private async Task SaveDlsiteCoversAsync(DlsiteInfoWatcher info, CancellationToken ct)
+    private async Task SaveCoversAsync(IReadOnlyList<WorkSummary> works, Func<string, WorkUnit, string?> keyOf, Func<string, CancellationToken, Task<bool>> save, CancellationToken ct)
     {
-        var (works, roots) = (_allWorks, _roots);
-        var missing = await Task.Run(() => works.Where(w => w is { Kind: MediaKind.Audio, Availability: Availability.Online } && w.ThumbnailMode is ThumbnailMode.None or ThumbnailMode.Shell)
-            .Select(w => (Work: w, Key: info.CoverKeyOf(w.SourcePath, w.Unit))).Where(w => w.Key is not null && !HasOwnPicture(w.Work, roots)).Select(w => w.Key!).Distinct().ToList(), ct);
+        var roots = _roots;
+        var missing = await Task.Run(() => works.Where(w => w is { Availability: Availability.Online } && w.ThumbnailMode is ThumbnailMode.None or ThumbnailMode.Shell)
+            .Select(w => (Work: w, Key: keyOf(w.SourcePath, w.Unit))).Where(w => w.Key is not null && !HasOwnPicture(w.Work, roots)).Select(w => w.Key!).Distinct().ToList(), ct);
         foreach (var key in missing)
         {
-            if (await info.SaveCoverAsync(key, ct))
+            if (await save(key, ct))
                 await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
     }
@@ -236,13 +240,17 @@ public sealed partial class ShellViewModel
         : [.. _dlsiteSubjects.Where(s => s.Kind == DlsiteSubjectKind.Folder).Select(s => (Subject: s, Info: info.Get(s.Key))).Where(s => s.Info is { IsUsed: true, KeepTracks: false })
             .Select(s => new AlbumChoice(s.Subject.Works[0].RootId, s.Subject.Folder!, s.Subject.Works.Count, s.Info!)).OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase)];
 
-    private void ShowDlsiteCards() => ShowDlsiteCards(WaitingDlsite().Count, Albums().Count);
-
-    internal void ShowDlsiteCards(int undecided, int albums)
+    private void ShowDlsiteCards()
     {
-        if ((undecided, albums) == (UndecidedDlsite, GroupableAlbums))
+        ShowBookProgress();
+        ShowDlsiteCards(WaitingDlsite().Count, Albums().Count, WaitingBooks().Count);
+    }
+
+    internal void ShowDlsiteCards(int undecided, int albums, int books = 0)
+    {
+        if ((undecided, albums, books) == (UndecidedDlsite, GroupableAlbums, UndecidedBooks))
             return;
-        (UndecidedDlsite, GroupableAlbums) = (undecided, albums);
+        (UndecidedDlsite, GroupableAlbums, UndecidedBooks) = (undecided, albums, books);
         OnPropertyChanged(nameof(UndecidedDlsite));
         OnPropertyChanged(nameof(GroupableAlbums));
         if (IsHomePage) Home.Show();
@@ -250,14 +258,22 @@ public sealed partial class ShellViewModel
 
     // ---- 選ぶ ----
 
-    /// <summary>ホームの「音声作品の候補」: 作品を 1 つ選び、候補から DLsite の作品を決める。終わるまでくり返す。</summary>
+    /// <summary>ホームの「作品の候補」: 作品を 1 つ選び、候補からどの作品かを決める。終わるまでくり返す。</summary>
     internal async Task ChooseDlsiteWorksAsync()
     {
-        while (_dlsiteInfo is { } info && WaitingDlsite() is { Count: > 0 } waiting)
+        static string Line(string name, IReadOnlyList<DlsiteCandidate> choices) => $"{name}　→　{Describe(choices[0])}{(choices.Count > 1 ? $" ほか {choices.Count - 1}" : "")}";
+        while (_dlsiteInfo is { } info)
         {
-            var lines = waiting.Select(i => $"{i.Name}　→　{Describe(i.Choices[0])}{(i.Choices.Count > 1 ? $" ほか {i.Choices.Count - 1}" : "")}").ToList();
-            var picked = _dialogs.Choose(DlsiteCandidatesLabel, "完全に同じ題名が見つからなかった音声作品です。1 つ選ぶと、DLsite のどの作品かを決められます。", lines, lines[0], "選ぶ");
-            if (picked is null || waiting.ElementAtOrDefault(lines.IndexOf(picked)) is not { } one || !await ChooseDlsiteWorkAsync(info, one))
+            List<(string Line, Func<Task<bool>> Choose)> waiting =
+            [
+                .. WaitingDlsite().Select(i => (Line(i.Name, i.Choices), (Func<Task<bool>>)(() => ChooseDlsiteWorkAsync(info, i)))),
+                .. WaitingBooks().Select(i => (Line(i.Name, i.Choices), (Func<Task<bool>>)(() => ChooseBookAsync(_bookInfo!, i)))),
+            ];
+            if (waiting.Count == 0)
+                return;
+            var lines = waiting.Select(w => w.Line).ToList();
+            var picked = _dialogs.Choose(DlsiteCandidatesLabel, "完全に同じ題名が見つからなかった作品です。1 つ選ぶと、どの作品かを決められます。", lines, lines[0], "選ぶ");
+            if (picked is null || lines.IndexOf(picked) is not (>= 0 and var at) || !await waiting[at].Choose())
                 return;
         }
     }
@@ -293,7 +309,7 @@ public sealed partial class ShellViewModel
             StatusText = "";
             if (read is null)
             {
-                StatusText = !isRead ? DlsiteBusyText(info) : $"DLsite に {id} は見つかりませんでした";
+                StatusText = !isRead ? DlsiteBusyText(info.IsResting) : $"DLsite に {id} は見つかりませんでした";
                 return false;
             }
             work = read;
@@ -307,14 +323,19 @@ public sealed partial class ShellViewModel
     private static string? DlsiteIdOf(string text) =>
         Uri.TryCreate(text.Trim(), UriKind.Absolute, out var url) && Dlsite.IsHost(url.Host) ? Dlsite.IdFromUrl(url) : DlsiteLookup.IdIn(text);
 
-    private static string DlsiteBusyText(DlsiteInfoWatcher info) =>
-        info.IsResting ? "DLsite が混んでいるので、しばらく休んでいます。あとで試してください" : "DLsite につながりませんでした。あとで試してください";
+    private static string DlsiteBusyText(bool isResting) =>
+        isResting ? "DLsite が混んでいるので、しばらく休んでいます。あとで試してください" : "DLsite につながりませんでした。あとで試してください";
 
-    /// <summary>右クリックの「DLsite の情報…」。1 曲ずつの作品なら、入っているフォルダーを先に調べ、合えばまとめるかを聞く。</summary>
+    /// <summary>右クリックの「情報を調べる…」。本は <see cref="LookUpBookAsync"/>。1 曲ずつの作品なら、入っているフォルダーを先に調べ、合えばまとめるかを聞く。</summary>
     [RelayCommand]
     internal async Task LookUpDlsiteWorkAsync(WorkRow? row)
     {
         row ??= SelectedWork;
+        if (row is not null && DlsiteBookShelf.IsBook(row.Work))
+        {
+            await LookUpBookAsync(row.Work);
+            return;
+        }
         if (row is not { Work: { Kind: MediaKind.Audio } work } || _dlsiteInfo is not { } info)
             return;
         await ReadDlsiteSubjectsAsync(CancellationToken.None);
@@ -335,7 +356,7 @@ public sealed partial class ShellViewModel
                 StatusText = "";
                 if (found is null)
                 {
-                    StatusText = DlsiteBusyText(info);
+                    StatusText = DlsiteBusyText(info.IsResting);
                     return;
                 }
             }

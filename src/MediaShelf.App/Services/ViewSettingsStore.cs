@@ -137,6 +137,9 @@ public sealed record ViewSettings(
     List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
     string? LibraryHome = null, // 2026-12-17: メディアのフォルダーを作る場所（null は MediaShelf が選ぶ）
     bool LookUpDlsiteInfo = true, // 2026-12-23: 音声作品の情報を DLsite で調べて入れる
+    bool LookUpBookInfo = false, // 2027-01-01: 同人誌・CG 集の情報を DLsite で調べて入れる（名前を送るので、はじめはオフ）
+    bool LookUpBooksOnHitomi = false, // DLsite にない本を hitomi.la で調べる
+    IReadOnlyList<string>? BookMedia = null, // 本の情報を調べるメディア（1 度もオンにしていなければ null）
     bool ShowCaptions = false, // 音声の画面の下の字幕
     bool LookUpSeriesNames = true, // 2026-12-19: 漫画の題名と作者を Wikipedia と国立国会図書館サーチで調べて入れる
     bool CheckNewReleases = true, // 2026-12-18: 持っている漫画の新刊を国立国会図書館サーチで調べる（ホームのカード）

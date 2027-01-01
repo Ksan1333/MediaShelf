@@ -31,7 +31,11 @@ public sealed record FoundInfo(string WorkId, string Title, IReadOnlyList<string
 
 /// <param name="Date">発売日（yyyy-MM-dd）。</param>
 /// <param name="ThumbnailPath">サムネイルの元（保存した表紙なら、絶対パス）。</param>
-public sealed record FoundSiteInfo(string? Date, AgeRating? Age, string? ThumbnailPath, ThumbnailMode ThumbnailMode);
+public sealed record FoundSiteInfo(string? Date, AgeRating? Age, string? ThumbnailPath, ThumbnailMode ThumbnailMode)
+{
+    /// <summary>作者と別に覚えるサークル（本だけ）。</summary>
+    public IReadOnlyList<string> Circles { get; init; } = [];
+}
 
 public static class ScanIssueCodes
 {

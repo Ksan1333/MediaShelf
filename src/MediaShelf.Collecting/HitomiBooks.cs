@@ -75,6 +75,15 @@ public static class HitomiBooks
         return Choose(title, books);
     }
 
+    /// <summary>
+    /// 1 つに決めて入れてよいか。手元の作者が登録してあって hitomi.la のアカウントもあれば、同じ人のときだけ。なければ、題名が短くないとき。
+    /// </summary>
+    /// <param name="known">手元の名前の作者を登録から引いた、hitomi.la のアカウント。</param>
+    public static bool IsSure(string title, HitomiBookChoice choice, IReadOnlyCollection<string> known) =>
+        choice.Kind == HitomiBookFind.One && (known.Count > 0
+            ? choice.Found.Any(f => (f.Gallery.Accounts ?? []).Any(a => known.Contains(a, StringComparer.OrdinalIgnoreCase)))
+            : NewReleases.FoldTitle(title).Length >= DlsiteBooks.LongTitle);
+
     public static HitomiBookChoice Choose(string title, IReadOnlyList<HitomiBook> books)
     {
         var fold = NewReleases.FoldTitle(title);

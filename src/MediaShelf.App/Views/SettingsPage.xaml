@@ -592,7 +592,7 @@
                         <views:SettingsSwitch x:Name="FindAuthorShopsCheck" Content="作者の店を自動で探して登録する" IsChecked="{Binding FindAuthorShops}" IsEnabled="{Binding CheckShopNews}"
                                               Note="作者を登録したときに 4 つの店で探し、本人のものと分かった店だけを足します"
                                               Help="作者名・サークル名・別名義を 4 つの店の検索に送ります。店のページに本人の pixiv・X へのリンクがある、名前が完全に同じサークルが 1 つだけある、などのときだけ足し、迷うものは足しません。迷ったものは、作者のメニューの「店を探す」で選べます。違う店が入ったら、作者の編集で消してください。消した店は、もう自動では足しません。" />
-                        <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}" IsEnabled="{Binding CheckShopNews}"
+                        <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}"
                                               Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
@@ -606,11 +606,31 @@
                                               Help="撮影会は「イベント › 撮影会」で主催者を登録したとき、コスプレイベントはその画面で一度開いたときから読みます。名前やメモなど、この PC のデータは送りません。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
-                <views:SettingsGroup Header="音声作品の情報" Margin="0,0,0,20" Words="音声 ASMR DLsite 声優 ジャンル サークル 題名 タイトル 表紙 ジャケット 発売日 シリーズ 年齢 自動 調べる">
+                <views:SettingsGroup Header="作品の情報" Margin="0,0,0,20" Words="音声 同人誌 CG 本 hitomi.la 作者 原作 キャラクター タグ ASMR DLsite 声優 ジャンル サークル 題名 タイトル 表紙 ジャケット 発売日 シリーズ 年齢 自動 調べる">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="LookUpDlsiteInfoCheck" Content="音声作品の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpDlsiteInfo}"
-                                              Note="作品番号か題名が完全に同じものだけに、サークル・声優・ジャンル・題名・表紙などを入れます。迷うものは、ホームの「音声作品の候補」で選べます"
+                                              Note="作品番号か題名が完全に同じものだけに、サークル・声優・ジャンル・題名・表紙などを入れます。迷うものは、ホームの「作品の候補」で選べます"
                                               Help="音声作品のフォルダーかファイルの名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。成人向けの売り場は、上の「R-18 の店・品も見る」をオンにしているときだけ、題名で探します。名前に作品番号（RJ…）があれば、オフのままでも調べます。" />
+                        <views:SettingsSwitch x:Name="LookUpBookInfoCheck" Content="同人誌・CG 集の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpBookInfo}"
+                                              Note="作品番号か、題名とサークルが同じものだけに、サークル・作者・ジャンル・題名などを入れます。迷うものは、ホームの「作品の候補」で選べます"
+                                              Help="選んだメディアの本の名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。R18 の本の名前は、「R-18 の店・品も見る」もオンにしているときだけ送ります。鍵付きのコレクションの作品は送りません。オフにしても、入れた情報は残ります。" />
+                        <views:SettingsRow Header="調べるメディア" Note="{Binding BookInfoProgress}" Visibility="{Binding LookUpBookInfo, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl x:Name="BookMediaList" ItemsSource="{Binding BookMedia}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel MaxWidth="420" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Margin="0,4,20,4" IsChecked="{Binding IsPicked}" Content="{Binding Text}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </views:SettingsRow>
+                        <views:SettingsSwitch x:Name="LookUpBooksOnHitomiCheck" Content="DLsite にない本は hitomi.la で調べる" IsChecked="{Binding LookUpBooksOnHitomi}" IsEnabled="{Binding LookUpBookInfo}"
+                                              Note="同じ題名の作品が 1 人の作者のものなら、作者・原作・キャラクター・タグを入れます。絵は取りません"
+                                              Help="本の名前は hitomi.la に送りません。題名の索引の要る所だけを読み、この PC の中で比べます。作者と登録済みの hitomi.la のアカウントが同じなら、その作者の作品としてつなぎます。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
                 <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">

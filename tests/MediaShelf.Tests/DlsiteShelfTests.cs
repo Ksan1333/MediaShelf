@@ -376,7 +376,7 @@ public sealed class DlsiteShelfTests : IDisposable
     {
         var now = DateTime.UtcNow;
         var cards = HomeViewModel.Describe(HomeNumbers.Unknown, null, now, undecidedDlsite: 3, albums: 12);
-        Assert.Equal([(ShellViewModel.DlsiteCandidatesLabel, "音声作品 3 件"), (ShellViewModel.AlbumsLabel, "音声作品 12 件")], cards.Skip(4).Select(c => (c.Page, c.Title)));
+        Assert.Equal([(ShellViewModel.DlsiteCandidatesLabel, "作品の候補 3 件"), (ShellViewModel.AlbumsLabel, "音声作品 12 件")], cards.Skip(4).Select(c => (c.Page, c.Title)));
         Assert.Equal(4, HomeViewModel.Describe(HomeNumbers.Unknown, null, now).Count);
     }
 }

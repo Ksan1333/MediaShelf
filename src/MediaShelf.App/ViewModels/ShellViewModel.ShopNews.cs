@@ -80,6 +80,7 @@ public sealed partial class ShellViewModel
                 return;
             SaveSettings();
             RestartShopNews();
+            WakeDlsiteLookup(); // 成人向けの売り場でも探せるようになった
         }
     }
 

@@ -8,12 +8,19 @@ using MediaShelf.Remote.Shelf;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>DLsite で調べてよい本（同人誌・CG 集）1 冊。Id と Title の、ある方だけを外へ送る。</summary>
+/// <summary>調べてよい本（同人誌・CG 集）1 冊。DLsite へ送るのは、Id と Title の、ある方だけ。</summary>
 /// <param name="Id">作品番号（分かっていれば。このときは題名で探さない）。</param>
 /// <param name="Title">探す題名。題名を送ってはいけない本と、名前から題名が読めない本は null。</param>
 /// <param name="People">サークルと作者（名前・読み取った値・作者のフォルダー）。</param>
 /// <param name="Floor">探す売り場（home か maniax）。Title が null なら null。</param>
-internal sealed record DlsiteBookSubject(WorkSummary Work, string? Id, string? Title, IReadOnlyList<string> People, string? Floor);
+internal sealed record DlsiteBookSubject(WorkSummary Work, string? Id, string? Title, IReadOnlyList<string> People, string? Floor)
+{
+    /// <summary>覚えておくときの鍵（<see cref="DlsiteBookShelf.KeyOf"/>）。</summary>
+    public string? Key { get; } = DlsiteBookShelf.KeyOf(Work.SourcePath, Work.Unit);
+
+    /// <summary>画面に出す名前。</summary>
+    public string Name { get; } = DlsiteBookShelf.TitleOf(Work);
+}
 
 /// <summary>
 /// 手元の作品から、名前を DLsite へ送ってよい本を選ぶ（docs/design/features/doujin-info.md）。外へ送るものはここだけで決める。
@@ -21,7 +28,12 @@ internal sealed record DlsiteBookSubject(WorkSummary Work, string? Id, string? T
 internal static class DlsiteBookShelf
 {
     /// <summary>本か：漫画と、画像のフォルダーで 1 作品にしたもの。1 枚ずつの画像と、何枚かの束は入れない。</summary>
-    public static bool IsBook(WorkSummary work) => work.Unit != WorkUnit.Group && (work.Kind == MediaKind.Manga || work is { Kind: MediaKind.Image, Unit: WorkUnit.Folder });
+    public static bool IsBook(WorkSummary work) => IsBook(work.Kind, work.Unit);
+
+    public static bool IsBook(MediaKind kind, WorkUnit unit) => unit != WorkUnit.Group && (kind == MediaKind.Manga || kind == MediaKind.Image && unit == WorkUnit.Folder);
+
+    /// <summary>名前に同人誌の印（即売会・DL 版など）かサークルがある本か。</summary>
+    public static bool LooksLikeDoujin(WorkSummary work) => SplitNames.HasDoujinMark(work.Title) || work.FirstFact(NameFields.Circle) is not null;
 
     /// <summary>
     /// 調べてよい本。番号の分かる本はどのメディアでも、題名で探すのは picked のメディアの本だけ。鍵付き・隠したメディア・つながっていないドライブ・
@@ -31,8 +43,9 @@ internal static class DlsiteBookShelf
     /// <param name="locked">鍵付きのコレクションの作品か（鍵を開けている間も true になるもの：<c>LockedWorks(evenOpened: true)</c>）。</param>
     /// <param name="adult">成人向けの売り場も見てよいか（「R-18 の店・品も見る」と R18 の表示の両方がオン）。</param>
     /// <param name="savedId">「集める」で保存した記録の作品番号。</param>
+    /// <param name="pressed">持ち主が右クリックで押した本（選んでいないメディアの本でもよい）。</param>
     public static IEnumerable<DlsiteBookSubject> SubjectsOf(IEnumerable<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlySet<string> picked,
-        Func<WorkSummary, bool> locked, bool adult, Func<WorkSummary, string?>? savedId = null)
+        Func<WorkSummary, bool> locked, bool adult, Func<WorkSummary, string?>? savedId = null, bool pressed = false)
     {
         var matchers = media.Select(m => new MediaMatcher(m)).ToList();
         var isSeries = SeriesInfoWatcher.Covers(matchers);
@@ -43,9 +56,9 @@ internal static class DlsiteBookShelf
             var shelves = matchers.Where(m => m.Contains(work)).ToList();
             if (shelves.Count > 0 && shelves.All(m => m.Media.Hidden) || isSeries(work) && SeriesGrouper.Parse(work.Title).Number is not null)
                 continue;
-            var name = NameOf(work);
+            var name = NameOf(work.SourcePath, work.Unit);
             var id = DlsiteLookup.IdIn(name) ?? savedId?.Invoke(work);
-            var isPicked = shelves.Any(m => !m.Media.Hidden && picked.Contains(m.Media.Id));
+            var isPicked = pressed || shelves.Any(m => !m.Media.Hidden && picked.Contains(m.Media.Id));
             if (id is null && !isPicked)
                 continue;
             var book = BookNames.Read(name);
@@ -56,12 +69,22 @@ internal static class DlsiteBookShelf
     }
 
     /// <summary>題名の入っている名前（「題名\画像」なら「題名」）。</summary>
-    private static string NameOf(WorkSummary work)
+    private static string NameOf(string path, WorkUnit unit)
     {
-        var name = work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
-        for (var at = work.SourcePath; DlsiteLookup.IsPartName(name) && Path.GetDirectoryName(at) is { Length: > 0 } parent; at = parent)
+        var name = unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path);
+        for (var at = path; DlsiteLookup.IsPartName(name) && Path.GetDirectoryName(at) is { Length: > 0 } parent; at = parent)
             name = Path.GetFileName(parent);
         return name;
+    }
+
+    public static string TitleOf(WorkSummary work) => NameOf(work.SourcePath, work.Unit) is var name && BookNames.Read(name).Title is { } title ? title : name;
+
+    /// <summary>覚えておくときの鍵。場所だけから決める（走査の途中でも引けるように）。題名が読めなければ null。</summary>
+    public static string? KeyOf(string path, WorkUnit unit)
+    {
+        var name = NameOf(path, unit);
+        var book = BookNames.Read(name);
+        return BookInfos.KeyOf(DlsiteLookup.IdIn(name), book.Title, book.People.Append(AuthorFolders.Find(path)?.Name ?? ""));
     }
 
     private static List<string> PeopleOf(WorkSummary work, BookName book) =>

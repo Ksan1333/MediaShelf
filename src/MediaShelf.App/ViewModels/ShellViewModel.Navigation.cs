@@ -53,7 +53,10 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(GroupCrumbs));
         OnPropertyChanged(nameof(IsSettingsPage));
         if (IsSettingsPage)
+        {
             RefreshMediaRows(); // 2026-11-12: 右クリックで変えた一覧の分け方を、設定の行にも出す
+            BookListing = ListBookMediaAsync();
+        }
         OnPropertyChanged(nameof(IsPlaceholderPage));
         ResetRandomTag(); // 2026-11-24: タグ別を開くたびにランダムのタグを選び直す
         OnPropertyChanged(nameof(IsTagsPage));

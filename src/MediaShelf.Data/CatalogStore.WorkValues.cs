@@ -199,6 +199,7 @@ public sealed partial class CatalogStore
             if (work.Site is { } site)
             {
                 hasNewFacts |= SetFacts(work.WorkId, "date", site.Date is { } date ? [date] : []);
+                hasNewFacts |= SetFacts(work.WorkId, "circle", site.Circles);
                 var age = site.Age is { } rating ? EnumText.ToText(rating) : null;
                 hasNewFacts |= Run("UPDATE works SET site_age_rating = $age WHERE id = $id AND site_age_rating IS NOT $age;", ("$id", work.WorkId), ("$age", age)) > 0;
                 hasNewFacts |= Run("UPDATE works SET thumb_path = $thumb, thumb_mode = $mode WHERE id = $id AND (thumb_path IS NOT $thumb OR thumb_mode <> $mode);",

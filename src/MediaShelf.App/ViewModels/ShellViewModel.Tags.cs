@@ -103,7 +103,13 @@ public sealed partial class ShellViewModel
     partial void OnShowUnratedChanged(bool value) => OnFiltersChanged();
     partial void OnShowGeneralChanged(bool value) => OnFiltersChanged();
     partial void OnShowR15Changed(bool value) => OnFiltersChanged();
-    partial void OnShowR18Changed(bool value) => OnFiltersChanged();
+    partial void OnShowR18Changed(bool value)
+    {
+        OnFiltersChanged();
+        ShowDlsiteCards(); // R18 の本を、候補の数から出し入れする
+        WakeDlsiteLookup();
+    }
+
     partial void OnTagMatchAllChanged(bool value) => OnFiltersChanged();
 
     private void OnFiltersChanged()

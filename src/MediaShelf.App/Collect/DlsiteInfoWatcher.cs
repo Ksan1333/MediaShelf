@@ -202,11 +202,24 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     {
         if (KeyAt(path, unit) is not { } key || Get(key) is not { IsUsed: true, Work: { } work } info)
             return null;
-        return new(work.Title, work.MakerName, work.Released?.ToString("yyyy-MM-dd"), work.AgeCategory switch { 1 => AgeRating.General, 2 => AgeRating.R15, 3 => AgeRating.R18, _ => null },
-            CoverOf(info), DlsiteLookup.TagsOf(work));
+        return NamingOf(work, CoverOf(info));
     }
 
-    public string? CoverOf(DlsiteInfo info) => info.Cover is { Length: > 0 } file && Path.Combine(_covers, file) is var path && File.Exists(path) ? path : null;
+    internal static SiteNaming NamingOf(DlsiteWork work, string? cover) =>
+        new(work.Title, work.MakerName, work.Released?.ToString("yyyy-MM-dd"), work.AgeCategory switch { 1 => AgeRating.General, 2 => AgeRating.R15, 3 => AgeRating.R18, _ => null },
+            cover, DlsiteLookup.TagsOf(work));
+
+    public string? CoverOf(DlsiteInfo info) => CoverAt(info.Cover);
+
+    /// <summary>保存した表紙の場所（なければ null）。</summary>
+    public string? CoverAt(string? file) => file is { Length: > 0 } && Path.Combine(_covers, file) is var path && File.Exists(path) ? path : null;
+
+    /// <summary>作品の表紙を取っておき、ファイルの名前を返す。取れなければ null。</summary>
+    public async Task<string?> DownloadCoverAsync(DlsiteWork work, CancellationToken ct)
+    {
+        var file = work.Id + ".jpg";
+        return File.Exists(Path.Combine(_covers, file)) || work.CoverUrl is { } url && await shops.DownloadPictureAsync(url, Path.Combine(_covers, file), ct) ? file : null;
+    }
 
     /// <summary>その場所の作品の、まだ取っていない表紙の鍵（情報か絵がない・もう取ってあるなら null）。</summary>
     public string? CoverKeyOf(string path, WorkUnit unit) =>
@@ -215,10 +228,7 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     /// <summary>表紙を取っておく（もうあれば何もしない）。取れたら true。</summary>
     public async Task<bool> SaveCoverAsync(string key, CancellationToken ct)
     {
-        if (Get(key) is not { IsUsed: true, Work: { CoverUrl: { } url } work } info || CoverOf(info) is not null)
-            return false;
-        var file = work.Id + ".jpg";
-        if (!File.Exists(Path.Combine(_covers, file)) && !await shops.DownloadPictureAsync(url, Path.Combine(_covers, file), ct))
+        if (Get(key) is not { IsUsed: true, Work: { CoverUrl: not null } work } info || CoverOf(info) is not null || await DownloadCoverAsync(work, ct) is not { } file)
             return false;
         // 取っている間に、持ち主がほかの作品に決め直していたら、そちらを残す
         if (Get(key) is not { IsUsed: true, Work: { } now } latest || now.Id != work.Id)

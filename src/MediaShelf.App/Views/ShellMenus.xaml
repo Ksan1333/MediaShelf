@@ -270,16 +270,16 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="題名と作者を調べる…" CommandParameter="{Binding}" Visibility="{Binding IsManga, Converter={StaticResource BoolToVisibility}}"
+        <MenuItem Header="題名と作者を調べる…" CommandParameter="{Binding}" Visibility="{Binding HasSeriesName, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.LookUpSeriesNameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D2;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="DLsite の情報…" CommandParameter="{Binding}" Visibility="{Binding IsAudio, Converter={StaticResource BoolToVisibility}}"
+        <MenuItem Header="情報を調べる…" CommandParameter="{Binding}" Visibility="{Binding HasSiteInfo, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.LookUpDlsiteWorkCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="ライブラリから解除（ファイルは残す）" CommandParameter="{Binding}"

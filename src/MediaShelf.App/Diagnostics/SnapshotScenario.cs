@@ -574,6 +574,7 @@ public static class SnapshotScenario
                 {
                     shell.LoadExcluded();
                     MaskRootPaths(shell);
+                    shell.PoseBookInfo([("同人誌", 1240, true), ("CG 集", 380, true), ("架空の資料", 52, false)], 120);
                     if (options.Open is { } media && shell.MediaRows.FirstOrDefault(r => r.Name == media) is { } mediaRow)
                         shell.ToggleMediaEditorCommand.Execute(mediaRow); // 2026-11-12: 「--open メディアの名前」でその行の設定を開いて描く
                 }
@@ -581,7 +582,7 @@ public static class SnapshotScenario
                 {
                     // 2026-12-18: 新刊のカードの見本（架空のシリーズ）
                     shell.ShowNewVolumes([new("A", "架空のまんが", 3, "2027-01-09", "https://ndlsearch.ndl.go.jp/", 2, 1), new("B", "星空の測量士", 7, "2026-11", "https://ndlsearch.ndl.go.jp/", 5, 2)]);
-                    shell.ShowDlsiteCards(5, 12); // 2026-12-23: 音声作品の候補・まとめられる音声作品のカードの見本
+                    shell.ShowDlsiteCards(5, 12, 8); // 2026-12-23: 作品の候補・まとめられる音声作品のカードの見本
                     shell.ShowUndecidedSeries(12); // 2026-12-19: 題名の候補のカードの見本
                     shell.PutShopNews(DemoShops.News()); // 2026-12-23: 作者の新作のカードの見本
                     Wait(shell.Home.Loading);
@@ -990,13 +991,20 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(new PaletteView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
-            if (options.Dialog is "volume-menu" or "folder-settings-menu")
+            if (options.Dialog is "volume-menu" or "folder-settings-menu" or "book-menu")
             {
                 // 2026-12-01。ADR 0015: サイドバーの枝の巻の右クリック（VolumeMenu）と、フォルダーの設定の中身（「巻を 1 つの zip にまとめる」）の項目だけを描く
                 var view = new ShellView { DataContext = shell };
                 object context;
                 List<object> entries;
-                if (options.Dialog == "volume-menu")
+                if (options.Dialog == "book-menu")
+                {
+                    var workMenu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
+                    context = shell.Works.Cast<WorkRow>().First(w => w is { IsManga: true, HasSiteInfo: true });
+                    entries = workMenu.Items.OfType<System.Windows.Controls.MenuItem>().Where(m => m.Header is "名前の変更" or "編集…" or "情報を調べる…" or "ライブラリから解除（ファイルは残す）" or "プロパティ").Cast<object>().ToList();
+                    workMenu.Items.Clear();
+                }
+                else if (options.Dialog == "volume-menu")
                 {
                     var volumeMenu = (System.Windows.Controls.ContextMenu)view.FindResource("VolumeMenu");
                     context = new BookVolumeItem(0, "架空の本_v01.rar", "v01", 180, false);

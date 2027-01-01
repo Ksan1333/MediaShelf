@@ -92,6 +92,7 @@ public sealed partial class ShellViewModel
     /// <summary>登録した作者の名前・別名義・サークル名が変わっていれば、作者の索引を作り直す（画面のスレッドで呼ぶ）。</summary>
     internal void UseRegisteredAuthors(IReadOnlyList<CreatorSummary> creators)
     {
+        UseHitomiCreators(creators);
         var next = RegisteredAuthors.Of(creators);
         if (next.IsSameAs(_registered))
             return;

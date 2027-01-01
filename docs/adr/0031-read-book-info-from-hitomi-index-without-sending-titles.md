@@ -1,6 +1,6 @@
 # ADR 0031: DLsite にない本の情報は、hitomi.la の題名の索引から、名前を送らずに引く
 
-- 状態: 採用（次の版。試しは作った。画面に入れるのは doujin-info.md の段 2）
+- 状態: 採用（次の版）
 - 日付: 2027-01-01
 - 関連: ADR 0029、docs/design/features/doujin-info.md
 

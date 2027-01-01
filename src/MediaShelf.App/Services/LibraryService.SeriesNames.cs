@@ -20,8 +20,12 @@ public sealed partial class LibraryService
     private IReadOnlyList<WorkCandidate> WithSeriesNames(IReadOnlyList<WorkCandidate> works) =>
         SeriesNames is null && SiteNames is null ? works : [.. works.Select(w =>
         {
+            var site = SiteNamingOf(w.SourcePath, w.Unit, w.Kind);
+            if (site?.Title is not null)
+                return WithSiteInfo(w, site); // 売り場の題名があれば、「漫画の題名と作者」は重ねない
             var (title, facts) = WithSeriesName(w.Title, w.Facts, w.Kind);
-            return WithSiteInfo(w with { Title = title, Facts = facts });
+            var work = w with { Title = title, Facts = facts };
+            return site is null ? work : WithSiteInfo(work, site);
         })];
 
     private (string Title, IReadOnlyList<NameFact> Facts) WithSeriesName(string title, IReadOnlyList<NameFact> facts, MediaKind kind)
@@ -36,7 +40,7 @@ public sealed partial class LibraryService
     {
         var parsed = ReadName(parser, path, work.Unit, work.Kind, work.SourcePath);
         return work is { Kind: MediaKind.Audio, Unit: WorkUnit.File } && WorkDetector.IsBareIdArchive(path) && WorkDetector.IsBareIdArchive(work.SourcePath)
-            && SiteNames?.Invoke(path, work.Unit) is null
+            && SiteNamingOf(path, work.Unit, work.Kind) is null
                 ? new(work.Title, parsed.Facts) : parsed;
     }
 
@@ -45,14 +49,11 @@ public sealed partial class LibraryService
     private ParsedName ReadName(NameParser parser, string path, WorkUnit unit, MediaKind kind, string? from = null)
     {
         var parsed = parser.Parse(path, unit);
-        if (kind == MediaKind.Audio && unit != WorkUnit.Group)
-        {
-            if (from is not null)
-                SiteRenamed?.Invoke(from, path, unit);
-            return SiteNames?.Invoke(path, unit) is { } site ? new(site.Title, WithSiteFacts(parsed.Facts, site)) : parsed;
-        }
-        var (title, facts) = WithSeriesName(parsed.Title, parsed.Facts, kind);
-        return new(title, facts);
+        if (from is not null && TakesSiteInfo(kind, unit))
+            SiteRenamed?.Invoke(from, path, unit, kind);
+        var site = SiteNamingOf(path, unit, kind);
+        var (title, facts) = site?.Title is { } found ? (found, parsed.Facts) : WithSeriesName(parsed.Title, parsed.Facts, kind);
+        return new(title, site is null ? facts : WithSiteFacts(facts, site));
     }
 
     /// <summary>名前から作った題名（調べた題名を重ねる前。走査で付くものと同じ）。</summary>
