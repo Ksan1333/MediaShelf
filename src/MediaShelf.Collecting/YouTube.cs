@@ -240,8 +240,21 @@ public static partial class VideoInput
         return true;
     }
 
+    /// <summary>
+    /// 探す言葉ではなく、動画か再生リストの ID だけが並んでいるか。英語の単語も ID と同じ字なので、動画は数字・記号・途中の大文字の混じるもの、
+    /// 再生リストは「PL」などで始まる長いものだけを ID とみなす。
+    /// </summary>
+    public static bool IsIds(string text) =>
+        text.Split([' ', '\t', '\r', '\n', '　'], StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } parts && parts.All(p => VideoId().IsMatch(p) && Mixed().IsMatch(p) || ListId().IsMatch(p));
+
     [GeneratedRegex(@"^[A-Za-z0-9_-]{11}$")]
     private static partial Regex VideoId();
+
+    [GeneratedRegex("[0-9_-]|[a-z][A-Z]")]
+    private static partial Regex Mixed();
+
+    [GeneratedRegex("^(?:PL|UU|LL|FL|OL|RD)[A-Za-z0-9_-]{14,}$")]
+    private static partial Regex ListId();
 }
 
 public static class ArchiveFile

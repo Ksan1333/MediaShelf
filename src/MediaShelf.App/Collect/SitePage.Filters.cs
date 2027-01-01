@@ -31,8 +31,16 @@ internal sealed partial class SitePage
     /// <summary>段の左のボタンと、見ている日（テスト用）。</summary>
     internal IReadOnlyList<UIElement> FilterButtons => [.. filterRow.Children.OfType<UIElement>()];
 
-    /// <summary>最初に開くページ。「いつもこの条件で開く」で変えられる。</summary>
-    string Home => store.GetSetting(SettingKeys.SiteHome(site)) is { } own && SiteFilters.Of(site, own).Count > 0 ? own : home;
+    /// <summary>最初に開くページ。「いつもこの条件で開く」「いつもこの検索で開く」で変えられる。</summary>
+    string Home => store.GetSetting(SettingKeys.SiteHome(site)) is { } own && (SiteFilters.Of(site, own).Count > 0 || IsSearch(own)) ? own : home;
+
+    bool IsSearch(string url) => SiteQueries.Read(site, url) is { IsEmpty: false };
+
+    /// <summary>言葉かジャンルで探した一覧を開いているか（「いつもこの検索で開く」を押せる）。</summary>
+    public bool ShowsSearch => IsSearch(Address);
+
+    /// <summary>開いている検索が、このサイトで最初に開くページか。</summary>
+    public bool KeepsSearch => ShowsSearch && Address == Home;
 
     void ShowFilters()
     {
@@ -106,9 +114,19 @@ internal sealed partial class SitePage
     /// <summary>今の条件を、このサイトで最初に開くページにする（もうそうなら、はじめの条件に戻す）。</summary>
     internal void KeepFilters()
     {
-        if (filters.Count == 0)
-            return;
-        var url = SiteFilters.StartOf(site, filters[0].Current.Url);
+        if (filters.Count > 0)
+            KeepHome(SiteFilters.StartOf(site, filters[0].Current.Url));
+    }
+
+    /// <summary>開いている検索を、このサイトで最初に開くページにする（もうそうなら、はじめのページに戻す）。</summary>
+    public void KeepSearch()
+    {
+        if (ShowsSearch)
+            KeepHome(Address);
+    }
+
+    void KeepHome(string url)
+    {
         var undo = url == Home && Home != home;
         store.SetSetting(SettingKeys.SiteHome(site), undo || url == home ? null : url);
         status(undo ? $"次から、{Sources.DisplayName(site)} は、はじめの条件で開きます。" : $"次から、{Sources.DisplayName(site)} はこの条件で開きます。");

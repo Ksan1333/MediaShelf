@@ -60,6 +60,7 @@ public sealed partial class CollectView : UserControl
     Store? store;
     DownloadService? downloads;
     PawchiveDirectory? pawchive;
+    SiteGenreBook? genreBook;
     SiteIcons? icons;
 
     CreatorTools? creatorTools;
@@ -277,11 +278,12 @@ public sealed partial class CollectView : UserControl
             return page;
         };
 
+        genreBook = new SiteGenreBook(folder, () => shell.ShopWatcher?.Reader, () => shell.SearchesAdultFloor);
         foreach (var (source, name, home) in SiteList)
             pages.Add((name, () =>
             {
                 // 2026-11-13: 前は窓の右端までくっついていた。上の帯と同じ 16 の余白を左右にとる
-                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path), Blur = SiteBlur, PawchiveNames = pawchive.GetAsync, FindOwned = (site, items) => shell.FindOwnedAsync(store, site, items) };
+                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path), Blur = SiteBlur, PawchiveNames = pawchive.GetAsync, GenreBook = genreBook, FindOwned = (site, items) => shell.FindOwnedAsync(store, site, items) };
                 page.RegisterCreatorRequested += RegisterCreator;
                 page.ElsewhereRequested += url => OpenLinked(url, name);
                 // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える

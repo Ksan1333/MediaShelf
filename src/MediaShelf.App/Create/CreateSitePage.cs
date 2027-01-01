@@ -51,11 +51,20 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
         Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = TogglePanel };
         Panel.TabChanged += () => Changed?.Invoke();
+        Search = new SiteSearchBar(site.Source, site.Name)
+        {
+            Open = Navigate, Status = status, Address = () => Address,
+            ReadRecent = () => hub.Ui<string>("recentGenres." + site.Id), KeepRecent = text => hub.SaveUi("recentGenres." + site.Id, text),
+        };
+        var left = new DockPanel();
+        DockPanel.SetDock(Search, Dock.Top);
+        left.Children.Add(Search);
+        left.Children.Add(frame);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 320 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(_side);
-        grid.Children.Add(frame);
+        grid.Children.Add(left);
         var splitter = new GridSplitter { Width = 10, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, ToolTip = "右の欄の幅" };
         AutomationProperties.SetName(splitter, "右の欄の幅");
         splitter.DragCompleted += (_, _) => _hub.SaveUi("sitePanelWidth", _side.ActualWidth);
@@ -80,6 +89,9 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     public CreateSite Site { get; }
 
     public SitePanel Panel { get; }
+
+    /// <summary>言葉とジャンルで探す段。</summary>
+    public SiteSearchBar Search { get; }
 
     public event Action? Changed;
 
@@ -251,6 +263,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     private void OnPage()
     {
         _pushed = "";
+        Search.Follow(Address);
         Panel.Show(Item);
         FitPanel();
         Changed?.Invoke();

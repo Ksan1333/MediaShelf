@@ -924,17 +924,14 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         Changed?.Invoke();
     }
 
-    /// <summary>そのサイトの中を言葉で探すページ（検索のページの形が分からないサイトは null）。</summary>
+    /// <summary>そのサイトの中を言葉で探すページ（検索のページの形が分からないサイトは null）。言葉とジャンルで探す段のあるサイトは <see cref="SiteQueries"/>。</summary>
     internal static string? SearchUrl(string source, string words) => source switch
     {
         Sources.Rule34Video or Sources.Hitomi => CreatorSiteSearch.SearchUrl(source, words),
         Sources.Nhentai => $"{Nhentai.Origin}/search/?q={Uri.EscapeDataString(words)}",
         Sources.EHentai => EHentai.SearchUrl(words),
-        Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
-        Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
-        Sources.Dlsite => $"{Dlsite.Origin}/maniax/fsr/=/keyword/{Dlsite.SearchWords(words)}/",
         Sources.Pawchive => "https://pawchive.pw/posts?q=" + Uri.EscapeDataString(words),
-        _ => null,
+        _ => SiteQueries.Url(source, new(words, [])),
     };
 
     /// <summary>

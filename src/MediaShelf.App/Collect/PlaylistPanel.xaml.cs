@@ -90,6 +90,8 @@ public partial class PlaylistPanel : UserControl
         this.dataFolder = dataFolder;
         this.status = status;
         meta = store.GetPlaylistMeta();
+        // YouTube の画面はブラウザーではないので、見つかった一覧は既定のブラウザーで見る（気に入ったものの URL を、下の欄に入れて保存する）
+        SearchHost.Content = Search = new SiteSearchBar(Sources.YouTube, "YouTube", "見つかったものは、既定のブラウザーで開きます") { Open = url => OpenOutside(url), Status = status };
         DataObject.AddPastingHandler(AddBox, OnPaste);
         if (store.GetSetting(ViewKey) == "list") SetVideoMode(tiles: false);
 
@@ -114,6 +116,12 @@ public partial class PlaylistPanel : UserControl
         ShowMethod();
         WhenRead = ReloadCandidatesAsync(); // 読み終わるまで、空の案内は出さない
     }
+
+    /// <summary>言葉で探す段。</summary>
+    internal SiteSearchBar Search { get; }
+
+    /// <summary>探した一覧を開く（テストで差し替える）。</summary>
+    internal Action<string> OpenOutside { get; set; } = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
     // ───────────── 再生リストの登録（入力内容は1行1件で保存） ─────────────
 

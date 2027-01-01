@@ -58,6 +58,18 @@ public class PlaylistTests
     [InlineData("https://www.youtube.com/@channel")]
     public void 再生リストや他のサイトは動画として読まない(string input) => Assert.False(VideoInput.TryParse(input, out _));
 
+    [Theory]
+    [InlineData("a1B2c3D4e5F", true)]
+    [InlineData("abcdeFghijk", true)]
+    [InlineData("PLabcdefghijklmnop_123 a1B2c3D4e5F", true)]
+    [InlineData("programming", false)] // 11 文字の単語
+    [InlineData("Programming", false)]
+    [InlineData("fictional2027song", false)]
+    [InlineData("架空の歌", false)]
+    [InlineData("a1B2c3D4e5F 架空の歌", false)]
+    [InlineData("  ", false)]
+    public void 英語の単語は_IDとみなさずに探す(string text, bool isIds) => Assert.Equal(isIds, VideoInput.IsIds(text));
+
     [Fact]
     public void listパラメータのないURLはその行だけエラーになる()
     {

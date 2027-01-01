@@ -69,8 +69,12 @@ internal sealed partial class SitePage
 
     void InitItems()
     {
+        StripHost.Content = search = MakeSearch();
         if (!CanHide)
+        {
+            ShowSearch();
             return;
+        }
         items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Nhentai or Sources.Pawchive, authors: source is Sources.Hitomi or Sources.Nhentai or Sources.Pawchive)
         {
             Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
@@ -150,6 +154,7 @@ internal sealed partial class SitePage
     /// <summary>作品の並びとサイトのページの、どちらを出すか。</summary>
     void UpdateItems()
     {
+        ShowSearch();
         if (items is null)
             return;
         var shows = ShowsItems;

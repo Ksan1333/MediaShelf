@@ -9,11 +9,46 @@ using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// Pawchive の「作者で調べる」「タイトルで調べる」（2026-12-31 ユーザー希望）。作者は、この PC にある作者の一覧の控えから探すので、サイトを開かずに候補が出る。
-/// タイトルは、サイトの投稿の検索を開く。
+/// サイトの中を探す段（<see cref="SiteSearchBar"/>）と、Pawchive の「作者で調べる」「タイトルで調べる」（2026-12-31 ユーザー希望）。
+/// Pawchive の作者は、この PC にある作者の一覧の控えから探すので、サイトを開かずに候補が出る。タイトルは、サイトの投稿の検索を開く。
 /// </summary>
 internal sealed partial class SitePage
 {
+    SiteSearchBar? search;
+
+    /// <summary>言葉とジャンルで探す段（<see cref="SiteQueries.ShapeOf"/> のあるサイトだけ）。</summary>
+    internal SiteSearchBar? Search => search;
+
+    /// <summary>ジャンルの一覧（集めるの画面が入れる）。</summary>
+    public SiteGenreBook? GenreBook { get; init; }
+
+    SiteSearchBar? MakeSearch() => SiteQueries.ShapeOf(site) is null ? null : new SiteSearchBar(site, Sources.DisplayName(site))
+    {
+        Open = Open, Status = status, Address = () => Address, Book = () => GenreBook,
+        ReadRecent = () => store.GetSetting(SettingKeys.RecentGenres(site)), KeepRecent = text => store.SetSetting(SettingKeys.RecentGenres(site), text),
+    };
+
+    /// <summary>探す段は、作品のページでも出す（ほかのサイトへ出ている間と、取込リストの間だけ隠す）。</summary>
+    void ShowSearch()
+    {
+        if (search is null)
+            return;
+        StripHost.Visibility = IsList || IsAway ? Visibility.Collapsed : Visibility.Visible;
+        search.Follow(Address);
+    }
+
+    /// <summary>上の URL の欄に入れた言葉で、このサイトの中を探す。探し方の分からないサイトなら false。</summary>
+    public bool Find(string words)
+    {
+        if (search is not null)
+            search.Find(words);
+        else if (SearchUrl(site, words) is { } url)
+            Open(url);
+        else
+            return false;
+        return true;
+    }
+
     /// <summary>候補に出す作者の数。</summary>
     const int AuthorChoices = 40;
 

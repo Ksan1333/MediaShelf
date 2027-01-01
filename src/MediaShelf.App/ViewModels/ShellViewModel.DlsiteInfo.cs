@@ -61,8 +61,8 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>成人向けの売り場も題名で探してよいか（「R-18 の店・品も見る」と同じ設定）。</summary>
-    private bool SearchesAdultFloor => ShopNewsAdult && ShowR18;
+    /// <summary>成人向けの売り場も探してよいか（「R-18 の店・品も見る」と同じ設定。集めるの DLsite の検索も使う）。</summary>
+    internal bool SearchesAdultFloor => ShopNewsAdult && ShowR18;
 
     /// <summary>前に調べた情報を使えるようにして（走査のたびに重ねる）、調べ始める。ライブラリを読み終えたあと、走査の前に呼ぶ。</summary>
     internal void StartDlsiteLookup(TimeSpan? firstDelay = null, DlsiteInfoWatcher? watcher = null)

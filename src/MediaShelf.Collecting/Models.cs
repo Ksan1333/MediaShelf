@@ -164,6 +164,8 @@ public static class SettingKeys
     public const string MisskeyHosts = "misskey_hosts";
     /// <summary>「いつもこの条件で開く」で決めた、サイトの最初のページ（提供元ごと。2026-12-30）。</summary>
     public static string SiteHome(string source) => "site_home_" + source;
+    /// <summary>サイトの検索で、最近選んだジャンル（提供元ごと。<see cref="RecentGenre"/>）。</summary>
+    public static string RecentGenres(string source) => "recent_genres_" + source;
     /// <summary>hitomi.la の絞り込みで、最後に選んだ言語（なければ日本語）。作品のページから作者の作品を全部保存するときに使う。</summary>
     public const string HitomiLanguage = "hitomi_language";
     /// <summary>そのサイトの絞り込みで、最後に選んだ言語（なければ日本語）。nhentai は作者のページに言語の分け方がないので、「全部保存」はいつもこの言語。</summary>

@@ -7,10 +7,9 @@ namespace MediaShelf.App.Create;
 
 /// <summary>「集める › サイト」に並べる、Kiln から移したサイト 1 つ。</summary>
 /// <param name="Id">アイコンの名前と、画面の前回の状態に使う。</param>
-/// <param name="Search">言葉で探すページ（確かなものだけ。なければ null で、ページの中の検索欄を使う）。</param>
-internal sealed record CreateSite(string Id, string Name, string Home, string[] Hosts, string Note, Func<string, string>? Search = null)
+internal sealed record CreateSite(string Id, string Name, string Home, string[] Hosts, string Note)
 {
-    /// <summary>サイトのアイコンを覚えるときの提供元の名前（集めるのサイトと重ならないように頭を付ける）。</summary>
+    /// <summary>サイトのアイコンを覚えるときと、サイトの検索（<see cref="Collecting.SiteQueries"/>）の、提供元の名前（集めるのサイトと重ならないように頭を付ける）。</summary>
     public string Source => "kiln-" + Id;
 
     public bool IsCivitai => Id == "civitai";
@@ -40,9 +39,9 @@ internal static partial class CreateSites
     public static IReadOnlyList<CreateSite> All { get; } =
     [
         new("civitai", "Civitai", "https://civitai.red/models", ["civitai.red", "civitai.com", "civitai.green"],
-            "モデル・LoRA の配布サイト。絵の右上の「DL」で ComfyUI に置き、「保存」で参考画像に保存します。", q => "https://civitai.red/search/models?query=" + Uri.EscapeDataString(q)),
+            "モデル・LoRA の配布サイト。絵の右上の「DL」で ComfyUI に置き、「保存」で参考画像に保存します。"),
         new("hf", "Hugging Face", "https://huggingface.co/models?pipeline_tag=text-to-image&sort=trending", ["huggingface.co"],
-            "モデルの配布サイト。「Files」のモデルのファイルの横の「ComfyUIに置く」を押すと、種類を見分けて、合うフォルダーに置きます。", q => "https://huggingface.co/models?search=" + Uri.EscapeDataString(q)),
+            "モデルの配布サイト。「Files」のモデルのファイルの横の「ComfyUIに置く」を押すと、種類を見分けて、合うフォルダーに置きます。"),
     ];
 
     /// <summary>探し方のおすすめ（押すとその条件の一覧を開く）。</summary>
@@ -139,7 +138,7 @@ internal static partial class CreateSites
 
     /// <summary>Civitai でモデルを名前で探すページ（名前しか書かれていないモデル用）。</summary>
     public static string ModelSearch(string name) =>
-        All[0].Search!(Regex.Replace(Regex.Replace(name.Split('/', '\\')[^1], @"\.(safetensors|ckpt|pt|pth|bin|gguf)$", "", RegexOptions.IgnoreCase), "_+", " ").Trim());
+        Collecting.SiteQueries.Url(Collecting.SiteQueries.Civitai, new(Regex.Replace(Regex.Replace(name.Split('/', '\\')[^1], @"\.(safetensors|ckpt|pt|pth|bin|gguf)$", "", RegexOptions.IgnoreCase), "_+", " ").Trim(), [])) ?? All[0].Home;
 
     /// <summary>Civitai の画像の URL を、頼んだ幅のものにする。動画は 1 コマの静止画にする。</summary>
     public static string Thumb(string url, int width, bool video = false)

@@ -288,6 +288,8 @@ public sealed partial class CollectView : ISiteBrowser
             if (site.Stopped is { } stopped)
                 Add(menu, $"止めたページを開く（{new Uri(stopped).Host}）", () => site.Open(stopped));
             Add(menu, "最初のページを開く", site.GoHome);
+            if (site.Search is not null)
+                Add(menu, "いつもこの検索で開く", site.KeepSearch, site.KeepsSearch, site is { IsList: false, ShowsSearch: true });
             Add(menu, site.IsList ? "サイトに戻る" : "確認したもの・保存したものの一覧", site.IsList ? site.ShowSite : site.ShowList);
         }
         menu.Items.Add(new Separator());
@@ -383,18 +385,14 @@ public sealed partial class CollectView : ISiteBrowser
             return; // 書いている間は変えない
         var url = Screen?.Address ?? "";
         address.Text = url;
-        address.Tag = current switch
-        {
-            YouTubePageName => "動画か再生リストの URL を入れて Enter",
-            _ => "URL か、探す言葉を入れて Enter",
-        };
+        address.Tag = "URL か、探す言葉を入れて Enter";
         address.ToolTip = (url.Length > 0 ? url + "\n" : "") + "URL を入れると開き、言葉を入れるとサイトの中を探します（Ctrl+L）";
         SearchIcon.SetGlyph(address, url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "" : url.Length > 0 ? "" : "");
     }
 
     /// <summary>
     /// URL の欄に入れたものを開く。X の投稿の URL（いくつでも）は、前からの動きのとおり保存を予約する。対応サイトの URL はそのサイト、
-    /// YouTube の URL は YouTube に追加、ほかの URL は今のサイトの画面で開く。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
+    /// YouTube の URL と ID は YouTube に追加、ほかの URL は今のサイトの画面で開く。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
     /// </summary>
     internal bool OpenTyped(string text)
     {
@@ -410,7 +408,12 @@ public sealed partial class CollectView : ISiteBrowser
         if (current == YouTubePageName && url is null || url is not null && IsYouTube(url))
         {
             Select(YouTubePageName);
-            (PageOf(YouTubePageName) as PlaylistPanel)?.AddLines(url ?? text);
+            if (PageOf(YouTubePageName) is not PlaylistPanel panel)
+                return true;
+            if (url is null && !VideoInput.IsIds(text))
+                panel.Search.Find(text);
+            else
+                panel.AddLines(url ?? text);
             return true;
         }
         if (url is not null)
@@ -426,17 +429,14 @@ public sealed partial class CollectView : ISiteBrowser
                 return OpenHere(url);
             return true;
         }
-        if (Site is { } site && SitePage.SearchUrl(site.Source, text) is { } search)
+        if (Site?.Find(text) == true)
+            return true;
+        if (Screen is CreateSitePage made)
         {
-            site.Open(search);
+            made.Search.Find(text);
             return true;
         }
-        if (Screen is CreateSitePage { Site.Search: { } find } made)
-        {
-            made.Navigate(find(text));
-            return true;
-        }
-        SetStatus(Site is null && Screen is not CreateSitePage ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
+        SetStatus(Site is null ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
         return false;
     }
 

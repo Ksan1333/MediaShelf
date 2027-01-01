@@ -18,8 +18,10 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- 左：再生リスト（追加・差分確認・カード）／右：archive.txt にない動画。ページ全体はスクロールさせず、各列の中だけをスクロールする -->
-    <Grid Margin="8,4,8,8">
+    <!-- 上：言葉で探す段（ほかのサイトと同じ場所）。左：再生リスト（追加・差分確認・カード）／右：archive.txt にない動画。ページ全体はスクロールさせず、各列の中だけをスクロールする -->
+    <DockPanel Margin="8,0,8,8">
+    <ContentControl x:Name="SearchHost" DockPanel.Dock="Top" Focusable="False"/>
+    <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="380" MinWidth="300"/>
             <ColumnDefinition Width="Auto"/>
@@ -338,4 +340,5 @@
             </Grid>
         </DockPanel>
     </Grid>
+    </DockPanel>
 </UserControl>
