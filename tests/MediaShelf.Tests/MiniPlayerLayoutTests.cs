@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 
 namespace MediaShelf.Tests;
@@ -42,4 +46,61 @@ public sealed class MiniPlayerLayoutTests
         var name = (FrameworkElement)view.FindName("ItemName");
         Assert.InRange(name.TranslatePoint(new Point(name.ActualWidth, 0), view).X, 0, 16 + column); // 左の欄からはみ出さない（… が見える）
     });
+
+    /// <summary>音量を 100% の前後に動かしても、音量のバーの場所と幅は変わらない（2027-01-02 ユーザー指摘「つかんでる位置が変わっちゃう」）。</summary>
+    [Fact]
+    public void VolumeBar_StaysInPlace_WhenTheVolumeGoesPast100() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        using var player = new PlayerViewModel(new PlaybackTests.FakePlayer(), "架空の作品", [new(@"X:\曲\01.mp3", "01")], isVideo: false);
+        var view = new MiniPlayerView { DataContext = player };
+        var bar = (Slider)view.FindName("VolumeBar");
+        var number = (TextBlock)view.FindName("VolumeNumber");
+        Rect At(double volume)
+        {
+            player.VolumeSlider = volume;
+            UiThread.Layout(view, 1280, 80);
+            Assert.Equal($"{volume:0}%", number.Text);
+            number.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(new FormattedText(number.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(number.FontFamily, number.FontStyle, number.FontWeight, number.FontStretch),
+                number.FontSize, Brushes.White, 1).Width <= number.Width, number.Text); // 切れない
+            return new(bar.TranslatePoint(default, view), bar.RenderSize);
+        }
+        var before = At(100);
+        Assert.Equal(before, At(120));
+        Assert.Equal(before, At(200));
+        Assert.Equal(before, At(5));
+    });
+
+    /// <summary>再生バーの上のホイールは 10 秒送り（下へ回すと進む）。音量のバーの上では音量（2027-01-02 ユーザー希望「音声も動画と同じようにスクロールで１０秒送りなどしたい」）。</summary>
+    [Fact]
+    public void Wheel_SeeksOnTheBar_AndChangesTheVolumeOnItsSlider() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var fake = new PlaybackTests.FakePlayer();
+        using var player = new PlayerViewModel(fake, "架空の作品", [new(@"X:\曲\01.mp3", "01")], isVideo: false);
+        fake.Loaded();
+        fake.SetPosition(20);
+        var view = new MiniPlayerView { DataContext = player };
+        UiThread.Layout(view, 1280, 80);
+        var seek = (FrameworkElement)view.FindName("SeekBar");
+
+        Turn(seek, -120);
+        Assert.Equal(30, fake.SeekedTo);
+        Turn(seek, 240);
+        Assert.Equal(10, fake.SeekedTo);
+        Turn(seek, -60); // タッチパッドの細かい動きは、1 目盛り分たまってから
+        Assert.Equal(10, fake.SeekedTo);
+        Turn(seek, -60);
+        Assert.Equal(20, fake.SeekedTo);
+
+        player.Volume = 50;
+        Turn((FrameworkElement)view.FindName("VolumeBar"), 120);
+        Assert.Equal((55, 20), (player.Volume, fake.SeekedTo));
+        Turn((FrameworkElement)view.FindName("VolumeBar"), -240);
+        Assert.Equal((45, 20), (player.Volume, fake.SeekedTo));
+    });
+
+    internal static void Turn(UIElement on, int delta) =>
+        on.RaiseEvent(new MouseWheelEventArgs(InputManager.Current.PrimaryMouseDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.MouseWheelEvent });
 }

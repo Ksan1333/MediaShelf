@@ -128,7 +128,7 @@ public sealed partial class ShellViewModel
         }
         var fullPath = FullPathOf(row);
         WorkInfoRows = WorkInfo.Build(row, fullPath, null); // 日時は読めたら足す
-        WorkInfoTags = [.. row.Work.Tags.Select(t => new WorkInfoTag(t, null))];
+        WorkInfoTags = [.. AuthorTags.First(row.Work.Tags).Select(t => new WorkInfoTag(t, null))];
         _workInfoTask = LoadWorkInfoAsync(row, fullPath, load);
     }
 
@@ -155,10 +155,10 @@ public sealed partial class ShellViewModel
             WorkInfoTags = [.. fileAi.Tags.OrderByDescending(t => t.Score).Select(t => new WorkInfoTag(t.Name, t.Score))];
             return;
         }
-        // AI のタグは信頼率の高い順に前へ、ほかのタグは名前順のまま後ろへ
+        // 作者のタグを先に、AI のタグは信頼率の高い順、ほかのタグは名前順のまま後ろへ
         WorkInfoTags = [.. row.Work.Tags
             .Select(t => new WorkInfoTag(t, scores is not null && scores.TryGetValue(TagNames.Key(t), out var score) ? score : null))
-            .OrderByDescending(t => t.Score ?? -1)];
+            .OrderBy(t => AuthorTags.NameOf(t.Name) is null).ThenByDescending(t => t.Score ?? -1)];
     }
 
     /// <summary>ページ（ビューア）か再生中のファイル（動画）の行。</summary>
@@ -221,7 +221,7 @@ public sealed partial class ShellViewModel
         if (IsContentsOpen)
             LeaveContents();
         if (IsVideoOpen)
-            ClosePlayer();
+            ClosePlayerToList();
         if (Viewer is not null)
             CloseViewerCommand.Execute(null);
         if (nav is null)

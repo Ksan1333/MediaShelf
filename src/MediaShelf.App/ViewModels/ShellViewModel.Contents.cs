@@ -339,7 +339,13 @@ public sealed partial class ShellViewModel
             return;
         }
         var roots = _roots;
+        var isVideo = FileClassifier.Classify(items[index].Path) == FileCategory.Video;
+        var (tab, request) = (_activeTab, 0);
+        if (isVideo)
+            _videoOpen = request = ++_playerOpen; // 開く前に左の一覧でほかを選んだら、あとから出さない（ForgetOpeningVideo）
         var (defaults, _) = await Task.Run(() => _library.OpenPlaylist(row.Work, roots));
+        if (isVideo && (request != _playerOpen || !ReferenceEquals(tab, _activeTab)))
+            return;
         var lookup = (defaults ?? []).Select((item, i) => (item.Path, i))
             .ToDictionary(x => x.Path, x => x.i, StringComparer.OrdinalIgnoreCase);
         if (StartPlayer(row, items, index, seconds, i => lookup.TryGetValue(items[i].Path, out var at) ? at : null, paused) && !quiet)

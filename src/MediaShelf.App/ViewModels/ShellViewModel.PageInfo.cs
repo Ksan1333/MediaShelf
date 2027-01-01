@@ -215,7 +215,7 @@ public sealed partial class ShellViewModel
         }
         return
         [
-            .. row.Work.Tags.SelectMany(tag => FolderKeys(WithoutAxis(tag)).SelectMany(key => folders.Result[key]).Select(f => (Tag: tag, Folder: f)))
+            .. row.Work.Tags.Where(tag => AuthorTags.NameOf(tag) is null).SelectMany(tag => FolderKeys(WithoutAxis(tag)).SelectMany(key => folders.Result[key]).Select(f => (Tag: tag, Folder: f)))
                 .DistinctBy(f => (f.Folder.RootId, f.Folder.RelativePath.ToUpperInvariant()))
                 .Where(f => AuthorFolders.Find(f.Folder.RelativePath) is null // 同じ名前の作者のフォルダーは、その作者の作品にだけ出す
                     && _policies.Resolve(f.Folder.RootId, f.Folder.RelativePath).Handling != FolderHandling.Inbox)
@@ -276,5 +276,5 @@ public sealed partial class ShellViewModel
 
     /// <summary>作品の作者の名前: 新着の整理のフォルダーの名前（登録したなら、その名前）→ ページや名前から分かった作者。</summary>
     private List<string> AuthorNamesOf(WorkRow row) =>
-        [.. new[] { AuthorNameOf(row) }.OfType<string>().Concat(row.Work.Facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value)).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [.. new[] { AuthorNameOf(row) }.OfType<string>().Concat(AuthorTags.In(row.Work.Tags)).Concat(row.Work.Facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value)).Distinct(StringComparer.OrdinalIgnoreCase)];
 }

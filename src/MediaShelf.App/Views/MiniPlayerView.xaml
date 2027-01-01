@@ -30,7 +30,8 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8"
+    <!-- バーの上のホイールは 10 秒送り（音量の上では音量）。動画の映像の上と同じ向き -->
+    <Border views:PlayerWheel.Seeks="True" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8"
             TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{DynamicResource TextBrush}">
         <Grid>
             <Grid.ColumnDefinitions>
@@ -206,11 +207,10 @@
                     </Button.Style>
                 </Button>
                 <!-- 100% より右は、元の音より大きくする（2026-12-23。100 でいったん止まる） -->
-                <Slider Style="{StaticResource PlayerSlider}" Width="100" Margin="8,0,0,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay}" VerticalAlignment="Center"
+                <Slider x:Name="VolumeBar" Style="{StaticResource PlayerSlider}" views:PlayerWheel.Volume="True" Width="100" Margin="4,0,0,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay}" VerticalAlignment="Center"
                         Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip, Mode=OneWay}" />
-                <TextBlock Margin="6,0,0,0" MinWidth="38" Text="{Binding VolumeText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
-                           Visibility="{Binding IsBoosted, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" />
+                <TextBlock x:Name="VolumeNumber" Style="{StaticResource VolumeNumber}" Margin="4,0,0,0" Text="{Binding VolumeText, Mode=OneWay}" />
+                <Button Style="{StaticResource IconButton}" Margin="8,0,0,0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" />
             </StackPanel>
         </Grid>
     </Border>

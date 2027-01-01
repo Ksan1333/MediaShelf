@@ -35,3 +35,4 @@
 | [0029](0029-send-book-names-to-dlsite-only-from-chosen-media.md) | 同人誌・CG 集の名前は、選んだメディアのものだけを DLsite へ送る | 採用（次の版） |
 | [0030](0030-read-the-official-hall-maps-ourselves.md) | コミケの配置図は、公式の地図の PDF を自分で読んで作る | 採用（次の版） |
 | [0031](0031-read-book-info-from-hitomi-index-without-sending-titles.md) | DLsite にない本の情報は、hitomi.la の題名の索引から、名前を送らずに引く | 採用（次の版。画面に入れるのはこれから） |
+| [0032](0032-keep-authors-as-tags.md) | 作品の作者は、フォルダーではなくタグ「作者:名前」で覚える | 採用（次の版） |

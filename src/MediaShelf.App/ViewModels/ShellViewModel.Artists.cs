@@ -93,11 +93,13 @@ public sealed partial class ShellViewModel
     internal void UseRegisteredAuthors(IReadOnlyList<CreatorSummary> creators)
     {
         UseHitomiCreators(creators);
+        _registeredRead = true;
         var next = RegisteredAuthors.Of(creators);
         if (next.IsSameAs(_registered))
             return;
         var wasBuilt = _authorIndex is not null || IsBuildingAuthors;
         _registered = next;
+        TagAuthorsSoon();
         if (wasBuilt && BuildAuthors())
             RaiseAuthorsRebuilt();
     }
@@ -171,9 +173,18 @@ public sealed partial class ShellViewModel
         return [(TmpAuthorKey(tmp.Name), tmp.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, place, media, roots, labels), tmp.Path))];
     }
 
-    /// <summary>作者のフォルダー（作者^名前など）の作者。なければ、登録した作者と、作品に付けた作者（フォルダーは、その作品のある所）。</summary>
-    private static IReadOnlyList<AuthorFolder> AuthorsOf(WorkSummary work, RegisteredAuthors registered) =>
-        AuthorFolders.Find(work.SourcePath) is { } folder ? [folder] : TmpAuthorFolder(work.SourcePath) is null ? registered.AuthorsOf(work) : [];
+    /// <summary>
+    /// 作品の作者。作者のタグがあれば、その人（ADR 0032）。なければ、作者のフォルダー（作者^名前など）→ 登録した作者と、作品に付けた作者（フォルダーは、その作品のある所）。
+    /// 「@tmp\名前」の中で、タグもその名前だけなら、まだ整理していない作者として扱う（空を返す）。
+    /// </summary>
+    private static IReadOnlyList<AuthorFolder> AuthorsOf(WorkSummary work, RegisteredAuthors registered)
+    {
+        var folder = AuthorFolders.Find(work.SourcePath);
+        var tmp = folder is null ? TmpAuthorFolder(work.SourcePath) : null;
+        if (AuthorTags.In(work.Tags) is { Count: > 0 } tagged)
+            return tmp is not null && tagged.All(t => AuthorFolders.Key(t) == tmp.Key) ? [] : registered.TaggedAuthorsOf(work, tagged, folder);
+        return folder is not null ? [folder] : tmp is null ? registered.AuthorsOf(work) : [];
+    }
 
     /// <summary>作品の一覧 1 つから作った作者の索引・作者のカードの中身・未登録の作者のカードの中身。</summary>
     private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media, RegisteredAuthors Registered,

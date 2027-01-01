@@ -48,11 +48,11 @@ public static class Recommender
         if (seeds.Count == 0)
             return [];
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var key in works.Values.SelectMany(w => w.Tags.Select(TagNames.Key)))
+        foreach (var key in works.Values.SelectMany(TagKeys))
             counts[key] = counts.GetValueOrDefault(key) + 1;
         double Weight(string key) => Math.Log((works.Count + 1.0) / counts.GetValueOrDefault(key, 1));
         var recently = nowUtc.AddDays(-RarelyDays);
-        var near = seeds.Select(s => (Work: s, Author: AuthorOf(s), Tags: s.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal), Found: new List<(double Score, WorkSummary Work)>())).ToList();
+        var near = seeds.Select(s => (Work: s, Author: AuthorOf(s), Tags: TagKeys(s).ToHashSet(StringComparer.Ordinal), Found: new List<(double Score, WorkSummary Work)>())).ToList();
         foreach (var work in works.Values)
         {
             if (opened.TryGetValue(work.Id, out var o) && o.OpenedUtc > recently)
@@ -65,7 +65,7 @@ public static class Recommender
                 var score = seed.Author is { } author && AuthorOf(work) == author ? 0.5 : 0;
                 if (seed.Tags.Count > 0 && work.Tags.Count > 0)
                 {
-                    tags ??= [.. work.Tags.Select(TagNames.Key).Distinct()];
+                    tags ??= [.. TagKeys(work).Distinct()];
                     var shared = tags.Where(seed.Tags.Contains).Sum(Weight);
                     if (shared > 0)
                         score += shared / Math.Sqrt(tags.Sum(Weight) * seed.Tags.Sum(Weight));
@@ -95,12 +95,15 @@ public static class Recommender
         return work => work.Rating >= rule.MinRating
             && (ages is null || ages.Contains(work.EffectiveAgeRating))
             && tags.TrueForAll(key => HasTag(work, key))
-            && (authors.Count == 0 || IsBy(AuthorFolders.Find(work.SourcePath)?.Name) || IsBy(work.FirstFact(NameFields.Author)) || IsBy(work.FirstFact(NameFields.Circle)))
+            && (authors.Count == 0 || AuthorTags.In(work.Tags).Any(IsBy) || IsBy(AuthorFolders.Find(work.SourcePath)?.Name) || IsBy(work.FirstFact(NameFields.Author)) || IsBy(work.FirstFact(NameFields.Circle)))
             && (rule is { From: null, To: null } || InPeriod(work))
             && (rule.MediaIds.Count == 0 || rule.MediaIds.Any(id => isInMedia(id, work)));
     }
 
-    private static string? AuthorOf(WorkSummary work) => (work.FirstFact(NameFields.Author) ?? work.FirstFact(NameFields.Circle)) is { Length: > 0 } name ? TagNames.Key(name) : null;
+    private static string? AuthorOf(WorkSummary work) => AuthorTags.NamesOf(work) is [var name, ..] ? TagNames.Key(name) : null;
+
+    /// <summary>近さを見るタグ（作者は AuthorOf で見るので、作者のタグは入れない）。</summary>
+    private static IEnumerable<string> TagKeys(WorkSummary work) => work.Tags.Where(t => AuthorTags.NameOf(t) is null).Select(TagNames.Key);
 
     private static long DayOrder(DateOnly day, string id) => BitConverter.ToInt64(SHA256.HashData(Encoding.UTF8.GetBytes($"{day:yyyyMMdd}/{id}")));
 }

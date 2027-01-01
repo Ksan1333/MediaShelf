@@ -1072,6 +1072,120 @@ public sealed class AudioViewerTests : IDisposable
         public RawImage? GetThumbnail(string fullPath, int size, bool iconOnly) => null;
     }
 
+    // ---- 音声の作品に入っている動画（2027-01-02 ユーザー指摘「動画が音声ビュワーのせいで再生できない」） ----
+
+    private sealed class LastPlayer : IMediaPlayerFactory
+    {
+        public PlaybackTests.FakePlayer? Player { get; private set; }
+
+        public bool HasPicture { get; private set; }
+
+        public IMediaPlayer Create(PlayerOptions options)
+        {
+            HasPicture = options.VideoEnabled;
+            return Player = new PlaybackTests.FakePlayer { Volume = options.Volume };
+        }
+    }
+
+    [Fact]
+    public async Task VideoInsideAnAudioWork_PlaysWithThePicture_AndClosingReturnsToTheAudioScreen()
+    {
+        var players = new LastPlayer();
+        var (_, shell, _, _) = Shell(root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, Work, "動画"));
+            File.WriteAllBytes(Path.Combine(root, Work, "動画", "架空の動画.mp4"), [1]);
+        }, players);
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        contents.Play(Node(contents, "01 はじまり.mp3"));
+        await WaitUntil(() => shell.Player is not null, "音声");
+        Assert.False(players.HasPicture);
+
+        contents.Play(Node(contents, "架空の動画.mp4"));
+        await WaitUntil(() => shell.ShowVideoPlayer, "動画");
+        Assert.True(players.HasPicture);
+        Assert.Equal((true, false, 1), (shell.ShowVideoPlayer, shell.IsContentsOpen, shell.Player!.Items.Count));
+        Assert.Equal(contents.Work.Work.Id, shell.ActionWork?.Work.Id);
+
+        shell.ClosePlayerCommand.Execute(null);
+        Assert.Null(shell.Player);
+        Assert.True(shell.IsContentsOpen);
+        Assert.Same(contents, shell.Contents);
+        contents.Play(Node(contents, "02 おわり.mp3")); // 戻ったあとの曲は、音だけで流す
+        await WaitUntil(() => shell.Player is { IsVideo: false } && shell.IsPlayingShown, "戻ったあとの曲");
+
+        // ホームへは、音声の画面を挟まずに移る
+        contents.Play(Node(contents, "架空の動画.mp4"));
+        await WaitUntil(() => shell.ShowVideoPlayer, "もう一度、動画");
+        await shell.GoHomeCommand.ExecuteAsync(null);
+        Assert.Null(shell.Player);
+        Assert.False(shell.IsContentsOpen);
+    }
+
+    /// <summary>動画が開き切らないうちに、左の一覧でほかの音声を選んだ: あとから動画が割り込まない。</summary>
+    [Fact]
+    public void VideoInsideAnAudioWork_StillOpening_GivesWayToTheNextChoice() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, _) = Shell(root =>
+        {
+            Directory.CreateDirectory(Path.Combine(root, Work, "動画"));
+            File.WriteAllBytes(Path.Combine(root, Work, "動画", "架空の動画.mp4"), [1]);
+        });
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        contents.Play(Node(contents, "架空の動画.mp4"));
+        var other = shell.ViewerItems.First(r => r.HasContents && r.Work.Id != contents.Work.Work.Id);
+        shell.ViewerCurrent = other;
+        await WaitUntil(() => shell.Contents?.Work.Work.Id == other.Work.Id, "次に選んだ音声");
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(20);
+            Assert.Equal((true, false), (shell.IsContentsOpen, shell.IsVideoOpen));
+        }
+        Assert.Null(shell.Player);
+    });
+
+    [Fact]
+    public void Wheel_SeeksOverTheScene_ButNotOverTheList() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var players = new LastPlayer();
+        var (_, shell, _, _) = Shell(players: players);
+        var view = new ShellView { DataContext = shell };
+        var contents = await OpenTracksAsync(shell, "架空の音声作品");
+        UiThread.Layout(view, 1280, 800);
+        var screen = All<WorkContentsView>(view).Single();
+        FrameworkElement Part(string name) => (FrameworkElement)screen.FindName(name);
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => contents.IsNowPlaying, "再生");
+        UiThread.Layout(view, 1280, 800);
+        var fake = players.Player!;
+        fake.Loaded(); // 60 秒
+        fake.SetPosition(20);
+        await WaitUntil(() => shell.Player is { Duration: 60, Position: 20 }, "長さと位置");
+
+        MiniPlayerLayoutTests.Turn(Part("Stage"), -120); // 下へ回すと進む（動画と同じ）
+        Assert.Equal(30, fake.SeekedTo);
+        MiniPlayerLayoutTests.Turn(Part("SeekBar"), 120);
+        Assert.Equal(20, fake.SeekedTo);
+        MiniPlayerLayoutTests.Turn(Part("List"), -120); // 一覧の上では、一覧を送るだけ
+        Assert.Equal(20, fake.SeekedTo);
+
+        var (bar, before) = (Part("VolumeBar"), shell.Player!.Volume);
+        MiniPlayerLayoutTests.Turn(bar, 120);
+        Assert.True(shell.Player.Volume > before);
+        Assert.Equal(20, fake.SeekedTo);
+
+        // 100% を超えて数字の色が変わっても、つまみの位置は動かない
+        double Left() => bar.TranslatePoint(default, view).X;
+        shell.Player.Volume = 95;
+        UiThread.Layout(view, 1280, 800);
+        var (left, width) = (Left(), bar.ActualWidth);
+        shell.Player.Volume = 130;
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal((left, width), (Left(), bar.ActualWidth));
+    });
+
     // ---- ほかのビューアと同じ操作 ----
 
     [Fact]

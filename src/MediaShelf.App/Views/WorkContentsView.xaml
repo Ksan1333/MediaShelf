@@ -455,7 +455,7 @@
         <GridSplitter x:Name="ListSplitter" Grid.Row="1" Grid.Column="1" Style="{StaticResource Splitter}" />
 
         <!-- 上の帯（ほかのビューアと同じ並び） -->
-        <Border x:Name="Header" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+        <Border x:Name="Header" views:PlayerWheel.Seeks="True" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel>
                 <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
                 <Button x:Name="ListToggle" DockPanel.Dock="Left" Style="{StaticResource TopButton}" Margin="0,0,8,0" Content="&#xE8FD;" ToolTip="曲の一覧を出す・しまう"
@@ -483,7 +483,8 @@
             <!-- 右の「情報」の欄（ほかのビューアと同じ） -->
             <views:WorkInfoPanel x:Name="Info" DockPanel.Dock="Right" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
                                  Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-            <Grid ClipToBounds="True">
+            <!-- ジャケット・字幕の上のホイールは 10 秒送り（動画の映像の上と同じ）。文・PDF・画像の上では、そのファイルを送る -->
+            <Grid x:Name="Scene" views:PlayerWheel.Seeks="True" Background="Transparent" ClipToBounds="True">
                 <!-- 後ろに敷く、ぼんやりしたジャケット（小さく縮めた絵を引き伸ばす。ぼかしの効果は重いので使わない） -->
                 <Image Source="{Binding Work.Thumbnail, Converter={StaticResource SoftBackdrop}}" Stretch="UniformToFill" Opacity="0.30" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" />
                 <Border IsHitTestVisible="False" Background="{DynamicResource Veil2Brush}" />
@@ -547,7 +548,7 @@
         </DockPanel>
 
         <!-- 操作の段（ほかのビューアと同じ並び）: 送りと再生・再生の位置・この作品の中と音・作品の操作。再生していないときは、送りの所に「続きから再生」を出し、音の操作は淡色で残す -->
-        <Border x:Name="Bar" Grid.Row="2" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
+        <Border x:Name="Bar" views:PlayerWheel.Seeks="True" Grid.Row="2" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
             <StackPanel>
                 <TextBlock x:Name="PlayError" Margin="0,0,0,6" Text="{Binding NowPlaying.Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13" TextWrapping="Wrap">
                     <TextBlock.Style>
@@ -691,10 +692,9 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                        <Slider Style="{StaticResource PlayerSlider}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Width="120" Margin="0,0,10,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay, FallbackValue=100}" VerticalAlignment="Center"
+                        <Slider x:Name="VolumeBar" Style="{StaticResource PlayerSlider}" views:PlayerWheel.Volume="True" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Width="120" Margin="0,0,6,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay, FallbackValue=100}" VerticalAlignment="Center"
                                 Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip, Mode=OneWay}" AutomationProperties.Name="音量" />
-                        <TextBlock Text="{Binding VolumeText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource Accent2Brush}"
-                                   Visibility="{Binding IsBoosted, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                        <TextBlock Style="{StaticResource VolumeNumber}" Margin="0,0,6,0" Text="{Binding VolumeText, Mode=OneWay}" />
                         <Button x:Name="StopButton" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" AutomationProperties.Name="再生をやめる" />
                     </WrapPanel>
                     <views:WorkActions x:Name="Actions" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />

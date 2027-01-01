@@ -202,7 +202,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
                 continue;
             var folder = Path.GetDirectoryName(w.SourcePath) ?? "";
             var added = DateTime.SpecifyKind(w.CreatedAt == default ? w.UpdatedAt : w.CreatedAt, DateTimeKind.Utc);
-            list.Add(WithCount(new ShelfWork(w.Id, w.Title, w.FirstFact(NameFields.Author), w.Tags, $"{w.RootId}/{folder}", 0, Rtl: true,
+            list.Add(WithCount(new ShelfWork(w.Id, w.Title, AuthorTags.NamesOf(w).FirstOrDefault(), w.Tags, $"{w.RootId}/{folder}", 0, Rtl: true,
                 new DateTimeOffset(added), VersionOf(w))));
             summaries[w.Id] = w;
         }

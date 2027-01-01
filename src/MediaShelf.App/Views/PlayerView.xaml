@@ -105,10 +105,9 @@
                                     </Style>
                                 </Button.Style>
                             </Button>
-                            <Slider Style="{StaticResource PlayerSlider}" Width="120" Margin="0,0,10,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay}" VerticalAlignment="Center"
+                            <Slider Style="{StaticResource PlayerSlider}" views:PlayerWheel.Volume="True" Width="120" Margin="0,0,6,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay}" VerticalAlignment="Center"
                                     Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip}" />
-                            <TextBlock Text="{Binding VolumeText}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource Accent2Brush}"
-                                       Visibility="{Binding IsBoosted, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Style="{StaticResource VolumeNumber}" Margin="0,0,6,0" Text="{Binding VolumeText}" />
                             <Button Style="{StaticResource ZoneIconButton}" Margin="0" Click="OnFullScreenClick" Content="&#xE740;" ToolTip="全画面（F11）" />
                         </StackPanel>
                         <!-- 全画面で重ねて出す欄（OverlayBar）には出さない -->

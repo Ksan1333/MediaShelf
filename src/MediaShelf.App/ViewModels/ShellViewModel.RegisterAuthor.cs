@@ -101,7 +101,10 @@ public sealed partial class ShellViewModel
             return null;
         name = name.Trim();
         if (Path.GetDirectoryName(row.Work.SourcePath) is { Length: > 0 } parent)
+        {
             _registeredAuthors[row.Work.RootId + "|" + parent] = name;
+            RetagInboxFolder(row.Work, name);
+        }
         MoveDestination? made = null;
         if (AuthorFolderTarget(row.Work) is { } target)
         {

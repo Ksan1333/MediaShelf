@@ -146,6 +146,27 @@ public sealed class RescanTests : IDisposable
         Assert.Equal(ShellViewModel.CurrentPostRulesVersion, Settings.Load().PostRulesVersion);
     }
 
+    /// <summary>番号のそろった曲が 1 曲ずつの作品になっていたフォルダーも、起動のときに一度だけまとめる（2027-01-02）。</summary>
+    [Fact]
+    public async Task NumberedTracks_SplitBefore_AreGroupedOnce()
+    {
+        Settings.Save(new ViewSettings(PostRulesVersion: 2));
+        string[] files = ["1はじまり.wav", "2まんなか.wav", "3おわり.wav"];
+        Directory.CreateDirectory(Path.Combine(_rootPath, "6_voice", "架空の作品"));
+        foreach (var file in files)
+            File.WriteAllBytes(Path.Combine(_rootPath, "6_voice", "架空の作品", file), [1, 2, 3]);
+        var store = new CatalogStore(new CatalogDatabase(_temp.Combine("data", "library.db")));
+        store.ApplyScan(RootId, [.. files.Select(f => new WorkCandidate(@"6_voice\架空の作品\" + f, WorkUnit.File, MediaKind.Audio, Path.GetFileNameWithoutExtension(f), "音声ファイル（単体）", false,
+            [new CandidateAsset(@"6_voice\架空の作品\" + f, 3, DateTime.UtcNow, AssetRole.AudioTrack, 0)]))], [], DateTime.UtcNow, scope: ["6_voice"]);
+        _library.SetFavorite([_library.ListWorks().First(w => w.SourcePath.EndsWith("2まんなか.wav", StringComparison.Ordinal))], true);
+
+        await Shell().GroupSplitWorksOnceAsync();
+
+        var work = Assert.Single(_library.ListWorks(), w => w.SourcePath.StartsWith("6_voice", StringComparison.Ordinal) && w.Availability == Availability.Online);
+        Assert.Equal((WorkUnit.Folder, MediaKind.Audio, "架空の作品", true), (work.Unit, work.Kind, work.Title, work.IsFavorite));
+        Assert.Equal(ShellViewModel.CurrentPostRulesVersion, Settings.Load().PostRulesVersion);
+    }
+
     [Fact]
     public async Task PendingMark_InTheSettings_IsKeptUntilTheRootIsScanned()
     {

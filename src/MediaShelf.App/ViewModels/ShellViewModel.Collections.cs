@@ -213,7 +213,7 @@ public partial class ShellViewModel
     }
 
     private static IReadOnlyList<string> AllAuthorNames(IReadOnlyList<WorkSummary> works) =>
-        [.. works.Select(w => AuthorFolders.Find(w.SourcePath)?.Name ?? w.FirstFact(NameFields.Author) ?? w.FirstFact(NameFields.Circle)).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCulture).Take(2_000)];
+        [.. works.SelectMany(AuthorTags.NamesOf).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCulture).Take(2_000)];
 
     /// <summary>カード・見出しの「…」: 名前を変える。</summary>
     [RelayCommand]

@@ -165,7 +165,7 @@ public sealed partial class ShellViewModel
         var work = row.Work;
         var at = _openAtMs;
         _openAtMs = null;
-        if (!fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
+        if (!fromStart && work.Kind == MediaKind.Video && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
         {
             if (_playerTab is { } playing)
                 ActivateTab(playing); // ほかのタブで流している動画は、そのタブへ移る
@@ -354,7 +354,8 @@ public sealed partial class ShellViewModel
     private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false, Func<string, WorkSummary?>? workAt = null, bool isResume = false)
     {
         var work = row.Work;
-        var isVideo = work.Kind == MediaKind.Video;
+        // 音声の作品に入っている動画も、映像を出して流す（2027-01-02 ユーザー指摘。前は音だけで開いていた）
+        var isVideo = work.Kind == MediaKind.Video || FileClassifier.Classify(items[index].Path) == FileCategory.Video;
         BeginViewedSwap();
         try
         {
@@ -482,7 +483,7 @@ public sealed partial class ShellViewModel
     /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ。</summary>
     private async Task OpenNeighborAsync(int delta, bool auto = false)
     {
-        if (_playerWork is null || IsVideoAway) // ほかのタブの一覧では、次が分からない
+        if (_playerWork is not { } playing || IsVideoAway) // ほかのタブの一覧では、次が分からない
             return;
         if (NeighborOf(delta) is not { } row)
         {
@@ -491,6 +492,7 @@ public sealed partial class ShellViewModel
         }
         var next = AlbumOf(row.Work);
         var isShown = IsPlayingShown;
+        var fromVideo = IsVideoInAudio;
         if (auto)
             Note($"次の作品「{next?.Album.Title ?? row.Title}」へ進みます");
         if (next is not null)
@@ -499,7 +501,7 @@ public sealed partial class ShellViewModel
             await OpenLooseRowAsync(row);
         else
             await OpenPlayerAsync(row);
-        if (isShown && IsContentsOpen)
+        if (isShown && IsContentsOpen || fromVideo && Player is { IsVideo: false } && _playerWork?.Work.Id != playing.Work.Id)
             await ExpandSheetAsync(); // 音声の画面も、次の作品へ
     }
 
@@ -525,9 +527,33 @@ public sealed partial class ShellViewModel
             ActivateTab(tab);
     }
 
-    /// <summary>再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。</summary>
+    /// <summary>音声の作品に入っている動画を見ている。</summary>
+    private bool IsVideoInAudio => IsVideoOpen && _playerWork is { Work.Kind: MediaKind.Audio };
+
+    /// <summary>再生を止めて閉じる。音声の作品に入っている動画なら、その作品の音声の画面に戻る。</summary>
     [RelayCommand]
     private void ClosePlayer()
+    {
+        if (!IsVideoInAudio || _playerWork is not { } work)
+        {
+            ClosePlayerToList();
+            return;
+        }
+        if (Contents?.Work.Work.Id != work.Work.Id)
+        {
+            StopPlayer();
+            _ = ShowContentsAsync(work, work.Album is not null); // ほかのタブで、別の作品の中身を出していた
+            return;
+        }
+        BeginViewedSwap(); // 途中で一覧の画面が見えないように
+        IsSheetExpanded = true;
+        StopPlayer();
+        EndViewedSwap();
+        UpdateTabTitle();
+    }
+
+    /// <summary>再生を止めて閉じ、一覧に戻る。位置を保存し、再生していた作品を一覧で選ぶ。</summary>
+    private void ClosePlayerToList()
     {
         var last = IsVideoAway ? null : _playerWork;
         StopPlayer();

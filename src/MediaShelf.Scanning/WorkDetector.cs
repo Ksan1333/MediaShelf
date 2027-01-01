@@ -535,13 +535,31 @@ public static partial class WorkDetector
             return null;
 
         var direct = dir.Files.Where(f => f.Category == FileCategory.Audio).ToList();
-        if (direct.Count >= 2 && direct.Count(f => TrackPattern().IsMatch(Path.GetFileNameWithoutExtension(f.Name))) * 2 >= direct.Count)
+        if (direct.Count >= 2 && direct.Count(f => TrackPattern().IsMatch(Path.GetFileNameWithoutExtension(f.Name))) * 2 >= direct.Count
+            || HaveRunningNumbers(direct.Select(f => Path.GetFileNameWithoutExtension(f.Name))))
             return "トラック番号付きの音声フォルダー";
 
         if (dir.Directories.Any(d => FormatFolderPattern().IsMatch(d.Name) && d.Files.Any(f => f.Category == FileCategory.Audio)))
             return "形式別フォルダー（mp3/wav 等）を持つ音声フォルダー";
 
         return null;
+    }
+
+    /// <summary>
+    /// 3 曲以上の全部が「1引っ越し」「2初出勤」「3帰宅」のように番号で始まり、番号が 1 から（0 からも）順にそろっているか
+    /// （番号のあとに区切りのない曲。2027-01-02 ユーザー指摘「ただしくよみこめてない」）。
+    /// </summary>
+    public static bool HaveRunningNumbers(IEnumerable<string> names)
+    {
+        var numbers = new List<int>();
+        foreach (var name in names)
+        {
+            if (LeadingNumberPattern().Match(name.Normalize(NormalizationForm.FormKC)) is not { Success: true } match)
+                return false;
+            numbers.Add(int.Parse(match.Groups[1].ValueSpan, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        numbers.Sort();
+        return numbers.Count >= 3 && numbers[0] is 0 or 1 && numbers[^1] - numbers[0] == numbers.Count - 1 && numbers.Distinct().Count() == numbers.Count;
     }
 
     public const string AuthorAudioWorkReason = "作者のフォルダーの中の音声作品（フォルダー 1 つ）";
@@ -749,6 +767,9 @@ public static partial class WorkDetector
     // 01 / 01_ / 1. / tr01 / track 1 / トラック1（日付の 8 桁は含めない）
     [GeneratedRegex(@"^(?:\d{1,3}|tr(?:ack)?\s*\d{1,3}|トラック\s*\d{1,3})(?:[\s._\-)\]]|$)", RegexOptions.IgnoreCase)]
     private static partial Regex TrackPattern();
+
+    [GeneratedRegex(@"^([0-9]{1,3})(?![0-9])")]
+    private static partial Regex LeadingNumberPattern();
 
     [GeneratedRegex(@"^(?:mp3|wav|flac|ogg|m4a|aac|opus|wma)", RegexOptions.IgnoreCase)]
     private static partial Regex FormatFolderPattern();

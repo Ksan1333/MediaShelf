@@ -922,6 +922,19 @@
         </Setter>
     </Style>
     <!-- 再生位置のスライダー: PlayerSlider と同じ押し方で、メモリに読み込めている所も薄く出す（SeekLine.Loaded に渡す） -->
+    <!-- 音量の数字。いつも同じ幅で出す（出たり消えたりすると、隣の音量のバーがずれて、つかんでいる位置が変わる） -->
+    <Style x:Key="VolumeNumber" TargetType="TextBlock">
+        <Setter Property="Width" Value="34" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsBoosted}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="SeekSlider" TargetType="Slider" BasedOn="{StaticResource PlayerSlider}">
         <Setter Property="Template">
             <Setter.Value>

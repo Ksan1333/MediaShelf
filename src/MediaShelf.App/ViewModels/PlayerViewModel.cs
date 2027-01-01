@@ -327,7 +327,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
             return;
         var last = Math.Max(Duration - 1, 0);
         var next = Math.Clamp(StepBase + (notches * SeekStep), 0, last);
-        if (notches > 0 && next <= Position)
+        if (notches > 0 && next <= StepBase)
             return; // もう終わりの近く: 巻き戻さない
         StepTo(next);
     }

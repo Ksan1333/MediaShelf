@@ -52,13 +52,27 @@ internal sealed class RegisteredAuthors
         {
             if (!IsAttached(fact))
                 continue;
-            // 登録した人の別名義なら、その人にする
-            var name = _byName.GetValueOrDefault(ComikeCreators.Key(fact.Value)) is [var person] ? person.Name : CreatorFolders.Name(fact.Value);
-            var author = PlaceOf(work, []) with { Name = name };
+            var author = PlaceOf(work, []) with { Name = NameOf(fact.Value) };
             if (found?.Exists(f => f.Key == author.Key) != true)
                 (found ??= []).Add(author);
         }
         return found ?? [];
+    }
+
+    /// <summary>作者の名前。登録した人の別名義なら、その人の名前。</summary>
+    public string NameOf(string name) => _byName.GetValueOrDefault(ComikeCreators.Key(name)) is [var person] ? person.Name : CreatorFolders.Name(name);
+
+    /// <summary>作者のタグの付いた作品の作者。タグの作者のフォルダーに入っていれば、そのフォルダー。</summary>
+    public IReadOnlyList<AuthorFolder> TaggedAuthorsOf(WorkSummary work, IReadOnlyList<string> names, AuthorFolder? folder)
+    {
+        List<AuthorFolder> found = [];
+        foreach (var name in names)
+        {
+            var author = folder is not null && AuthorFolders.Key(name) == folder.Key ? folder : PlaceOf(work, []) with { Name = NameOf(name) };
+            if (!found.Exists(f => f.Key == author.Key))
+                found.Add(author);
+        }
+        return found;
     }
 
     /// <summary>作品の作者（フォルダーは、その作品の入っている「サークル名 (作者名)」など）。登録した作者の作品と言い切れなければ null。</summary>

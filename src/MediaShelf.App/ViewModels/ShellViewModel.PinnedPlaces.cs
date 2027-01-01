@@ -56,13 +56,20 @@ public sealed partial class ShellViewModel
         StatusText = pinned ? $"「{name}」のピン留めを外しました" : $"「{name}」をサイドバーにピン留めしました";
     }
 
-    /// <summary>作者の名前の変更・統合に、ピン留めと、コレクションの条件と、作品に付けた作者を付いていかせる。</summary>
+    /// <summary>作者の名前の変更・統合に、ピン留めと、コレクションの条件と、作品に付けた作者と、作者のタグを付いていかせる。</summary>
     internal async Task MoveAuthorPlaceAsync(string from, string to)
     {
         MovePlace(AuthorFolders.Prefix + from, AuthorFolders.Prefix + to);
         await Task.Run(() => _library.AddAuthorToRules(from, to));
-        if (await Task.Run(() => _library.RenameKeptAuthor(from, to)) is { Count: > 0 } changed)
-            await MergeWorksAsync(changed);
+        MovePlace(TagViewPrefix + AuthorTags.Prefix + from, TagViewPrefix + AuthorTags.Prefix + to);
+        var (kept, tagged) = await Task.Run(() => (_library.RenameKeptAuthor(from, to), _library.RenameAuthorTag(from, to)));
+        if (tagged)
+        {
+            var key = AuthorFolders.Key(from);
+            await MergeAsync(new WorksChange { Ids = kept, Select = w => AuthorTags.In(w.Tags).Any(n => AuthorFolders.Key(n) == key), Tags = true });
+        }
+        else if (kept.Count > 0)
+            await MergeWorksAsync(kept);
     }
 
     /// <summary>なくなったメディアのピン留めを、まとめた先に付け替える（to が null なら外す）。</summary>

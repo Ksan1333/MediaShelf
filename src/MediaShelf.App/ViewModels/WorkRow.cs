@@ -382,7 +382,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     }
 
     /// <summary>作者（なければサークル）。</summary>
-    public override string Author => Work.FirstFact(NameFields.Author) ?? Work.FirstFact(NameFields.Circle) ?? "";
+    public override string Author => string.Join("、", AuthorTags.NamesOf(Work));
 
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => IsDiskFile ? Work.UpdatedAt.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)
@@ -504,7 +504,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public string FavoriteMenuText => Work.IsFavorite ? "お気に入りから外す" : "お気に入りに追加";
 
     /// <summary>リストの「タグ」列とカードのツールチップ。</summary>
-    public override string TagsText => string.Join("、", Work.Tags);
+    public override string TagsText => string.Join("、", AuthorTags.First(Work.Tags));
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 

@@ -380,7 +380,10 @@ public sealed partial class ShellViewModel
     public const string AiTagsGroup = "AI タグ";
     public const string ManualTagsGroup = "自分で付けたタグ";
 
-    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup, CommonTagsGroup];
+    /// <summary>作者のタグ（作者:名前）。1 つもなければ出さない。</summary>
+    public const string AuthorTagsGroup = "作者";
+
+    private static readonly string[] TagGroups = [AllTagsGroup, AuthorTagsGroup, AiTagsGroup, ManualTagsGroup, CommonTagsGroup];
 
     private string _tagGroup = AllTagsGroup;
 
@@ -424,6 +427,9 @@ public sealed partial class ShellViewModel
             return group == CommonTagsGroup && IsCommonTag(tag);
         if (group == AllTagsGroup)
             return true;
+        var isAuthor = AuthorTags.NameOf(tag.Name) is not null;
+        if (isAuthor || group == AuthorTagsGroup)
+            return isAuthor && group == AuthorTagsGroup;
         if (_tagOrigins is not { } origins)
             return false;
         var key = TagNames.Key(tag.Name);
@@ -466,15 +472,18 @@ public sealed partial class ShellViewModel
             if (group == CommonTagsGroup && !HasCommonTags)
                 continue;
             var tags = BaseTagItems.Where(t => InTagGroup(t, group)).ToList(); // 2026-11-13: 絞り込んでいれば合う作品のタグ
+            if (group == AuthorTagsGroup && tags.Count == 0)
+                continue;
             var tip = group switch
             {
                 AllTagsGroup => "すべてのタグ",
+                AuthorTagsGroup => "作品の作者（「作者:名前」のタグ。作者のフォルダーや保存したページから自動で付き、タグの編集で直せます）",
                 AiTagsGroup => "AI が画像から付けたタグ",
                 ManualTagsGroup => "自分で付けたタグ（作品の右クリック →「タグを編集…」）",
                 CommonTagsGroup => $"{_tagCommonLimit:N0} 件以上の作品に付いているタグ（一般的すぎるので、ほかのまとまりには出しません。件数は設定の「メディア」の「タグ」で変えられます）",
                 _ => "自分で付けたタグ",
             };
-            var loading = _tagOrigins is null && group != AllTagsGroup;
+            var loading = _tagOrigins is null && group is not (AllTagsGroup or AuthorTagsGroup);
             var node = new SideTreeNode(SideNodeKind.Group, group, group, loading ? null : tags.Count,
                 loading ? null : () => Task.FromResult<IReadOnlyList<SideTreeNode>>(
                     tags.Select(t => new SideTreeNode(SideNodeKind.Tag, t.Name, t.Name, t.Info.Count, toolTip: "押すと、このタグの作品を見る")).ToList()),

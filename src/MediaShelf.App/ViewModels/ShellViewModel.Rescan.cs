@@ -345,10 +345,10 @@ public sealed partial class ShellViewModel
         await RescanInboxAsync();
     }
 
-    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。2: 版のフォルダーを持つ音声作品も（2026-12-25）。</summary>
+    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。2: 版のフォルダーを持つ音声作品も（2026-12-25）。3: 番号のそろった曲も（2027-01-02）。</summary>
     private int _postRulesVersion;
 
-    public const int CurrentPostRulesVersion = 2;
+    public const int CurrentPostRulesVersion = 3;
 
     /// <summary>
     /// 起動したとき: 1 枚ずつの作品になっている pixiv の作品と、版のフォルダー（SEあり・なしなど）ごとに分かれている音声作品があれば、
@@ -361,7 +361,7 @@ public sealed partial class ShellViewModel
         var works = _allWorks;
         var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
         var since = _postRulesVersion;
-        var folders = await Task.Run(() => (since < 1 ? SplitPixivPosts(works) : []).Concat(SplitAudioWorks(works)).Distinct()
+        var folders = await Task.Run(() => (since < 1 ? SplitPixivPosts(works) : []).Concat(since < 2 ? SplitAudioWorks(works) : []).Concat(SplitTracks(works)).Distinct()
             .GroupBy(x => x.RootId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(x => x.Folder)], StringComparer.Ordinal));
         var ready = folders.Where(f => online.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
@@ -393,6 +393,13 @@ public sealed partial class ShellViewModel
             .Where(x => MediaShelf.Scanning.WorkDetector.IsVersionFolder(Path.GetFileName(x.Version)))
             .GroupBy(x => (x.RootId, Folder: Path.GetDirectoryName(x.Version) ?? ""))
             .Where(g => g.Key.Folder.Length > 0 && g.Skip(1).Any())
+            .Select(g => (g.Key.RootId, g.Key.Folder));
+
+    /// <summary>番号のそろった曲（「1引っ越し」「2初出勤」…）が、1 曲ずつの作品になっているフォルダー（2027-01-02）。</summary>
+    private static IEnumerable<(string RootId, string Folder)> SplitTracks(IReadOnlyList<WorkSummary> works) =>
+        works.Where(w => w.Kind == MediaKind.Audio && w.Unit == WorkUnit.File && w.Availability == Availability.Online && w.Reason != MediaShelf.Scanning.WorkDetector.MusicTrackReason)
+            .GroupBy(w => (w.RootId, Folder: Path.GetDirectoryName(w.SourcePath) ?? ""))
+            .Where(g => g.Key.Folder.Length > 0 && MediaShelf.Scanning.WorkDetector.HaveRunningNumbers(g.Select(w => Path.GetFileNameWithoutExtension(w.SourcePath))))
             .Select(g => (g.Key.RootId, g.Key.Folder));
 
     private static bool IsGroupedInboxFolder(WorkSummary work) => work.Unit == WorkUnit.Folder

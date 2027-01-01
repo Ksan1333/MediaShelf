@@ -179,6 +179,26 @@ public sealed class WorkDetectorTests
         Assert.Equal((MediaKind.Audio, "作品"), (work.Kind, work.SourcePath));
     }
 
+    /// <summary>番号のあとに区切りのない曲も、1 から順にそろっていれば 1 作品（2027-01-02 ユーザー指摘「ただしくよみこめてない」）。</summary>
+    [Fact]
+    public void AudioWorkFolder_ByRunningNumbers()
+    {
+        var work = Assert.Single(WorkDetector.Detect(Tree(@"v\作者^架空\架空の作品\1はじまり.wav", @"v\作者^架空\架空の作品\2まんなか.wav", @"v\作者^架空\架空の作品\3おわり.wav", @"v\作者^架空\架空の作品\thumbnail.jpg")));
+        Assert.Equal((WorkUnit.Folder, MediaKind.Audio, "架空の作品", @"v\作者^架空\架空の作品\thumbnail.jpg"), (work.Unit, work.Kind, work.Title, work.ThumbnailPath));
+    }
+
+    [Theory]
+    [InlineData("1はじまり", "2おわり")] // 2 曲だけでは決めない
+    [InlineData("1はじまり", "2まんなか", "4おわり")] // 抜けている
+    [InlineData("1はじまり", "2まんなか", "2おわり")]
+    [InlineData("17146 架空の声", "17155 架空の声", "17198 架空の声")] // 投稿の番号
+    [InlineData("1はじまり", "2まんなか", "3おわり", "おまけ")]
+    public void AudioFiles_WithoutRunningNumbers_StayApart(params string[] names)
+    {
+        var works = WorkDetector.Detect(Tree([.. names.Select(n => $@"v\架空の棚\{n}.mp3")]));
+        Assert.Equal(names.Length, works.Count);
+    }
+
     [Fact]
     public void AuthorFolder_EachDeepAudioWorkIsOneWork()
     {

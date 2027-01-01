@@ -53,7 +53,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>多すぎるタグか（隠さない設定なら false）。</summary>
-    private bool IsCommonTag(TagItem tag) => _tagCommonLimit > 0 && tag.Info.Count >= _tagCommonLimit;
+    private bool IsCommonTag(TagItem tag) => _tagCommonLimit > 0 && tag.Info.Count >= _tagCommonLimit && AuthorTags.NameOf(tag.Name) is null;
 
     private bool HasCommonTags => _tagCommonLimit > 0 && BaseTagItems.Any(IsCommonTag);
 

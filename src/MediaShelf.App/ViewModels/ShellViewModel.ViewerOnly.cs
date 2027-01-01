@@ -41,7 +41,7 @@ public partial class ShellViewModel
         if (IsContentsOpen)
             LeaveContents();
         if (IsVideoOpen)
-            ClosePlayer();
+            ClosePlayerToList();
         if (Viewer is not null)
             CloseViewer();
         ShowHome();

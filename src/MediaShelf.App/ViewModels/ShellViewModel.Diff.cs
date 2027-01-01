@@ -48,6 +48,7 @@ public sealed partial class ShellViewModel
         if (AdjustTabCounts(before, next, changes))
             RaiseTabCounts();
         FollowContentHits(changes);
+        FollowAuthorFolders(changes);
         WorksChanged?.Invoke();
     }
 

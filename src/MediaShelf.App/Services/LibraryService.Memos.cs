@@ -23,7 +23,7 @@ public sealed partial class LibraryService
     /// <summary>作品のメモにすること（保存したページは、ライブラリでは分からないので入らない）。</summary>
     public static FileMemo MemoOf(WorkSummary work) => new()
     {
-        Authors = [.. work.Facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value).Distinct(StringComparer.Ordinal)],
+        Authors = AuthorTags.In(work.Tags) is { Count: > 0 } tagged ? tagged : [.. work.Facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value).Distinct(StringComparer.Ordinal)],
         Tags = work.Tags,
         Age = work.EffectiveAgeRating is var age and not AgeRating.Unrated ? age : null,
         Favorite = work.IsFavorite,
