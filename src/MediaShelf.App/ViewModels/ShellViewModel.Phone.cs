@@ -99,7 +99,7 @@ public sealed partial class ShellViewModel
                 {
                     var on = a["on"]?.GetValue<bool>() ?? true;
                     await Task.Run(() => _library.SetFavorite(works, on));
-                    await RefreshWorksAsync(Ids(works));
+                    await RefreshWorksAsync(Ids(works), select: false);
                     return Done(on ? $"{Named(works)}をお気に入りに入れました" : $"{Named(works)}をお気に入りから外しました");
                 });
             case "rating":
@@ -107,7 +107,7 @@ public sealed partial class ShellViewModel
                 {
                     var rating = Math.Clamp(a["value"]?.GetValue<int>() ?? 0, 0, 5);
                     await Task.Run(() => _library.SetRating(works, rating));
-                    await RefreshWorksAsync(Ids(works));
+                    await RefreshWorksAsync(Ids(works), select: false);
                     return Done(rating > 0 ? $"{Named(works)}を★{rating}にしました" : $"{Named(works)}の評価を外しました");
                 });
             case "color":
@@ -116,7 +116,7 @@ public sealed partial class ShellViewModel
                     if (!Enum.TryParse<ColorLabel>(Text(a, "value"), ignoreCase: true, out var color) || !Enum.IsDefined(color))
                         return Failed("その色はありません");
                     await Task.Run(() => _library.SetColorLabel(works, color));
-                    await RefreshWorksAsync(Ids(works));
+                    await RefreshWorksAsync(Ids(works), select: false);
                     return Done(color != ColorLabel.None ? $"{Named(works)}に色ラベル「{ColorLabelVisuals.NameOf(color)}」を付けました" : $"{Named(works)}の色ラベルを外しました");
                 });
             case "age":
@@ -130,7 +130,7 @@ public sealed partial class ShellViewModel
                         rating = parsed;
                     }
                     await Task.Run(() => _library.SetWorkAgeRatings(works, rating));
-                    await RefreshWorksAsync(Ids(works));
+                    await RefreshWorksAsync(Ids(works), select: false);
                     return Done(rating is { } r ? $"{Named(works)}の年齢区分を{AgeLabels.For(r)}にしました" : $"{Named(works)}の年齢区分を、フォルダーの設定に従うようにしました");
                 });
             case "tags":
@@ -680,7 +680,7 @@ public sealed partial class ShellViewModel
         var some = tags.Except(common).Where(t => !remove.Contains(TagNames.Key(t)) && !everyone.Any(e => TagNames.Key(e) == TagNames.Key(t))).ToList();
         if (await Task.Run(() => _library.SetTagsForWorks(works, everyone, some)) is { } error)
             return Failed(error);
-        await RefreshWorksAsync(Ids(works));
+        await RefreshWorksAsync(Ids(works), select: false);
         return Done(works.Count == 1 && everyone.Count == 0 ? $"{Named(works)}のタグをすべて外しました" : $"{Named(works)}のタグを変えました");
     }
 

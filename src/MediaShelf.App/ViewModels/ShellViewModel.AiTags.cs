@@ -367,7 +367,7 @@ public sealed partial class ShellViewModel
             if (carried.Count > 0)
             {
                 added = [.. added.Where(w => !carried.Contains(w.Id))];
-                await RefreshWorksAsync(carried);
+                await RefreshWorksAsync(carried, select: false);
             }
             await RefreshFileAiAsync();
         }
@@ -519,7 +519,7 @@ public sealed partial class ShellViewModel
             : (automatic ? $"登録した {works.Count:N0} 件に " : "") + $"AI のタグを {added:N0} 件付け{RatingsText(works, savedRatings)}{failedText}{skippedText}{stopped}";
         var libraryIds = works.Where(w => !IsLoose(w)).Select(w => w.Id).ToHashSet();
         if (libraryIds.Count > 0)
-            await RefreshWorksAsync(libraryIds);
+            await RefreshWorksAsync(libraryIds, select: false);
         if (works.Any(IsLoose))
             await RefreshFileAiAsync(); // フォルダー画面のファイルの行に、年齢区分の札・ぼかし・タグを出す
 

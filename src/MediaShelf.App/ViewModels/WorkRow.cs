@@ -474,12 +474,6 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public bool IsAudio => Work.Kind == MediaKind.Audio;
 
-    /// <summary>作品の情報（DLsite など）を調べられる：音声作品と、「漫画の題名と作者」で調べない本。</summary>
-    public bool HasSiteInfo => IsAudio || Collect.DlsiteBookShelf.IsBook(Work) && !HasSeriesName;
-
-    /// <summary>「漫画の題名と作者」で調べる漫画か。</summary>
-    public bool HasSeriesName => IsManga && !Collect.DlsiteBookShelf.LooksLikeDoujin(Work);
-
     public bool IsFavorite => Work.IsFavorite;
 
     // ---- ★評価・色ラベル（2026-11-22 ユーザー希望「★評価・色ラベル」）----

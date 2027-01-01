@@ -90,7 +90,7 @@ public sealed class BookInfoTests : IDisposable
 
     private const string Sea = @"同人誌\(C109) [架空サークル] 架空の海の物語の本.zip", Mountain = @"同人誌\(C109) [違う架空サークル] 架空の山の物語の本.zip", Sky = @"同人誌\(C109) [架空サークル] 架空の空の物語の本 (上).zip",
         Stars = @"同人誌\(C109) [架空の星の人] 星空の観測日誌の本.zip", Morning = @"成人\[架空サークル] 架空の朝の物語の本.zip", Audio = @"音声\架空の海の物語の本.zip", Office = @"仕事\だめ仕事の書類.zip",
-        Hidden = @"隠し\[架空サークル] だめ隠した架空の本.zip", Locked = @"同人誌\[架空サークル] だめ鍵付きの架空の本.zip";
+        Hidden = @"隠し\[架空サークル] だめ隠した架空の本.zip", Locked = @"同人誌\[架空サークル] だめ鍵付きの架空の本.zip", Plain = @"漫画\だめ商業の架空の漫画 第3巻.zip";
 
     private sealed record Shelf(LibraryService Library, ShellViewModel Shell, FakeDlsite Site, FakeHitomiSite Hitomi, DlsiteInfoWatcher Info, BookInfoWatcher Books, Picking Dialogs, Store Collect, CatalogStore Catalog)
     {
@@ -117,7 +117,7 @@ public sealed class BookInfoTests : IDisposable
     private Shelf Open(Func<DateTimeOffset>? now = null)
     {
         var root = _temp.Combine("E", "棚");
-        foreach (var path in new[] { Sea, Mountain, Sky, Stars, Morning, Audio, Office, Hidden, Locked })
+        foreach (var path in new[] { Sea, Mountain, Sky, Stars, Morning, Audio, Office, Hidden, Locked, Plain })
         {
             var full = Path.Combine(root, path);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
@@ -347,6 +347,58 @@ public sealed class BookInfoTests : IDisposable
         await shelf.RoundAsync();
         var work = shelf.Work(@"同人誌\星空の観測日誌の本.zip");
         Assert.Equal(("星空の観測日誌の本", "星野かくう"), (work.Title, Fact(work, NameFields.Author)));
+    }
+
+    /// <summary>「店で探す」は、いつものブラウザーでページを開くだけ。店には何も聞かない。</summary>
+    [Fact]
+    public async Task ShopSearch_OpensThePage_WithoutAskingTheShop()
+    {
+        var shelf = Open();
+        var opened = new List<string>();
+        shelf.Shell.OpenShopPage = opened.Add;
+        string Search(string path, string shop)
+        {
+            shelf.Shell.SelectedItem = shelf.Row(path);
+            Assert.True(shelf.Shell.CanSearchShops);
+            opened.Clear();
+            shelf.Shell.SearchShopCommand.Execute(shop);
+            return Uri.UnescapeDataString(Assert.Single(opened));
+        }
+
+        // 名前から読んだ題名で探す。区分の分からない本は、「R-18 の店・品も見る」がオンのときだけ成人向け
+        Assert.Equal("https://www.dlsite.com/home/fsr/=/language/jp/keyword/架空の海の物語の本/", Search(Sea, Shops.Dlsite));
+        shelf.Shell.ShopNewsAdult = true;
+        Assert.Equal("https://booth.pm/ja/search/架空の海の物語の本?adult=include", Search(Sea, Shops.Booth));
+        shelf.Shell.ShopNewsAdult = false;
+        shelf.Shell.ShowR18 = true;
+        Assert.Equal("https://ecs.toranoana.jp/tora_r/ec/app/catalog/list/?searchWord=架空の朝の物語の本", Search(Morning, Shops.Toranoana)); // R18 のフォルダーの本
+        Assert.Empty(shelf.Site.Asked);
+
+        // 作品が決まっていれば、DLsite はそのページ
+        await shelf.TurnOnAsync(hitomi: false);
+        await shelf.RoundAsync();
+        Assert.Equal("https://www.dlsite.com/maniax/work/=/product_id/RJ01000011.html", Search(Sea, Shops.Dlsite));
+
+        // 音声作品にはない
+        shelf.Shell.SelectedItem = shelf.Row(Audio);
+        Assert.Equal((false, false, true), (shelf.Shell.HasShopSearch, shelf.Shell.CanSearchShops, shelf.Shell.CanLookUpSiteInfo));
+    }
+
+    /// <summary>右クリックには、「題名と作者を調べる…」と「情報を調べる…」の、使える方だけを出す。</summary>
+    [Fact]
+    public void Menu_ShowsTheLookupThatWorksForTheBook()
+    {
+        var shelf = Open();
+        shelf.Shell.ShowR18 = true;
+        (bool Series, bool Info, bool Shops) Menu(string path)
+        {
+            shelf.Shell.SelectedItem = shelf.Row(path);
+            return (shelf.Shell.CanLookUpSeriesName, shelf.Shell.CanLookUpSiteInfo, shelf.Shell.HasShopSearch);
+        }
+        Assert.Equal((false, true, true), Menu(Sea));
+        Assert.Equal((false, true, true), Menu(Morning)); // 同人誌の印はないが、自分で足したメディアの本
+        Assert.Equal((true, false, false), Menu(Plain)); // 基本のメディアだけにある漫画
+        Assert.Equal((false, true, false), Menu(Audio));
     }
 
     /// <summary>題名の検索で断られたら、その本を覚え、次の日は次の本から進む。</summary>

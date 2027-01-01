@@ -1000,8 +1000,8 @@ public static class SnapshotScenario
                 if (options.Dialog == "book-menu")
                 {
                     var workMenu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
-                    context = shell.Works.Cast<WorkRow>().First(w => w is { IsManga: true, HasSiteInfo: true });
-                    entries = workMenu.Items.OfType<System.Windows.Controls.MenuItem>().Where(m => m.Header is "名前の変更" or "編集…" or "情報を調べる…" or "ライブラリから解除（ファイルは残す）" or "プロパティ").Cast<object>().ToList();
+                    context = shell.Works.Cast<WorkRow>().First(w => w.IsManga);
+                    entries = workMenu.Items.OfType<System.Windows.Controls.MenuItem>().Where(m => m.Header is "名前の変更" or "編集…" or "情報を調べる…" or "店で探す" or "ライブラリから解除（ファイルは残す）" or "プロパティ").Cast<object>().ToList();
                     workMenu.Items.Clear();
                 }
                 else if (options.Dialog == "volume-menu")

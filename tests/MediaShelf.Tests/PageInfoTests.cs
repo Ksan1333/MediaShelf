@@ -165,6 +165,8 @@ public sealed class PageInfoTests : IDisposable
         Assert.Single(site.Asked); // 断られたら、そこでやめる
         Assert.Empty(Of(101).Tags);
 
+        // 裏で付けても、選んでいる作品は動かない
+        shell.SelectedItem = shell.Works.Single(w => w.Work.Id == Of(102).Id);
         site.Refusal = null;
         site.Asked.Clear();
         shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
@@ -173,6 +175,8 @@ public sealed class PageInfoTests : IDisposable
         Assert.Equal("2026-12-30", Of(101).FirstFact("date"));
         Assert.Equal(["/101.js", "/102.js"], site.Asked.Select(a => a.Url[a.Url.LastIndexOf('/')..]).Order(StringComparer.Ordinal));
         Assert.Contains(shell.Works, w => w.Work.Tags.Contains("原作:東方Project")); // 出ている一覧にも入る
+        Assert.Equal([Of(102).Id], shell.SelectedWorks.Select(w => w.Work.Id));
+        Assert.Equal(Of(102).Id, shell.SelectedWork?.Work.Id);
 
         site.Asked.Clear();
         shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);

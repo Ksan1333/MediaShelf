@@ -202,6 +202,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsMultiSelected));
         OnPropertyChanged(nameof(IsOneSelected));
         OnPropertyChanged(nameof(SelectionText));
+        NotifyLookupMenus();
         OnPropertyChanged(nameof(FavoriteMenuText));
         OnPropertyChanged(nameof(EditTagsMenuText));
         OnPropertyChanged(nameof(TagWithAiMenuText));
@@ -223,6 +224,9 @@ public sealed partial class ShellViewModel
         if (IsInboxPage || AuthorDestinations.Count > 0)
             RefreshAuthorDestinations(); // 2026-11-24: 入れる先の先頭に、選んだ作品の作者のフォルダー
     }
+
+    /// <summary>選んでいる作品（カードなら、その中の作品）の ID。</summary>
+    private IReadOnlyCollection<string> SelectedWorkIds() => [.. (SelectedItem is GroupCard ? WorksInSelectedGroups() : SelectedWorks).Select(r => r.Work.Id)];
 
     /// <summary>再読み込みのあと、同じ作品を選び直す（最初の 1 件が起点）。</summary>
     private void RestoreSelection(IReadOnlyCollection<string> workIds)

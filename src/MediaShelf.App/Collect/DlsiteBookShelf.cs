@@ -77,7 +77,10 @@ internal static class DlsiteBookShelf
         return name;
     }
 
-    public static string TitleOf(WorkSummary work) => NameOf(work.SourcePath, work.Unit) is var name && BookNames.Read(name).Title is { } title ? title : name;
+    public static string TitleOf(WorkSummary work) => BookTitleOf(work) ?? NameOf(work.SourcePath, work.Unit);
+
+    /// <summary>名前から読んだ題名（読めなければ null）。</summary>
+    public static string? BookTitleOf(WorkSummary work) => BookNames.Read(NameOf(work.SourcePath, work.Unit)).Title;
 
     /// <summary>覚えておくときの鍵。場所だけから決める（走査の途中でも引けるように）。題名が読めなければ null。</summary>
     public static string? KeyOf(string path, WorkUnit unit)

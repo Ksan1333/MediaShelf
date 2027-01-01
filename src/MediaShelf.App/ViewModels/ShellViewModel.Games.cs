@@ -303,7 +303,7 @@ public sealed partial class ShellViewModel
                 {
                     if (addTask.IsCompletedSuccessfully)
                     {
-                        await RefreshWorksAsync(new HashSet<string> { work.Id });
+                        await RefreshWorksAsync(new HashSet<string> { work.Id }, select: false);
                         var total = _allWorks.FirstOrDefault(w => w.Id == work.Id)?.PlayTime ?? played;
                         StatusText = $"「{work.Title}」を終了しました（今回 {PlayTimeText.Format(played)}、合計 {PlayTimeText.Format(total)}）";
                     }

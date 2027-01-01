@@ -6,6 +6,20 @@ namespace MediaShelf.Collecting.Tests;
 /// <summary>作者の新作を見る店（2026-12-23）。店・品・サークルの名前はすべて架空で、書かれ方だけ本物のページに合わせた。</summary>
 public sealed class ShopsTests
 {
+    /// <summary>「店で探す」で開くページ（一般と成人向け。DLsite の空白は「+」。%20 だと断られる）。</summary>
+    [Theory]
+    [InlineData(Shops.Dlsite, "https://www.dlsite.com/home/fsr/=/language/jp/keyword/{0}/", "https://www.dlsite.com/maniax/fsr/=/language/jp/keyword/{0}/", "+")]
+    [InlineData(Shops.Booth, "https://booth.pm/ja/search/{0}", "https://booth.pm/ja/search/{0}?adult=include", "%20")]
+    [InlineData(Shops.Melonbooks, "https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=title&name={0}", "https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=title&name={0}", "%20")]
+    [InlineData(Shops.Toranoana, "https://ecs.toranoana.jp/tora/ec/app/catalog/list/?searchWord={0}", "https://ecs.toranoana.jp/tora_r/ec/app/catalog/list/?searchWord={0}", "%20")]
+    public void WorkSearch_OpensTheSearchOfTheTitle(string shop, string general, string adult, string space)
+    {
+        var words = Uri.EscapeDataString("架空の本") + space + "A%26B";
+        Assert.Contains(shop, Shops.WorkShops);
+        Assert.Equal(string.Format(System.Globalization.CultureInfo.InvariantCulture, general, words), Shops.WorkSearch(shop, "架空の本 A&B", adult: false));
+        Assert.Equal(string.Format(System.Globalization.CultureInfo.InvariantCulture, adult, words), Shops.WorkSearch(shop, "架空の本 A&B", adult: true));
+    }
+
     private const string BoothShop = """
         <li class="item-card contents" data-item="{&quot;id&quot;:900,&quot;is_adult&quot;:false,&quot;is_placeholder&quot;:false,&quot;name&quot;:&quot;架空の画集 &amp;amp; 栞&quot;,&quot;price&quot;:&quot;¥ 1,200&quot;,&quot;thumbnail_image_urls&quot;:[&quot;https://example.com/a.jpg&quot;]}"></li>
         <li class="item-card contents" data-item="{&quot;id&quot;:905,&quot;is_adult&quot;:true,&quot;name&quot;:&quot;架空の本&quot;}"></li>

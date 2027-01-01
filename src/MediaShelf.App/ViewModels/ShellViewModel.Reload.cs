@@ -70,8 +70,9 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 変えた作品（お気に入り・タグ・年齢区分）だけを DB から読み直して一覧に反映し、同じ作品を選び直す。
     /// 全体を読み直さないので、20 万件規模でも待たない。
+    /// 裏で情報が付いたとき・スマホから変えたときは select を false にし、選んでいるものを動かさない（整理の途中で、違う作品を消さないため）。
     /// </summary>
-    internal async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
+    internal async Task RefreshWorksAsync(IReadOnlyCollection<string> ids, bool select = true)
     {
         // タグの件数は DB で数えず（230 万件を数えると 1 秒）、差し替えた一覧から数える（2026-11-12）
         // 一覧の差し替えとタグの数え上げ（24 万件・タグ数百万個）も裏で行う。前は画面のスレッドで数え直していて、
@@ -105,8 +106,10 @@ public sealed partial class ShellViewModel
         RefreshMediaFilters();
         RefreshDiskRowValues(); // 2026-11-22: フォルダー画面のファイルの行にも、ライブラリの作品の年齢区分・タグを出し直す（行はそのまま）
         // 一覧・カードを作り直さず、選択も前のまま（同じ行・同じカード）なら選び直さない。中身で変わる文字だけ出し直す
-        if (ApplyWorkChanges(changes) || !CanApplyByDiff || !SelectionStays(ids))
-            RestoreSelection(ids);
+        var chosen = select ? ids : SelectedWorkIds();
+        var rebuilt = ApplyWorkChanges(changes);
+        if (select ? rebuilt || !CanApplyByDiff || !SelectionStays(ids) : chosen.Count > 0 && rebuilt && !SelectionStays(chosen))
+            RestoreSelection(chosen);
         else
             OnSelectedContentChanged();
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる

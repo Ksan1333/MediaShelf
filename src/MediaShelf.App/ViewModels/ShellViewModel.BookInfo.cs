@@ -215,7 +215,7 @@ public sealed partial class ShellViewModel
             }
         }, ct);
         if (changed.Count > 0)
-            await RefreshWorksAsync(changed);
+            await RefreshWorksAsync(changed, select: false);
         return changed.Count;
     }
 
@@ -302,6 +302,53 @@ public sealed partial class ShellViewModel
         }
         await ChooseBookAsync(books, found ?? new BookInfo(key, DlsiteBookShelf.TitleOf(work), DateTimeOffset.Now, DlsiteInfoState.NotFound));
         ShowDlsiteCards();
+    }
+
+    // ---- 右クリックの項目（選んでいる作品のもの） ----
+
+    /// <summary>「漫画の題名と作者」で調べる漫画か。同人誌の印のある本と、名前をそちらへ送らない本（R18・自分で足したメディア）は「情報を調べる…」にする。</summary>
+    private bool UsesSeriesLookup(WorkSummary work) => SeriesInfoWatcher.Covers(_matchers)(work) && !DlsiteBookShelf.LooksLikeDoujin(work);
+
+    /// <summary>「題名と作者を調べる…」を出すか。</summary>
+    public bool CanLookUpSeriesName => SelectedWork is { } row && UsesSeriesLookup(row.Work);
+
+    /// <summary>「情報を調べる…」を出すか（音声作品と、「題名と作者を調べる…」を出さない本）。</summary>
+    public bool CanLookUpSiteInfo => SelectedWork is { } row && (row.IsAudio || HasShopSearch);
+
+    /// <summary>「店で探す」を出すか。</summary>
+    public bool HasShopSearch => SelectedWork is { } row && DlsiteBookShelf.IsBook(row.Work) && !UsesSeriesLookup(row.Work);
+
+    private void NotifyLookupMenus()
+    {
+        OnPropertyChanged(nameof(CanLookUpSeriesName));
+        OnPropertyChanged(nameof(CanLookUpSiteInfo));
+        OnPropertyChanged(nameof(HasShopSearch));
+        OnPropertyChanged(nameof(CanSearchShops));
+    }
+
+    // ---- 店で探す ----
+
+    /// <summary>店を開く（テストで差し替える）。</summary>
+    internal Action<string> OpenShopPage { get; set; } = MediaShelf.App.Create.CreatePages.OpenUrl;
+
+    /// <summary>「店で探す」を使えるか：本を 1 つだけ選んでいて、題名が 2 文字以上のとき。</summary>
+    public bool CanSearchShops => ShopSubject() is not null;
+
+    private (string Title, bool Adult, string? Id)? ShopSubject()
+    {
+        if (!HasShopSearch || TargetsOf(null) is not [{ Work: var work }])
+            return null;
+        var found = DlsiteBookShelf.KeyOf(work.SourcePath, work.Unit) is { } key && _bookInfo?.Get(key) is { IsUsed: true, Work: { } known } ? known : null;
+        var title = found?.Title ?? DlsiteBookShelf.BookTitleOf(work);
+        return title is { Length: >= 2 } ? (title, work.EffectiveAgeRating == AgeRating.R18 || work.EffectiveAgeRating == AgeRating.Unrated && ShopNewsAdult, found?.Id) : null;
+    }
+
+    /// <summary>右クリックの「店で探す」：店のページを、いつものブラウザーで開く（アプリは店に何も聞かない）。</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void SearchShop(string shop)
+    {
+        if (ShopSubject() is var (title, adult, id))
+            OpenShopPage(Shops.WorkSearch(shop, title, adult, id));
     }
 
     /// <summary>見本の画面：スイッチを入れて、メディアを並べる。</summary>

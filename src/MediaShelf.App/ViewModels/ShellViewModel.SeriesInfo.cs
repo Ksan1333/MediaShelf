@@ -134,7 +134,7 @@ public sealed partial class ShellViewModel
         });
         if (changed.Count == 0)
             return 0;
-        await RefreshWorksAsync(changed);
+        await RefreshWorksAsync(changed, select: false);
         StatusText = $"漫画 {changed.Count:N0} 作品に、調べた題名と作者を入れました";
         return changed.Count;
     }

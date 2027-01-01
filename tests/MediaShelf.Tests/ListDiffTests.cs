@@ -89,7 +89,7 @@ public sealed class ListDiffTests : IDisposable
 
     /// <summary>保存のあとの読み直し（お気に入り・タグ・年齢区分）。</summary>
     private static Task Refresh(ShellViewModel shell, IEnumerable<WorkSummary> works) =>
-        Invoke(shell, "RefreshWorksAsync", (IReadOnlyCollection<string>)works.Select(w => w.Id).ToHashSet());
+        Invoke(shell, "RefreshWorksAsync", (IReadOnlyCollection<string>)works.Select(w => w.Id).ToHashSet(), true);
 
     /// <summary>変わった作品だけの入れ替え（名前の変更・走査のあとなど）。</summary>
     private static Task Merge(ShellViewModel shell, IEnumerable<string> ids) =>

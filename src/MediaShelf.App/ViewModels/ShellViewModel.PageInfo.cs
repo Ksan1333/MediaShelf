@@ -128,7 +128,7 @@ public sealed partial class ShellViewModel
         var (infos, scopes) = (read.ToList(), _roots.Select(r => (r, (IReadOnlyCollection<string>)[""])).ToList());
         read.Clear();
         if (await Task.Run(() => ApplyPageInfo(scopes, infos)) is { Count: > 0 } works)
-            await RefreshWorksAsync(works);
+            await RefreshWorksAsync(works, select: false);
     }
 
     // ---- 入れる先の候補：タグと同じ名前のフォルダー ----

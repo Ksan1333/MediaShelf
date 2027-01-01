@@ -115,6 +115,20 @@ public static partial class Shops
         ("とらのあな", $"https://ecs.toranoana.jp/{(adult ? "tora_r" : "tora")}/ec/app/catalog/list/?searchWord={q}"),
     ];
 
+    /// <summary>「店で探す」の店（メニューの順）。</summary>
+    public static readonly IReadOnlyList<string> WorkShops = [Dlsite, Booth, Melonbooks, Toranoana];
+
+    /// <summary>利用者が自分で開く、作品の題名の検索のページ（年齢の確認は、開いた先で利用者が答える）。</summary>
+    /// <param name="dlsiteId">DLsite の作品番号（分かっていれば、作品のページ）。</param>
+    public static string WorkSearch(string shop, string title, bool adult, string? dlsiteId = null) => Uri.EscapeDataString(title.Trim()) is var q && shop switch
+    {
+        Dlsite => dlsiteId is not null ? Collecting.Dlsite.WorkUrl(dlsiteId) : $"{Collecting.Dlsite.Origin}/{(adult ? "maniax" : "home")}/fsr/=/language/jp/keyword/{Collecting.Dlsite.SearchWords(title)}/",
+        Booth => $"https://booth.pm/ja/search/{q}{(adult ? "?adult=include" : "")}",
+        Melonbooks => $"https://www.melonbooks.co.jp/search/search.php?mode=search&search_disp=&category_id=0&text_type=title&name={q}",
+        Toranoana => $"https://ecs.toranoana.jp/{(adult ? "tora_r" : "tora")}/ec/app/catalog/list/?searchWord={q}",
+        _ => null,
+    } is { } url ? url : throw new ArgumentOutOfRangeException(nameof(shop));
+
     /// <summary>メロンブックスの年齢の確認の「表示する」のリンクと同じもの。</summary>
     private const string MelonYes = "&adult_view=1&nrdp=1";
 
