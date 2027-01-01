@@ -768,6 +768,26 @@ public sealed class AudioViewerTests : IDisposable
         Assert.Single(All<ContentPaneView>(view), p => p.IsVisible || p.Visibility == Visibility.Visible);
     });
 
+    /// <summary>送ったあとに字が短くなっても落ちない（環境によっては、見えている行の番号が行の数を超える）。</summary>
+    [Fact]
+    public void Reading_WhenTheTextGetsShorterWhileScrolled_DrawsNoMarks() => UiThread.Run(async () =>
+    {
+        var script = string.Join('\n', Enumerable.Range(1, 400).Select(i => $"架空の行 {i}"));
+        var contents = new WorkContentsViewModel(AnyRow(), [new("台本.txt", 1, @"X:\耳\台本.txt")], (_, _) => Encoding.UTF8.GetBytes(script));
+        await contents.ShowAsync(Node(contents, "台本.txt"));
+        var view = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(view, 1280, 560);
+        var reading = All<ReadingText>(view).First(r => ((TextBox)r.FindName("Box")).LineCount > 100);
+        var box = (TextBox)reading.FindName("Box");
+        box.ScrollToEnd();
+        UiThread.Layout(view, 1280, 560);
+        reading.DrawMarks();
+        Assert.True(reading.Offset > 1000, $"位置 {reading.Offset}");
+        box.Text = "架空の 1 行";
+        reading.DrawMarks();
+        Assert.Empty(((Canvas)reading.FindName("Marks")).Children);
+    });
+
     /// <summary>片側からしか音が出ない曲: 画面の上の知らせと、下のバーの「両方から」。押すと直り、次に開いたときも直したまま。</summary>
     [Fact]
     public void OneSidedTrack_IsToldOnTheScreenAndTheBar() => UiThread.Run(async () =>

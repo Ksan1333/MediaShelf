@@ -197,7 +197,7 @@ public partial class ReadingText : UserControl
         if (line >= 0 && Place(line) is { } now && now.Bottom > 0 && now.Top < ActualHeight)
             Add(new Rect(8, now.Top - 2, Math.Max(0, Box.ActualWidth - 22), now.Height + 4), "AccentSoftBrush", 8);
         var (first, last) = (Box.GetFirstVisibleLineIndex(), Box.GetLastVisibleLineIndex());
-        if (first < 0 || last < first)
+        if (first < 0 || last < first || last >= Box.LineCount) // 並べ直す前は、見えている行の番号が行の数を超えることがある。次の描き直しを待つ
             return;
         var from = Box.GetCharacterIndexFromLineIndex(first);
         _pane.VisibleFrom = from;
