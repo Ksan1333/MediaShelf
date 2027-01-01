@@ -16,6 +16,9 @@ sealed class FakeHitomiSite
 
     public List<(string Url, (long From, long To)? Range)> Asked { get; } = [];
 
+    /// <summary>これを返すと、どこを聞かれてもその番号で断る。</summary>
+    public HttpStatusCode? Refusal { get; set; }
+
     public void Add(int id, string title, string language, string[] artists, params string[] parodies) => works.Add((id, title, language, artists, parodies));
 
     /// <summary>空白で区切った言葉と、その中の 3〜4 文字を引けるようにする。</summary>
@@ -91,6 +94,8 @@ sealed class FakeHitomiSite
         if (index.Length == 0)
             Build();
         Asked.Add((url, range));
+        if (Refusal is { } refusal)
+            throw new HttpRequestException("断る", null, refusal);
         byte[] Part(byte[] from) => range is { } r ? from[(int)r.From..(int)Math.Min(from.Length, r.To + 1)] : throw new InvalidOperationException("索引を丸ごと取ろうとしました。");
         return Task.FromResult(url[HitomiIndex.Origin.Length..] switch
         {
@@ -100,10 +105,30 @@ sealed class FakeHitomiSite
             var path when works.Find(w => path == $"/galleries/{w.Id}.js") is { Id: > 0 } work => Encoding.UTF8.GetBytes("var galleryinfo = " + JsonSerializer.Serialize(new
             {
                 files = Array.Empty<object>(), japanese_title = work.Title, title = "romaji", language = work.Language,
-                artists = work.Artists.Select(a => new { artist = a, url = $"/artist/{Uri.EscapeDataString(a)}-all.html" }), parodys = work.Parodies.Select(p => new { parody = p }), tags = new[] { new { tag = "sea" } },
+                artists = work.Artists.Select(a => new { artist = a, url = $"/artist/{Uri.EscapeDataString(a)}-all.html" }), parodys = work.Parodies.Select(p => new { parody = p }), tags = new[] { new { tag = "glasses" } }, date = "2026-12-30 12:00:00+09",
             })),
             _ => throw new HttpRequestException("ない", null, HttpStatusCode.NotFound),
         });
+    }
+
+    /// <summary>ブラウザーの代わりに読む所（HttpClient）から使う。</summary>
+    public HttpMessageHandler Handler => new SiteHandler(this);
+
+    sealed class SiteHandler(FakeHitomiSite site) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var range = request.Headers.Range?.Ranges.Single();
+            try
+            {
+                var read = await site.ReadAsync(request.RequestUri!.AbsoluteUri, range is null ? null : (range.From!.Value, range.To!.Value), cancellationToken);
+                return new(range is null ? HttpStatusCode.OK : HttpStatusCode.PartialContent) { Content = new ByteArrayContent(read) };
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is { } status)
+            {
+                return new(status);
+            }
+        }
     }
 
     public async Task<HitomiGallery?> GalleryAsync(int id, CancellationToken ct) => HitomiPages.ParseGallery(Encoding.UTF8.GetString(await ReadAsync(HitomiPages.GalleryUrl($"{id}", null), null, ct)));

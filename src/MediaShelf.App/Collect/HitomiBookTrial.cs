@@ -16,9 +16,6 @@ internal static class HitomiBookTrial
 {
     public const string Arg = "--try-hitomi-books";
 
-    /// <summary>1 回ごとに空ける時間。</summary>
-    private static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(500);
-
     /// <param name="Title">探す題名。</param>
     /// <param name="HasPeople">手元の名前から、サークルか作者が分かる。</param>
     internal sealed record Book(string Title, bool HasPeople);
@@ -62,26 +59,10 @@ internal static class HitomiBookTrial
     public static int RunProcess(IReadOnlyList<string> args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
-        using var http = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(30) };
-        http.DefaultRequestHeaders.Referrer = new("https://hitomi.la/");
-        var last = DateTimeOffset.MinValue;
-        return Run(args, async (url, range, ct) =>
-        {
-            if (last + Gap - DateTimeOffset.Now is var wait && wait > TimeSpan.Zero)
-                await Task.Delay(wait, ct);
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                if (range is { } r)
-                    request.Headers.Range = new RangeHeaderValue(r.From, r.To);
-                using var answer = await http.SendAsync(request, ct);
-                return await answer.EnsureSuccessStatusCode().Content.ReadAsByteArrayAsync(ct);
-            }
-            finally { last = DateTimeOffset.Now; }
-        }, Console.WriteLine).GetAwaiter().GetResult();
+        return Run(args, new HitomiReader(), Console.WriteLine).GetAwaiter().GetResult();
     }
 
-    internal static async Task<int> Run(IReadOnlyList<string> args, Func<string, (long From, long To)?, CancellationToken, Task<byte[]>> read, Action<string> write)
+    internal static async Task<int> Run(IReadOnlyList<string> args, HitomiReader site, Action<string> write)
     {
         var at = args.ToList().IndexOf(Arg);
         if (args.ElementAtOrDefault(at + 1) is not { } table || args.ElementAtOrDefault(at + 2) is not { } output || !File.Exists(table))
@@ -90,16 +71,12 @@ internal static class HitomiBookTrial
             return 1;
         }
         var (left, all) = ReadTable(await File.ReadAllTextAsync(table));
-        var (index, tries) = (new HitomiIndex(read), new List<Try>());
+        var tries = new List<Try>();
         try
         {
             foreach (var book in left)
             {
-                tries.Add(new(book, await HitomiBooks.FindAsync(book.Title, index, async (id, ct) =>
-                {
-                    try { return HitomiPages.ParseGallery(Encoding.UTF8.GetString(await read(HitomiPages.GalleryUrl($"{id}", null), null, ct))); }
-                    catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return null; }
-                })));
+                tries.Add(new(book, await HitomiBooks.FindAsync(book.Title, site.Index, site.GalleryAsync)));
                 await File.WriteAllTextAsync(output, ToHtml(tries, all));
                 if (tries.Count % 10 == 0)
                     write($"{tries.Count} / {left.Count} 冊");

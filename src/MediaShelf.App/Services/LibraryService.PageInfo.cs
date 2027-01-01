@@ -10,15 +10,18 @@ public sealed partial class LibraryService
     /// もう付けてあれば何もしないので、走査のたびに呼んでよい。
     /// </summary>
     /// <param name="translate">サイトのタグの名前を、ライブラリのタグの名前にする。</param>
-    public void ApplyPageInfo(IEnumerable<(string RootId, string RelativePath, PageInfo Info)> saved, Func<string, string> translate)
+    /// <returns>付ける作品（もう付いていたものも）。</returns>
+    public IReadOnlyCollection<string> ApplyPageInfo(IEnumerable<(string RootId, string RelativePath, PageInfo Info)> saved, Func<string, string> translate)
     {
         var authors = new Dictionary<string, IReadOnlyList<string>>();
         var tags = new Dictionary<string, IReadOnlyList<string>>();
         var dates = new Dictionary<string, string>();
+        var works = new HashSet<string>();
         foreach (var (rootId, path, info) in saved)
         {
             if (store.FindWorkOfFile(rootId, path) is not { } id)
                 continue; // ファイルが 1 つの作品になっていない（フォルダーで 1 作品にしている・もうない）
+            works.Add(id);
             if (info.Authors.Count > 0)
                 authors[id] = info.Authors;
             if (info.Tags.Count > 0)
@@ -30,6 +33,7 @@ public sealed partial class LibraryService
         store.SetPageDates(dates);
         if (tags.Count > 0)
             store.ApplyAutoTags(tags);
+        return works;
     }
 
     /// <summary>作品に自動で付けたタグ（サイトから付けたもの）。</summary>

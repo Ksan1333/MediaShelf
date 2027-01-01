@@ -9,11 +9,17 @@ namespace MediaShelf.Collecting;
 /// 言葉の SHA-256 の頭 4 バイトを鍵に、索引（節が 464 バイトの木）の要る節だけを取り、作品の番号の一覧を読む。
 /// </summary>
 /// <param name="read">ファイルの一部を取る（範囲がなければ全部）。つながらなければ <see cref="HttpRequestException"/>。</param>
-public sealed class HitomiIndex(Func<string, (long From, long To)?, CancellationToken, Task<byte[]>> read)
+public sealed class HitomiIndex(Func<string, (long From, long To)?, CancellationToken, Task<byte[]>> read, Func<DateTimeOffset>? now = null)
 {
     public const string Origin = "https://ltn.gold-usergeneratedcontent.net";
 
     private const int NodeSize = 464, Branches = 17, KeySize = 4, Deepest = 12;
+
+    /// <summary>覚えておく節の深さ（上の 3 段で約 300。下の段は数が多く、同じ所をもう一度読むことも少ない）。</summary>
+    private const int KeptDepth = 3;
+
+    /// <summary>索引は日に何度か作り直され、前の版は消える。</summary>
+    private static readonly TimeSpan VersionAge = TimeSpan.FromHours(1);
 
     /// <summary>これより多くの作品にある言葉は、絞り込みに使えないので一覧を取らない。</summary>
     public const int MostIds = 20_000;
@@ -21,7 +27,9 @@ public sealed class HitomiIndex(Func<string, (long From, long To)?, Cancellation
     private sealed record Node(List<byte[]> Keys, List<(long At, int Length)> Data, long[] Children);
 
     private readonly Dictionary<long, Node> _nodes = [];
+    private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.Now);
     private string? _version;
+    private DateTimeOffset _versionAt;
 
     /// <summary>その言葉のある作品の番号。1 つもなければ空、多すぎれば null。</summary>
     /// <exception cref="HttpRequestException">つながらない・断られた。</exception>
@@ -29,11 +37,19 @@ public sealed class HitomiIndex(Func<string, (long From, long To)?, Cancellation
     public async Task<IReadOnlySet<int>?> FindAsync(string word, CancellationToken ct = default)
     {
         var key = SHA256.HashData(Encoding.UTF8.GetBytes(word.ToLowerInvariant()))[..KeySize];
-        _version ??= Encoding.ASCII.GetString(await read($"{Origin}/galleriesindex/version", null, ct)).Trim();
+        if (_version is null || _now() - _versionAt >= VersionAge)
+        {
+            var version = Encoding.ASCII.GetString(await read($"{Origin}/galleriesindex/version", null, ct)).Trim();
+            if (version.Length is 0 or > 20 || !version.All(char.IsAsciiDigit))
+                throw new FormatException("hitomi.la の索引の版を読めませんでした。");
+            if (version != _version)
+                _nodes.Clear();
+            (_version, _versionAt) = (version, _now());
+        }
         var at = 0L;
         for (var depth = 0; depth < Deepest; depth++)
         {
-            var node = await NodeAsync(at, ct);
+            var node = await NodeAsync(at, depth, ct);
             var i = node.Keys.FindIndex(k => key.AsSpan().SequenceCompareTo(k) <= 0);
             if (i >= 0 && key.AsSpan().SequenceEqual(node.Keys[i]))
                 return await IdsAsync(node.Data[i], ct);
@@ -44,11 +60,14 @@ public sealed class HitomiIndex(Func<string, (long From, long To)?, Cancellation
         throw new FormatException("hitomi.la の索引を読めませんでした。");
     }
 
-    private async Task<Node> NodeAsync(long at, CancellationToken ct)
+    private async Task<Node> NodeAsync(long at, int depth, CancellationToken ct)
     {
         if (_nodes.TryGetValue(at, out var known))
             return known;
-        return _nodes[at] = Parse(await read($"{Origin}/galleriesindex/galleries.{_version}.index", (at, at + NodeSize - 1), ct));
+        var node = Parse(await read($"{Origin}/galleriesindex/galleries.{_version}.index", (at, at + NodeSize - 1), ct));
+        if (depth < KeptDepth)
+            _nodes[at] = node;
+        return node;
     }
 
     private static Node Parse(byte[] bytes)

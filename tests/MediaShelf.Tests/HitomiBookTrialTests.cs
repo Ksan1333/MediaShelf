@@ -15,6 +15,8 @@ public sealed class HitomiBookTrialTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    private static HitomiReader Reader(FakeHitomiSite site) => new(site.Handler, gap: TimeSpan.Zero);
+
     private static DlsiteBookTry Tried(string title, string[] people, params DlsiteCandidate[] found)
     {
         var ranked = DlsiteBooks.Rank(title, people, found);
@@ -37,7 +39,7 @@ public sealed class HitomiBookTrialTests : IDisposable
         ], "架空のメモ"));
 
         var said = new List<string>();
-        Assert.Equal(0, await HitomiBookTrial.Run([HitomiBookTrial.Arg, table, output], site.ReadAsync, said.Add));
+        Assert.Equal(0, await HitomiBookTrial.Run([HitomiBookTrial.Arg, table, output], Reader(site), said.Add));
         var text = string.Join('\n', said);
         Assert.Contains("4 冊のうち、1 つに決まらなかった 3 冊", text, StringComparison.Ordinal);
         Assert.Contains("作者が 1 組：1 冊（うち題名が 8 文字に満たない 1 冊・手元の名前から作者もサークルも分からない 1 冊）", text, StringComparison.Ordinal);
@@ -55,17 +57,14 @@ public sealed class HitomiBookTrialTests : IDisposable
     public async Task Trial_StopsWhenRefused_AndNeedsTheTable()
     {
         var said = new List<string>();
-        Assert.Equal(1, await HitomiBookTrial.Run([HitomiBookTrial.Arg, _temp.Combine("ない.html"), _temp.Combine("out.html")], (_, _, _) => throw new InvalidOperationException(), said.Add));
+        var site = new FakeHitomiSite { Refusal = System.Net.HttpStatusCode.ServiceUnavailable };
+        Assert.Equal(1, await HitomiBookTrial.Run([HitomiBookTrial.Arg, _temp.Combine("ない.html"), _temp.Combine("out.html")], Reader(site), said.Add));
+        Assert.Empty(site.Asked);
 
         var table = _temp.Combine("dlsite.html");
         File.WriteAllText(table, DlsiteBookTrial.ToHtml([Tried("架空の海の物語", []), Tried("星空の観測日誌", [])], "架空のメモ"));
-        var asked = 0;
-        Assert.Equal(1, await HitomiBookTrial.Run([HitomiBookTrial.Arg, table, _temp.Combine("out.html")], (_, _, _) =>
-        {
-            asked++;
-            throw new HttpRequestException("断られました");
-        }, said.Add));
-        Assert.Equal(1, asked);
+        Assert.Equal(1, await HitomiBookTrial.Run([HitomiBookTrial.Arg, table, _temp.Combine("out.html")], Reader(site), said.Add));
+        Assert.Single(site.Asked);
         Assert.Contains(said, s => s.StartsWith("0 冊でやめました", StringComparison.Ordinal));
     }
 }

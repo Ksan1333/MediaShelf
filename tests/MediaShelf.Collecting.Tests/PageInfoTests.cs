@@ -59,6 +59,20 @@ public class PageInfoTests
         Assert.Empty(info.Authors.Concat(info.Tags));
     }
 
+    [Fact]
+    public void まだ調べていない作品を_新しいものから返す()
+    {
+        using var db = new TestDb();
+        foreach (var id in new[] { "1", "2", "3", "4" })
+            db.Store.RecordSaved(Sources.Hitomi, id, null, "架空の漫画 " + id, id == "4" ? null : Path.Combine(db.Folder, id + ".zip"));
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "架空の絵", Path.Combine(db.Folder, "5.png"));
+        db.Store.RecordPageInfo(Sources.Hitomi, "1", new([], ["ジャンル:メガネ"]));
+        db.Store.RecordPageInfo(Sources.Hitomi, "2", new([], [])); // 調べたが、何もなかった
+
+        Assert.Equal(["3"], db.Store.GetSavedWithoutPageInfo(Sources.Hitomi).Select(s => s.Id));
+        Assert.True(db.Store.GetSavedPageInfo(p => p.EndsWith("2.zip", StringComparison.Ordinal)).Single().Info.IsEmpty);
+    }
+
     /// <summary>英字のタグは、hitomi.la と nhentai で同じ日本語になる。表にないタグは付けない。</summary>
     [Fact]
     public void 漫画のサイトのタグを_原作とキャラクターとジャンルに分ける()

@@ -256,6 +256,7 @@ public partial class App : Application
             shell.EnsureAddFolderMenu(); // 2026-12-18: 右クリックの「MediaShelf に追加」（外したことがなければ入れる）
             shell.StartSeriesLookup(); // 2026-12-19: 漫画の題名と作者を裏で調べる（走査の前に、前に調べた題名を使えるようにする）
             shell.StartDlsiteLookup(); // 2026-12-23: 音声作品の情報を DLsite で裏で調べる
+            shell.StartSavedInfo(); // 2027-01-01: 前に hitomi.la から保存した作品に、投稿した日とタグを付ける
             shell.StartNewReleaseWatch(); // 2026-12-18: 持っている漫画の新刊を裏で調べる
             shell.StartShootWatch(); // 2026-12-23: 撮影会・コスプレイベントの日程
             shell.StartEventWatch(); // 2026-12-23: 即売会の新しい回を調べ、登録した作者と結び付ける

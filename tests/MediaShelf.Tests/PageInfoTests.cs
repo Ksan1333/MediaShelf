@@ -139,6 +139,47 @@ public sealed class PageInfoTests : IDisposable
         Assert.Equal("2025-01-01", Of(Video).FirstFact("date"));
     });
 
+    /// <summary>前に hitomi.la から保存した作品は、番号で記録を読んで付ける。消えた作品はもう聞かない。断られたら、続きは次に開いたとき。</summary>
+    [Fact]
+    public void WorksSavedEarlierFromHitomi_GetTheTagsAndTheDay() => UiThread.Run(async () =>
+    {
+        string Saved(int id) => $@"1_video\架空の本 {id}.mp4";
+        var store = Collect(new(["Sample Artist"], []));
+        foreach (var id in new[] { 101, 102, 103, 104 })
+        {
+            store.RecordSaved(Sources.Hitomi, $"{id}", null, $"架空の本 {id}", Full(Saved(id)));
+            if (id != 104) // 104 は、もうファイルがない
+                Write(Saved(id));
+        }
+        store.RecordPageInfo(Sources.Hitomi, "103", new([], []));
+        var site = new MediaShelf.Collecting.Tests.FakeHitomiSite();
+        site.Add(101, "架空の本 101", "japanese", ["sample artist"], "touhou project");
+        var shell = Shell();
+        _library.ScanRoot(_library.GetRoots().Single());
+        await shell.ReloadAsync();
+        WorkSummary Of(int id) => _library.ListWorks().Single(w => w.SourcePath == Saved(id));
+
+        site.Refusal = System.Net.HttpStatusCode.ServiceUnavailable;
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        Assert.Equal(0, await shell.SavedInfoRead);
+        Assert.Single(site.Asked); // 断られたら、そこでやめる
+        Assert.Empty(Of(101).Tags);
+
+        site.Refusal = null;
+        site.Asked.Clear();
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        Assert.Equal(1, await shell.SavedInfoRead);
+        Assert.Equal(["ジャンル:メガネ", "原作:東方Project"], Of(101).Tags.Order(StringComparer.Ordinal));
+        Assert.Equal("2026-12-30", Of(101).FirstFact("date"));
+        Assert.Equal(["/101.js", "/102.js"], site.Asked.Select(a => a.Url[a.Url.LastIndexOf('/')..]).Order(StringComparer.Ordinal));
+        Assert.Contains(shell.Works, w => w.Work.Tags.Contains("原作:東方Project")); // 出ている一覧にも入る
+
+        site.Asked.Clear();
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        Assert.Equal(0, await shell.SavedInfoRead);
+        Assert.DoesNotContain(site.Asked, a => a.Url.Contains("/101.js", StringComparison.Ordinal) || a.Url.Contains("/103.js", StringComparison.Ordinal));
+    });
+
     /// <summary>手で直した作者は、ページの作者で変えない。</summary>
     [Fact]
     public void AnAuthorFixedByHand_IsKept() => UiThread.Run(async () =>

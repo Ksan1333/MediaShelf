@@ -26,7 +26,7 @@ public class HitomiBooksTests
         var first = found.Found[0];
         Assert.Equal((101, "japanese", "umi no hito"), (first.Id, first.Gallery.Language, first.Gallery.Author)); // 日本語版を先に
         Assert.Equal(["fictional sea"], first.Gallery.Parodies);
-        Assert.Equal(["sea"], first.Gallery.Tags);
+        Assert.Equal(["glasses"], first.Gallery.Tags);
         // 題名は送らない：聞くのは、索引の場所と作品の番号だけ
         Assert.All(site.Asked, a => Assert.Matches(@"^https://ltn\.gold-usergeneratedcontent\.net/(galleriesindex/(version|galleries\.\d+\.(index|data))|galleries/\d+\.js)$", a.Url));
     }

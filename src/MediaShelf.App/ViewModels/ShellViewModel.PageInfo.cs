@@ -14,6 +14,7 @@ namespace MediaShelf.App.ViewModels;
 // 1. 保存したファイルがライブラリに入ったら、ページにあった作者・タグ・投稿した日を作品に付ける。
 // 2. 入れる先の候補に、作品のタグと同じ名前のフォルダーを出す（作者のフォルダーは ShellViewModel.RegisterAuthor）。
 // 3. 「新しいフォルダーを作って入れる…」の窓に、作者とタグを名前の候補として出す。
+// 4. 前に hitomi.la から保存した作品は、保存した番号で記録を読んで、裏で少しずつ付ける。
 public sealed partial class ShellViewModel
 {
     /// <summary>右クリックの「入れる先」に出す、タグと同じ名前のフォルダーの数。</summary>
@@ -34,10 +35,10 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>裏で: 走査したフォルダーに入った保存したファイルへ、ページの作者・タグ・投稿した日を付ける。集めるを使っていなければ何もしない。</summary>
-    private void ApplyPageInfo(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes)
+    private IReadOnlyCollection<string> ApplyPageInfo(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes, IReadOnlyList<(string Path, PageInfo Info)>? read = null)
     {
         if (_dataDirectory is null || !CollectTakeover.IsOwned(_dataDirectory))
-            return;
+            return [];
         var places = scopes.Where(s => s.Root.CurrentPath is not null)
             .Select(s => (s.Root.Root.Id, Root: Path.GetFullPath(s.Root.CurrentPath!).TrimEnd('\\'), s.Folders)).ToList();
         (string RootId, string RelativePath)? PlaceOf(string path)
@@ -52,14 +53,82 @@ public sealed partial class ShellViewModel
         }
         try
         {
-            var saved = new Store(Path.Combine(_dataDirectory, CollectImport.FileName)).GetSavedPageInfo(p => PlaceOf(p) is not null);
+            var saved = read?.Where(r => PlaceOf(r.Path) is not null).ToList() ?? new Store(Path.Combine(_dataDirectory, CollectImport.FileName)).GetSavedPageInfo(p => PlaceOf(p) is not null);
             if (saved.Count > 0)
-                _library.ApplyPageInfo(saved.Select(s => (Place: PlaceOf(s.Path)!.Value, s.Info)).Select(s => (s.Place.RootId, s.Place.RelativePath, s.Info)), PageTagName);
+                return _library.ApplyPageInfo(saved.Select(s => (Place: PlaceOf(s.Path)!.Value, s.Info)).Select(s => (s.Place.RootId, s.Place.RelativePath, s.Info)), PageTagName);
         }
         catch (Exception ex) when (ex is SqliteException or IOException)
         {
             CrashLog.Write($"保存したページのタグを付けられなかった（次の走査で付ける）: {ex.Message}");
         }
+        return [];
+    }
+
+    // ---- 前に hitomi.la から保存した作品 ----
+
+    /// <summary>この数だけ読むたびに、作品に付ける。</summary>
+    private const int SavedInfoBatch = 40;
+
+    /// <summary>読み終えるまで（テスト用）。</summary>
+    internal Task<int> SavedInfoRead { get; private set; } = Task.FromResult(0);
+
+    /// <summary>前に hitomi.la から保存した作品の、原作・キャラクター・ジャンルと投稿した日を、裏で読んで付ける。断られたら、次に開いたときに続ける。</summary>
+    internal void StartSavedInfo(HitomiReader? reader = null, TimeSpan? delay = null)
+    {
+        if (!IsDetachedWindow && _dataDirectory is not null && CollectTakeover.IsOwned(_dataDirectory))
+            SavedInfoRead = ReadSavedInfoAsync(new Store(Path.Combine(_dataDirectory, CollectImport.FileName)), reader, delay ?? TimeSpan.FromSeconds(90));
+    }
+
+    private async Task<int> ReadSavedInfoAsync(Store store, HitomiReader? reader, TimeSpan delay)
+    {
+        var (read, gone, count) = (new List<(string Path, PageInfo Info)>(), new List<string>(), 0);
+        try
+        {
+            await Task.Delay(delay);
+            var left = await Task.Run(() => store.GetSavedWithoutPageInfo(Sources.Hitomi).Where(s => File.Exists(s.Path)).ToList());
+            if (left.Count == 0)
+                return 0;
+            reader ??= new HitomiReader();
+            foreach (var (id, path) in left)
+            {
+                if (!int.TryParse(id, out var number))
+                    continue;
+                if (await reader.GalleryAsync(number, CancellationToken.None) is not { } gallery)
+                {
+                    gone.Add(id);
+                    continue;
+                }
+                var info = PageInfo.Of(gallery);
+                await Task.Run(() =>
+                {
+                    store.RecordPageInfo(Sources.Hitomi, id, info);
+                    // ほかの作品は読めるので、サイトの側で消えた作品と分かる。もう聞かない
+                    foreach (var missing in gone)
+                        store.RecordPageInfo(Sources.Hitomi, missing, new([], []));
+                });
+                gone.Clear();
+                read.Add((path, info));
+                count++;
+                if (read.Count >= SavedInfoBatch)
+                    await ApplySavedInfoAsync(read);
+            }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or SqliteException or IOException)
+        {
+            CrashLog.Write($"保存した作品の情報を {count} 件まで読んだ（続きは次に開いたとき）: {ex.Message}");
+        }
+        await ApplySavedInfoAsync(read);
+        return count;
+    }
+
+    private async Task ApplySavedInfoAsync(List<(string Path, PageInfo Info)> read)
+    {
+        if (read.Count == 0)
+            return;
+        var (infos, scopes) = (read.ToList(), _roots.Select(r => (r, (IReadOnlyCollection<string>)[""])).ToList());
+        read.Clear();
+        if (await Task.Run(() => ApplyPageInfo(scopes, infos)) is { Count: > 0 } works)
+            await RefreshWorksAsync(works);
     }
 
     // ---- 入れる先の候補：タグと同じ名前のフォルダー ----
