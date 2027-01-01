@@ -20,7 +20,7 @@ public enum ComikePictureKind
 /// ほかの催しは event.json（名前・日付・会場・一覧のページ）と、読んだサークルの一覧（data\circles.json）。
 /// コミケの一覧と配置図を配っていた所（非公式の「コミケラボ」）はなくなったので、新しくは取らない。取ってあるものを消さない。
 /// </summary>
-public sealed class ComikeFiles(string root, string eventId)
+public sealed partial class ComikeFiles(string root, string eventId)
 {
     public string EventId { get; } = eventId;
 
@@ -284,11 +284,12 @@ public sealed class ComikeFiles(string root, string eventId)
         ?? sorted.FirstOrDefault(e => e.IsOver(today) && e.Days[^1].AddDays(ReviewDays) >= today && hasFavorites(e))
         ?? sorted.FirstOrDefault(e => hasFavorites(e) || hasData(e));
 
-    /// <summary>サークルの一覧（コミケは配置図も）がそろっているか。</summary>
-    public bool HasData => Comike.IsComike(EventId) ? KnowsHalls && Comike.DataFiles(Info).All(f => File.Exists(FileOf(f))) : File.Exists(FileOf(ListFile));
+    /// <summary>サークルの一覧があるか。コミケは、コミケラボの一覧と配置図がそろっているか（C109 まで）、自分で入れたサークルか公式の地図があるか。</summary>
+    public bool HasData => Comike.IsComike(EventId) ? HasWholeList || HasOwn : File.Exists(FileOf(ListFile));
 
     /// <summary>一覧を取った日時（まだなら null）。</summary>
-    public DateTime? FetchedAt => !HasData ? null : Comike.IsComike(EventId) ? Comike.DataFiles(Info).Min(f => File.GetLastWriteTime(FileOf(f))) : File.GetLastWriteTime(FileOf(ListFile));
+    public DateTime? FetchedAt => !HasData ? null : DataPaths.Select(File.GetLastWriteTime).DefaultIfEmpty().Max() is var at && HasWholeList && !HasOwnCircles
+        ? Comike.DataFiles(Info).Min(f => File.GetLastWriteTime(FileOf(f))) : at;
 
     /// <summary>一覧の中身が変わった日時（自分で入れた X・pixiv・投稿も。コミケは企業ブースのページを読み直したときも）。</summary>
     public DateTime? ChangedAt => Latest(CompaniesPath, AccountsPath, PostsPath);
@@ -297,7 +298,7 @@ public sealed class ComikeFiles(string root, string eventId)
     /// 取ってきた一覧が変わった日時（自分で入れたものは数えない）。スマホは、これが変わると全部のサークルと配置図を保存し直すので、
     /// 1 つ登録しただけで変えると、会場で開けなくなる。
     /// </summary>
-    public DateTime? ListChangedAt => Latest(CompaniesPath);
+    public DateTime? ListChangedAt => Latest(CompaniesPath, FileOf(ListFile));
 
     DateTime? Latest(params string?[] others) => FetchedAt is { } at ? others.Where(File.Exists).Select(p => File.GetLastWriteTime(p!)).Append(at).Max() : null;
 
@@ -309,8 +310,10 @@ public sealed class ComikeFiles(string root, string eventId)
     /// <summary>使うホールが決まっている回か（C109 と、一度取った回）。ほかの回は event.json にある。</summary>
     bool KnowsHalls => EventId.Equals("C109", StringComparison.OrdinalIgnoreCase) || Info.HallKeys is { Length: > 0 };
 
-    /// <summary>ホールの配置図（まだ取っていなければ null）。コミケ以外は、場所の番号から描く。</summary>
-    public ComikeMap? LoadMap(string hall) => !Comike.IsComike(EventId) ? hall == ComikeEvent.Whole.Key ? EventMap.Of(LoadCircles()) : null : File.Exists(FileOf(Comike.MapFile(hall))) ? ComikeMap.Parse(File.ReadAllText(FileOf(Comike.MapFile(hall)))) : null;
+    /// <summary>ホールの配置図（まだ取っていなければ null）。コミケ以外と、公式の地図のないブロックのまとまりは、場所の番号から描く。</summary>
+    public ComikeMap? LoadMap(string hall) => !Comike.IsComike(EventId) ? hall == ComikeEvent.Whole.Key ? EventMap.Of(LoadCircles()) : null
+        : HasMap(hall) ? ComikeMap.Parse(File.ReadAllText(FileOf(Comike.MapFile(hall))))
+        : HasWholeList ? null : EventMap.Of(LoadCircles().Where(c => c.Hall == hall));
 
     /// <summary>その回のすべてのサークル（コミケは約 3 万。まだ取っていないホール・日は飛ばす）。自分で入れた X・pixiv・投稿を重ねてある。</summary>
     public IReadOnlyList<ComikeCircle> LoadCircles()
@@ -337,6 +340,7 @@ public sealed class ComikeFiles(string root, string eventId)
             .Select(s => FileOf(Comike.CirclesFile(s.Hall, s.Day)) is var path && File.Exists(path) ? Comike.ParseCircles(File.ReadAllText(path), s.Hall, s.Day) : [])
             .SelectMany(list => list)
             .ToList()
+            .Concat(OwnCircles())
             .Concat(HasData && Guide.LoadPage(ComikeCompanies.Slug(EventId)) is { } page ? ComikeCompanies.Read(page, Info.DayCount) : [])
             .Order(ComikeCircleOrder.Instance)];
     }

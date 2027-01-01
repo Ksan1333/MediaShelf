@@ -158,6 +158,8 @@ public sealed class DevComike : IComike
 
     public IReadOnlyList<ComikeBoardEvent> Events() => [new(Event, Event, "2026/12/29〜31"), new(Other, "架空オンリー 3", "2027/2/14")];
 
+    public string? VenueFile(string eventId, int number) => eventId == Event && number == 1 ? _pictures[0] : null;
+
     public string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number) => AddedFile(eventId, circleId, kind, number) ??
         (Of(eventId).FirstOrDefault(c => c.Id == circleId) is { } c && (kind switch { ComikeShotKind.New => c.News, ComikeShotKind.Sample => c.Samples, _ => c.Shots }).Any(s => s.StartsWith($"{number}-", StringComparison.Ordinal))
             ? _pictures[(circleId + (int)kind * 2 + number) % _pictures.Length] : null);
@@ -176,7 +178,7 @@ public sealed class DevComike : IComike
             if (eventId == Other)
                 return new(Other, [new(1, new(2027, 2, 14))], [new("all", "会場")], [.. _others.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _others.Count, "v2", false) { Title = "架空オンリー 3" };
             return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name)), new("company", "企業ブース", false)],
-                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true, Plan = new Dictionary<string, string>(_plan) };
+                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true, Plan = new Dictionary<string, string>(_plan), Venue = [new("1-1", "https://example.com/venue", new(2026, 12, 28, 9, 0, 0, TimeSpan.FromHours(9)))] };
         }
     }
 

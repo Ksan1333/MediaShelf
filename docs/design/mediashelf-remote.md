@@ -163,6 +163,7 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 | `GET /api/comike` | お気に入りと作者別の人（日・ホール・場所・名前・作者・ジャンル・リンク・作品・お品書き・印・メモ）、日とホールの一覧、すべてのサークルの数、データの版。毎回聞かせ、変わっていなければ 304 |
 | `GET /api/comike/all?v=` | すべてのサークル（約 3 万）。小さくするため行は配列で、ホール・ジャンル・原作は番号。版が付いていれば覚えさせる |
 | `GET /api/comike/map/{hall}?v=` | ホールの配置図（机・ブロックの文字・建物・線） |
+| `GET /api/comike/venue/{番号}?v=` | 会場の地図の絵（長い辺 1600 px。番号・版・元の投稿・日時は `GET /api/comike` の `venue`） |
 | `GET /api/comike/circles/{id}` | サークル 1 つ |
 | `PUT /api/comike/circles/{id}` | 印（`mark`：must・want・maybe・none）とメモ（`memo`）。送られたものだけを変える。端末が見ていたメモと買えたかの記録（`seenMemo`・`seenBuys`）も送り、その間に PC で書いた分とは行ごとに合わせる。外す（none）ときは、PC のメモと違えば外さない |
 | `GET /api/comike/circles/{id}/cut?v=` | PC で保存したサークルカット（長い辺 640 px） |

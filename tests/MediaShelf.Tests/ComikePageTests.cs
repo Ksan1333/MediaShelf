@@ -768,9 +768,9 @@ public sealed class ComikePageTests : IDisposable
         // 回の名前（ほかの催しへの切り替え）だけは、いつも出す
         Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed),
             (o.Find<StackPanel>("EmptyPane").Visibility, o.Find<ListBox>("DayTabs").Visibility, o.Find<Border>("ModeButtons").Visibility, o.Find<Border>("DetailPane").Visibility, o.Find<WrapPanel>("FilterPanel").Visibility));
-        // 一覧がないと、PDF は取り込めない。取りに行くボタンも出さず、入れ方を書く
-        Assert.Equal(Visibility.Collapsed, o.Find<Button>("EmptyImport").Visibility);
-        Assert.Contains("イベントを足す", o.Find<TextBlock>("EmptyText").Text);
+        // 一覧がないと、PDF は取り込めない。行きたいサークルの入れ方を書き、入れるボタンを出す
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible), (o.Find<Button>("EmptyImport").Visibility, o.Find<Button>("EmptyAdd").Visibility));
+        Assert.Contains("告知の文", o.Find<TextBlock>("EmptyText").Text);
         var pdf = _temp.Combine("お気に入り.pdf");
         WriteFavorites(pdf, ["東7ホール"], [101]);
         await o.Page.ImportAsync([pdf]);
@@ -2224,14 +2224,14 @@ public sealed class ComikePageTests : IDisposable
         File.WriteAllBytes(path, Encoding.ASCII.GetBytes(pdf.ToString()));
     }
 
-    private sealed class NullOpener : IFileOpener
+    internal sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }
 
-    private sealed class Dialogs : IDialogService
+    internal sealed class Dialogs : IDialogService
     {
         public string? PickFolder(string title) => null;
 

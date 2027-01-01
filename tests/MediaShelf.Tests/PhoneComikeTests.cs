@@ -38,6 +38,23 @@ public sealed class PhoneComikeTests : IDisposable
         return store;
     }
 
+    /// <summary>PC で入れた会場の地図の絵は、投稿の日時と URL を付けて渡す。</summary>
+    [Fact]
+    public void Board_HasTheVenuePictures() => UiThread.Run(() =>
+    {
+        OpenStore();
+        using var phone = new PhoneComike(Data);
+        Assert.Empty(phone.Board(Event).Venue);
+        const string post = "https://x.com/fic_guide/status/2200000000000000000";
+        Files.SetSource(ComikeCuts.SaveVenue(Files, DemoComike.Picture(3, 300, 200, null)), post);
+        var venue = Assert.Single(phone.Board(Event).Venue);
+        Assert.Equal((post, PostLink.Find(post)[0].PostedAt!.Value), (venue.Url, venue.At));
+        Assert.StartsWith("1-", venue.Shot, StringComparison.Ordinal);
+        Assert.EndsWith("1.jpg", phone.VenueFile(Event, 1), StringComparison.Ordinal);
+        Assert.Null(phone.VenueFile(Event, 2));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Board_HasTheSameCirclesAsThePcPage() => UiThread.Run(() =>
     {

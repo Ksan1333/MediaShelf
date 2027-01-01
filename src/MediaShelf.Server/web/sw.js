@@ -79,7 +79,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
   let m;
-  if (/^\/api\/comike\/(faces\/\d+|circles\/\d+\/(cut|works\/[0-9a-f]+|(menus|new|samples)\/\d+))$/.test(path)) { e.respondWith(keptOr(COMIKE, path + url.search, req)); return; }
+  if (/^\/api\/comike\/((?:faces|venue)\/\d+|circles\/\d+\/(cut|works\/[0-9a-f]+|(menus|new|samples)\/\d+))$/.test(path)) { e.respondWith(keptOr(COMIKE, path + url.search, req)); return; }
   if (path.startsWith('/api/guide/pictures/')) { e.respondWith(keptOr(GUIDE, path, req)); return; }
   if ((m = /^\/api\/shelf\/works\/([^/]+)\/(?:thumb|pages\/(\d+))$/.exec(path))) {
     e.respondWith(keptOr(SAVED, `/saved/${encodeURIComponent(decodeURIComponent(m[1]))}/${m[2] ? `page/${m[2]}` : 'thumb'}`, req));

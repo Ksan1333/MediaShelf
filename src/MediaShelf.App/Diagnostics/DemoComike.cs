@@ -112,6 +112,91 @@ public static class DemoComike
             ComikeCuts.SavePicture(files, ComikePictureKind.Menu, c.Id, Picture((int)(c.Id % 997), 900, 1270, "架空のお品書き"));
     }
 
+    /// <summary>コミケラボの一覧がない回（公式の地図と、自分で入れたサークル）。</summary>
+    public const string NextEvent = "C110";
+
+    /// <summary>次の回に、架空のホールの配置図とサークルを入れる。</summary>
+    public static void WriteNext(Store store, string folder)
+    {
+        var files = new ComikeFiles(Path.Combine(folder, "comike"), NextEvent);
+        files.SaveMaps([("west12", OfficialDraft().Map)]);
+        (string Text, ComikePriority Mark)[] notices = [("土 西い12a 架空サークル", ComikePriority.Must), ("土 西う31b 架空の海", ComikePriority.Want), ("土 西か05a 架空工房", ComikePriority.Want),
+            ("土 西き40b 架空の庭", ComikePriority.Maybe), ("土 西け17a 架空の森", ComikePriority.Must), ("土 西あ23a 架空の壁", ComikePriority.Must), ("土 西こ28b 架空書店", ComikePriority.Want), ("日 西お09a 架空の朝", ComikePriority.Want)];
+        var circles = files.AddCircles(notices.Select(n => ComikeNotices.Read(n.Text, files.Info)[0].ToCircle(NextEvent)));
+        store.SaveComikeFavorites(NextEvent, circles.Select((c, i) => (c, notices[i].Mark)));
+    }
+
+    /// <summary>会場の地図の見本を 2 枚入れる（架空の建物と道）。</summary>
+    public static ComikeFiles WriteVenue(string folder)
+    {
+        var files = new ComikeFiles(Path.Combine(folder, "comike"), NextEvent);
+        files.SetSource(ComikeCuts.SaveVenue(files, VenuePicture("架空のホール間の地図（1 日目）", [new(250, 420), new(250, 620), new(700, 620), new(700, 420)])), "https://x.com/fic_guide/status/2211700000000000000");
+        files.SetSource(ComikeCuts.SaveVenue(files, VenuePicture("架空の入場の列", [new(120, 700), new(980, 700), new(980, 560)])), null);
+        return files;
+    }
+
+    static BitmapSource VenuePicture(string title, Point[] way)
+    {
+        const int width = 1100, height = 780;
+        var visual = new DrawingVisual();
+        using (var d = visual.RenderOpen())
+        {
+            static FormattedText Text(string text, double size) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Yu Gothic UI Semibold"), size, Brushes.Black, 1);
+            d.DrawRectangle(Brushes.WhiteSmoke, null, new Rect(0, 0, width, height));
+            d.DrawText(Text(title, 40), new Point(40, 30));
+            foreach (var (name, x, color) in new[] { ("架空の東館", 120.0, Color.FromRgb(0xC8, 0xDC, 0xF0)), ("架空の西館", 570, Color.FromRgb(0xF0, 0xDC, 0xC8)) })
+            {
+                d.DrawRectangle(new SolidColorBrush(color), new Pen(Brushes.DimGray, 3), new Rect(x, 180, 400, 240));
+                d.DrawText(Text(name, 34), new Point(x + 110, 275));
+            }
+            var pen = new Pen(Brushes.Crimson, 12) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Triangle };
+            foreach (var (from, to) in way.Zip(way.Skip(1)))
+                d.DrawLine(pen, from, to);
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>公式の地図から読んだ見本（架空のホール。確かめる所が 2 つ）。</summary>
+    public static ComikeMapDraft OfficialDraft()
+    {
+        const double Wide = 12, Long = 8.6, Aisle = 17;
+        var (desks, labels) = (new List<ComikeDesk>(), new List<ComikeMapLabel>());
+        void Wall(int from, int count, double x, double y, double dx, double dy)
+        {
+            for (var i = 0; i < count; i++)
+                desks.Add(new(new(x + dx * i, y + dy * i, dx == 0 ? 7.6 : 11.4, dx == 0 ? 11.4 : 7.6), "あ", from + i, dx == 0, dx + dy < 0, true, ""));
+        }
+        foreach (var (block, i) in "いうえおかきくけこさ".Select((c, i) => (c.ToString(), i)))
+        {
+            var (seam, y, n) = (640 - i * 54 - i / 3 * 16, 96.0, 24);
+            for (var row = 0; row < n; row++, y += Long)
+            {
+                if (row == 9)
+                    labels.Add(new(new(seam, y + Aisle / 2), 11, block));
+                if (row is 9 or 18)
+                    y += Aisle;
+                desks.Add(new(new(seam, y, Wide, Long), block, n - row, true, true, false, block == "さ" ? "2" : ""));
+                desks.Add(new(new(seam - Wide, y, Wide, Long), block, n + 1 + row, true, false, false, block == "さ" ? "2" : ""));
+            }
+        }
+        Wall(1, 16, 180, 388, 11.4, 0);
+        Wall(17, 12, 400, 388, 11.4, 0);
+        Wall(29, 9, 700, 350, 0, -11.4);
+        Wall(41, 8, 700, 200, 0, -11.4);
+        Wall(49, 14, 620, 48, -11.4, 0);
+        Wall(63, 12, 390, 48, -11.4, 0);
+        labels.Add(new(new(684, 246), 12, "あ"));
+        labels.Add(new(new(372, 372), 12, "あ"));
+        IReadOnlyList<IReadOnlyList<MapPoint>> Box(double x, double y, double w, double h) => [[new(x, y), new(x + w, y), new(x + w, y + h), new(x, y + h)]];
+        var pillars = Enumerable.Range(0, 5).SelectMany(i => new[] { Box(112 + i * 140, 74, 6, 6), Box(112 + i * 140, 360, 6, 6) });
+        var map = new ComikeMap(new(40, 10, 700, 420), Long, desks, labels,
+            [.. pillars, Box(50, 30, 6, 130), Box(50, 220, 6, 190), Box(50, 406, 690, 6), Box(734, 30, 6, 380), Box(470, 30, 60, 30)], [Box(64, 30, 60, 24), Box(240, 20, 90, 20)], [], []) { Meter = Long / 1.8 };
+        return new(map, [new(MapDoubtKind.Number, "あ", 41, 8, new(700, 120, 8, 92)), new(MapDoubtKind.Block, "お", 0, 48, new(450, 96, 24, 242))], 0.97);
+    }
+
     /// <summary>作品のサムネイルの代わりの絵（外へ取りに行かない）。</summary>
     public static ComikeThumbnails Thumbnails(ComikeFiles files) => new(work => Task.FromResult<ImageSource?>(Picture(Seed(work.Url), 200, 200, null)));
 

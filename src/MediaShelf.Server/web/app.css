@@ -674,7 +674,7 @@ img.blur { filter: blur(9px); }
 .cmap-zoom { position: absolute; right: 12px; bottom: calc(var(--safe-b) + 12px); display: flex; flex-direction: column; gap: 8px; }
 .cmap-zoom .icon-btn { background: var(--white); border: 1px solid var(--line); box-shadow: var(--shadow-badge); font-size: 13px; font-weight: 700; }
 .cmap-route { position: absolute; left: 12px; bottom: calc(var(--safe-b) + 12px); display: flex; gap: 8px; }
-.cmap-route[hidden], .cmap-route:not(.on) [data-act="must"] { display: none; }
+.cmap-route[hidden], .cmap-route:not(.on) :is([data-act="must"], [data-act="wide"]) { display: none; }
 .cmap-route .chip { min-height: 44px; border: 1px solid var(--line); background: var(--white); box-shadow: var(--shadow-badge); }
 .cmap-route .chip[aria-pressed="true"] { background: var(--ink); }
 .cstep { display: flex; align-items: center; gap: 10px; max-width: 720px; margin: 0 auto; padding: 10px 12px 0 16px; }
@@ -684,6 +684,11 @@ img.blur { filter: blur(9px); }
 .cnext b { flex: none; }
 .cstep.over { flex-direction: column; align-items: flex-start; padding-bottom: 14px; }
 .cstep.over .chips { margin: 0; }
+.cway { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; font-size: 13px; color: var(--ink2); }
+.cway input { flex: 1 1 200px; min-height: 44px; padding: 0 14px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); color: var(--ink); font-size: 16px; outline: none; }
+.cway input:focus { border-color: var(--violet); }
+.cmap-venue[hidden] { display: none; }
+.cv-when { flex: 1; margin: 0; text-align: center; text-wrap: balance; }
 .cmap-card { flex: none; background: var(--white); border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
 .cmap-card .crow { height: auto; min-height: 88px; padding-top: 8px; padding-bottom: 8px; border-bottom: 0; max-width: 720px; margin: 0 auto; }
 .cmap-card .cmemo { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }   /* メモを、開かずに読めるように */

@@ -73,6 +73,12 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
 /// <summary>すべてのサークルの一覧の 1 行（約 3 万行。作品とリンクは、開いたときに 1 つずつ聞く）。</summary>
 public sealed record ComikeBoardRow(long Id, int Day, string Hall, string Place, string Name, string Author, string Genre, bool Adult, string? X, IReadOnlyList<string> Originals);
 
+/// <summary>会場の地図の絵 1 枚（ホールの間の通り方など）。</summary>
+/// <param name="Shot">「番号-版」。</param>
+/// <param name="Url">元の投稿（自分で選んだ画像なら null）。</param>
+/// <param name="At">投稿した日時か、入れた日時。</param>
+public sealed record ComikeBoardVenue(string Shot, string? Url, DateTimeOffset At);
+
 /// <summary>1 回分：お気に入りと作者別の人（並びは 日 → ホール → 場所）。</summary>
 /// <param name="AllCount">すべてのサークルの数（PC が一覧を取っていなければ 0）。</param>
 /// <param name="DataVersion">すべてのサークルの一覧と配置図の版（取り直すと変わる。なければ null）。</param>
@@ -86,6 +92,8 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
     public bool HasGenres { get; init; }
     /// <summary>回る順の決め方（名前と中身の決まりは PC の ComikePlan）。</summary>
     public IReadOnlyDictionary<string, string> Plan { get; init; } = new Dictionary<string, string>();
+    /// <summary>会場の地図の絵（入れた順）。</summary>
+    public IReadOnlyList<ComikeBoardVenue> Venue { get; init; } = [];
 }
 
 /// <summary>選べる催し 1 つ。</summary>
@@ -143,6 +151,9 @@ public interface IComike
 
     /// <summary>お品書き・新刊・前の「サンプル」の画像のファイル（なければ null）。</summary>
     string? ShotFile(string eventId, long circleId, ComikeShotKind kind, int number);
+
+    /// <summary>会場の地図の絵のファイル（なければ null）。</summary>
+    string? VenueFile(string eventId, int number);
 
     /// <summary>作品（<see cref="ComikeBoardWork.Key"/>）の絵のファイル。PC がまだ持っていなければ、そのサイトから 1 枚取ってから返す。取れなければ null。</summary>
     Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct);

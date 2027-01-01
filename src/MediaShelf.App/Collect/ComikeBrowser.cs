@@ -21,7 +21,11 @@ public sealed record ComikePageCut(long? CircleId, string Text, BitmapSource Ima
 /// <param name="Photos">まだ受け取っていない絵（全部そろっていれば空）。</param>
 /// <param name="Name">投稿した人の、画面に出す名前（pixiv だけ）。</param>
 /// <param name="Total">作品の全部の枚数（pixiv だけ。何十枚もある作品は、頼んだ枚数だけを読む）。</param>
-public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<ComikeTweetPhoto> Photos, string? Name = null, int Total = 0);
+public sealed record ComikeTweet(string? User, string Text, IReadOnlyList<ComikeTweetPhoto> Photos, string? Name = null, int Total = 0)
+{
+    /// <summary>X の、画面に出ている名前（「架空の作者@土曜東ア12a」のように、場所を書く人が多い。読めなければ空）。</summary>
+    public string Shown { get; init; } = "";
+}
 
 /// <summary>投稿の絵 1 枚。まだ読み込み中なら <paramref name="Image"/> は null（<paramref name="Failed"/> なら、受け取れなかった）。</summary>
 /// <param name="Large">もっと大きい元の絵の URL（pixiv だけ。お品書きにするときに受け取る）。</param>
@@ -57,6 +61,9 @@ public sealed partial class ComikeBrowser : UserControl
 
     /// <summary>開いているページ（まだなら、これから開くページ）。</summary>
     public string? Url => pending ?? (view.CoreWebView2?.Source is { } url && !url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ? url : null);
+
+    /// <summary>ページの題（X のプロフィールのページでは、その人の名前と ID）。</summary>
+    public string Title => view.CoreWebView2?.DocumentTitle ?? "";
 
     public bool CanGoBack => view.CoreWebView2?.CanGoBack == true;
 
@@ -234,6 +241,7 @@ public sealed partial class ComikeBrowser : UserControl
         };
         core.SourceChanged += (_, _) => PageChanged?.Invoke();
         core.HistoryChanged += (_, _) => PageChanged?.Invoke();
+        core.DocumentTitleChanged += (_, _) => PageChanged?.Invoke();
         WebPageMenu.Attach(view, MenuFor);
     }
 
@@ -352,7 +360,7 @@ public sealed partial class ComikeBrowser : UserControl
             var text = root.GetProperty("text").GetString() ?? "";
             if (Text(root, "html") is { } html)
                 text += "\n" + Pixiv.PlainText(html);
-            return new(Text(root, "user"), text, photos, Text(root, "name"), root.TryGetProperty("total", out var total) ? total.GetInt32() : 0);
+            return new(Text(root, "user"), text, photos, Text(root, "name"), root.TryGetProperty("total", out var total) ? total.GetInt32() : 0) { Shown = Text(root, "shown") ?? "" };
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or KeyNotFoundException)
         {
@@ -400,13 +408,13 @@ public sealed partial class ComikeBrowser : UserControl
 
     /// <summary>
     /// その番号の投稿を探す。絵は「/status/番号/photo/1」へのリンクの中の img（引用した別の投稿の絵は番号が違うので入らない）、
-    /// 投稿した人はリンクの名前、文は、日時のリンクがある article の tweetText。
+    /// 投稿した人はリンクの名前、文と画面に出ている名前は、日時のリンクがある article の tweetText と User-Name。
     /// </summary>
     internal const string FindTweet = """
         (() => {
           const kept = window.__mediaShelfPhotos ||= new Map();
           const path = /^\/(\w+)\/status\/%ID%(?:\/photo\/(\d+))?\/?$/;
-          let user = '', text = '', found = false;
+          let user = '', shown = '', text = '', found = false;
           const photos = new Map();
           for (const a of document.querySelectorAll('a[href*="/status/%ID%"]')) {
             const m = path.exec(new URL(a.getAttribute('href'), location.href).pathname);
@@ -416,6 +424,7 @@ public sealed partial class ComikeBrowser : UserControl
               if (!a.querySelector('time')) continue;
               found = true;
               text ||= a.closest('article')?.querySelector('[data-testid="tweetText"]')?.innerText || '';
+              shown ||= a.closest('article')?.querySelector('[data-testid="User-Name"] a')?.innerText || '';
               continue;
             }
             found = true;
@@ -429,7 +438,7 @@ public sealed partial class ComikeBrowser : UserControl
             const i = kept.get(big);
             photos.set(n, { n, src, big, state: !i.complete ? 'loading' : i.naturalWidth > 0 ? 'ready' : 'failed' });
           }
-          return found ? JSON.stringify({ user, text: [...text].slice(0, 2000).join(''), photos: [...photos.values()].sort((a, b) => a.n - b.n) }) : '';
+          return found ? JSON.stringify({ user, shown: [...shown].slice(0, 100).join(''), text: [...text].slice(0, 2000).join(''), photos: [...photos.values()].sort((a, b) => a.n - b.n) }) : '';
         })()
         """;
 

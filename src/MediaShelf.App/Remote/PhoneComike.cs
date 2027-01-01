@@ -123,7 +123,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name, h.Key != Comike.Company.Key))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 SavedCreator(creators, c.Circle, c.Favorite) ?? known.GetValueOrDefault(c.Circle.Id), context))],
-            all.Circles.Count, VersionOf(Files(eventId).ListChangedAt), view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? plans.GetComikePlan(eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
+            all.Circles.Count, VersionOf(Files(eventId).ListChangedAt), view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, Plan = OpenStore() is { } plans ? plans.GetComikePlan(eventId) : [], HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0),
+            Venue = [.. Files(eventId).VenuePictures().Select(v => new ComikeBoardVenue($"{v.Number}-{File.GetLastWriteTimeUtc(v.Path).Ticks:x}", v.Url, v.At))] };
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
@@ -232,6 +233,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         return Files(eventId).PictureAt(kind, circleId, number);
     }
 
+    public string? VenueFile(string eventId, int number) => Files(eventId).VenuePicture(number);
+
     /// <summary>作品の絵。PC のコミケモードと同じ置き場所・同じ取り方（端末で見えているものだけ、そのページを Referer にして 1 枚）。</summary>
     public async Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct)
     {
@@ -285,6 +288,8 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             ["structures"] = Shapes(map.Structures),
             ["lines"] = new JsonArray([.. map.Lines.Select(l => Row(l.Width, Points(l.Points)))]),
             ["toilets"] = new JsonArray([.. map.Toilets.Select(t => Row(t.Center.X, t.Center.Y))]),
+            ["meter"] = map.Meter,
+            ["pictures"] = new JsonArray([.. map.Pictures.Select(p => new JsonArray((int)p.Tone, new JsonArray([.. p.Rings.Select(Points)])))]),
         };
     }
 

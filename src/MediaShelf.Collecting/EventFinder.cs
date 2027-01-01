@@ -120,8 +120,9 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
         foreach (var info in found.Where(e => e.Days[^1].AddDays(OldDays) >= today))
         {
             var files = new ComikeFiles(root, info.Id);
-            if (files.Info.Days is [var start, ..] && today >= start.AddDays(-1)) continue; // 直前と当日は書き換えない（読み違えると、会場で日のタブが消える）
-            files.SaveInfo(files.Info with { Days = info.Days, Venue = info.Venue, Site = info.Site, Series = Comiket });
+            if (files.Info.Days is not [var start, ..] || today < start.AddDays(-1)) // 直前と当日は書き換えない（読み違えると、会場で日のタブが消える）
+                files.SaveInfo(files.Info with { Days = info.Days, Venue = info.Venue, Site = info.Site, Series = Comiket });
+            await LookForMapAsync(http, files, today, ct);
         }
         if (found.Count == 0) throw new FormatException("コミケの公式サイトから、次の回を読めない");
     }
@@ -244,6 +245,9 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
         return saved;
     }
 
+    /// <summary>覚えている回（まだなら、はじめから分かっている日付だけ）。</summary>
+    public ComikeEvent Find(string id) => new ComikeFiles(root, id).Info;
+
     /// <summary>名前から、フォルダーとタグに使う形を作る（使えない文字を除く。もうあれば番号を付ける）。</summary>
     public string NewId(string name)
     {
@@ -268,7 +272,7 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
     /// <summary>ページの文字。ない（404）・別のページへ送られた（<paramref name="sameAddress"/> のとき）なら null。</summary>
     private async Task<string?> ReadAsync(HttpClient http, string url, bool sameAddress, CancellationToken ct)
     {
-        if (_last + _gap - DateTimeOffset.Now is var wait && wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+        await WaitAsync(ct);
         try
         {
             using var response = await http.GetAsync(url, ct);

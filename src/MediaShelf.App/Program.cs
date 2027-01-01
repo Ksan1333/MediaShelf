@@ -44,6 +44,13 @@ public static class Program
             return;
         }
 
+        // 公式の「サークルスペース地図」を読む部分の試し（tools\comike-map-trial.ps1）：画面を出さず、読めた数を書いて終わる
+        if (args.Contains(Collect.ComikeMapTrial.Arg))
+        {
+            Environment.ExitCode = Collect.ComikeMapTrial.RunProcess(args);
+            return;
+        }
+
         // 2026-11-30: スマホから見るサーバー（タスクトレイに常駐。窓のある MediaShelf とは別のプロセス）
         if (args.Contains(Remote.ServerControl.ServerArg))
         {

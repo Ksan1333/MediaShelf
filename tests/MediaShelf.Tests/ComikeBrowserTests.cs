@@ -342,7 +342,7 @@ public sealed class ComikeBrowserTests : IDisposable
                         photos[p.Number] = p.Image;
                 return photos.Count == 2;
             });
-            Assert.Equal(("fic_author", "【架空】お品書きです"), (tweet!.User, tweet.Text));
+            Assert.Equal(("fic_author", "架空の作者@土曜東ア12a", "【架空】お品書きです"), (tweet!.User, tweet.Shown, tweet.Text));
             Assert.Equal([(1, 480), (2, 120)], photos.OrderBy(p => p.Key).Select(p => (p.Key, p.Value.PixelWidth))); // 2 枚目は、出ている小さい絵で代わりにする
             var files = new ComikeFiles(_temp.Combine("comike"), "C109");
             await Task.Run(() => { foreach (var kind in Enum.GetValues<ComikePictureKind>()) ComikeCuts.SavePicture(files, kind, 7, photos[1]); }); // 裏で保存できる
@@ -473,12 +473,12 @@ public sealed class ComikeBrowserTests : IDisposable
 
     private const string TweetPage = """
         <html><body><article>
-        <a href="/fic_author">架空の作者</a>
+        <div data-testid="User-Name"><a href="/fic_author">架空の作者@土曜東ア12a</a><a href="/fic_author">@fic_author</a></div>
         <div data-testid="tweetText">【架空】お品書きです</div>
         <a href="/fic_author/status/3000000001/photo/1"><img src="https://pbs.twimg.com/media/A?format=png&name=small"></a>
         <a href="/fic_author/status/3000000001/photo/2"><img src="https://pbs.twimg.com/media/B?format=png&name=small"></a>
         <a href="/fic_author/status/3000000001/photo/3" id="late"></a>
-        <div role="link"><div data-testid="tweetText">引用した別の投稿</div><a href="/other/status/3000000009/photo/1"><img src="https://pbs.twimg.com/media/Q?format=png&name=small"></a></div>
+        <div role="link"><div data-testid="User-Name"><a href="/other">引用した別の人</a></div><div data-testid="tweetText">引用した別の投稿</div><a href="/other/status/3000000009/photo/1"><img src="https://pbs.twimg.com/media/Q?format=png&name=small"></a></div>
         <a href="/fic_author/status/3000000001"><time datetime="2026-12-26">12月26日</time></a>
         <a href="/fic_author/status/3000000001/analytics">123 件の表示</a>
         </article></body></html>

@@ -131,8 +131,18 @@ public static partial class Comike
     /// <summary>同人誌の通販（新刊の表紙が出る）。</summary>
     public static bool IsShop(string site) => site is Melon or Toranoana;
 
-    /// <summary>ホールの全部（並べる順）。</summary>
-    public static IReadOnlyList<ComikeHall> AllHalls { get; } = [.. new[] { "east123", "east456", "east7", "east78", "east8", "west12", "west34", "south12", "south34" }.Select(HallOf)];
+    /// <summary>ホールの全部（並べる順）。数字のないものは、配置図のないブロックを地区ごとにまとめたもの。</summary>
+    public static IReadOnlyList<ComikeHall> AllHalls { get; } = [.. new[] { "east123", "east456", "east7", "east78", "east8", "east", "west12", "west34", "west", "south12", "south34", "south" }.Select(HallOf)];
+
+    /// <summary>「東」→「東ホール」のまとまり。</summary>
+    public static ComikeHall AreaHall(string area) => HallOf(area switch { "西" => "west", "南" => "south", _ => "east" });
+
+    /// <summary>公式の地図の PDF の名前（「e123」）のホール（知らない形なら null）。</summary>
+    public static ComikeHall? HallOfMap(string name) => name.Length > 1 && name[0] switch { 'e' => "east", 'w' => "west", 's' => "south", _ => null } is { } area
+        ? AllHalls.FirstOrDefault(h => h.Key == area + name[1..]) : null;
+
+    /// <summary>場所を、一覧と同じ書き方にそろえる（「東ア１２ａ」「東ア-12a」→「東ア12a」。読めなければ null）。</summary>
+    public static string? PlaceText(string? place) => ComikePlace.Parse(place?.Nfkc().Trim()) is { } p ? $"{p.Area}{p.Block}{p.Number:00}{p.Side}" : null;
 
     /// <summary>「east123」→「東1・2・3ホール」。</summary>
     static ComikeHall HallOf(string key)
@@ -174,6 +184,12 @@ public static partial class Comike
     /// <summary>コミックマーケットの回（C109）か。</summary>
     public static bool IsComike(string id) => ComikeId().IsMatch(id);
 
+    /// <summary>「C110」「コミケ110」「コミックマーケット１１０」が、どの回か（ほかの催しなら null）。</summary>
+    public static string? EventIn(string name) => EventName().Match(name.Nfkc().Trim()) is { Success: true } m ? "C" + m.Groups[1].Value : null;
+
+    [GeneratedRegex(@"^(?:C|コミケ\s*C?|コミックマーケット\s*C?)\s*(\d{2,3})$", RegexOptions.IgnoreCase)]
+    private static partial Regex EventName();
+
     public static string MarkOf(ComikePriority priority) => priority switch { ComikePriority.Must => "◎", ComikePriority.Want => "○", ComikePriority.Extra => "＋", _ => "△" };
 
     public static string NameOf(ComikePriority priority) => priority switch { ComikePriority.Must => "本命", ComikePriority.Want => "行きたい", ComikePriority.Extra => "追加で買った", _ => "余裕があれば" };
@@ -189,7 +205,10 @@ public static partial class Comike
     };
 
     /// <summary>公式の Web カタログのサークルのページ（見るには Circle.ms のログインが要る）。</summary>
-    public static string CatalogPage(long id) => $"{CatalogRoot}/Circle/{id}";
+    public static string CatalogPage(long id) => IsCatalogId(id) ? $"{CatalogRoot}/Circle/{id}" : "";
+
+    /// <summary>公式カタログの番号か（8 桁）。自分で入れたサークルの番号は、回・日・場所から決めたもので、もっと大きい。</summary>
+    public static bool IsCatalogId(long id) => id is > 0 and < 100_000_000;
 
     public const string CatalogRoot = "https://webcatalog.circle.ms";
 

@@ -347,6 +347,7 @@ public partial class ComikePage
         if (Tweet is { } tweet && tweetInto.TryGetValue(tweet.Key, out var into))
             (tweetEntry, tweetChosen, tweetWhy) = (into, true, "「登録」を押したサークルです");
         TweetFinder.Visibility = Visibility.Collapsed;
+        TweetJumps.ItemsSource = null;
         ShowTweet();
         CheckSeen();
     }
@@ -453,6 +454,7 @@ public partial class ComikePage
                 if (!tweetChosen)
                     FindCircle(user, found.Name);
             }
+            ShowTweetWritten(found);
             var before = tweetShots.Count;
             foreach (var photo in found.Photos.Where(p => p.Image is not null && tweetShots.All(s => s.Number != p.Number)))
                 tweetShots.Insert(tweetShots.Count(s => s.Number < photo.Number), new TweetShot(photo.Number, photo.Image!, comike.IsComike, PickedKind, photo.Large));
@@ -583,6 +585,8 @@ public partial class ComikePage
         var what = left.Count > 0 ? $"{left.Count} 枚" : "";
         TweetSave.Content = tweetSaving ? "保存しています…" : what.Length > 0 ? $"{what}を保存{(next ? "して次へ" : "")}" : TweetDone ? "✓ 保存しました" : "保存";
         TweetSave.IsEnabled = what.Length > 0 && tweetEntry is not null && !tweetSaving;
+        TweetVenue.Visibility = tweetShots.Any(s => !s.IsSaved) && !TweetDone && !TweetAuto ? Visibility.Visible : Visibility.Collapsed;
+        TweetVenue.IsEnabled = !tweetSaving;
         TweetSkip.Visibility = tweets.Count > 1 || TweetDone ? Visibility.Visible : Visibility.Collapsed;
         TweetSkip.Content = next ? TweetDone ? "次の投稿へ" : "保存しないで次へ" : TweetDone ? LeaveText : "保存しないで終える";
     }

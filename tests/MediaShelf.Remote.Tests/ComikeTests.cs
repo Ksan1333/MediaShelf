@@ -48,6 +48,22 @@ internal static class ComikeTests
         Check.Eq((await e.Get(dev, "/api/comike?event=..%2F..%2Fx")).Status, HttpStatusCode.NotFound, "知らない回はファイルの場所に使わせない");
     }
 
+    /// <summary>会場の地図の絵（PC で入れたもの）：一覧に番号と元の投稿を付け、絵は 1 枚ずつ渡す。</summary>
+    [Test]
+    public static async Task VenuePictures_ComeWithTheBoard()
+    {
+        var (e, dev, _) = await StartAsync();
+        await using var __ = e;
+        var venue = (await e.Get(dev, "/api/comike")).Json()["venue"]!.AsArray().Single()!;
+        Check.Eq(((string)venue["shot"]!, (string)venue["url"]!, (long)venue["at"]!), ("1-1", "https://example.com/venue", 1_798_416_000_000));
+        Check.Eq((await e.Get(dev, "/api/comike/venue/1?v=1-1")).Header("Content-Type"), "image/jpeg");
+        Check.Eq((await e.Get(dev, "/api/comike/venue/2")).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Get("anon", "/api/comike/venue/1")).Status, HttpStatusCode.Unauthorized);
+        var other = Uri.EscapeDataString(DevComike.Other);
+        Check.False((await e.Get(dev, $"/api/comike?event={other}")).Json().AsObject().ContainsKey("venue"), "ない回には書かない");
+        Check.Eq((await e.Get(dev, $"/api/comike/venue/1?event={other}")).Status, HttpStatusCode.NotFound, "ほかの回の絵");
+    }
+
     /// <summary>コミケ以外の催し（2026-12-23 ユーザー希望「どんなイベントにも対応したい」）。</summary>
     [Test]
     public static async Task OtherEventsAreListed_WithTheirOwnCirclesMapAndMenus()

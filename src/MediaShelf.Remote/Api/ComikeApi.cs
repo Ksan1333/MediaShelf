@@ -55,6 +55,7 @@ internal static class ComikeApi
             Route("GET", $"/api/comike/circles/{{id:long}}/{path}/{{number:int}}", (ctx, c, e) => Shot(st, ctx, c, e, kind));
         Route("GET", "/api/comike/circles/{id:long}/works/{key}", (ctx, c, e) => Work(st, ctx, c, e));
         Route("GET", "/api/comike/faces/{id:long}", (ctx, c, _) => Face(st, ctx, c));
+        Route("GET", "/api/comike/venue/{number:int}", (ctx, c, e) => Picture(st, ctx, c.VenueFile(e, Number(ctx))));
     }
 
     // 503 にしない：端末の画面は 503 を「PC の MediaShelf が閉じている」と読む
@@ -95,7 +96,7 @@ internal static class ComikeApi
     private static JsonObject Board(IComike comike, string eventId)
     {
         var b = comike.Board(eventId);
-        return new JsonObject
+        var board = new JsonObject
         {
             ["event"] = b.Event,
             ["title"] = b.Title,
@@ -109,6 +110,9 @@ internal static class ComikeApi
             ["blur"] = b.Blur,
             ["circles"] = new JsonArray([.. b.Circles.Select(c => (JsonNode)CircleJson(c))]),
         };
+        if (b.Venue.Count > 0)
+            board["venue"] = new JsonArray([.. b.Venue.Select(v => (JsonNode)new JsonObject { ["shot"] = v.Shot, ["url"] = v.Url, ["at"] = v.At.ToUnixTimeMilliseconds() })]);
+        return board;
     }
 
     private static JsonArray Strings(IEnumerable<string> list) => new([.. list.Select(s => (JsonNode)s)]);
@@ -254,10 +258,13 @@ internal static class ComikeApi
     }
 
     /// <summary>お品書きと新刊（前に「サンプル」として入れた分も）。値段などの細かい字が読めるように、カットより大きく渡す（一覧の枠に並べる分は、size で小さく）。</summary>
-    private static Task<IResult> Shot(RemoteState st, HttpContext ctx, IComike comike, string eventId, ComikeShotKind kind)
+    private static Task<IResult> Shot(RemoteState st, HttpContext ctx, IComike comike, string eventId, ComikeShotKind kind) => Picture(st, ctx, comike.ShotFile(eventId, Id(ctx), kind, Number(ctx)));
+
+    private static int Number(HttpContext ctx) => int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);
+
+    private static Task<IResult> Picture(RemoteState st, HttpContext ctx, string? path)
     {
-        var number = int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);
-        var file = comike.ShotFile(eventId, Id(ctx), kind, number) ?? throw ApiError.NotFound("その絵はありません");
+        var file = path ?? throw ApiError.NotFound("その絵はありません");
         var px = int.TryParse(ctx.Request.Query["size"], out var size) ? Math.Clamp(size, 64, ShotPx) : ShotPx;
         return ShelfApi.Resized(st, ctx, file, px, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
     }

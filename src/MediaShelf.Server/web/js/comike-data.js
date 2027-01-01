@@ -47,6 +47,10 @@ const SHOTS = { menu: ['menus', 'shots'], new: ['new', 'news'], sample: ['sample
 const PLACES = { menu: ['menu'], new: ['new', 'sample'], cut: ['cut'] };
 export const shotUrls = (c, kind) => PLACES[kind].flatMap((place) => urlsAt(c, place));
 const urlsAt = (c, kind) => (c[SHOTS[kind][1]] ?? []).map((shot) => `/api/comike/circles/${c.id}/${SHOTS[kind][0]}/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`);
+/** 会場の地図の絵（PC で入れたもの。shot は「番号-版」） */
+const venueUrl = (v) => `/api/comike/venue/${v.shot.split('-')[0]}?v=${encodeURIComponent(v.shot)}&${eventQuery()}`;
+/** 会場の地図の、この端末で出せる絵 */
+export const venuePictures = () => (comike.board?.venue ?? []).map((v) => ({ ...v, src: venueUrl(v) })).filter((v) => canShow(v.src));
 /** 一覧の枠に出す小さい絵（お品書きと新刊は、大きく見るための大きい絵なので、いくつも並べると重い） */
 export const smallOf = (url) => `${url}&size=400`;
 /** この端末で選んで、まだ PC に届いていない絵。中身は「msgo-comike」に、この道で入れてある（sw.js が、保存した絵と同じように返す） */
@@ -200,7 +204,7 @@ export async function loadCircle(id) {
  * 作品の絵は、新刊の代わりに出す 1 枚だけを、PC がもう持っているものから。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
  */
 function wantedOf(b) {
-  const lists = [boardPath(), boardOf(b.event)], pics = [], big = [];
+  const lists = [boardPath(), boardOf(b.event)], pics = [], big = (b.venue ?? []).map(venueUrl);
   if (b.allCount) lists.push(allPath(b));
   if (b.dataVersion) for (const h of b.halls) if (h.map !== false) lists.push(mapPath(b, h.id));
   for (const c of b.circles) {

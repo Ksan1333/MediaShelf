@@ -800,10 +800,14 @@ try {
   await js(`(() => { const desks = []; for (let b = 0; b < 4; b++) for (let n = 0; n < 16; n++) { const row = n % 8; desks.push([150 + b * 200 + (n > 7 ? 20 : 0), 100 + row * 56 + (row > 3 ? 30 : 0), 20, 56, 'ABCD'[b], n + 1, 1, 0, 0, '']); }
     window.plan = { view: [0, 0, 1000, 700], desk: 20, desks, buildings: [[[[500, 0], [530, 0], [530, 420], [500, 420]]]], structures: [], lines: [], labels: [], toilets: [] }; })()`);
   const route = (o) => js(`import('/js/comike-route.js').then((m) => { const at = (b, n) => plan.desks[b * 16 + n - 1].slice(0, 4);
-    const stops = [[1, 0, 2], [2, 3, 10], [3, 1, 12], [4, 0, 15], [5, 2, 5], [6, 1, 3], [7, 3, 1]].map(([id, b, n]) => ({ id, rect: at(b, n), must: id === 2 || id === 4 }));
-    return m.routeOf(plan, plan.desks, stops, ${o}).map((r) => r.id + ':' + (r.meters ?? '-') + ':' + r.path.length).join(' '); })`);
-  await check('即売会：回る順を、PC と同じに並べる', (await route('{ mustFirst: false }')) === '2:-:0 7:5:4 5:17:4 3:10:5 6:13:4 4:13:3 1:17:4' && (await route('{}')) === '2:-:0 4:35:5 1:17:4 6:14:5 3:13:4 5:10:4 7:17:5'
-    && (await route('{ from: at(2, 16), mustFirst: false }')) === '5:9:4 3:10:5 6:13:4 4:13:3 1:17:4 7:30:5 2:5:4' && (await route('{ from: at(2, 16), first: 1, mustFirst: false }')) === '1:29:4 4:17:4 6:13:3 3:13:4 5:10:4 7:17:5 2:5:4');
+    const stops = [[1, 0, 2, 2], [2, 3, 10, 3], [3, 1, 12, 1], [4, 0, 15, 3], [5, 2, 5, 2], [6, 1, 3, 1], [7, 3, 1, 2]].map(([id, b, n, rank]) => ({ id, rect: at(b, n), rank }));
+    const r = m.planRoute(plan, plan.desks, stops, ${o}); return r.legs.map((l) => l.id + ':' + (l.meters ?? '-') + ':' + l.path.length).join(' ') + ' > ' + (r.goal?.meters ?? '-') + ' = ' + r.meters + ' ' + r.mustMeters; })`);
+  const same = async (name, pairs) => { const bad = []; for (const [o, want] of pairs) { const got = await route(o); if (got !== want) bad.push(`${o} → ${got}`); } await check(name, !bad.length, async () => bad.join(' / ')); };
+  await same('即売会：回る順を、PC と同じに並べる', [["{ order: 'near' }", '2:-:0 7:5:4 5:17:4 3:10:5 6:13:4 4:13:3 1:17:4 > - = 75 58'], ['{}', '2:-:0 4:35:5 1:17:4 6:14:5 3:13:4 5:10:4 7:17:5 > - = 106 35'],
+    ["{ from: at(2, 16), order: 'near' }", '5:9:4 3:10:5 6:13:4 4:13:3 1:17:4 7:30:5 2:5:4 > - = 97 97'], ["{ from: at(2, 16), first: 1, order: 'near' }", '1:29:4 4:17:4 6:13:3 3:13:4 5:10:4 7:17:5 2:5:4 > - = 104 104']]);
+  await same('即売会：始める所・終わる所・◎→○→△・広い通路・自分で直した順も、PC と同じ', [["{ from: [60, 650, 0, 0], goal: [960, 60, 0, 0], order: 'near' }", '4:9:3 1:17:4 6:14:5 3:13:4 5:10:4 7:17:5 2:5:4 > 9 = 94 85'], ["{ order: 'mark' }", '2:-:0 4:35:5 1:17:4 5:28:6 7:17:5 6:25:4 3:13:4 > - = 135 35'],
+    ["{ from: [60, 650, 0, 0], order: 'near', wide: true }", '4:9:3 1:17:4 6:14:5 3:13:4 5:10:4 7:17:5 2:5:4 > - = 85 85'], ['{ manual: [7, 1, 99, 4] }', '2:-:0 7:5:4 5:17:4 3:10:5 6:13:4 1:14:4 4:17:4 > - = 76 76'],
+    ['{ manual: [7, 1, 4], from: at(2, 16), goal: [60, 650, 0, 0] }', '2:21:4 7:5:4 5:17:4 3:10:5 6:13:4 1:14:4 4:17:4 > 9 = 106 97']]);
   const res = () => js(`document.querySelector('.cres').innerText.replace(/\\s+/g, ' ').trim() + '|' + [...document.querySelectorAll('.cres [aria-pressed="true"]')].map((b) => b.textContent).join() + '|' + (m0.comike.byId.get(2).buys ?? '')`), hit = (selector) => js(`document.querySelector('${selector}').click()`);
   await go('#/comike/2'); await until(`document.querySelector('.cres-top')`);
   await hit('.cres [data-act="bought"]');
@@ -861,6 +865,7 @@ try {
   await check('即売会：PC で足した催しに、すぐ切り替えられる', await until(`!!document.querySelector('.cevent')`, 3000));
   // 地図の「回る順」
   await go('#/settings'); await js(`(() => { board.dataVersion = 'm1'; board.halls.push({ id: 'e4', name: '東4ホール' }, { id: 'company', name: '企業ブース', map: false });
+    board.venue = [{ shot: '1-a', url: 'https://x.com/fic_guide/status/2200000000000000000', at: 1786752000000 }, { shot: '2-a', url: null, at: 1786752000000 }];
     board.circles = [['東A02a', 'want'], ['東D10a', 'must'], ['東B12a', 'want'], ['東C05b', 'maybe']].map(([place, mark], i) => ({ id: 11 + i, day: 1, hall: 'e1', place, name: '架空サークル' + place, author: '架空', genre: '創作', mark }));
     board.circles.push({ ...board.circles[0], id: 20, hall: 'e4' }, { ...board.circles[0], id: 21, hall: 'company', place: '企業1111', name: '架空の会社' });
     const before = window.fetch; window.fetch = (u, o) => (String(u).startsWith('/api/comike/map/') ? Promise.resolve(new Response(JSON.stringify(plan), { headers: { 'Content-Type': 'application/json' } })) : before(u, o)); })()`);
@@ -878,6 +883,21 @@ try {
   await check('即売会：地図で、本命から順に次に行く所を出す', await until(`document.querySelector('.cstep .left')?.textContent.startsWith('あと 4 か所')`) && (await step()) === '次はここ|◎東D10a');
   await hit('.cmap-card .cdone'); await choose('[data-act="later"]'); await sleep(120); await hit('.cmap-card .cdone');
   await check('即売会：買えたかを付けると、次の所へ進む（続けて押しても、次の所のシートは開かない）', await js(`!document.querySelector('.ask')`) && await until(`document.querySelector('.cstep .left')?.textContent.startsWith('あと 3 か所')`) && (await step()).startsWith('次はここ|') && !(await step()).includes('D10a'));
+  {
+    // 並べ方・始める所（何もない所の長押し）・手直し。どれも PC と同じ名前で覚える
+    const how = () => js(`document.querySelector('.cmap-route [data-act="must"]').textContent`), planned = (key) => js(`import('/js/comike-data.js').then((d) => d.planOf('${key}'))`);
+    const names = [await how()]; for (let k = 0; k < 3; k++) { await hit('.cmap-route [data-act="must"]'); await sleep(120); names.push(await how()); }
+    await check('即売会：並べ方を、◎を先に → ◎→○→△ → 近い順 と替えられる', names.join() === '◎を先に,◎→○→△,近い順,◎を先に', async () => names.join());
+    const lined = () => js(`import('/js/comike-map.js').then((m) => m.openedMap().route.map((r) => r.id).join())`), queue = (await lined()).split(',');
+    await js(`Promise.all([import('/js/comike-map.js'), import('/js/comike-data.js')]).then(([m, d]) => m.openedMap().select(d.comike.byId.get(${Number(queue[1])})))`); await sleep(60); await hit('.cmap-card [data-step="-1"]'); await sleep(150);
+    await check('即売会：回る順を自分で直せる。「自動の順に戻す」で戻る', (await lined()) === [queue[1], queue[0], ...queue.slice(2)].join() && (await how()) === '自動の順に戻す' && (await planned('order:1:e1')) === [queue[1], queue[0], ...queue.slice(2)].join(' ')
+      && (await hit('.cmap-route [data-act="must"]'), await sleep(150), await lined()) === queue.join() && (await planned('order:1:e1')) === '');
+    await js(`(() => { const c = document.querySelector('.cmap canvas'), r = c.getBoundingClientRect(), p = window.empty = { clientX: r.left + 6, clientY: r.top + r.height * 0.3, pointerId: 7, button: 0, bubbles: true }; c.setPointerCapture = () => {}; c.dispatchEvent(new PointerEvent('pointerdown', p)); })()`);
+    await check('即売会：地図の何もない所を長押しすると、始める所にできる', await until(`document.querySelector('.cmap-card [data-spot="start"]')`));
+    await js(`document.querySelector('.cmap canvas').dispatchEvent(new PointerEvent('pointerup', empty)); document.querySelector('.cmap-card [data-spot="start"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`); await sleep(50); await hit('.cmap-card [data-spot="start"]'); await sleep(150);
+    await check('即売会：始める所は図の座標で覚え、消せる', /^-?[0-9.]+,-?[0-9.]+$/.test(await planned('start:1:e1')) && (await js(`import('/js/comike-data.js').then((d) => { d.setPlan('start:1:e1', ''); return d.planOf('start:1:e1'); })`)) === '');
+    await hit('.cmap-route [data-act="wide"]'); await sleep(120); await hit('.cmap-route [data-act="wide"]'); await sleep(200);
+  }
   const second = await step();
   await undo();
   await check('即売会：地図でも、元に戻せる', await until(`document.querySelector('.cstep .left')?.textContent.startsWith('あと 4 か所')`) && (await step()) === '次はここ|◎東D10a');
@@ -887,6 +907,14 @@ try {
   for (let k = 0; k < 3; k++) { await sleep(420); await hit('.cmap-card .cdone'); await choose('[data-act="visit"]'); await until(k < 2 ? `document.querySelector('.cstep .left')?.textContent.startsWith('あと ${2 - k} か所')` : `document.querySelector('.cstep.over')`); }
   await check('即売会：ホールを回り終わったら、残っているホールを出す', await js(`document.querySelector('.cstep.over')?.textContent.includes('東4へ')`));
   await check('即売会：回り終わっても、地図・戻る・ホールのボタンは隠れない', await js(`['.cmap [data-act="close"]', '.cmap-halls .chip', '.cmap-route .chip'].every((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })`));
+  await js(`(() => { const i = document.querySelector('.cway input'); i.value = ' 架空の通路を通る '; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await check('即売会：回り終わったカードに、次のホールへの通り方のメモを書ける（PC の「1 日分」と同じ名前で覚える）', (await js(`document.querySelector('.cway span').textContent`)) === '東1 → 東4' && (await js(`import('/js/comike-data.js').then((d) => d.planOf('way:e1:e4'))`)) === '架空の通路を通る');
+  await sleep(420); await hit('.cstep.over [data-act="venue"]');
+  await check('即売会：会場の地図の絵を、配置図の上に開く', await until(`document.querySelector('.cview .fv-img')?.getAttribute('src') === '/api/comike/venue/1?v=1-a&event=c1' && document.querySelector('.cview .fv-img').naturalWidth > 0`) && (await js(`document.querySelector('.cview .title').textContent`)) === '会場の地図　1 / 2' && await js(`document.querySelector('.cv-when a').href === board.venue[0].url`));
+  await hit('.cview [data-go="1"]');
+  await check('即売会：次の絵へ進める。自分で入れた画像には、投稿のリンクがない', (await js(`document.querySelector('.cview .title').textContent`)) === '会場の地図　2 / 2' && await js(`!document.querySelector('.cv-when a') && document.querySelector('.cview [data-go="1"]').disabled`));
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await check('即売会：会場の地図を閉じると、配置図に戻る', await until(`!document.querySelector('.cview')`) && await js(`!!document.querySelector('.cmap') && location.hash.startsWith('#/comike/map')`));
   await js(`document.querySelector('.cmap-route [data-act="route"]').click()`);
   await js(`document.querySelector('.cmap-halls [data-hall="e4"]').click()`); await go('#/comike'); await until(`document.querySelector('.crow')`); await go('#/comike/map?c=11'); await until(`document.querySelector('.cmap-card .crow')`); await go('#/comike/map');
   await check('即売会：配置図は、前に見ていたホールで開く（サークルの場所をのぞいただけなら、変えない）', await until(`document.querySelector('.cmap-halls [aria-pressed="true"]')?.dataset.hall === 'e4'`));
@@ -898,7 +926,7 @@ try {
   // PC と両方で変えたとき・返事が遅れて届いたとき（2026-12-27）
   await js(`(async () => { const json = (x) => new Response(JSON.stringify(x), { headers: { 'Content-Type': 'application/json' } }), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const c = (id, more) => ({ id, day: 1, hall: 'e1', place: '東A0' + id + 'a', name: '架空サークル' + id, author: '架空', genre: '創作', mark: 'want', ...more });
-    Object.assign(window, { puts: [], gates: [], hold: false, nine: {}, late: { event: 'c3', title: '架空の遅い催し', dataVersion: 'm1', allCount: 1, events: [{ id: 'c3', title: '架空の遅い催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {}, circles: [c(1, { buys: '新刊 1000', shots: ['1-a'] }), c(2, { others: [[9, 2, '東B03a']] })] } });
+    Object.assign(window, { puts: [], gates: [], hold: false, nine: {}, late: { event: 'c3', title: '架空の遅い催し', dataVersion: 'm1', allCount: 1, events: [{ id: 'c3', title: '架空の遅い催し', days: '' }], days: [{ day: 1, date: '2026-12-30' }], halls: [{ id: 'e1', name: '東1ホール' }], plan: {}, venue: [{ shot: '1-a', url: null, at: 1786752000000 }], circles: [c(1, { buys: '新刊 1000', shots: ['1-a'] }), c(2, { others: [[9, 2, '東B03a']] })] } });
     window.fetch = async (u, o) => { const p = String(u);
       if (p === '/api/comike' || p.startsWith('/api/comike?')) { const body = structuredClone(late); if (hold) await new Promise((ok) => gates.push(ok)); return json(body); }
       if (!p.startsWith('/api/comike/')) return realFetch(u, o);
@@ -911,7 +939,7 @@ try {
         if (q.visited !== undefined) now.visited = q.visited ? q.visitedAt : undefined;
         if (q.buys !== undefined) now.buys = q.buys.includes('しおり') ? q.buys : q.buys + '\\nしおり 50円';   // 前の版の PC でも 1 行足してあった
         return json(now); }
-      if (p.includes('/menus/')) { await wait(150); return new Response('絵'); }
+      if (p.includes('/menus/') || p.includes('/venue/')) { await wait(150); return new Response('絵'); }
       if (p.startsWith('/api/comike/map/')) return json(plan);
       if (p.startsWith('/api/comike/all')) return json({ halls: ['e1'], genres: ['創作'], originals: [], rows: [[9, 1, 0, '東B03a', '架空の選んでいない人', '架空', 0, 0, '', null]] });
       return new Response('', { status: 500 }); };
@@ -920,6 +948,7 @@ try {
   await check('即売会：ほかの催しを保存してあっても、「保存済み」とは出さない', await js(`m.loadBoard().then(() => m.savedInfo() === null)`));
   await js(`m.loadBoard().then(() => { m.saveForVenue(); return new Promise((ok) => setTimeout(ok, 50)); }).then(() => { late.circles[1].shots = ['1-a']; return m.loadBoard(); }).then(() => true)`);
   await check('即売会：保存している間に増えた絵も、続けて保存する', await until(`!m.comike.saving && m.comike.files.has('/api/comike/circles/2/menus/1?v=1-a&event=c3')`, 5000));
+  await check('即売会：会場の地図の絵も、会場用の保存に入れる', await js(`m.comike.files.has('/api/comike/venue/1?v=1-a&event=c3')`));
   await go('#/comike'); await until(`document.querySelectorAll('.crow').length === 2`); await sleep(300);
   await js(`(() => { hold = true; document.querySelector('[data-act="reload"]').click(); })()`); await until(`gates.length > 0`);
   await rowDone(0); await choose('[data-act="visit"]'); await until(`puts.length === 1 && !m.unsent()`);

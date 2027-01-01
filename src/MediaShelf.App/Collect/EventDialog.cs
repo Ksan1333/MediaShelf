@@ -24,8 +24,11 @@ sealed class EventDialog
     readonly ComikeEvent? old;
     readonly CancellationTokenSource closing = new();
 
-    /// <summary>保存した催し（キャンセルなら null）。</summary>
+    /// <summary>保存した催し（キャンセルなら null）。コミケの回の名前を入れたときは、別の催しを作らず、その回。</summary>
     public ComikeEvent? Saved { get; private set; }
+
+    /// <summary>コミケの回の名前を入れたときの、写した文字（「まとめて入れる」の欄へ渡す）。</summary>
+    public static string Copied { get; private set; } = "";
 
     internal EventDialog(Window? owner, EventFinder finder, ComikeEvent? old)
     {
@@ -108,6 +111,11 @@ sealed class EventDialog
         var title = name.Text.Trim();
         if (title.Length == 0)
             return Fail("イベントの名前を入れてください。");
+        if (old is null && Comike.EventIn(title) is { } comiket)
+        {
+            (Saved, Copied) = (finder.Find(comiket), text.Text);
+            return true;
+        }
         var days = new List<DateOnly>();
         foreach (var part in date.Text.Split(['、', ',', '，', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {

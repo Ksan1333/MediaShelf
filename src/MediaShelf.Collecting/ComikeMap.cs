@@ -39,7 +39,19 @@ public sealed record ComikeMapLabel(MapPoint Center, double Size, string Text);
 /// <summary>仕切りなどの線。</summary>
 public sealed record ComikeMapLine(double Width, IReadOnlyList<MapPoint> Points);
 
-/// <summary>ホール 1 枚の配置図（コミケラボの maps の JSON を読んだもの）。</summary>
+/// <summary>配置図の飾りの色。</summary>
+public enum ComikeMapTone
+{
+    /// <summary>文字・印。</summary>
+    Ink,
+    /// <summary>地の色（黒い丸の中の、人の形など）。</summary>
+    Ground,
+}
+
+/// <summary>配置図の飾り（「Restroom」の文字や印。歩く道はふさがない）。</summary>
+public sealed record ComikeMapPicture(ComikeMapTone Tone, IReadOnlyList<IReadOnlyList<MapPoint>> Rings);
+
+/// <summary>ホール 1 枚の配置図（コミケラボの maps の JSON を読んだものか、公式の地図から作ったもの）。</summary>
 /// <param name="View">描く範囲。</param>
 /// <param name="DeskSize">机の奥行き（番号の文字の大きさの元）。</param>
 /// <param name="Buildings">柱・壁（それぞれ 1 つ以上の輪）。</param>
@@ -62,6 +74,11 @@ public sealed record ComikeMap(MapRect View, double DeskSize, IReadOnlyList<Comi
     /// <summary>机のブロックの文字に、東・西なども入っている（場所の番号から描いた地図。コミケの配置図は、1 枚が 1 つのホールなので入っていない）。</summary>
     public bool HasArea { get; init; }
 
+    /// <summary>図の 1 m の長さ（公式の地図から作ったときだけ。机 1 台の長さが 1.8 m）。</summary>
+    public double? Meter { get; init; }
+
+    public IReadOnlyList<ComikeMapPicture> Pictures { get; init; } = [];
+
     /// <exception cref="FormatException">形が違う。</exception>
     public static ComikeMap Parse(string json)
     {
@@ -78,13 +95,42 @@ public sealed record ComikeMap(MapRect View, double DeskSize, IReadOnlyList<Comi
                 Items(root, "lab").Select(l => new ComikeMapLabel(new(l[0].GetDouble(), l[1].GetDouble()), l[2].GetDouble(), l[3].GetString() ?? "")).ToList(),
                 Items(root, "dk").Select(Rings).ToList(), Items(root, "gy").Select(Rings).ToList(),
                 Items(root, "ln").Select(l => new ComikeMapLine(l[0].GetDouble(), Points(l[1]))).ToList(),
-                Items(root, "wc").Select(w => new ComikeMapLabel(new(w[0].GetDouble(), w[1].GetDouble()), 0, w[2].GetString() ?? "")).ToList());
+                Items(root, "wc").Select(w => new ComikeMapLabel(new(w[0].GetDouble(), w[1].GetDouble()), 0, w[2].GetString() ?? "")).ToList())
+            {
+                Meter = root.TryGetProperty("m", out var meter) ? meter.GetDouble() : null,
+                Pictures = Items(root, "pic").Select(p => new ComikeMapPicture((ComikeMapTone)p[0].GetInt32(), Rings(p[1]))).ToList(),
+            };
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or ArgumentOutOfRangeException or FormatException)
         {
             throw new FormatException("配置図の形が違います。", ex);
         }
     }
+
+    /// <summary><see cref="Parse"/> で読める形にする（数は 0.1 まで）。</summary>
+    public string ToJson()
+    {
+        static double Short(double v) => Math.Round(v, 1);
+        static double[][] Ring(IReadOnlyList<MapPoint> ring) => [.. ring.Select(p => new[] { Short(p.X), Short(p.Y) })];
+        static double[][][] All(IReadOnlyList<IReadOnlyList<MapPoint>> rings) => [.. rings.Select(Ring)];
+        var root = new Dictionary<string, object>
+        {
+            ["vb"] = new[] { Short(View.X), Short(View.Y), Short(View.Width), Short(View.Height) },
+            ["S"] = Math.Round(DeskSize, 2),
+            ["c"] = Desks.Select(d => new object[] { Short(d.Rect.X), Short(d.Rect.Y), Short(d.Rect.Width), Short(d.Rect.Height), d.Block, d.Number, d.Stacked ? 1 : 0, d.Reversed ? -1 : 1, d.Wall ? 1 : 0, d.OffDays }),
+            ["lab"] = Labels.Select(l => new object[] { Short(l.Center.X), Short(l.Center.Y), Short(l.Size), l.Text }),
+            ["dk"] = Buildings.Select(All),
+            ["gy"] = Structures.Select(All),
+            ["ln"] = Lines.Select(l => new object[] { Math.Round(l.Width, 2), Ring(l.Points) }),
+            ["wc"] = Toilets.Select(t => new object[] { Short(t.Center.X), Short(t.Center.Y), t.Text }),
+            ["pic"] = Pictures.Select(p => new object[] { (int)p.Tone, All(p.Rings) }),
+        };
+        if (Meter is { } meter)
+            root["m"] = Math.Round(meter, 3);
+        return JsonSerializer.Serialize(root, Writing);
+    }
+
+    static readonly JsonSerializerOptions Writing = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     static IEnumerable<JsonElement> Items(JsonElement root, string name) =>
         root.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Array ? e.EnumerateArray() : [];

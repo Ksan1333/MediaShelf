@@ -2,10 +2,11 @@
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { after, net, store } from './api.js';
-import { comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan } from './comike-data.js';
-import { routeOf } from './comike-route.js';
+import { comike, loadAll, loadMap, placeKey, placeOf, planOf, setPlan, venuePictures } from './comike-data.js';
+import { planRoute as routeBy } from './comike-route.js';
 import { closeResult, faceHtml, openResult } from './comike-result.js';
 import { ALL_DAYS, V, bindPics, dayNow, dayText, doneHtml, hallShort, hallName, isPast, justSwapped, markHtml, noteHtml, remember, saidText, sayUndo } from './comike.js';
+import { openVenue } from './comike-venue.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -21,6 +22,8 @@ let shownDay = 1;           // 図は 1 日ずつ。一覧が「すべて」の�
 const kept = new Map();     // 回とホールごとの、前に見ていた所 { x, y, z }（詳しい画面から戻ったとき、同じ所を出す）
 
 export function closeComikeMap() { cur?.close(); cur = null; }
+/** 今出している地図（tools/go-mock/check.mjs で、並んだ順を見るため） */
+export const openedMap = () => cur;
 window.addEventListener('msgo:comike-undo', (e) => cur?.changed(e.detail));
 
 function showDay(day) { shownDay = day; if (V.day !== ALL_DAYS) V.day = day; }
@@ -116,7 +119,7 @@ class MapDrawing {
     const desks = map.desks.filter((d) => !String(d[9]).includes(this.day));
     const boxes = (list) => { const p = new Path2D(); for (const d of list) p.rect(d[0], d[1], d[2], d[3]); return p; };
     const blocks = new Set(desks.map((d) => d[4]));
-    this.shapes = { desks, plain: boxes(desks.filter((d) => !d[8])), wall: boxes(desks.filter((d) => d[8])), buildings: rings(map.buildings), structures: rings(map.structures), labels: map.labels.filter((l) => blocks.has(l[3])) };
+    this.shapes = { desks, plain: boxes(desks.filter((d) => !d[8])), wall: boxes(desks.filter((d) => d[8])), buildings: rings(map.buildings), structures: rings(map.structures), pictures: (map.pictures ?? []).map(([tone, shape]) => [tone, rings([shape])]), labels: map.labels.filter((l) => blocks.has(l[3])) };
   }
   numberSize([, , w, hh, , , , , wall]) {
     const size = NUMBER * this.map.desk, short = Math.min(w, hh), long = Math.max(w, hh);
@@ -130,7 +133,7 @@ class MapDrawing {
     ctx.fillRect(0, 0, W, H);
     if (!map) return;
     if (!this.shapes) this.build();
-    const { desks, plain, wall, buildings, structures, labels } = this.shapes;
+    const { desks, plain, wall, buildings, structures, pictures, labels } = this.shapes;
     const X = (x) => (x - this.x) * z, Y = (y) => (y - this.y) * z;
     const seen = (x, y, w, hh, pad = 0) => X(x + w) > -pad && Y(y + hh) > -pad && X(x) < W + pad && Y(y) < H + pad;
     // 形（図の大きさのまま）
@@ -139,10 +142,12 @@ class MapDrawing {
     ctx.fillStyle = color.building; ctx.fill(buildings, 'evenodd');
     ctx.strokeStyle = color.line;
     for (const [w, points] of map.lines) { ctx.lineWidth = w; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    for (const [tone, shape] of pictures) { ctx.fillStyle = tone ? color.white : color.ink3; ctx.fill(shape, 'evenodd'); }   // 「Restroom」の文字や印（公式の地図から作ったとき）
     ctx.fillStyle = color.desk; ctx.fill(plain);
     ctx.fillStyle = color.wall; ctx.fill(wall);
-    ctx.strokeStyle = color.edge; ctx.lineWidth = 1.2; ctx.stroke(plain);
-    ctx.strokeStyle = color.wallEdge; ctx.lineWidth = 2.4; ctx.stroke(wall);
+    const edge = map.desk / 20;   // 枠の太さは、机の奥行き 20 のときに合わせてある
+    ctx.strokeStyle = color.edge; ctx.lineWidth = 1.2 * edge; ctx.stroke(plain);
+    ctx.strokeStyle = color.wallEdge; ctx.lineWidth = 2.4 * edge; ctx.stroke(wall);
     // 文字と印（画面の大きさで）
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -263,11 +268,12 @@ class MapScreen extends MapDrawing {
     const el = h(`<div class="cmap" role="dialog" aria-label="配置図">
       <div class="cmap-top"><button class="icon-btn" data-act="close" aria-label="戻る">${icon.back()}</button>
         <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button${isPast(d.day) ? ' class="past"' : ''} data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div>
+        <button class="chip cmap-venue" data-act="venue"${venuePictures().length ? '' : ' hidden'}>会場の地図</button>
         <p class="note cmap-about" hidden>場所の番号から描いた図です。本当の並びとは違います。</p></div>
       <div class="chips tight cmap-halls" role="group" aria-label="ホール"></div>
       <div class="cmap-stage"><canvas role="img"></canvas><p class="note cmap-note"></p>
         <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div>
-        <div class="cmap-route" hidden><button class="chip" data-act="route">回る順</button><button class="chip" data-act="must">◎を先に</button></div></div>
+        <div class="cmap-route" hidden><button class="chip" data-act="route">回る順</button><button class="chip" data-act="must">◎を先に</button><button class="chip" data-act="wide">広い通路</button></div></div>
       <div class="cmap-card" hidden></div></div>`);
     super(el, 0, hall);
     this.el = el;
@@ -283,8 +289,15 @@ class MapScreen extends MapDrawing {
       if (justSwapped()) { e.preventDefault(); return; }
       const hall = e.target.closest('[data-hall]')?.dataset.hall;
       if (hall) { this.toHall(hall); return; }
-      if (e.target.closest('[data-act="first"]')) { setPlan(this.firstKey, String(this.sel.id)); this.planRoute(); return; }
+      if (e.target.closest('[data-act="first"]')) { if (planOf(this.orderKey)) this.byHand(this.sel.id, 0); else setPlan(this.firstKey, String(this.sel.id)); this.planRoute(); return; }
+      const step = e.target.closest('[data-step]')?.dataset.step;
+      if (step) { this.byHand(this.sel.id, this.route.findIndex((r) => r.id === this.sel.id) + Number(step)); this.planRoute(); return; }
+      const spot = e.target.closest('[data-spot]')?.dataset.spot;
+      if (spot !== undefined) { if (spot) setPlan(`${spot}:${shownDay}:${this.hall}`, this.spot.map((v) => Math.round(v * 10) / 10).join()); this.spot = null; this.planRoute(); return; }
+      const off = e.target.closest('[data-off]')?.dataset.off;
+      if (off) { setPlan(`${off}:${shownDay}:${this.hall}`, ''); this.spot = null; this.planRoute(); return; }
       if (e.target.closest('[data-act="next"]')) { this.select(this.next); return; }
+      if (e.target.closest('[data-act="venue"]')) { openVenue(); return; }
       if (!e.target.closest('.cdone')) return;
       const c = comike.byId.get(this.sel.id) ?? this.sel, had = c.mark, was = !!c.visited;
       openResult(c, (undo) => {
@@ -295,13 +308,18 @@ class MapScreen extends MapDrawing {
         if (next || !had !== !now.mark) sayUndo(saidText(c, had), c.id, undo);
       });
     });
+    // ホールの間のメモは、書き終えたら PC にも入れる（PC の「1 日分」と同じ所）
+    this.card.addEventListener('change', (e) => { const way = e.target.dataset?.way; if (way) setPlan(way, e.target.value.replace(/\s+/g, ' ').trim().slice(0, 200)); });
     const on = (act, fn) => this.el.querySelector(`[data-act="${act}"]`).addEventListener('click', fn);
     on('close', () => goBack('#/comike'));
+    on('venue', openVenue);
     on('in', () => this.zoomBy(1.6));
     on('out', () => this.zoomBy(1 / 1.6));
     on('fit', () => { this.fit(); this.draw(); });
     on('route', () => { V.route = !V.route; remember(); this.planRoute(true); });
-    on('must', () => { setPlan('must', planOf('must') === '0' ? '' : '0'); this.planRoute(true); });
+    // ◎を先に → ◎→○→△ → 近い順。自分で直した順があれば、自動の順に戻す
+    on('must', () => { if (planOf(this.orderKey)) setPlan(this.orderKey, ''); else setPlan('must', { '': '3', 3: '0', 0: '' }[planOf('must')] ?? ''); this.planRoute(true); });
+    on('wide', () => { setPlan('wide', planOf('wide') === '1' ? '' : '1'); this.planRoute(true); });
     this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); keepHall(this.hall); this.index(); this.select(null); this.planRoute(true); } });
     this.el.querySelector('.cmap-halls').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b && b.dataset.hall !== this.hall) this.toHall(b.dataset.hall); });
     this.onKey = (e) => { if (e.key === 'Escape') goBack('#/comike'); };
@@ -377,6 +395,15 @@ class MapScreen extends MapDrawing {
   /** 回る順を出しているか。コミケ以外の地図は、本当の並びではないので出さない */
   get routing() { return V.route && !!this.map && !this.map.area; }
   get firstKey() { return `first:${shownDay}:${this.hall}`; }
+  get orderKey() { return `order:${shownDay}:${this.hall}`; }
+  /** 始める所・終わる所（図の座標。なければ null） */
+  point(name) { const p = planOf(`${name}:${shownDay}:${this.hall}`).split(',').map(Number); return p.length === 2 && p.every(Number.isFinite) ? p : null; }
+  /** 回る順を、自分で直す：その人を to 番目へ（0 から）。直したら、その順を守る */
+  byHand(id, to) {
+    const ids = this.route.map((r) => r.id).filter((x) => x !== id);
+    ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
+    setPlan(this.orderKey, ids.join(' '));
+  }
   /** その日に置く机（道の計算を使い回せるよう、日ごとに同じ並びを返す） */
   rects() {
     this.byDay ??= new WeakMap();
@@ -385,18 +412,23 @@ class MapScreen extends MapDrawing {
   }
   /** まだ回っていないお気に入りを、最後に回った所から近い順に並べ直す。pick なら、次に行く所を選ぶ */
   planRoute(pick = false) {
-    const bar = this.el.querySelector('.cmap-route'), must = planOf('must') !== '0', turn = this.turn = (this.turn ?? 0) + 1;
+    const bar = this.el.querySelector('.cmap-route'), must = planOf('must'), manual = planOf(this.orderKey), wide = planOf('wide') === '1', turn = this.turn = (this.turn ?? 0) + 1;
     bar.hidden = !this.map || !!this.map.area;
     bar.classList.toggle('on', this.routing);
     bar.querySelector('[data-act="route"]').setAttribute('aria-pressed', String(this.routing));
-    bar.querySelector('[data-act="must"]').setAttribute('aria-pressed', String(must));
-    if (!this.routing) { this.route = []; this.showCard(); this.size(); return; }
+    const order = bar.querySelector('[data-act="must"]');
+    order.textContent = manual ? '自動の順に戻す' : must === '0' ? '近い順' : must === '3' ? '◎→○→△' : '◎を先に';
+    order.setAttribute('aria-pressed', String(!manual && must !== '0'));
+    bar.querySelector('[data-act="wide"]').setAttribute('aria-pressed', String(wide));
+    if (!this.routing) { this.route = []; this.last = this.spot = null; this.showCard(); this.size(); return; }
     setTimeout(() => {   // 押したボタンの色を先に描く
       if (cur !== this || this.turn !== turn || !this.map) return;
       const favs = this.marked.map((c) => comike.byId.get(c.id) ?? c).filter((c) => c.mark && this.part(c));
       const last = favs.filter((c) => c.visited).sort((a, b) => b.visited - a.visited)[0];
-      this.route = routeOf(this.map, this.rects(), favs.filter((c) => !c.visited).map((c) => ({ id: c.id, rect: this.part(c), must: c.mark === 'must' })),
-        { from: last ? this.part(last) : null, first: Number(planOf(this.firstKey)) || null, mustFirst: must });
+      const start = this.point('start'), goal = this.point('goal'), spot = (p) => (p ? [...p, 0, 0] : null);   // 1 つ回ったら、始める所より、最後に回った所から
+      const found = routeBy(this.map, this.rects(), favs.filter((c) => !c.visited).map((c) => ({ id: c.id, rect: this.part(c), rank: { must: 3, want: 2 }[c.mark] ?? 1 })),
+        { from: last ? this.part(last) : spot(start), goal: spot(goal), first: Number(planOf(this.firstKey)) || null, order: must === '0' ? 'near' : must === '3' ? 'mark' : 'must', wide, manual: manual ? manual.split(' ').map(Number) : null });
+      this.route = found.legs; this.last = found.goal;
       this.sorted = true;
       if (pick) this.sel = comike.byId.get(this.route[0]?.id) ?? null;
       this.select(this.sel);
@@ -406,8 +438,9 @@ class MapScreen extends MapDrawing {
   drawRoute(X, Y) {
     const { ctx } = this, next = this.route[0]?.path.length > 1 ? 0 : 1;
     ctx.strokeStyle = ROUTE; ctx.lineCap = ctx.lineJoin = 'round';
-    for (let i = this.route.length - 1; i >= 0; i--) {
-      const { path } = this.route[i];
+    const legs = this.last ? [...this.route, this.last] : this.route;
+    for (let i = legs.length - 1; i >= 0; i--) {
+      const { path } = legs[i];
       if (path.length < 2) continue;
       ctx.globalAlpha = i === next ? 1 : 0.45; ctx.lineWidth = i === next ? 5 : 3;
       ctx.beginPath(); path.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
@@ -416,6 +449,14 @@ class MapScreen extends MapDrawing {
   }
   drawNumbers(X, Y) {
     const { ctx } = this;
+    if (this.routing) for (const [name, text] of [['start', '始'], ['goal', '終']]) {
+      const p = this.point(name);
+      if (!p) continue;
+      ctx.beginPath(); ctx.roundRect(X(p[0]) - 12, Y(p[1]) - 12, 24, 24, 6);
+      ctx.fillStyle = ROUTE; ctx.fill(); ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = FONT(13); ctx.fillText(text, X(p[0]), Y(p[1]) + 0.5);
+    }
+    if (this.spot) { ctx.beginPath(); ctx.arc(X(this.spot[0]), Y(this.spot[1]), 9, 0, Math.PI * 2); ctx.strokeStyle = ROUTE; ctx.lineWidth = 3; ctx.stroke(); }
     for (let i = this.route.length - 1; i >= 0; i--) {
       const c = comike.byId.get(this.route[i].id), p = c && this.part(c);
       if (!p) continue;
@@ -434,14 +475,25 @@ class MapScreen extends MapDrawing {
     const i = this.route.findIndex((r) => r.id === c.id);
     if (i < 0) return this.next ? `<div class="cstep"><span class="note">${c.visited ? '回りました' : c.mark ? '' : 'お気に入りではありません'}</span><button class="chip" data-act="next">次の ${esc(this.next.place)} へ</button></div>` : '';
     const m = this.far(i), far = m && i ? `前の所から${m}` : m;
-    const length = this.route.reduce((n, r) => n + (r.meters ?? 0), 0);
-    return `<div class="cstep"><b>${i ? `${i + 1} 番目` : '次はここ'}</b><span class="note">${far}</span>${i ? '<button class="chip" data-act="first">次はここへ</button>' : `<span class="note left">あと ${this.route.length} か所${length ? `・約 ${length.toLocaleString()} m` : ''}</span>`}</div>`;
+    const length = this.route.reduce((n, r) => n + (r.meters ?? 0), 0) + (this.last?.meters ?? 0);
+    return `<div class="cstep"><b>${i ? `${i + 1} 番目` : '次はここ'}</b><span class="note">${far}</span>${i ? `<button class="chip" data-step="-1" aria-label="1 つ先に回る">↑</button>${i < this.route.length - 1 ? '<button class="chip" data-step="1" aria-label="1 つあとに回る">↓</button>' : ''}<button class="chip" data-act="first">次はここへ</button>` : `<span class="note left">あと ${this.route.length} か所${length ? `・約 ${length.toLocaleString()} m` : ''}</span>`}</div>`;
   }
-  /** このホールを回り終わったら、まだ残っているホールへ */
+  /** 地図の何もない所を長押しした：始める所・終わる所を決める */
+  spotCard() {
+    const off = [['start', '始める所'], ['goal', '終わる所']].filter(([name]) => this.point(name));
+    return `<div class="cstep over"><b>この場所</b><div class="chips tight"><button class="chip" data-spot="start">ここから始める</button><button class="chip" data-spot="goal">ここで終わる</button>${off.map(([name, text]) => `<button class="chip" data-off="${name}">${text}を消す</button>`).join('')}<button class="chip" data-spot="">やめる</button></div></div>`;
+  }
+  /** まだ残っているホール：自分で決めた順（PC の「1 日分」）→ 今と同じ棟 → ほかの棟 */
+  hallsLeft() {
+    const order = planOf(`halls:${shownDay}`).split(' '), at = (id) => (order.includes(id) ? order.indexOf(id) : order.length), building = (id) => /^[a-z]*/.exec(id)[0], far = (id) => Number(building(id) !== building(this.hall));
+    return mapHalls().map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length])
+      .filter(([id, n]) => n && id !== this.hall).sort(([a], [b]) => at(a) - at(b) || far(a) - far(b));
+  }
+  /** このホールを回り終わったら、まだ残っているホールへ。次のホールへの通り方のメモを、ここで見て、書ける */
   doneCard() {
-    const left = mapHalls().map((x) => [x.id, comike.board.circles.filter((c) => c.mark && !c.visited && c.day === shownDay && c.hall === x.id).length]).filter(([id, n]) => n && id !== this.hall);
-    const some = this.marked.some((c) => c.mark);
-    return `<div class="cstep over"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}</div>` : ''}</div>`;
+    const left = this.hallsLeft(), some = this.marked.some((c) => c.mark), next = left[0]?.[0], way = `way:${this.hall}:${next}`;
+    return `<div class="cstep over"><b>${some ? 'このホールは回り終わりました' : 'このホールに、お気に入りはありません'}</b>${left.length ? `<div class="chips tight">${left.map(([id, n]) => `<button class="chip" data-hall="${id}">${esc(hallShort(id))}へ<span>${n}</span></button>`).join('')}${venuePictures().length ? '<button class="chip" data-act="venue">会場の地図</button>' : ''}</div>
+      <label class="cway"><span>${esc(hallShort(this.hall))} → ${esc(hallShort(next))}</span><input type="text" data-way="${way}" maxlength="200" value="${esc(planOf(way))}" placeholder="通り方のメモ（この向きだけ）" enterkeyhint="done"></label>` : ''}</div>`;
   }
 
   // ---------- 大きさと場所 ----------
@@ -513,7 +565,7 @@ class MapScreen extends MapDrawing {
     return this.at.get(`${name}ab`) ?? this.at.get(name + (inA ? 'a' : 'b')) ?? this.at.get(name) ?? null;
   }
   select(c) {
-    this.sel = c;
+    this.sel = c; this.spot = null;
     this.heads();
     this.showCard();
     this.size();
@@ -531,6 +583,7 @@ class MapScreen extends MapDrawing {
   }
   showCard() {
     const c = this.sel && (comike.byId.get(this.sel.id) ?? this.sel), { next } = this;
+    if (this.spot) { this.card.hidden = false; this.card.innerHTML = this.spotCard(); return; }
     const ended = !c && this.routing && this.sorted && !this.route.length;
     this.card.hidden = !c && !ended && !next;
     if (!c) {
@@ -544,14 +597,23 @@ class MapScreen extends MapDrawing {
   // ---------- 指とマウス ----------
   gestures() {
     const el = this.canvas, pts = new Map();
-    let start = null, pinch = null, moved = false, tap = null, speed = [0, 0], last = null;
+    let start = null, pinch = null, moved = false, tap = null, speed = [0, 0], last = null, hold = 0;
+    const press = (p) => {   // 何もない所の長押し。回る順を出しているときだけ
+      if (!this.routing || moved || pts.size !== 1 || this.circleAt(...p)) return;
+      start = tap = null;
+      swallowNextClick();
+      this.sel = null; this.spot = [this.x + p[0] / this.z, this.y + p[1] / this.z];
+      navigator.vibrate?.(10);
+      this.showCard(); this.size();
+    };
     const at = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('pointerdown', (e) => {
       if (!this.map || e.button > 0) return;
       el.setPointerCapture(e.pointerId);
       cancelAnimationFrame(this.glide);
       pts.set(e.pointerId, at(e));
-      if (pts.size === 1) { start = { p: at(e), x: this.x, y: this.y }; moved = false; speed = [0, 0]; last = [...at(e), performance.now()]; }
+      clearTimeout(hold);
+      if (pts.size === 1) { start = { p: at(e), x: this.x, y: this.y }; moved = false; speed = [0, 0]; last = [...at(e), performance.now()]; hold = setTimeout(press, 550, at(e)); }
       else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: this.z, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; moved = true; }
     });
     el.addEventListener('pointermove', (e) => {
@@ -568,7 +630,7 @@ class MapScreen extends MapDrawing {
       if (!start || pts.size > 1) return;   // 3 本目の指や手のひらが触れた
       const dx = p[0] - start.p[0], dy = p[1] - start.p[1];
       if (!moved && Math.hypot(dx, dy) < 8) return;
-      moved = true;
+      moved = true; clearTimeout(hold);
       this.fitted = false;
       this.x = start.x - dx / this.z; this.y = start.y - dy / this.z;
       this.place();
@@ -579,6 +641,7 @@ class MapScreen extends MapDrawing {
     });
     const up = (e) => {
       if (!pts.delete(e.pointerId)) return;
+      clearTimeout(hold);
       if (pts.size > 1) { pinch = null; const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: this.z, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
       if (pts.size) { // 2 本指から 1 本になった：残った指から動かし直す
         pinch = null;

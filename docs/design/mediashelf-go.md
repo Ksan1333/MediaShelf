@@ -37,6 +37,7 @@ PC の MediaShelf の棚を、iPhone のブラウザー（ホーム画面に追�
 | `js/comike-map.js` | コミケモードの配置図（canvas。PC の `ComikeMapView` と同じデータ・同じ決まりで描く） |
 | `js/comike-route.js` | 即売会の回る順（通路を通る線と並べ方。PC の `ComikeRoute` と同じ決まり） |
 | `js/comike-view.js` | 即売会の絵（カット・お品書き・新刊）を大きく見る |
+| `js/comike-venue.js` | 会場の地図の絵（ホールの間の通り方など）を大きく見る |
 | `js/comike-review.js` | 即売会の振り返り（日ごとに使った額と、買えなかったもの・追加で買ったもの・買えたもの） |
 | `js/comike-result.js` | 即売会の作者のアイコンと、「買えた・買えなかった」を付けるシート |
 | `js/photo.js` | 絵を大きく見る画面の指の操作（写真ビューアと即売会で同じもの） |

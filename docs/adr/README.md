@@ -33,3 +33,4 @@
 | [0027](0027-take-in-purchases-from-the-booth-library.md) | BOOTH で買った商品は、ライブラリのページに並んでいるものだけを、選んでから 1 つずつ取り込む | 採用（次の版。本物では未確認） |
 | [0028](0028-one-memo-file-on-drives-without-streams.md) | NTFS でないドライブでは、ファイルのメモの控えを、直下のファイル 1 つにまとめる | 採用（次の版） |
 | [0029](0029-send-book-names-to-dlsite-only-from-chosen-media.md) | 同人誌・CG 集の名前は、選んだメディアのものだけを DLsite へ送る | 採用（次の版。値は 100 冊の試しで決める） |
+| [0030](0030-read-the-official-hall-maps-ourselves.md) | コミケの配置図は、公式の地図の PDF を自分で読んで作る | 採用（次の版。本物の PDF をアプリで読む試しは、利用者の PC で行う） |

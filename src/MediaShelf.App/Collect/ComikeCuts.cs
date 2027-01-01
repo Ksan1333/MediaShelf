@@ -59,6 +59,14 @@ public static class ComikeCuts
         return path;
     }
 
+    /// <summary>会場の地図の絵を足して、その場所を返す（お品書きと同じ大きさまで）。</summary>
+    public static string SaveVenue(ComikeFiles files, BitmapSource image)
+    {
+        var path = files.NextVenuePath();
+        Write(path, OnWhite(image), 3000, new JpegBitmapEncoder { QualityLevel = 92 });
+        return path;
+    }
+
     /// <summary>白い地に重ねる（JPEG は、透けた所が黒くなるため）。</summary>
     static BitmapSource OnWhite(BitmapSource image)
     {

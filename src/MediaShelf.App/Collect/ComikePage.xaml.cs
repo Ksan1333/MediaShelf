@@ -163,7 +163,20 @@ public partial class ComikePage : UserControl
         PlaceMap.CircleClicked += entry => Select(entry);
         PlaceMap.MouseRightButtonUp += (_, e) => { if (PlaceMap.EntryAt(e.GetPosition(PlaceMap)) is { } entry) { Select(entry); OpenMenu(entry, PlaceMap); e.Handled = true; } };
         Map.CircleOpened += entry => { Select(entry); Map.ZoomTo(entry); };
-        Map.MouseRightButtonUp += (_, e) => { if (Map.EntryAt(e.GetPosition(Map)) is { } entry) { Select(entry); OpenMenu(entry, Map); e.Handled = true; } };
+        Map.MouseRightButtonUp += (_, e) =>
+        {
+            if (Map.EntryAt(e.GetPosition(Map)) is { } entry)
+            {
+                Select(entry);
+                OpenMenu(entry, Map);
+                e.Handled = true;
+            }
+            else if (Map.PointAt(e.GetPosition(Map)) is { } at && MapMenu(at) is { } menu)
+            {
+                menu.IsOpen = true;
+                e.Handled = true;
+            }
+        };
         searchTimer.Tick += (_, _) =>
         {
             searchTimer.Stop();
@@ -285,6 +298,7 @@ public partial class ComikePage : UserControl
         EventNote.Text = comike.DayCount == 1 ? string.Join("　", new[] { comike.DateText(1), comike.Venue }.Where(t => !string.IsNullOrEmpty(t))) : "";
         EventNote.Visibility = EventNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         PlaceNote.Visibility = MapNote.Visibility = OfficialMap.Visibility = comike.IsComike ? Visibility.Collapsed : Visibility.Visible;
+        ShowVenueCount();
         browser.OffersCut = comike.IsComike;
         SaveCutButton.Visibility = SaveNextButton.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -350,6 +364,11 @@ public partial class ComikePage : UserControl
     {
         if (EventDialog.Show(Window.GetWindow(this), new EventFinder(root), info) is not { } saved)
             return;
+        if (saved.IsComike)
+        {
+            _ = AddToComikeAsync(saved.Id, EventDialog.Copied);
+            return;
+        }
         SwitchTo(saved.Id);
         ShowEverything.IsChecked = true;
         _ = ReloadAsync();
@@ -877,7 +896,11 @@ public partial class ComikePage : UserControl
         HallPick.Visibility = comike.Halls.Count > 1 && !nothing && !Reviewing ? Visibility.Visible : Visibility.Collapsed;
         ShowPane();
         ShowOthersBar();
-        EmptyImport.Visibility = nothing && comike.IsComike && files.HasData ? Visibility.Visible : Visibility.Collapsed;
+        // コミケラボの一覧がない回（C110 から）は、行きたいサークルを自分で入れ、地図は公式のものから作る
+        var (own, mapless) = (comike.IsComike && !files.HasWholeList, mode == View.Map && comike.IsComike && !files.HasWholeList && files.Maps.Count == 0);
+        EmptyImport.Visibility = nothing && comike.IsComike && !own ? Visibility.Visible : Visibility.Collapsed;
+        EmptyAdd.Visibility = nothing && own ? Visibility.Visible : Visibility.Collapsed;
+        EmptyMap.Visibility = (nothing || needsMap) && own && files.Maps.Count == 0 && comike.MapUrl is not null ? Visibility.Visible : Visibility.Collapsed;
         EmptyOfficial.Visibility = (comike.IsComike ? !files.HasData : nothing || needsMap) && OfficialPage is not null ? Visibility.Visible : Visibility.Collapsed;
         ShowJumps(loaded && shown.Count == 0 && !nothing && !needsMap && !noCompanies && mode is View.Cuts or View.Map); // 前に探した言葉の数を、下の文に使わないように、先に
         (EmptyTitle.Text, EmptyText.Text) =
@@ -886,8 +909,10 @@ public partial class ComikePage : UserControl
                 : "主催者のページに公開されたら、自動で取ります。\n開催の 100 日前から、1 日に 1 回調べます。")
             : companies ? ("企業ブースの地図はありません", "場所のデータがありません。ブース番号は一覧に出しています。\n場所は、公式の配置図で確かめてください。")
             : noPlaces ? ("場所は、まだ決まっていません", "一覧に場所（A01a など）が入ったら、地図を描きます。")
-            : nothing && !files.HasData ? ("サークルの一覧はありません", "コミケの一覧は、ログインの要るカタログにだけ載るので、自動では取れません。\n上の回の名前の「イベントを足す…」で、写した一覧を入れると、ここに並びます。")
+            : nothing && own ? ("行きたいサークルを入れます", "コミケの一覧は、ログインの要るカタログにだけ載るので、自動では取れません。\nX の告知の文を貼るか、カタログの「お気に入りデータ」（CSV）を読むと、ここに並びます。"
+                + (files.Maps.Count > 0 ? "" : comike.MapUrl is null ? "\n地図は、公式の地図が公開されたら作れます（C109 は開催の 2 週間前）。" : "\n公式の地図が公開されています。「公式の地図から作る…」で、配置図を作れます。"))
             : nothing ? ("行きたいサークルを選びます", "「すべて」に切り替えて、サークルに ◎○△ を付けてください。お気に入りの PDF があれば、取り込めます。")
+            : mapless && needsMap ? ("配置図はまだありません", comike.MapUrl is null ? "公式の地図が公開されたら、ここから作れます（C109 は開催の 2 週間前）。" : "公式の地図が公開されています。「公式の地図から作る…」で、配置図を作れます。")
             : needsMap ? ("配置図のデータがありません", "この回の配置図は、この PC に取ってありません。")
             : noCompanies ? ("企業ブースの一覧がまだありません", "「お役立ち情報」の「探す」で企業ブース一覧のページを読むと、ここに並びます。")
             : NoneText();
@@ -1078,18 +1103,21 @@ public partial class ComikePage : UserControl
             MapList.ItemsSource = null;
             return;
         }
-        if (MapOrder() is var order && !(MapList.ItemsSource is IEnumerable<ComikeEntry> now && now.SequenceEqual(order)))
+        if (MapOrder() is var order && !(MapList.ItemsSource is IEnumerable<object> now && now.SequenceEqual(order)))
             MapList.ItemsSource = order;
         MapListText.Text = ListNote();
+        TwiceCheck.Visibility = dayRows is null ? Visibility.Collapsed : Visibility.Visible;
         if (selected is not null && shown.Contains(selected))
             MapList.ScrollIntoView(selected);
     }
 
-    void OnMapRowClick(object sender, MouseButtonEventArgs e)
+    internal void OnMapRowClick(object sender, MouseButtonEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not ComikeEntry entry)
             return;
         e.Handled = true;
+        if (dayRows is not null)
+            GoToHall(entry.Circle.Hall);
         Select(entry);
         if (e.ClickCount == 2)
             Map.ZoomTo(entry);
@@ -1165,7 +1193,8 @@ public partial class ComikePage : UserControl
     internal IReadOnlyList<ComikeEntry> Shown => shown;
 
     /// <summary>サークルを選ぶ（一覧・カード・配置図・詳しい欄で同じものを選んだ状態にする）。</summary>
-    internal void Select(ComikeEntry? entry)
+    /// <param name="open">サイトを開いているとき、その人のページへ移る。</param>
+    internal void Select(ComikeEntry? entry, bool open = true)
     {
         if (ReferenceEquals(entry, selected))
             return;
@@ -1186,7 +1215,7 @@ public partial class ComikePage : UserControl
                 if (entry is not null && MapListPane.Visibility == Visibility.Visible && shown.Contains(entry))
                     MapList.ScrollIntoView(entry);
                 break;
-            case View.Site when tweets is null:
+            case View.Site when tweets is null && open:
                 OpenSite(entry);
                 break;
             case View.Cuts when entry is not null:
@@ -1276,6 +1305,8 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("＋ 追加で買った", () => { SetResult(entry, new(ComikeOutcome.Bought)); ResultBox.AskPrice(); }));
         if (entry.IsFavorite)
             menu.Items.Add(Item("お気に入りから外す", () => SetPriority(entry, null)));
+        else if (files.IsOwn(entry.Circle.Id))
+            menu.Items.Add(Item("自分で入れた一覧から消す", () => RemoveOwn(entry)));
         menu.Items.Add(new Separator());
         if (files.HasData && !ComikeCompanies.IsCompany(entry.Circle))
             menu.Items.Add(Item("大きい地図で見る", () => ShowOnMap(entry)));
@@ -1627,6 +1658,7 @@ public partial class ComikePage : UserControl
         SiteTabs.ItemsSource = sites.Select(s => s with { IsCurrent = ReferenceEquals(s, current) }).ToList();
         SiteTabs.Visibility = tweets is { Count: > 1 } ? Visibility.Collapsed : Visibility.Visible; // 何人分もまとめて保存しているときは、選んでいるサークルと関わりがない
         ShowSaveHint();
+        ShowWrittenBar();
         SiteForward.IsEnabled = browser.CanGoForward;
         SiteLoading.IsActive = browser.IsLoading;
         SaveCutButton.Visibility = catalog ? Visibility.Visible : Visibility.Collapsed;
@@ -1705,9 +1737,13 @@ public partial class ComikePage : UserControl
             menu.IsOpen = true;
             return;
         }
-        menu.Items.Add(Item("お気に入りの PDF を取り込む…", Import));
-        menu.Items.Add(Item("名前や X の ID でまとめて入れる…", OpenBulk));
+        if (files.HasWholeList)
+            menu.Items.Add(Item("お気に入りの PDF を取り込む…", Import));
+        else
+            menu.Items.Add(Item(files.Maps.Count > 0 ? "配置図を公式の地図から作り直す…" : "公式の地図から配置図を作る…", MakeMaps));
+        menu.Items.Add(Item(files.HasWholeList ? "名前や X の ID でまとめて入れる…" : "サークルを入れる…", OpenBulk));
         AddPostsItem(menu);
+        AddExportItems(menu);
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("公式カタログを開く", () => OpenPage(new(Catalog, "", Comike.CatalogRoot))));
         menu.IsOpen = true;
@@ -1726,6 +1762,7 @@ public partial class ComikePage : UserControl
             menu.Items.Add(Item("公式の配置図を開く", () => OpenPage(new(Home, "", map))));
         if (comike.ListUrl is { } list)
             menu.Items.Add(Item("一覧のページを開く", () => OpenPage(new(Home, "", list))));
+        AddExportItems(menu);
         if (EventFinder.FindsList(comike.Series))
             return;
         menu.Items.Add(new Separator());
@@ -1855,6 +1892,8 @@ public partial class ComikePage : UserControl
     {
         SaveMemo();
         ShowLarge(null);
+        if (!eventId.Equals(comike.Id, StringComparison.OrdinalIgnoreCase))
+            venue?.Close();
         if (tweets is not null)
             CloseOver();
         LeaveReview();
@@ -1967,6 +2006,14 @@ public partial class ComikePage : UserControl
             BulkBox.Text = string.Join('\n', some.Append(favorites[0].Circle).Select(c => $"{c.Place} {c.Name}").Append("架空サークル1021").Append("どこにもない名前"));
             OnBulkFind(this, new RoutedEventArgs());
         }
+        if (mode == "notices")
+        {
+            OpenBulk();
+            BulkBox.Text = "C110 土曜日 西い-12a「架空サークル」で参加します！ @fic_kaku\n\n【お知らせ】西2ホール け－４４ｂ サークル名：架空の海";
+            OnBulkFind(this, new RoutedEventArgs());
+        }
+        if (mode == "written")
+            ShowWrittenSample();
         if (mode is "company" or "company-map")
         {
             HallTabs.SelectedItem = halls.First(h => h.Key == Comike.Company.Key);
@@ -1995,10 +2042,13 @@ public partial class ComikePage : UserControl
             Select(mixed);
             ShowShots(mixed);
         }
-        if (mode == "route")
+        if (mode is "route" or "day")
         {
             RouteMode.IsChecked = true;
+            WholeDay.IsChecked = mode == "day";
             GoTo(View.Map);
+            if (mode == "day")
+                SetPlan(ComikePlan.Between("east123", "east7"), "東1 の外側のトラックヤードを通る（架空）");
             ShowRoute();
         }
         if (mode == "large" && selected is { } shownNow)

@@ -21,15 +21,18 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     static Brush WallFill => Themes.Palette.Pick(0xFF4A4A55, 0xFFDADAE3);
     static Brush BuildingFill => Themes.Palette.Pick(0xFF6B6B77, 0xFF9A9AA6);
     static Brush StructureFill => Themes.Palette.Pick(0xFF2D2D32, 0xFFEFEFF3);
+    static Brush PictureFill => Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C);
     static Brush NumberBrush => Themes.Palette.Pick(0xFFC9C9D0, 0xFF45454D);
     Brush BlockBrush => Themes.PageAccent.Brush(this, "Accent2");
     static Brush ToiletBrush => Themes.Palette.Brush("Muted");
     static readonly Brush LabelGround = Frozen("#F0101012");
-    static Pen DeskPen => FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2);
-    static Pen WallPen => FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4);
+    // 枠の太さは、机の奥行き 20 のとき（コミケラボの図と、番号から描いた地図）に合わせてある
+    Pen DeskPen => FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2 * map!.DeskSize / 20);
+    Pen WallPen => FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4 * map!.DeskSize / 20);
     static Brush LineBrush => Themes.Palette.Pick(0xFF5A5A65, 0xFFB4B4BE);
     static readonly Brush DarkText = Frozen("#FF101012");
     static readonly Brush RouteBrush = Frozen("#FFE0315B");
+    static readonly Brush DoubtBrush = Frozen("#FFF2B824");
 
     /// <summary>机の番号の文字（数字だけ）。</summary>
     static readonly Typeface NumberFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -113,14 +116,19 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
     /// <summary>印（行きたさ・カットの有無など）が変わった。</summary>
     public void Refresh() => DrawMarks();
 
-    /// <summary>回る順の線（空なら出さない）。番号は <see cref="ComikeEntry.RouteNumber"/>。</summary>
-    public void SetRoute(IReadOnlyList<ComikeLeg> legs)
+    /// <summary>回る順の線（空なら出さない）。番号は <see cref="ComikeEntry.RouteNumber"/>。始める所と終わる所には、旗を立てる。</summary>
+    public void SetRoute(ComikeRouted routed, MapPoint? start = null, MapPoint? goal = null)
     {
-        if (route.Count == 0 && legs.Count == 0)
+        if (route.Count == 0 && routed.Legs.Count == 0 && (flags.Start, flags.Goal) == (start, goal))
             return;
-        route = legs;
+        (route, flags) = ([.. routed.Legs, .. routed.Goal is { } last ? [last] : (ComikeLeg[])[]], (start, goal));
         DrawMarks();
     }
+
+    (MapPoint? Start, MapPoint? Goal) flags;
+
+    /// <summary>画面の位置の、図の座標（図の外なら null）。</summary>
+    public MapPoint? PointAt(Point screen) => map is not null && ToMap(screen) is var at && map.View.Contains(at.X, at.Y) ? new(at.X, at.Y) : null;
 
     /// <summary>選んだサークルを変える。見えていなければ、見えるところへ動かす。</summary>
     public void Select(ComikeEntry? entry)
@@ -145,6 +153,20 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         SetZoom(Math.Clamp(desk / map.DeskSize, zoom, Math.Max(zoom, LargestZoom)));
         fitted = false;
         CenterOn(part.Center);
+        DrawMarks();
+    }
+
+    /// <summary>確かめてほしい所（公式の地図から作る窓だけ）。黄色い枠で囲む。</summary>
+    public IReadOnlyList<MapRect> Doubts { get; set; } = [];
+
+    /// <summary>その四角の周りが見える大きさで、真ん中に出す。</summary>
+    public void ZoomTo(MapRect area)
+    {
+        if (map is null || ActualWidth <= 0)
+            return;
+        SetZoom(Math.Clamp(Math.Min(ActualWidth / (area.Width + map.DeskSize * 14), ActualHeight / (area.Height + map.DeskSize * 14)), FitZoom, LargestZoom));
+        fitted = false;
+        CenterOn(area.Center);
         DrawMarks();
     }
 
@@ -287,6 +309,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             geometry.Freeze();
             dc.DrawGeometry(null, new Pen(LineBrush, line.Width), geometry);
         }
+        foreach (var picture in map.Pictures)
+            dc.DrawGeometry(picture.Tone == ComikeMapTone.Ground ? Ground : PictureFill, null, Polygon(picture.Rings));
         var desks = map.Desks.Where(d => d.IsOn(day)).ToList();
         dc.DrawGeometry(DeskFill, DeskPen, Boxes(desks.Where(d => !d.Wall)));
         dc.DrawGeometry(WallFill, WallPen, Boxes(desks.Where(d => d.Wall)));
@@ -374,6 +398,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             Center(dc, text, label.Center);
             taken.Add(new Rect(label.Center.X - text.Width / 2, label.Center.Y - text.Height / 2, text.Width, text.Height));
         }
+        foreach (var area in Doubts)
+            dc.DrawRoundedRectangle(null, new Pen(DoubtBrush, 3 * px), Around(area, 4 * px), 4 * px, 4 * px);
         foreach (var toilet in map.Toilets)
             if (map.DeskSize * zoom >= 5)
                 Center(dc, Text("WC", Math.Max(0.8 * map.DeskSize, 9 * px), ToiletBrush, dpi), toilet.Center);
@@ -396,6 +422,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             if (route.Count == 0 && !ReferenceEquals(entry, selected) && (entry.Priority == ComikePriority.Must || map.DeskSize * zoom >= 9))
                 labels.Add((entry, part));
         }
+        if (flags.Start is { } from) taken.Add(Flag(dc, "始", from, px, dpi));
+        if (flags.Goal is { } to) taken.Add(Flag(dc, "終", to, px, dpi));
         // 札は、札どうしで重なるものを出さない（本命を先に）
         var tags = new List<Rect>();
         if (selected is not null && PartOf(selected) is { } chosen)
@@ -428,6 +456,15 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             dc.DrawGeometry(null, new Pen(RouteBrush, (next ? 5 : 3) * px) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, line);
             dc.Pop();
         }
+    }
+
+    /// <summary>始める所・終わる所の印。</summary>
+    static Rect Flag(DrawingContext dc, string text, MapPoint at, double px, double dpi)
+    {
+        var box = new Rect(at.X - 11 * px, at.Y - 11 * px, 22 * px, 22 * px);
+        dc.DrawRoundedRectangle(RouteBrush, new Pen(Brushes.White, 1.5 * px), box, 5 * px, 5 * px);
+        Center(dc, Text(text, 12 * px, Brushes.White, dpi), at);
+        return box;
     }
 
     /// <summary>回る順の番号。</summary>
