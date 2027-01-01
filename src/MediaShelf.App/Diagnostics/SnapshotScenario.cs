@@ -237,6 +237,12 @@ public static class SnapshotScenario
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.FanFolder, null, null, FormatId: FolderFormats.FanPostsId));
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                if (options.GroupBy == GroupBy.Product)
+                {
+                    DemoLibrary.AddProducts(root);
+                    library.ScanRoot(library.GetRoots().Single());
+                    library.SetTagsForWorks([.. library.ListWorks().Where(w => w.Title.Contains("KAKU", StringComparison.Ordinal) || w.SourcePath.Contains("KAKU", StringComparison.Ordinal)).Take(1)], [ProductGroups.MakerTag + "架空メーカー"], []);
+                }
                 // 作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトのフォルダーに同じ「作者^名前」のフォルダーを足す
                 if (options.Page is { } authorPage && (authorPage == ShellViewModel.AuthorsLabel || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
                 {
@@ -1191,6 +1197,8 @@ public static class SnapshotScenario
                     Wait(Task.Delay(50));
                 }
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                if (options.Dialog == "site-video-info")
+                    siteView.ShowDemoVideoInfo();
                 if (options.Dialog == "site-list")
                 {
                     SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);

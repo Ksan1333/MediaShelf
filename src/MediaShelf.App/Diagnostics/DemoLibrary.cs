@@ -217,6 +217,14 @@ public static class DemoLibrary
         File(root, FanFolder + @"\架空作者C\20241005-架空の混ざった投稿_3.mp4", 20_000);
     }
 
+    /// <summary>品番のある動画の見本。</summary>
+    public static void AddProducts(string root)
+    {
+        string[] names = ["KAKU-012 架空の海の記録", "KAKU-013 架空の山の記録", "KAKU-027 架空の空の記録", "MIHO-101 見本の散歩", "MIHO-104 見本の朝", "SORA-008 架空の一日"];
+        foreach (var (name, i) in names.Select((n, i) => (n, i)))
+            Media(root, $@"20_anime\品番の見本\{name}.mkv", hue: 40 * i, tone: 440);
+    }
+
     /// <summary>作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトの 3 つのフォルダーに同じ架空の作者のフォルダーと、マンガだけの作者。</summary>
     public static void AddAuthorFolders(string root)
     {

@@ -130,9 +130,10 @@ public partial class ShellViewModel
         GroupBy.Month => "月ごと（見出し）",
         GroupBy.Day => "日ごと（見出し）",
         GroupBy.Age => "年齢区分ごと（見出し）",
+        GroupBy.Product => "品番ごと（見出し）",
         GroupBy.None => "分けない",
         _ => "おまかせ",
-    } + (view.GroupBy is GroupBy.None or GroupBy.Kind or GroupBy.Tree or GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age ? "" : view.GroupDisplay == GroupDisplay.Folders ? "（カード）" : "（見出し）");
+    } + (view.GroupBy is GroupBy.None or GroupBy.Kind or GroupBy.Tree or GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age or GroupBy.Product ? "" : view.GroupDisplay == GroupDisplay.Folders ? "（カード）" : "（見出し）");
 
     /// <summary>設定の行に出す対象フォルダー（D13: 0 個なら何も出ない）。</summary>
     private string FolderSummary(MediaDefinition media) => media.Folders.Count switch

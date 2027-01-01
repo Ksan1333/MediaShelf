@@ -286,7 +286,7 @@ public sealed partial class ShellViewModel
             GroupBy.None => source.ToList(),
             GroupBy.Tree when treeFolders => source.ToList(),
             GroupBy.Kind => source.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
-            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age => GroupBySections(source, _effectiveGroupBy),
+            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age or GroupBy.Product => GroupBySections(source, _effectiveGroupBy),
             _ => GroupInOrder(source),
         };
         if (IsGrouped && treeFolders)

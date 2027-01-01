@@ -76,6 +76,7 @@ public partial class ShellView : UserControl
                 shell.SettingsSectionRequested += ShowSettingsSection;
                 shell.ShortcutRequested += RunShortcut;
                 shell.SitePageRequested += OpenSitePage;
+                shell.VideoPageRequested += request => EnsureCollect(shell)?.OpenVideoInfo(shell, request);
                 List.UpdateSortHeaders(shell);
                 PlaceTabs(shell);
                 shell.VideoWindow = _videoWindow;

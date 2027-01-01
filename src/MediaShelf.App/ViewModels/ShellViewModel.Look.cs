@@ -77,6 +77,7 @@ public sealed partial class ShellViewModel
         GroupBy.Month => "月ごと",
         GroupBy.Day => "日ごと",
         GroupBy.Age => "年齢区分",
+        GroupBy.Product => "品番",
         _ => "なし",
     };
 

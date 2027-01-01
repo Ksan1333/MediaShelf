@@ -21,8 +21,8 @@ public sealed partial class ShellViewModel
     /// <summary>日時でまとめる基準か。</summary>
     internal static bool IsDateGroup(GroupBy groupBy) => groupBy is GroupBy.Year or GroupBy.Month or GroupBy.Day;
 
-    /// <summary>見せ方を使わず、いつも見出しで分ける基準か（日時・年齢区分）。</summary>
-    internal static bool IsSectionOnlyGroup(GroupBy groupBy) => IsDateGroup(groupBy) || groupBy == GroupBy.Age;
+    /// <summary>見せ方を使わず、いつも見出しで分ける基準か（日時・年齢区分・品番）。</summary>
+    internal static bool IsSectionOnlyGroup(GroupBy groupBy) => IsDateGroup(groupBy) || groupBy is GroupBy.Age or GroupBy.Product;
 
     /// <summary>見出しを開け閉めできる一覧か（右クリックの「すべての見出しを開く／畳む」を出す）。</summary>
     public bool CanToggleAllGroups => IsSectionGrouped && IsGalleryPage;
@@ -127,6 +127,9 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>年齢区分の見出しの並び（一般 → R15 → R18 → 未分類）。</summary>
+    /// <summary>品番の頭と、その見出し（2 本以上ある頭だけ）。</summary>
+    private IReadOnlyDictionary<string, string> _productLabels = new Dictionary<string, string>();
+
     private static int AgeGroupRank(AgeRating rating) => rating switch
     {
         AgeRating.General => 0,
@@ -137,7 +140,8 @@ public sealed partial class ShellViewModel
 
     /// <summary>日時・年齢区分の見出し（差分で反映するときに前と比べる。ApplyGrouping と同じ決め方）。</summary>
     private string SectionGroupLabel(WorkRow row, GroupBy groupBy) =>
-        groupBy == GroupBy.Age ? AgeLabels.For(row.EffectiveAgeRating) : DateGroupLabel(DateGroupKey(row.Work, row.SortDateText, groupBy, SortBy));
+        groupBy == GroupBy.Product ? ProductGroups.LabelOf(row.Work, _productLabels)
+        : groupBy == GroupBy.Age ? AgeLabels.For(row.EffectiveAgeRating) : DateGroupLabel(DateGroupKey(row.Work, row.SortDateText, groupBy, SortBy));
 
     /// <summary>見出しの並びを日時の向きにするか（並べ替えが日時ならその向き、ほかは新しい順）。</summary>
     private bool DateGroupsDescending => SortBy is SortBy.Date or SortBy.Added or SortBy.Modified ? SortDescending : true;
@@ -147,6 +151,13 @@ public sealed partial class ShellViewModel
     /// </summary>
     private List<WorkRow> GroupBySections(IReadOnlyList<WorkRow> rows, GroupBy groupBy)
     {
+        if (groupBy == GroupBy.Product)
+        {
+            _productLabels = ProductGroups.LabelsOf(rows.Select(r => r.Work));
+            foreach (var row in rows)
+                row.GroupLabel = ProductGroups.LabelOf(row.Work, _productLabels);
+            return [.. rows.OrderBy(r => r.GroupLabel switch { ProductGroups.None => 2, ProductGroups.Rest => 1, _ => 0 }).ThenBy(r => r.GroupLabel, StringComparer.OrdinalIgnoreCase)];
+        }
         if (groupBy == GroupBy.Age)
         {
             var byAge = new List<WorkRow>[4];

@@ -451,6 +451,9 @@ public sealed partial class NameParser
     /// <summary>名前に品番（P12）があるか（v1.14.1 で品番をタイトルに残すようにしたので、前に取り込んだ作品のタイトルを読み直す）。</summary>
     public static bool HasProductCode(string name) => ProductCode().IsMatch(name);
 
+    /// <summary>名前の中の品番（なければ null。2 つ以上あれば、先のもの）。</summary>
+    public static string? ProductCodeIn(string name) => ProductCode().Match(name) is { Success: true } m ? m.Groups["code"].Value : null;
+
     // 数字を含む 4〜20 字の [ID]、続く [Source] は任意
     [GeneratedRegex(@"\[(?<id>(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{4,20})\](?:\s*\[(?<src>[A-Za-z][A-Za-z0-9 .]{1,20})\])?")]
     private static partial Regex BracketId();

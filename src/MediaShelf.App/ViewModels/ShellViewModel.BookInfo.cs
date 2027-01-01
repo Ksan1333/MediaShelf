@@ -312,8 +312,8 @@ public sealed partial class ShellViewModel
     /// <summary>「題名と作者を調べる…」を出すか。</summary>
     public bool CanLookUpSeriesName => SelectedWork is { } row && UsesSeriesLookup(row.Work);
 
-    /// <summary>「情報を調べる…」を出すか（音声作品と、「題名と作者を調べる…」を出さない本）。</summary>
-    public bool CanLookUpSiteInfo => SelectedWork is { } row && (row.IsAudio || HasShopSearch);
+    /// <summary>「情報を調べる…」を出すか（音声作品と、「題名と作者を調べる…」を出さない本と、品番のある動画）。</summary>
+    public bool CanLookUpSiteInfo => SelectedWork is { } row && (row.IsAudio || HasShopSearch || HasVideoCode(row.Work));
 
     /// <summary>「店で探す」を出すか。</summary>
     public bool HasShopSearch => SelectedWork is { } row && DlsiteBookShelf.IsBook(row.Work) && !UsesSeriesLookup(row.Work);
@@ -322,6 +322,7 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(CanLookUpSeriesName));
         OnPropertyChanged(nameof(CanLookUpSiteInfo));
+        OnPropertyChanged(nameof(CanPressSiteInfo));
         OnPropertyChanged(nameof(HasShopSearch));
         OnPropertyChanged(nameof(CanSearchShops));
     }

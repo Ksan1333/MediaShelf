@@ -107,6 +107,7 @@ public sealed partial class ShellViewModel
     {
         OnFiltersChanged();
         ShowDlsiteCards(); // R18 の本を、候補の数から出し入れする
+        OnPropertyChanged(nameof(CanPressSiteInfo));
         WakeDlsiteLookup();
     }
 

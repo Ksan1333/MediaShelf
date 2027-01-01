@@ -177,11 +177,12 @@ public sealed partial class CollectView : ISiteBrowser
         }
         else if (kind != "site-loading")
         {
-            if (kind is not ("site-item" or "site-stopped") && downloads is not null)
+            if (kind is not ("site-item" or "site-stopped" or "site-video-info") && downloads is not null)
                 site.ShowDemoItems(DemoArrivals.SiteItems(store!, downloads, Sources.ItemsOf(site.Source), seen: kind == "site-creator" ? 0 : 7));
             site.ShowDemo(kind switch
             {
                 "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),
+                "site-video-info" => new PageBarState(SitePageKind.None),
                 "site-stopped" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Stopped),
                 "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: site.Source == Sources.Booth ? PageBarState.Library : "架空の作者"),
                 _ => new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
@@ -189,6 +190,25 @@ public sealed partial class CollectView : ISiteBrowser
         }
         UpdateSites();
     }
+
+    /// <summary>品番のページを今のサイトの画面に開き、そのページの情報を作品に入れる段を出す。帯の「〇〇に戻る」で、頼んだ画面へ戻る。</summary>
+    internal void OpenVideoInfo(ShellViewModel window, VideoInfoRequest request)
+    {
+        var from = window.SelectedNav;
+        window.ShowNavPage(ShellViewModel.SitesLabel);
+        if (!IsReady)
+            return; // 集めるを始める前は、案内が出る
+        if (Site is null)
+            Select(SiteList[0].Name);
+        if (Site is not { } site)
+            return;
+        site.Open(request.Url);
+        site.ReadInfoFor(request);
+        ReturnTo(window, from?.Label ?? "ライブラリ", () => window.SelectedNav = from!);
+    }
+
+    /// <summary>見本の画面：品番のページから、情報を入れる段。</summary>
+    internal void ShowDemoVideoInfo() => Site?.ShowInfo(new VideoInfoBar("KAKU-012 架空の海の記録", [("題名", "架空の海の記録"), ("出演者", "見本 花子、架空 さくら"), ("メーカー", "架空メーカー"), ("シリーズ", "架空の記録"), ("ジャンル", "ドキュメンタリー、海、旅"), ("発売日", "2026-10-10")]));
 
     /// <summary>今のサイトで並べている作品（見本の画面・テスト）。</summary>
     internal SiteItemsView? SiteItems => Site is { ShowsItems: true } site ? site.ItemsView : null;

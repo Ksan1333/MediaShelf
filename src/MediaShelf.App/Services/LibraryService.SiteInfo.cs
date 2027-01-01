@@ -21,19 +21,19 @@ public sealed record SiteNaming(string? Title, string? Circle, string? Date, Age
     public IReadOnlyList<string> Circles => Authors is not null && Circle is { Length: > 0 } circle ? [circle] : [];
 }
 
-// ---- 音声作品と本の情報（調べるのは Collect/DlsiteInfoWatcher と BookInfoWatcher） ----
+// ---- 音声作品・本・品番のある動画の情報（調べるのは Collect/DlsiteInfoWatcher と BookInfoWatcher。動画は ShellViewModel.VideoInfo） ----
 public sealed partial class LibraryService
 {
     /// <summary>作者と発売日の値が、DLsite で調べた結果から来た印。</summary>
     public const string SitePattern = "dlsite";
 
-    /// <summary>音声作品と本の場所に、調べた情報があれば返す（アプリが入れる。なければ重ねない）。</summary>
+    /// <summary>音声作品・本・動画の場所に、調べた情報があれば返す（アプリが入れる。なければ重ねない）。</summary>
     public Func<string, WorkUnit, MediaKind, SiteNaming?>? SiteNames { get; set; }
 
     /// <summary>作品の名前を変えた（変える前の場所・あとの場所）。</summary>
     public Action<string, string, WorkUnit, MediaKind>? SiteRenamed { get; set; }
 
-    private static bool TakesSiteInfo(MediaKind kind, WorkUnit unit) => kind == MediaKind.Audio && unit != WorkUnit.Group || DlsiteBookShelf.IsBook(kind, unit);
+    private static bool TakesSiteInfo(MediaKind kind, WorkUnit unit) => kind is MediaKind.Audio or MediaKind.Video && unit != WorkUnit.Group || DlsiteBookShelf.IsBook(kind, unit);
 
     private SiteNaming? SiteNamingOf(string path, WorkUnit unit, MediaKind kind) => TakesSiteInfo(kind, unit) ? SiteNames?.Invoke(path, unit, kind) : null;
 

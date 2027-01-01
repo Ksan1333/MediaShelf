@@ -78,12 +78,14 @@ public sealed partial class ShellViewModel
         _bookInfo = books ?? _bookInfo ?? new BookInfoWatcher(_dataDirectory, _dlsiteInfo, shops, new HitomiReader());
         _bookInfo.Creators = _hitomiCreators;
         var (audio, book) = (_dlsiteInfo, _bookInfo);
-        _library.SiteNames = (path, unit, kind) => kind == MediaKind.Audio ? audio.NamingOf(path, unit) : book.NamingOf(path, unit);
+        var video = VideoInfos!;
+        _library.SiteNames = (path, unit, kind) => kind switch { MediaKind.Audio => audio.NamingOf(path, unit), MediaKind.Video => VideoNamingOf(video, path, unit), _ => book.NamingOf(path, unit) };
         _library.SiteRenamed = (from, to, unit, kind) =>
         {
             if (kind == MediaKind.Audio) audio.Carry(from, to, unit);
-            else book.Carry(from, to, unit);
+            else if (kind != MediaKind.Video) book.Carry(from, to, unit); // 動画は、名前の品番で覚えている
         };
+        _ = ApplyVideoInfoAsync();
         if (!LookUpDlsiteInfo && !LookUpBookInfo || _dlsiteLoop is { IsCompleted: false } && _dlsiteStop is { IsCancellationRequested: false })
             return;
         _dlsiteStop = new CancellationTokenSource();
@@ -326,11 +328,16 @@ public sealed partial class ShellViewModel
     private static string DlsiteBusyText(bool isResting) =>
         isResting ? "DLsite が混んでいるので、しばらく休んでいます。あとで試してください" : "DLsite につながりませんでした。あとで試してください";
 
-    /// <summary>右クリックの「情報を調べる…」。本は <see cref="LookUpBookAsync"/>。1 曲ずつの作品なら、入っているフォルダーを先に調べ、合えばまとめるかを聞く。</summary>
+    /// <summary>右クリックの「情報を調べる…」。本は <see cref="LookUpBookAsync"/>、品番のある動画は <see cref="LookUpVideoAsync"/>。1 曲ずつの作品なら、入っているフォルダーを先に調べ、合えばまとめるかを聞く。</summary>
     [RelayCommand]
     internal async Task LookUpDlsiteWorkAsync(WorkRow? row)
     {
         row ??= SelectedWork;
+        if (row is not null && HasVideoCode(row.Work))
+        {
+            await LookUpVideoAsync(row.Work);
+            return;
+        }
         if (row is not null && DlsiteBookShelf.IsBook(row.Work))
         {
             await LookUpBookAsync(row.Work);

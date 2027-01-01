@@ -277,6 +277,7 @@
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="情報を調べる…" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.CanLookUpSiteInfo, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  IsEnabled="{Binding PlacementTarget.Tag.CanPressSiteInfo, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                   Command="{Binding PlacementTarget.Tag.LookUpDlsiteWorkCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" />
@@ -1070,6 +1071,9 @@
             <MenuItem Header="年齢区分" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Age}"
                       ToolTip="カードの札と同じ区分（手で決めた区分 → AI → フォルダーの既定）で、一般・R15・R18・未分類に分けます"
                       IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Age}}" />
+            <MenuItem Header="品番" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Product}"
+                      ToolTip="名前に品番（ABC-123 など）のある動画を、品番の頭ごとに分けます"
+                      IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Product}}" />
             <!-- 2026-11-22: 見出しをまとめて開け閉めする（見出しで分けているときだけ） -->
             <Separator Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
             <MenuItem Header="すべての見出しを開く" Command="{Binding ExpandAllGroupsCommand}"
@@ -1300,6 +1304,9 @@
         <MenuItem Header="年齢区分" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Age}"
                   ToolTip="カードの札と同じ区分（手で決めた区分 → AI → フォルダーの既定）で、一般・R15・R18・未分類に分けます"
                   IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Age}}" />
+        <MenuItem Header="品番" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Product}"
+                  ToolTip="名前に品番（ABC-123 など）のある動画を、品番の頭ごとに分けます"
+                  IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Product}}" />
         <Separator Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
         <MenuItem Header="すべての見出しを開く" Command="{Binding ExpandAllGroupsCommand}"
                   Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
