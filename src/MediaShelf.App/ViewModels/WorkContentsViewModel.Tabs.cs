@@ -6,7 +6,7 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>音声の画面の左の一覧に、何を並べるか。</summary>
+/// <summary>音声の画面の曲の一覧に、何を並べるか。</summary>
 public enum ContentTab { Tracks, Pictures, Scripts, Folders }
 
 /// <summary>曲の版のボタン（mp3・wav・SEなし など）。</summary>
@@ -34,7 +34,7 @@ public sealed partial class VersionChoice(string name, IReadOnlyList<(string Nam
     private void Delete() => DeleteRequested?.Invoke(this);
 }
 
-// 左の一覧の中身（2026-12-23 ユーザー希望「音声の一覧が見にくいのでなんとかしてほしい」→「版を選んで、曲だけを並べる」に決定）。
+// 曲の一覧の中身（2026-12-23 ユーザー希望「音声の一覧が見にくいのでなんとかしてほしい」→「版を選んで、曲だけを並べる」に決定）。
 // ふだんは、選んだ版の曲だけを番号・曲名・長さで並べる。画像と台本は別のタブ、元のフォルダーの形は「フォルダー」で見る。
 public sealed partial class WorkContentsViewModel
 {

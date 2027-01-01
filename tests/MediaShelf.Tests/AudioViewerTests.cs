@@ -9,6 +9,7 @@ using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -413,7 +414,7 @@ public sealed class AudioViewerTests : IDisposable
         var (_, shell, _, _) = Shell();
         var contents = await OpenAsync(shell, "架空の音声作品");
         contents.PlayFromStartCommand.Execute(null);
-        await WaitUntil(() => shell.Player is not null, "再生");
+        await WaitUntil(() => contents.IsNowPlaying, "再生");
         Assert.False(shell.ShowMiniPlayerBar); // 出している間は、その画面の操作の段を使う
         await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.False(shell.IsContentsOpen);
@@ -1083,15 +1084,22 @@ public sealed class AudioViewerTests : IDisposable
         UiThread.Layout(view, 1280, 800);
         var screen = All<WorkContentsView>(view).Single();
         var list = (FrameworkElement)screen.FindName("ListArea");
-        Assert.Equal(1280, screen.ActualWidth); // アプリのサイドバーも覆い、左に自分の一覧を出す
+        // 左のサイドバーに一覧の作品が並び、その横に、曲の一覧と音声
+        var works = All<ListBox>(view).Single(b => b.Name == "ViewerItemList");
+        Assert.True(works.IsVisible || works.ActualHeight > 300);
+        Assert.Same(contents.Work, works.SelectedItem);
+        Assert.Equal(shell.ViewerItems.Count, works.Items.Count);
+        Assert.Contains(shell.ViewerItems, r => r.Kind == MediaKind.Video);
+        Assert.Contains(shell.ViewerItems, r => r.Kind == MediaKind.Manga);
+        Assert.Equal(1280 - 232, screen.ActualWidth);
         Assert.InRange(list.ActualWidth, 260, 340);
 
-        // 右下のごみ箱は、左の「削除」（選んだ曲）と違って作品まるごと
+        // 右下のごみ箱は、曲の一覧の「削除」（選んだ曲）と違って作品まるごと
         var whole = All<WorkActions>(screen).Single().DeleteButton;
         Assert.Contains("まるごと", whole.ToolTip as string);
 
         // 見ている作品に効く
-        Assert.Equal(contents.Work.Work.Id, shell.ShownWork?.Work.Id);
+        Assert.Equal(contents.Work.Work.Id, shell.ActionWork?.Work.Id);
         Assert.True(screen.OnKey(Key.I, ModifierKeys.None, false));
         UiThread.Layout(view, 1280, 800);
         Assert.Equal(Visibility.Visible, ((FrameworkElement)screen.FindName("Info")).Visibility);
@@ -1107,15 +1115,64 @@ public sealed class AudioViewerTests : IDisposable
         Assert.True(screen.OnKey(Key.M, ModifierKeys.None, false));
         await WaitUntil(() => shell.Player!.IsMuted, "消音");
 
-        shell.ToggleSidebarCommand.Execute(null); // Ctrl+B
+        shell.ToggleSidebarCommand.Execute(null); // Ctrl+B は、ほかのビューアと同じくサイドバー
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal((1280 - 68, Visibility.Visible), ((int)screen.ActualWidth, list.Visibility));
+        shell.ToggleSidebarCommand.Execute(null);
+
+        shell.ToggleAudioListCommand.Execute(null);
         UiThread.Layout(view, 1280, 800);
         Assert.Equal(Visibility.Collapsed, list.Visibility);
         Draw(view, "audio-nolist", 1280, 800);
         var place = Directory.GetParent(folder)!.Parent!.Parent!.Parent!.FullName;
         Assert.True(new ViewSettingsStore(Path.Combine(place, "data", "settings.json")).Load().AudioListHidden);
-        shell.ToggleSidebarCommand.Execute(null);
+        shell.ToggleAudioListCommand.Execute(null);
         UiThread.Layout(view, 1280, 800);
         Assert.InRange(list.ActualWidth, 260, 340);
+    });
+
+    [Fact]
+    public void Keys_GoToTheTracks_UnlessWorksArePickedInTheLeftList() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, folder) = Shell();
+        var view = new ShellView { DataContext = shell };
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        UiThread.Layout(view, 1280, 800);
+        using var window = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("MediaShelf.Tests") { Width = 300, Height = 200, WindowStyle = unchecked((int)0x80000000) });
+        bool Down(Key key)
+        {
+            var e = new KeyEventArgs(Keyboard.PrimaryDevice, window, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            view.OnPreviewKeyDown(view, e);
+            return e.Handled;
+        }
+
+        // 曲を選んで Delete: その曲だけ（作品は消さない）
+        contents.Pick(Node(contents, "01 はじまり.mp3"));
+        Assert.True(Down(Key.Delete));
+        await WaitUntil(() => !File.Exists(Path.Combine(folder, "mp3", "01 はじまり.mp3")), "曲の削除");
+        await WaitUntil(() => shell.Contents is { } now && now.AllNodes.All(n => n.Name != "01 はじまり.mp3"), "一覧から消える");
+        Assert.True(File.Exists(Path.Combine(folder, "mp3", "02 おわり.mp3")));
+        var works = shell.ViewerItems.Count;
+
+        // 何も選んでいない Delete は、何も消さない
+        shell.Contents!.ClearSelection();
+        Down(Key.Delete);
+        await Task.Delay(100);
+        Assert.Equal((works, true), (shell.ViewerItems.Count, Directory.Exists(folder)));
+
+        // 左の一覧で作品を選んでいる間は、選んだ作品に。Esc は、まず選択を外す
+        var other = shell.ViewerItems.First(r => !ReferenceEquals(r, shell.ViewerCurrent));
+        shell.TogglePickCommand.Execute(other);
+        Assert.True(Down(Key.Escape));
+        Assert.Equal((false, true), (shell.HasPicks, shell.IsContentsOpen));
+        shell.TogglePickCommand.Execute(other);
+        Assert.True(Down(Key.Delete));
+        await WaitUntil(() => shell.ViewerItems.All(r => r.Work.Id != other.Work.Id), "選んだ作品の削除");
+        Assert.True(Directory.Exists(folder));
+        Assert.True(shell.IsContentsOpen);
+        Assert.True(Down(Key.Escape));
+        Assert.False(shell.IsContentsOpen);
     });
 
     [Fact]

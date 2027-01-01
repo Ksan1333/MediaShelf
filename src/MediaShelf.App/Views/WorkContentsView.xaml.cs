@@ -25,7 +25,7 @@ public partial class WorkContentsView : UserControl
         InitializeComponent();
         Actions.MoreButton.ContextMenu = null; // 「…」は、一覧の右クリックと同じメニュー
         Actions.MoreRequested = OpenWorkMenu;
-        KeyTip.SetText(Actions.DeleteButton, "この作品をまるごとごみ箱へ移す（曲やフォルダーだけを消すときは、左の一覧の下の「削除」）。元に戻せます（[file.undo]）");
+        KeyTip.SetText(Actions.DeleteButton, "この作品をまるごとごみ箱へ移す（曲やフォルダーだけを消すときは、曲の一覧の下の「削除」）。元に戻せます（[file.undo]）");
         AutomationProperties.SetName(Actions.DeleteButton, "作品をまるごと削除");
         Actions.Resources.MergedDictionaries[0] = Resources.MergedDictionaries[0]; // ほかのビューアと違い、この画面はアプリの見た目（ライトも）に合わせる
         _marqueeScroll.Tick += (_, _) => ScrollMarquee();
@@ -37,7 +37,7 @@ public partial class WorkContentsView : UserControl
     public static readonly DependencyProperty HidesListProperty = DependencyProperty.Register(nameof(HidesList), typeof(bool), typeof(WorkContentsView),
         new PropertyMetadata(false, (d, _) => ((WorkContentsView)d).ApplyList()));
 
-    /// <summary>左の一覧をしまう。</summary>
+    /// <summary>曲の一覧をしまう。</summary>
     public bool HidesList
     {
         get => (bool)GetValue(HidesListProperty);
@@ -46,18 +46,18 @@ public partial class WorkContentsView : UserControl
 
     private GridLength _listWidth;
 
-    /// <summary>窓を狭くしても、操作の段が画面の外へ出ないだけの幅を右に残す。</summary>
+    /// <summary>窓を狭くしても、見る場所が画面の外へ出ないだけの幅を右に残す。</summary>
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
-        ListColumn.MaxWidth = Math.Clamp(sizeInfo.NewSize.Width - 468, 220, 640);
+        ListColumn.MaxWidth = Math.Clamp(sizeInfo.NewSize.Width - 328, 180, 640);
     }
 
     private void ApplyList()
     {
         if (HidesList)
             _listWidth = ListColumn.Width;
-        (ListColumn.MinWidth, ListColumn.Width, ListGap.Width) = HidesList ? (0, new GridLength(0), new GridLength(0)) : (220, _listWidth, new GridLength(8));
+        (ListColumn.MinWidth, ListColumn.Width, ListGap.Width) = HidesList ? (0, new GridLength(0), new GridLength(0)) : (180, _listWidth, new GridLength(8));
         ListArea.Visibility = ListSplitter.Visibility = HidesList ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -253,9 +253,9 @@ public partial class WorkContentsView : UserControl
                 else
                     contents.ResumeCommand.Execute(null);
                 return true;
-            case (ModifierKeys.Control, Key.Left or Key.Right) when contents.NowPlaying is { } playing:
+            case (ModifierKeys.Control, Key.Left or Key.Right):
                 if (!isRepeat)
-                    (key == Key.Left ? playing.PreviousWorkCommand : playing.NextWorkCommand).Execute(null);
+                    Shell?.OpenContentsNeighborCommand.Execute(key == Key.Left ? "previous" : "next");
                 return true;
             case (ModifierKeys.None, Key.Left) when contents.NowPlaying is { } back:
                 back.SeekBackwardCommand.Execute(null);

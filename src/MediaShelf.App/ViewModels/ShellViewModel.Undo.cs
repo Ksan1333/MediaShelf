@@ -155,7 +155,7 @@ public sealed partial class ShellViewModel
                 await MergeWorksAsync(Ids(step.Shows));
                 await AfterFilesReturnedAsync(step.ViewerBefore);
             }
-            await FollowUndoInContentsAsync();
+            await RefreshAlbumInContentsAsync();
             StatusText = UndoneText(step, error);
         }
         catch (Exception ex) when (IsUndoFailure(ex))

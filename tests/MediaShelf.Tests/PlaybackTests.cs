@@ -850,7 +850,7 @@ public sealed class PlaybackTests : IDisposable
 
         // フォルダーを再生: SEあり の mp3 だけ（wav の同じ曲は流さない）。曲が変わると印も移る
         contents.PlayFolderCommand.Execute(withSe);
-        await WaitUntil(() => shell.Player!.Items.Count == 2, "フォルダーの再生");
+        await WaitUntil(() => shell.Player?.Items.Count == 2, "フォルダーの再生");
         Assert.Equal(["SEあり / mp3 / 01 おはよう.mp3", "SEあり / mp3 / 02 おやすみ.mp3"], shell.Player!.Items.Select(i => i.Title));
         shell.Player.NextItem();
         Assert.True(withSe.Children[0].Children[1].IsCurrent);

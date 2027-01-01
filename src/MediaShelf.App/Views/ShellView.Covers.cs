@@ -24,7 +24,7 @@ public partial class ShellView
 
     /// <summary>一覧の画面を、すっかり覆っているか（ギャラリーと並べているときは、右の列に出るので覆わない）。</summary>
     private bool IsMainCovered => DataContext is ShellViewModel shell
-        && (shell.IsContentsOpen || shell.IsMediaListVisible && (_viewerFullScreen || !shell.IsSplitShown));
+        && shell.IsMediaListVisible && (_viewerFullScreen || !shell.IsSplitShown);
 
     private void UpdateCovers()
     {

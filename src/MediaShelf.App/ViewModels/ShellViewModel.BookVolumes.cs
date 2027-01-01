@@ -15,10 +15,13 @@ public sealed partial class ShellViewModel
     private const int VolumeCoverWidth = 72;
 
     /// <summary>サイドバーで、見ている作品の行の下に枝で出す巻（まとめた書庫の巻を開いているときだけ）。</summary>
-    public IReadOnlyList<BookVolumeItem> ViewerVolumes => Viewer?.Volumes?.Items ?? [];
+    public IReadOnlyList<BookVolumeItem> ViewerVolumes => ShownVolumes?.Items ?? [];
 
     /// <summary>巻を枝で出す作品の ID（サイドバーで、この作品の行の下にだけ出す）。</summary>
-    public string? ViewerVolumesOwner => Viewer?.Volumes?.WorkId;
+    public string? ViewerVolumesOwner => ShownVolumes?.WorkId;
+
+    /// <summary>左の一覧に枝で出す巻（音声の画面の後ろにある本の巻は、出さない・選ばない）。</summary>
+    private BookVolumeSet? ShownVolumes => IsContentsOpen ? null : Viewer?.Volumes;
 
     /// <summary>
     /// 本のビューアを作る。巻ごとの書庫をまとめた書庫（読める巻が 2 つ以上）なら、page（書庫の全体での番号）を含む巻だけを開き、
@@ -137,7 +140,7 @@ public sealed partial class ShellViewModel
     // ---- 巻の複数選択（2026-12-19 ユーザー希望「漫画の巻数を複数選択できるようにしてほしい」） ----
     // 選び方は作品の一覧と同じ（丸・Ctrl・Shift）。作品の選択と同時には持たない（Delete の相手を 1 つに決めるため）。
 
-    public bool HasVolumePicks => Viewer?.Volumes?.Picked.Count > 0;
+    public bool HasVolumePicks => ShownVolumes?.Picked.Count > 0;
 
     /// <summary>左の一覧で、作品か巻を選んでいる（見出しの「解除」・Esc）。</summary>
     public bool HasAnyPicks => HasPicks || HasVolumePicks;

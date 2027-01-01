@@ -53,8 +53,8 @@ public sealed partial class ShellViewModel
 
     /// <summary>下の帯・右クリックの操作の相手（選んだ作品があればそれ、なければ見ている作品）。並びは左の一覧と同じ。</summary>
     public IReadOnlyList<WorkRow> ActionTargets =>
-        _picked.Count > 0 ? ViewerDisplayOrder().Where(r => _picked.Contains(r.Work.Id) && !IsLoose(r.Work)).ToList()
-        : ShownWork is not { } viewed || IsLoose(viewed.Work) ? [] // ライブラリの外のファイル（v1.13.0）は操作しない
+        _picked.Count > 0 ? ViewerDisplayOrder().Where(r => _picked.Contains(r.Work.Id) && !IsLoose(r.Work)).SelectMany(r => r.Album?.Tracks ?? [r]).ToList()
+        : ActionWork is not { } viewed || IsLoose(viewed.Work) ? [] // ライブラリの外のファイル（v1.13.0）は操作しない
         : IsContentsOpen && AlbumOf(viewed.Work) is { } album ? [.. album.Tracks.Select(RowFor)] : [viewed]; // 1 曲ずつの作品が並ぶフォルダーは、その曲すべて
 
     /// <summary>操作の相手が 1 件のとき、その作品（名前の変更・場所を開くなど 1 件だけの操作に使う）。</summary>
@@ -65,8 +65,8 @@ public sealed partial class ShellViewModel
     /// <summary>帯の先頭・右クリックの先頭に出す操作の相手。</summary>
     public string ActionTargetText => _picked.Count switch
     {
-        0 => ShownWork?.Title ?? "",
-        1 => ActionSingle?.Title ?? "",
+        0 => ActionWork?.Title ?? "",
+        1 => ActionSingle?.Title ?? ViewerItems.FirstOrDefault(r => r.IsPicked)?.DisplayName ?? "",
         var count => $"{count:N0} 件を選択中",
     };
 
@@ -159,7 +159,8 @@ public sealed partial class ShellViewModel
         if (_picked.Contains(row.Work.Id))
             return;
         _picked.Clear();
-        if (row.Work.Id != ActionWork?.Work.Id)
+        // 1 曲ずつ並ぶ一覧の曲は、開いているフォルダーの曲でも選ぶ（相手を、フォルダーの曲すべてにしない）
+        if (row.Work.Id != ActionWork?.Work.Id || IsContentsOpen && row.Album is null && AlbumOf(row.Work) is not null)
             _picked.Add(row.Work.Id);
         _pickAnchor = row.Work.Id;
         SyncPickMarks();
@@ -271,7 +272,7 @@ public sealed partial class ShellViewModel
     private async Task LeaveViewerAsync(PendingChange pending)
     {
         var ids = IdsOf(pending.Rows);
-        var viewed = ActionWork is { } shown && ids.Contains(shown.Work.Id) ? shown : null;
+        var viewed = ViewedIn(ids);
         await LeaveViewedAsync(ids, () => TakeOut(pending.Rows));
         if (pending.Cancelled)
             return;
@@ -290,7 +291,7 @@ public sealed partial class ShellViewModel
     {
         _leaving.UnionWith(ids);
         _picked.ExceptWith(ids);
-        var viewed = ActionWork is { } shown && ids.Contains(shown.Work.Id) ? shown : null;
+        var viewed = ViewedIn(ids);
         List<WorkRow> nexts = viewed is null ? [] : [.. NextViewedCandidates(viewed.Work.Id).Take(5)];
         if (nexts is [var first, ..])
         {
@@ -309,7 +310,7 @@ public sealed partial class ShellViewModel
             await OpenViewedAsync(next);
             if (!ReferenceEquals(_openingNext, next))
                 return; // 映った。か、その間に、自分でほかの作品を選んだ・閉じた・やめた
-            if (ViewedRow()?.Work.Id == next.Work.Id)
+            if (IsViewing(next))
             {
                 _openingNext = null;
                 return;
@@ -338,6 +339,7 @@ public sealed partial class ShellViewModel
         _viewerLoadingId = null;
         ++_viewerOpen;
         ++_playerOpen;
+        ++_contentsOpen;
     }
 
     /// <summary>
@@ -349,12 +351,12 @@ public sealed partial class ShellViewModel
     private IEnumerable<WorkRow> NextViewedCandidates(string id)
     {
         var seen = new HashSet<string>();
-        List<WorkRow>[] orders = _viewerList is { } narrowed && narrowed.Any(r => r.Work.Id == id) ? [OpenableRows(narrowed)]
+        List<WorkRow>[] orders = NarrowedList is { } narrowed && narrowed.Any(r => r.Work.Id == id) ? [OpenableRows(narrowed)]
             : IsFolderMode ? [OpenableRows(ViewedSource)]
-            : [OpenableRows(ShownWorks), OpenableRows(Works)];
+            : [OpenableRows(ViewerSource), OpenableRows(MergeAlbums(Works, row => row, AlbumRow))];
         foreach (var order in orders)
         {
-            var at = order.FindIndex(r => r.Work.Id == id);
+            var at = order.FindIndex(r => r.Shows(id));
             var forward = order.Skip(at + 1);
             var backward = Enumerable.Range(0, Math.Max(at, 0)).Reverse().Select(i => order[i]);
             foreach (var row in forward.Concat(backward))
@@ -370,7 +372,9 @@ public sealed partial class ShellViewModel
     {
         EnterGroupOf(row);
         FocusViewedWork(row);
-        if (IsInAppVideo(row))
+        if (IsInAppAudio(row))
+            await ShowContentsAsync(row, row.Album is not null, replaces: true);
+        else if (IsInAppVideo(row))
             await OpenPlayerAsync(row);
         else
             await OpenViewerAsync(row);
@@ -384,7 +388,10 @@ public sealed partial class ShellViewModel
     private void EnterGroupOf(WorkRow row, bool wasInGroup = false)
     {
         if (IsTreeView)
-            EnterTreeFolderOf(row);
+        {
+            if (AlbumOf(row.Work) is null || !IsContentsOpen && row.Album is null)
+                EnterTreeFolderOf(row); // 曲をまとめたカードは、そのフォルダーには入らずに開く
+        }
         else if ((_openGroup is not null || wasInGroup) && IsGrouped && ListGroupDisplay == GroupDisplay.Folders && _openGroup != row.GroupLabel)
             OpenGroup(row.GroupLabel);
     }
@@ -482,11 +489,11 @@ public sealed partial class ShellViewModel
             // 左の一覧を絞っている（同じ投稿・同じフォルダーの画像）: 外した画像を除いた並び（PruneViewerListAsync）のまま
             if (narrowed.FirstOrDefault(r => r.Work.Id == current) is not { } kept)
                 return;
-            OpenImages(kept, narrowed, _viewerListLabel);
+            OpenImages(kept, narrowed, _viewerListLabel, isRebuild: true);
         }
         else if (ListedRow(current) is { } row)
         {
-            OpenImages(row);
+            OpenImages(row, isRebuild: true);
         }
         else
         {
@@ -516,6 +523,7 @@ public sealed partial class ShellViewModel
             return;
         }
         IsViewedHolding = true;
+        var wasPlaying = IsPlayingShown;
         try
         {
             CloseViewed();
@@ -524,6 +532,8 @@ public sealed partial class ShellViewModel
             {
                 await ReopenRenamedAsync(row.Work.Id, wasInGroup);
                 IsViewedHolding = false;
+                if (wasPlaying && IsContentsOpen)
+                    Contents!.ResumeCommand.Execute(null);
             });
         }
         finally

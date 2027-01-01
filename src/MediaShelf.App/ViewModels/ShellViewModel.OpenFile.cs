@@ -551,6 +551,7 @@ public partial class ShellViewModel
         Attach(viewer);
         _viewerWork = row;
         Viewer = viewer;
+        LeaveContents();
         SetViewerCurrent(row);
         EndViewedSwap();
         Note($"「{row.Title}」{VolumeText(viewer)}を開きました（ライブラリの外のファイル）");

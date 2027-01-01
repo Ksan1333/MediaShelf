@@ -260,6 +260,12 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     public partial bool IsPicked { get; set; }
 
+    /// <summary>1 曲ずつの音声の作品が並ぶフォルダーを、左の一覧で 1 行にしたときの、フォルダーの名前と中の曲（ふつうの行は null）。</summary>
+    internal (string Title, IReadOnlyList<WorkRow> Tracks)? Album { get; init; }
+
+    /// <summary>この行が出している作品か（1 行にしたフォルダーは、中のどの曲でも）。</summary>
+    internal bool Shows(string workId) => Work.Id == workId || Album is { } album && album.Tracks.Any(t => t.Work.Id == workId);
+
     /// <summary>文字起こしの印（動画と音声だけ。2026-12-21）。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(HasSpeechMark), nameof(SpeechLabel), nameof(SpeechToolTip))]
@@ -334,7 +340,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public override string Title => Work.Title;
 
     /// <summary>ファイル・フォルダーの名前そのもの（拡張子つき。名前が取れなければ Title）。</summary>
-    public override string DisplayName => _displayName ??= Path.GetFileName(Work.SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name ? name : Title;
+    public override string DisplayName => _displayName ??= Album is { } album ? album.Title : Path.GetFileName(Work.SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name ? name : Title;
 
     private string? _displayName;
 

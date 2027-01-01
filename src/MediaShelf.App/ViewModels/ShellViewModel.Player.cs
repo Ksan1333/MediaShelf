@@ -100,6 +100,9 @@ public sealed partial class ShellViewModel
         UpdateTabTitle(); // 2026-11-13: 動画を開いたタブも、ビューアと同じく見ている作品の名前にする
     }
 
+    /// <summary>音声の画面で開く作品か。</summary>
+    private bool IsInAppAudio(WorkRow row) => HasContents(row.Work) && CanPlay(row.Work) && !IsLoose(row.Work) && RootPathOf(row) is not null;
+
     /// <summary>アプリ内のプレイヤーで再生する動画か。</summary>
     private bool IsInAppVideo(WorkRow row) => row.Work.Kind == MediaKind.Video && CanPlay(row.Work) && RootPathOf(row) is not null;
 
@@ -148,6 +151,7 @@ public sealed partial class ShellViewModel
         {
             if (_playerTab is { } playing)
                 ActivateTab(playing); // ほかのタブで流している動画は、そのタブへ移る
+            LeaveContents();
             if (at is { } place)
                 open.Seek(place / 1000.0);
             open.Resume();
@@ -357,8 +361,12 @@ public sealed partial class ShellViewModel
                 (_viewerList, _viewerListLabel) = kept;
             }
             StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused, workAt, isResume);
+            MarkPlayingInContents();
             if (isVideo)
+            {
+                LeaveContents();
                 WatchOpening(Player!, _playerOpening is { } began && began < creating ? began : creating, creating, Stopwatch.GetTimestamp());
+            }
             _playerOpening = null;
         }
         finally
@@ -366,7 +374,6 @@ public sealed partial class ShellViewModel
             EndViewedSwap();
         }
         SaveResume(workAt?.Invoke(items[index].Path) ?? work, resumeIndex(index), start); // 最後に開いた日時も残す
-        MarkPlayingInContents();
         return true;
     }
 
@@ -463,6 +470,7 @@ public sealed partial class ShellViewModel
             return;
         }
         var next = AlbumOf(row.Work);
+        var isShown = IsPlayingShown;
         if (auto)
             Note($"次の作品「{next?.Album.Title ?? row.Title}」へ進みます");
         if (next is not null)
@@ -471,6 +479,8 @@ public sealed partial class ShellViewModel
             await OpenLooseRowAsync(row);
         else
             await OpenPlayerAsync(row);
+        if (isShown && IsContentsOpen)
+            await ExpandSheetAsync(); // 音声の画面も、次の作品へ
     }
 
     /// <summary>再生中の作品の、一覧で前後にある同じ種類の作品（なければ null）。</summary>
@@ -543,7 +553,7 @@ public sealed partial class ShellViewModel
         _playerWork = null;
         _playerTab = null;
         Player = null;
-        if (Viewer is null && ViewerCurrent is not null)
+        if (Viewer is null && !IsContentsOpen && ViewerCurrent is not null)
         {
             _syncingSelection = true;
             try

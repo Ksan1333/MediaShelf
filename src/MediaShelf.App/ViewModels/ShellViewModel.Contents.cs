@@ -9,7 +9,7 @@ namespace MediaShelf.App.ViewModels;
 
 // 作品の中身の画面（2026-10-29 ユーザー希望: DLsite のような構成のメニュー）。音声の作品の中のフォルダー・ファイルを木で見せ、
 // 曲を選ぶとそのフォルダーの曲だけを流す。ZIP は展開しない。
-// ほかのビューアと同じく、一覧の画面の上に全面で出す（2027-01-01 ユーザー希望「他のビュワーと同じような形式にして、左にサイドバーを追加したい」）。
+// ほかのビューアと同じく、左のサイドバーに今のフォルダー・絞り込みの作品を並べ、その横に出す（2027-01-01 ユーザー希望）。
 // 一覧に戻っている間は、再生バーの絵か作品名を押すと、再生中の作品の中身を出す。
 public sealed partial class ShellViewModel
 {
@@ -25,7 +25,7 @@ public sealed partial class ShellViewModel
     /// <summary>流している作品の中身を出している（再生の操作は、その画面の下の段でする）。</summary>
     public bool IsPlayingShown => IsContentsOpen && Contents!.NowPlaying is not null;
 
-    /// <summary>音声の画面の左の一覧をしまう（Ctrl+B。終了しても覚える）。</summary>
+    /// <summary>音声の画面の、曲とファイルの一覧をしまう（終了しても覚える）。</summary>
     [ObservableProperty]
     public partial bool HidesAudioList { get; private set; }
 
@@ -56,7 +56,15 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
+        OnPropertyChanged(nameof(IsMediaListVisible));
+        OnPropertyChanged(nameof(IsNavVisible));
+        OnPropertyChanged(nameof(ViewerVolumes));
+        OnPropertyChanged(nameof(ViewerVolumesOwner));
+        NotifyVolumePicks();
+        if (_viewedSwaps == 0 && ViewedRow() is null)
+            SetViewerCurrent(null);
         NotifyActionWork();
+        UpdateViewerItems();
         UpdateTabTitle();
     }
 
@@ -89,15 +97,66 @@ public sealed partial class ShellViewModel
     private Task ShowContentsAsync(WorkRow? row) => ShowContentsAsync(row, wholeAlbum: false);
 
     /// <param name="wholeAlbum">1 曲ずつの作品が並ぶフォルダーのカードを開いた（曲を開いたときは、その曲を選んでおく）。</param>
-    private async Task ShowContentsAsync(WorkRow? row, bool wholeAlbum)
+    /// <param name="replaces">見ているビューア・動画と入れ替える（左の一覧で選んだ・次の作品へ進んだ）。でなければ、後ろに残す。</param>
+    private async Task ShowContentsAsync(WorkRow? row, bool wholeAlbum, bool replaces = false)
     {
         if (row is null && SelectedItem is WorkRow selected)
             row = selected;
         if (row is null || !HasContents(row.Work))
             return;
         using var loading = BeginLoading($"「{row.Title}」の中身を読み込んでいます…");
-        if (await LoadContentsAsync(row, wholeAlbum))
-            IsSheetExpanded = true;
+        var request = ++_contentsOpen;
+        if (replaces)
+        {
+            ++_viewerOpen; // 読み込み中のビューア・動画は開かない
+            _viewerLoadingId = null;
+            if (IsVideoOpen)
+                ++_playerOpen;
+        }
+        var viewer = _viewerOpen;
+        var contents = await BuildContentsAsync(row, wholeAlbum: wholeAlbum);
+        if (request != _contentsOpen || replaces && viewer != _viewerOpen)
+            return; // あとから別の作品を開いた
+        if (contents is null)
+        {
+            UpdateViewerItems(); // 左の一覧の選択を、見ている作品へ戻す
+            return;
+        }
+        BeginViewedSwap();
+        var kept = KeptViewerList(row);
+        if (replaces)
+        {
+            if (IsVideoOpen)
+                StopPlayer();
+            DisposeViewer();
+        }
+        if (Viewer is null && !IsVideoOpen)
+            (_viewerList, _viewerListLabel) = kept;
+        UseContents(contents);
+        IsSheetExpanded = true;
+        EndViewedSwap();
+        UpdateTabTitle();
+    }
+
+    /// <summary>中身を出す操作の番号（あとから始めた読み込みが先に済んだら、古い結果は捨てる）。</summary>
+    private int _contentsOpen;
+
+    /// <summary>前後の音声の作品の中身を出す（音声の画面の Ctrl+←→。流しているときは、流す作品も替える）。</summary>
+    [RelayCommand]
+    private async Task OpenContentsNeighborAsync(string? direction)
+    {
+        var delta = direction == "next" ? +1 : -1;
+        if (IsPlayingShown)
+        {
+            await OpenNeighborAsync(delta);
+            return;
+        }
+        var works = ViewerItems.Where(IsInAppAudio).ToList();
+        var at = (delta > 0 ? works.FindLastIndex(IsViewing) : works.FindIndex(IsViewing)) + delta;
+        if (at < 0 || at >= works.Count)
+            StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
+        else
+            await ShowContentsAsync(works[at], works[at].Album is not null);
     }
 
     /// <summary>
@@ -110,7 +169,7 @@ public sealed partial class ShellViewModel
         row ??= SelectedItem as WorkRow;
         if (row is null || !HasContents(row.Work))
             return;
-        if (IsBesideViewer)
+        if (IsBesideViewer && !IsContentsOpen)
         {
             ClearPicks();
             CloseViewed();
@@ -118,9 +177,9 @@ public sealed partial class ShellViewModel
         await ShowContentsAsync(row);
     }
 
-    private async Task<bool> LoadContentsAsync(WorkRow row, bool wholeAlbum = true)
+    private async Task<bool> LoadContentsAsync(WorkRow row)
     {
-        if (await BuildContentsAsync(row, wholeAlbum: wholeAlbum) is not { } contents)
+        if (await BuildContentsAsync(row) is not { } contents)
             return false;
         UseContents(contents);
         return true;
@@ -167,6 +226,7 @@ public sealed partial class ShellViewModel
         }
         var contents = new WorkContentsViewModel(row, entries)
         {
+            OpenedTrackId = opened?.Id,
             CanChangeCover = _library.Covers is not null && !IsLoose(work),
             AlbumTitle = album?.Album.Title, ResumeText = resume, PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
             Transcript = path => ReadTranscript(path), ShowsCaptions = ShowsCaptions, ReadLengths = _library.ReadLengths,
@@ -230,14 +290,30 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>一覧に戻る（← ・Esc・マウスの戻る）。再生中なら下に再生バーを出し、再生は続く。</summary>
+    /// <summary>一覧に戻る（← ・Esc・マウスの戻る）。見ていた作品を一覧で選ぶ。再生中なら下に再生バーを出し、再生は続く。</summary>
     [RelayCommand]
     private void CloseContents()
+    {
+        var last = IsContentsOpen ? Contents!.Work : null;
+        LeaveContents();
+        if (last is null || IsMediaListVisible)
+            return;
+        if (GalleryRowOf(last) is var shown && Items.Contains(shown))
+            SelectedItem = shown;
+        else if (Items.OfType<GroupCard>().FirstOrDefault(c => c.IsAlbum && c.Rows.Any(r => r.Work.Id == last.Work.Id)) is { } card)
+            SelectedItem = card;
+        _ = LeaveViewerOnlyAsync();
+    }
+
+    /// <summary>音声の画面をしまう（一覧の選択は変えない）。</summary>
+    private void LeaveContents()
     {
         IsSheetExpanded = false;
         // 別の作品を再生中なら、その作品以外の中身は残さない（次に広げたときは再生中の作品の中身を出す）
         if (Contents is { } contents && _playerWork is { } playing && contents.Work.Work.Id != playing.Work.Id)
             Contents = null;
+        if (Viewer is null && !IsVideoOpen)
+            _viewerList = null;
     }
 
     /// <summary>「続きから再生」に添える文（「2 曲目 0:05 から」）。続きがなければ null（ボタンは「再生」だけ）。</summary>

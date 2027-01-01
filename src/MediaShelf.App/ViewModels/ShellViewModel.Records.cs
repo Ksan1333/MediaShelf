@@ -29,7 +29,7 @@ public partial class ShellViewModel
     private void FollowViewing()
     {
         var now = RecordNow();
-        var work = Viewer is null ? null : (_viewerWork ?? ViewerCurrent)?.Work;
+        var work = Viewer is null || IsContentsOpen ? null : (_viewerWork ?? ViewerCurrent)?.Work;
         if (work is not null && (IsLoose(work) || !IsFeatureOn(Feature.Records)))
             work = null; // ライブラリの外のファイルは残さない
         if (_viewing is { } before)

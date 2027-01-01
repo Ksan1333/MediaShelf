@@ -32,12 +32,14 @@ public partial class ShellViewModel
 
     /// <summary>ビュワーだけのモードで開いたあと、アプリ内で何も開けなかった（既定のアプリで開いた・見つからない）ときは、ふつうの MediaShelf にする。</summary>
     public Task LeaveViewerOnlyIfNothingOpenAsync() =>
-        IsViewerOnly && Viewer is null && !IsVideoOpen ? LeaveViewerOnlyAsync() : Task.CompletedTask;
+        IsViewerOnly && Viewer is null && !IsVideoOpen && !IsContentsOpen ? LeaveViewerOnlyAsync() : Task.CompletedTask;
 
     /// <summary>左上の MediaShelf: 開いているビューア・プレイヤーを閉じてホームへ（ビュワーだけのモードなら、ふつうの MediaShelf として動き始める）。</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private async Task GoHome()
     {
+        if (IsContentsOpen)
+            LeaveContents();
         if (IsVideoOpen)
             ClosePlayer();
         if (Viewer is not null)

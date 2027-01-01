@@ -1,3 +1,4 @@
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
@@ -126,8 +127,12 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>ビューアを出したまま、見ている作品（左の一覧で選んだもの）をごみ箱へ移す。フォルダー画面では、移し終えてから一覧を直す。</summary>
-    private Task DeleteViewedAsync(IReadOnlyList<WorkRow> targets) =>
-        IsFolderMode ? PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync) : DeleteAtOnceAsync(targets);
+    private async Task DeleteViewedAsync(IReadOnlyList<WorkRow> targets)
+    {
+        await (IsFolderMode ? PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync) : DeleteAtOnceAsync(targets));
+        if (Contents is { } contents && AudioAlbum.Of(contents.Work.Work) is { } album && targets.Any(t => album.IsSame(AudioAlbum.Of(t.Work))))
+            await RefreshAlbumInContentsAsync(); // 開いているフォルダーの曲の一部だけを消した
+    }
 
     /// <summary>消している・移している途中か。</summary>
     private bool IsLeaving(WorkRow row) => _library.IsBeingRemoved(row.Work.Id) || _leaving.Contains(row.Work.Id);
@@ -382,7 +387,7 @@ public sealed partial class ShellViewModel
                 back.SetResult();
             }
             await AfterFilesReturnedAsync(viewerBefore);
-            await FollowUndoInContentsAsync();
+            await RefreshAlbumInContentsAsync();
         });
         await FinishFileWorkAsync();
     }

@@ -10,21 +10,17 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>
-    /// 見ている作品: 動画を開いていれば再生中の作品、そうでなければビューアで見ている作品（情報の欄もこの作品）。
-    /// 消した・移したあとは、次の作品（映る前から）。
+    /// 見ている作品（★・情報の欄・下の段の相手）: 音声の画面を出していればその作品、動画を開いていれば再生中の作品、
+    /// そうでなければビューアで見ている作品。消した・移したあとは、次の作品（映る前から）。
     /// </summary>
-    public WorkRow? ActionWork => _openingNext ?? (IsVideoOpen ? PlayingWork : ViewerCurrent);
-
-    /// <summary>画面に出している作品（音声の画面を出していれば、その作品）。★・お気に入り・情報の欄の相手。</summary>
-    public WorkRow? ShownWork => IsContentsOpen ? Contents!.Work : ActionWork;
+    public WorkRow? ActionWork => _openingNext ?? (IsContentsOpen ? Contents!.Work : IsVideoOpen ? PlayingWork : ViewerCurrent);
 
     /// <remarks>ライブラリの外のファイルを開いたとき（v1.13.0）は、DB にない作品なので帯を出さない。</remarks>
-    public bool HasActionWork => ShownWork is { } work && !IsLoose(work.Work);
+    public bool HasActionWork => ActionWork is { } work && !IsLoose(work.Work);
 
     private void NotifyActionWork()
     {
         OnPropertyChanged(nameof(ActionWork));
-        OnPropertyChanged(nameof(ShownWork));
         OnPropertyChanged(nameof(HasActionWork));
         NotifyActionTargets();
         RefreshWorkInfo(); // v0.67.0: 情報の欄
@@ -66,11 +62,6 @@ public sealed partial class ShellViewModel
         {
             // 2026-11-20: ライブラリの作品とライブラリの外のファイル（フォルダー画面のファイル）が混ざっていても、確認なしでまとめてごみ箱へ移す。
             // 見ている作品を消すときは先に次の作品を開く（ビューアを閉じない）。Ctrl+Z で戻せる
-            if (IsContentsOpen)
-            {
-                await DeleteAtOnceAsync([.. targets, .. LooseTargets]); // 音声の画面は、消す前にしまう（LetGoOf）
-                return;
-            }
             await DeleteViewedAsync([.. targets, .. LooseTargets]);
             RebindViewedRows();
             await LeaveViewerOnlyIfNothingOpenAsync();
@@ -182,8 +173,9 @@ public sealed partial class ShellViewModel
                 break;
             case "contents":
                 ClearPicks();
-                CloseViewed();
-                await ShowContentsAsync(row);
+                if (!IsContentsOpen)
+                    CloseViewed();
+                await ShowContentsAsync(row, row.Album is not null);
                 break;
             case "exe":
                 await EditGameSettingsAsync(row);
@@ -196,7 +188,7 @@ public sealed partial class ShellViewModel
     /// （2026-11-20: 前はフォルダー画面のファイルを左の一覧に出さず、エクスプローラーから開いたときと同じく同じフォルダーの同じ種類のファイルを並べていた）。
     /// </summary>
     private List<WorkRow> OpenableRows(IEnumerable<WorkRow> rows) =>
-        rows.Where(r => IsLoose(r.Work) ? IsViewableFile(r) : (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
+        rows.Where(r => IsLoose(r.Work) ? IsViewableFile(r) : (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r) || IsInAppAudio(r)).ToList();
 
     /// <summary>ライブラリの外のファイルの行で、アプリの中で見る・再生するもの（画像・動画・ZIP・PDF）。</summary>
     private bool IsViewableFile(WorkRow row) =>
@@ -208,7 +200,7 @@ public sealed partial class ShellViewModel
         };
 
     /// <summary>ビューア・プレイヤーで前後に移れる作品（サイドバーの一覧と同じ。入っているグループの中だけ。裏で移している作品は除く）。</summary>
-    private List<WorkRow> ViewableRows() => OpenableRows(ViewedSource.Where(r => !_leaving.Contains(r.Work.Id)));
+    private List<WorkRow> ViewableRows() => OpenableRows(ViewerSource.Where(r => !_leaving.Contains(r.Work.Id)));
 
     /// <summary>見ている作品だけを一覧で選ぶ（ビューアを閉じたときに、その作品が一覧で選ばれているように。複数選択に広げない）。</summary>
     private void FocusViewedWork(WorkRow row)
@@ -232,7 +224,14 @@ public sealed partial class ShellViewModel
     /// <summary>見ているビューア・動画を閉じる（次に開ける作品がないとき・別の画面へ移るとき）。</summary>
     private void CloseViewed()
     {
-        if (IsVideoOpen)
+        if (IsContentsOpen)
+        {
+            if (Contents!.NowPlaying is not null)
+                StopPlayer();
+            LeaveContents();
+            Contents = null;
+        }
+        else if (IsVideoOpen)
             StopPlayer();
         else
             DisposeViewer();

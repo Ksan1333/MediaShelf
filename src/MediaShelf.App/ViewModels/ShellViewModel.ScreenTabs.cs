@@ -37,7 +37,7 @@ public sealed partial class ScreenTab : ObservableObject
     public WorkContentsViewModel? Audio { get; set; }
 
     /// <summary>このタブの動画で絞っていた左の一覧（ほかのタブに移った間だけ。動画は止めずに流したまま）。</summary>
-    public (IReadOnlyList<WorkRow>? List, string Label) VideoList { get; set; }
+    public (IReadOnlyList<WorkRow>? List, string Label) MediaList { get; set; }
 
     /// <summary>一覧の場所の名前（見ている作品の名前にしている間に、ほかのタブから動画を止めたら戻す）。</summary>
     public (string Title, string Glyph, object? TileKey, string Path)? Place { get; set; }
@@ -114,11 +114,15 @@ public sealed partial class ShellViewModel
         _activeTab.IsActive = false;
         _activeTab = tab;
         tab.IsActive = true;
+        BeginViewedSwap();
         IsSheetExpanded = tab.Audio is { } audio && ReferenceEquals(audio, Contents); // 音声の画面も、開いたタブにいる間だけ
         ApplyTabState(tab);
         RestoreViewer(tab);
-        if (IsVideoOpen)
-            (_viewerList, _viewerListLabel) = tab.VideoList;
+        if (IsVideoOpen || IsContentsOpen && Viewer is null)
+            (_viewerList, _viewerListLabel) = tab.MediaList;
+        EndViewedSwap();
+        if (ViewedRow() is null)
+            SetViewerCurrent(null);
         if (Player is { IsVideo: true })
             NotifyVideoShown(); // 動画は、開いたタブにいる間だけ出す
         OnPropertyChanged(nameof(ActiveTab));
@@ -197,7 +201,7 @@ public sealed partial class ShellViewModel
             return;
         var host = HostOf(SelectedNav);
         string title, path;
-        if ((Viewer is not null || IsVideoFull) && ViewedRow() is { } viewed)
+        if (!IsContentsOpen && (Viewer is not null || IsVideoFull) && ViewedRow() is { } viewed)
         {
             // 2026-11-12: ビューアを開いているタブは、見ている作品の名前。2026-11-13: 動画のプレイヤーも同じ（前は一覧の名前のままだった）
             _activeTab.Title = viewed.Title;
@@ -369,9 +373,10 @@ public sealed partial class ShellViewModel
     {
         ++_viewerOpen; // 読み込み中の作品は、ほかのタブに移ったら開かない
         _viewerLoadingId = null;
-        if (IsVideoOpen)
+        ++_contentsOpen;
+        if (IsVideoOpen || IsContentsOpen && Viewer is null)
         {
-            tab.VideoList = (_viewerList, _viewerListLabel);
+            tab.MediaList = (_viewerList, _viewerListLabel);
             _viewerList = null;
             _switchingTab = _syncingSelection = true; // しまうタブの名前は、見ている動画のまま残す
             ViewerCurrent = null;

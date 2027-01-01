@@ -86,7 +86,7 @@
                     </Style>
                 </ScrollViewer.Style>
                 <StackPanel>
-                    <TextBlock Text="{Binding ShownWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <TextBlock Text="{Binding ActionWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
                     <!-- 2026-12-16: 生成したもの・参考画像は、プロンプトと設定を先に -->
                     <StackPanel Visibility="{Binding HasMadeInfo, Converter={StaticResource BoolToVisibility}}">
                         <ItemsControl x:Name="MadeList" ItemsSource="{Binding MadeInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />

@@ -33,7 +33,7 @@ public sealed partial class WorkContentsViewModel
     private void ChooseCoverHere()
     {
         Tab = ContentTab.Pictures;
-        Tell("左の一覧の画像を選び、「サムネイルにする」を押してください");
+        Tell("画像を選び、「サムネイルにする」を押してください");
     }
 
     [RelayCommand]

@@ -22,7 +22,7 @@ public sealed partial class ShellViewModel
                 CopyPaths(paths);
                 break;
             case "reveal" when paths is [var only, ..]:
-                CloseContents();
+                LeaveContents();
                 ShowPlaceOf(only);
                 break;
             case "explorer" when paths is [var only, ..]:
@@ -81,11 +81,15 @@ public sealed partial class ShellViewModel
         if (WorksAt(row, paths) is { Count: > 0 } own)
         {
             await DeleteContentFilesAsync(contents, [.. paths.Where(p => !own.Exists(w => IsTheWorkItself(w, p)))]); // 一緒に選んだ、画像や台本
-            var again = AlbumOf(row.Work) is null ? null : HoldTracks(row, paths);
-            if (await PrepareDeleteAsync(own) is { } change) // 作品そのもの（タグなども、戻すと元のとおり）
-                await change.Run();
-            if (AlbumOf(row.Work) is null)
+            // 作品そのもの（タグなども、戻すと元のとおり）
+            if (ViewedIn(IdsOf(own)) is not null)
+            {
+                await DeleteViewedAsync(own); // 何も残らないので、次の作品へ
                 return;
+            }
+            var again = HoldTracks(row, paths);
+            if (await PrepareDeleteAsync(own) is { } change)
+                await change.Run();
             await RefreshContentsAsync(row);
             if (again is not null)
                 await again(row, p => IsAt(p, paths) ? null : p);
@@ -196,20 +200,21 @@ public sealed partial class ShellViewModel
             return fresh;
         if (await BuildContentsAsync(fresh, quiet: true) is not { } contents || !contents.AllNodes.Any(n => n.IsPlayable))
         {
-            CloseContents();
+            LeaveContents();
             Contents = null;
             return null;
         }
         if (!ReferenceEquals(Contents, shown))
             return fresh; // その間に、ほかの作品を開いた
+        contents.OpenedTrackId = shown.OpenedTrackId;
         var view = shown.Remember();
         UseContents(contents);
         await contents.RestoreAsync(view);
         return fresh;
     }
 
-    /// <summary>操作を元に戻した: 開いているフォルダーの曲の並びも、今のファイルに合わせる（戻した曲を、その場で出す）。</summary>
-    private async Task FollowUndoInContentsAsync()
+    /// <summary>曲を消した・元に戻した: 開いているフォルダーの曲の並びも、今のファイルに合わせる。</summary>
+    private async Task RefreshAlbumInContentsAsync()
     {
         if (Contents is { } contents && AlbumOf(contents.Work.Work) is not null)
             await RefreshContentsAsync(contents.Work);
@@ -252,7 +257,7 @@ public sealed partial class ShellViewModel
         // フォルダーの曲の一部だけなら、残りの曲を並べ直す（DeleteContentFilesAsync）
         if (Contents is { } contents && (AlbumOf(contents.Work.Work) is { } album ? album.Tracks.All(t => ids.Contains(t.Id)) || !IsSheetExpanded && album.Tracks.Any(t => ids.Contains(t.Id)) : ids.Contains(contents.Work.Work.Id)))
         {
-            CloseContents();
+            LeaveContents();
             Contents = null;
         }
     }

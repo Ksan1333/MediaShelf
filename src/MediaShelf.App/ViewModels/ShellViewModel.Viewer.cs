@@ -37,8 +37,8 @@ public sealed partial class ShellViewModel
     /// <summary>ビューアを出している（サイドバーにメディアの一覧を出す）。</summary>
     public bool IsViewerFull => Viewer is not null;
 
-    /// <summary>サイドバーにメディアの一覧を出す（ビューアだけ・動画だけのとき）。</summary>
-    public bool IsMediaListVisible => IsViewerFull || IsVideoFull || IsViewedHolding;
+    /// <summary>サイドバーにメディアの一覧を出す（ビューア・動画・音声の画面を出しているとき）。</summary>
+    public bool IsMediaListVisible => IsViewerFull || IsVideoFull || IsContentsOpen || IsViewedHolding;
 
     public bool IsNavVisible => !IsMediaListVisible;
 
@@ -60,7 +60,7 @@ public sealed partial class ShellViewModel
     public string ViewerItemsText => $"{ViewerListName}（{ViewerItems.Count:N0}）";
 
     /// <summary>左の一覧の名前。作者のページ・タグの画面では、その人・タグの名前（札でメディアを選んでいれば、それも）。</summary>
-    private string ViewerListName => _viewerList is not null ? _viewerListLabel
+    private string ViewerListName => NarrowedList is not null ? _viewerListLabel
         : IsAuthorView ? _openGroup is null ? AuthorViewName : $"{AuthorViewName} · {_openGroup}"
         : IsTagView ? TagViewName
         : IsCollectionView ? CollectionViewName
@@ -203,17 +203,28 @@ public sealed partial class ShellViewModel
         UpdateTabTitle();
         if (_syncingSelection || value is null)
             return;
-        // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで開く
+        // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで、音声は音声の画面で開く
         // （前の作品は読み込めてから切り替える。途中で一覧の画面が見えない。あとから選んだほうを残す）
+        ++_contentsOpen;
+        if (IsInAppAudio(value))
+        {
+            if (!IsContentsOpen || !IsViewing(value))
+                _ = ShowContentsAsync(value, value.Album is not null, replaces: true);
+            return;
+        }
         if (IsInAppVideo(value) || (IsLoose(value.Work) && value.Work.Kind == MediaKind.Video))
         {
             if (IsLoose(value.Work))
             {
                 if (!IsVideoOpen || _playerWork?.Work.Id != value.Work.Id)
                     _ = OpenLooseRowAsync(value); // ライブラリの外の動画（v1.14.1）
+                else
+                    LeaveContents();
                 return;
             }
-            if (!IsVideoOpen || _playerWork?.Work.Id != value.Work.Id)
+            if (IsVideoOpen && _playerWork?.Work.Id == value.Work.Id)
+                LeaveContents(); // 音声の画面の後ろで開いている動画
+            else
             {
                 ++_viewerOpen;
                 _viewerLoadingId = null;
@@ -223,8 +234,7 @@ public sealed partial class ShellViewModel
         }
         if (IsVideoOpen)
             ++_playerOpen;
-        if (!ViewerShows(value))
-            _ = OpenViewerAsync(value);
+        _ = OpenViewerAsync(value);
     }
 
     /// <summary>
@@ -300,7 +310,12 @@ public sealed partial class ShellViewModel
     /// <summary>開く（ダブルクリック・Enter）: 一覧の上に重ねてビューアで開く。</summary>
     private async Task OpenViewerAsync(WorkRow row)
     {
-        if ((Viewer is not null && ViewerShows(row)) || _viewerLoadingId == row.Work.Id || !await IsBackAsync(row))
+        if (ViewerShows(row))
+        {
+            LeaveContents(); // 音声の画面の後ろで開いている
+            return;
+        }
+        if (_viewerLoadingId == row.Work.Id || !await IsBackAsync(row))
             return;
         // ライブラリの外のファイル（エクスプローラーから開いたフォルダーの動画・ZIP・PDF。v1.14.1）
         if (IsLoose(row.Work))
@@ -373,6 +388,7 @@ public sealed partial class ShellViewModel
         Attach(viewer);
         _viewerWork = row;
         Viewer = viewer;
+        LeaveContents();
         SetViewerCurrent(row);
         EndViewedSwap();
         SaveProgress(work, viewer.BookPage); // 最後に開いた日時も残す
@@ -388,7 +404,8 @@ public sealed partial class ShellViewModel
     /// 画像: 表示中の一覧にある画像を順に見られるようにして、row から開く。
     /// images（同じ投稿の画像など。ライブラリの外の画像も可）を渡したら、その並びだけを見せ、左の一覧にもそれだけを出す。
     /// </summary>
-    private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null, string label = "同じ投稿の画像")
+    /// <param name="isRebuild">開いている画像の並びを作り直すだけ（手前に出している音声の画面は、そのまま）。</param>
+    private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null, string label = "同じ投稿の画像", bool isRebuild = false)
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
@@ -422,6 +439,8 @@ public sealed partial class ShellViewModel
         _viewerImages = rows;
         (_viewerList, _viewerListLabel) = images is null ? kept : (rows, label);
         Viewer = viewer;
+        if (!isRebuild)
+            LeaveContents();
         SetViewerCurrent(row);
         EndViewedSwap();
         if (!isNext)
@@ -442,13 +461,16 @@ public sealed partial class ShellViewModel
     private (IReadOnlyList<WorkRow>? List, string Label) KeptViewerList(WorkRow row) =>
         _viewerList is { } list && list.Any(r => r.Work.Id == row.Work.Id) ? (list, _viewerListLabel) : (null, "");
 
+    /// <summary>左の一覧を絞っている並び（絞っていなければ null）。音声の画面の後ろのビューアが絞った並びは、その音声が入っているときだけ使う。</summary>
+    private IReadOnlyList<WorkRow>? NarrowedList => IsContentsOpen && _viewerList?.Any(IsViewing) != true ? null : _viewerList;
+
     private void Attach(ViewerViewModel viewer)
     {
         viewer.CloseRequested += CloseViewer;
     }
 
     /// <summary>見ている作品を覚える（サイドバーのメディアの一覧で選ぶ）。</summary>
-    private void SetViewerCurrent(WorkRow row)
+    private void SetViewerCurrent(WorkRow? row)
     {
         _syncingSelection = true;
         try
@@ -464,6 +486,8 @@ public sealed partial class ShellViewModel
     /// <summary>今見ている作品の行（読み直しのあとの新しい行）。何も開いていなければ null。</summary>
     private WorkRow? ViewedRow()
     {
+        if (IsContentsOpen)
+            return Contents!.Work;
         if (IsVideoFull)
             return _playerWork;
         if (Viewer is not { } viewer)
@@ -479,16 +503,9 @@ public sealed partial class ShellViewModel
         try
         {
             var viewed = _openingNext ?? ViewedRow();
-            List<WorkRow> items = !IsMediaListVisible ? [] : _viewerList is { } only ? [.. only.Where(r => !_leaving.Contains(r.Work.Id))] : ViewableRows();
-            if (IsMediaListVisible && viewed is not null && !items.Contains(viewed))
-            {
-                // 同じ作品の別の行（ライブラリの外のファイルは開くたびに行を作る）なら、見ている行に置き換える（v1.14.1）
-                var same = items.FindIndex(r => r.Work.Id == viewed.Work.Id);
-                if (same >= 0)
-                    items[same] = viewed;
-                else
-                    items.Add(viewed);
-            }
+            List<WorkRow> items = !IsMediaListVisible ? [] : NarrowedList is { } only ? [.. only.Where(r => !_leaving.Contains(r.Work.Id))] : ViewableRows();
+            if (IsMediaListVisible && viewed is not null)
+                viewed = RowInList(items, viewed);
             // 行を先に揃えてから選ぶ（一覧にない行は選べない。一覧から外した行の選択は一覧が null に戻す）
             ViewerItems = items;
             if (viewed is not null)
@@ -499,6 +516,31 @@ public sealed partial class ShellViewModel
             _syncingSelection = false;
         }
         SyncPickMarks(); // サムネイルは、左の一覧で見えた行だけが頼む（先に 200 件を読ませると、開いた動画・本と HDD を取り合う）
+    }
+
+    /// <summary>見ている作品の、左の一覧での行（なければ足す）。</summary>
+    private WorkRow RowInList(List<WorkRow> items, WorkRow viewed)
+    {
+        if (_openingNext is null && IsContentsOpen)
+        {
+            if (Contents!.OpenedTrackId is { } opened && items.Find(r => r.Shows(opened)) is { } track)
+                return track; // 1 曲ずつ並ぶ一覧では、開いた曲の行
+            if (AlbumOf(viewed.Work) is { } album)
+            {
+                if (items.Find(IsViewing) is { } listed)
+                    return listed;
+                viewed = AlbumRow([.. album.Tracks.Select(RowFor)]);
+            }
+        }
+        if (items.Contains(viewed))
+            return viewed;
+        // 同じ作品の別の行（ライブラリの外のファイルは開くたびに行を作る）なら、見ている行に置き換える（v1.14.1）
+        var same = items.FindIndex(r => r.Work.Id == viewed.Work.Id);
+        if (same >= 0)
+            items[same] = viewed;
+        else
+            items.Add(viewed);
+        return viewed;
     }
 
     /// <summary>Ctrl+← / → : 一覧で前後にある同じ種類の作品（マンガ・画像の投稿）を開く。まとめた書庫の巻を開いているときは、まず書庫の中の前後の巻（ADR 0012）。</summary>

@@ -5,7 +5,7 @@
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              Focusable="True" FocusVisualStyle="{x:Null}">
     <!--
-      音声の画面（2027-01-01 ユーザー希望「他のビュワーと同じような形式にして、左にサイドバーを追加したい（ファイル一覧）」）。一覧の画面とアプリのサイドバーの上に全面で出す。
+      音声の画面（2027-01-01 ユーザー希望）。動画・マンガのビューアと同じく、左のサイドバーに今のフォルダー・絞り込みの作品が並び、その横に出る。
       左にこの作品の曲とファイルの一覧、上に帯、真ん中に見る場所（ジャケット・画像・台本・PDF を 1 つか 2 つ）、下に操作の段（動画・マンガと同じ並び）。
       DataContext は WorkContentsViewModel。
     -->
@@ -176,7 +176,7 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
-            <!-- 左の一覧の下の段のボタン -->
+            <!-- 曲の一覧の下の段のボタン -->
             <Style x:Key="ListButton" TargetType="Button" BasedOn="{StaticResource FilterButton}">
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="Padding" Value="11,6" />
@@ -351,13 +351,18 @@
     <Border Background="{DynamicResource BgBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{DynamicResource TextBrush}">
     <Grid Background="{DynamicResource ShellChromeBrush}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="ListColumn" Width="300" MinWidth="220" MaxWidth="640" />
+            <ColumnDefinition x:Name="ListColumn" Width="300" MinWidth="180" MaxWidth="640" />
             <ColumnDefinition x:Name="ListGap" Width="8" />
-            <ColumnDefinition Width="*" MinWidth="460" />
+            <ColumnDefinition Width="*" MinWidth="320" />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-        <!-- 左のサイドバー: 曲とファイルの一覧。下の段で、選んだ曲・フォルダーを消す -->
-        <DockPanel x:Name="ListArea">
+        <!-- 曲とファイルの一覧。下の段で、選んだ曲・フォルダーを消す -->
+        <DockPanel x:Name="ListArea" Grid.Row="1">
             <WrapPanel x:Name="ListTabs" DockPanel.Dock="Top" Margin="14,8,0,2">
                 <Button Style="{StaticResource ListTab}" Content="{Binding TracksTabText}" Tag="{Binding IsTracksTab}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Tracks}" />
                 <Button Style="{StaticResource ListTab}" Content="{Binding PicturesTabText}" Tag="{Binding IsPicturesTab}" IsEnabled="{Binding HasPictures}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Pictures}" />
@@ -447,263 +452,255 @@
             </Grid>
         </DockPanel>
 
-        <GridSplitter x:Name="ListSplitter" Grid.Column="1" Style="{StaticResource Splitter}" />
+        <GridSplitter x:Name="ListSplitter" Grid.Row="1" Grid.Column="1" Style="{StaticResource Splitter}" />
 
-        <Grid Grid.Column="2" Background="{DynamicResource BgBrush}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <!-- 上の帯（ほかのビューアと同じ並び） -->
-            <Border x:Name="Header" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
-                <DockPanel>
-                    <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
-                    <Button x:Name="ListToggle" DockPanel.Dock="Left" Style="{StaticResource TopButton}" Margin="0,0,8,0" Content="&#xE700;" ToolTip="左の一覧を出す・しまう（Ctrl+B）"
-                            Command="{Binding DataContext.ToggleAudioListCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
-                    <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="{Binding CloseToolTip}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
-                        </StackPanel>
-                    </Button>
-                    <views:LoadingIndicator DockPanel.Dock="Right" Margin="14,0,0,0" Diameter="16" Foreground="{DynamicResource MutedBrush}" IsActive="{Binding NowPlaying.IsLoading, Mode=OneWay, FallbackValue=False}" />
-                    <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="WorkTitle" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Text="{Binding SummaryText}"
-                                   Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}" />
-                        <DockPanel Margin="0,1,0,0" HorizontalAlignment="Left" Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding NowPlaying.ItemText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,10,0" />
-                            <TextBlock x:Name="TrackName" Text="{Binding NowPlaying.ItemTitle}" ToolTip="{Binding NowPlaying.ItemTitle}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
-                        </DockPanel>
+        <!-- 上の帯（ほかのビューアと同じ並び） -->
+        <Border x:Name="Header" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+            <DockPanel>
+                <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+                <Button x:Name="ListToggle" DockPanel.Dock="Left" Style="{StaticResource TopButton}" Margin="0,0,8,0" Content="&#xE8FD;" ToolTip="曲の一覧を出す・しまう"
+                        Command="{Binding DataContext.ToggleAudioListCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="{Binding CloseToolTip}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
+                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
                     </StackPanel>
-                </DockPanel>
-            </Border>
+                </Button>
+                <views:LoadingIndicator DockPanel.Dock="Right" Margin="14,0,0,0" Diameter="16" Foreground="{DynamicResource MutedBrush}" IsActive="{Binding NowPlaying.IsLoading, Mode=OneWay, FallbackValue=False}" />
+                <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="WorkTitle" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Text="{Binding SummaryText}"
+                               Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}" />
+                    <DockPanel Margin="0,1,0,0" HorizontalAlignment="Left" Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding NowPlaying.ItemText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,10,0" />
+                        <TextBlock x:Name="TrackName" Text="{Binding NowPlaying.ItemTitle}" ToolTip="{Binding NowPlaying.ItemTitle}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
-            <DockPanel Grid.Row="1">
-                <!-- 右の「情報」の欄（ほかのビューアと同じ） -->
-                <views:WorkInfoPanel x:Name="Info" DockPanel.Dock="Right" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
-                                     Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <Grid ClipToBounds="True">
-                    <!-- 後ろに敷く、ぼんやりしたジャケット（小さく縮めた絵を引き伸ばす。ぼかしの効果は重いので使わない） -->
-                    <Image Source="{Binding Work.Thumbnail, Converter={StaticResource SoftBackdrop}}" Stretch="UniformToFill" Opacity="0.30" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <Border IsHitTestVisible="False" Background="{DynamicResource Veil2Brush}" />
-                    <DockPanel Margin="14,12,14,12">
-                        <!-- 片側からしか音が出ない曲（2026-12-23 ユーザー希望。押したら直す） -->
-                        <Border DockPanel.Dock="Top" x:Name="SideNotice" Margin="0,0,0,10" Padding="14,8,8,8" CornerRadius="10" Background="{DynamicResource WarningSoftBrush}">
-                            <Border.Style>
-                                <Style TargetType="Border">
+        <DockPanel Grid.Row="1" Grid.Column="2" Background="{DynamicResource BgBrush}">
+            <!-- 右の「情報」の欄（ほかのビューアと同じ） -->
+            <views:WorkInfoPanel x:Name="Info" DockPanel.Dock="Right" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                                 Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+            <Grid ClipToBounds="True">
+                <!-- 後ろに敷く、ぼんやりしたジャケット（小さく縮めた絵を引き伸ばす。ぼかしの効果は重いので使わない） -->
+                <Image Source="{Binding Work.Thumbnail, Converter={StaticResource SoftBackdrop}}" Stretch="UniformToFill" Opacity="0.30" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Border IsHitTestVisible="False" Background="{DynamicResource Veil2Brush}" />
+                <DockPanel Margin="14,12,14,12">
+                    <!-- 片側からしか音が出ない曲（2026-12-23 ユーザー希望。押したら直す） -->
+                    <Border DockPanel.Dock="Top" x:Name="SideNotice" Margin="0,0,0,10" Padding="14,8,8,8" CornerRadius="10" Background="{DynamicResource WarningSoftBrush}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding NowPlaying.HasOnlySide}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <DockPanel DataContext="{Binding NowPlaying}">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,6" FontSize="13" Content="{Binding SideButtonText}" Command="{Binding ToggleBothSidesCommand}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7F6;" FontSize="15" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}" />
+                            <TextBlock Text="{Binding SideText}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- 字幕（2026-12-23 ユーザー希望「字幕は画面下部に出してほしい」）。2 行ぶんの高さを空けておき、文が変わっても上は動かない -->
+                    <Border x:Name="CaptionBand" DockPanel.Dock="Bottom" Height="76" Margin="0,10,0,0" CornerRadius="12" Background="{DynamicResource Veil2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                            Visibility="{Binding HasCaptionBand, Converter={StaticResource BoolToVisibility}}">
+                        <Grid Margin="18,4">
+                            <TextBlock x:Name="CaptionWords" Text="{Binding CaptionText}" FontSize="21" LineHeight="31" LineStackingStrategy="BlockLineHeight" MaxHeight="62" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                       TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock x:Name="CaptionNote" Text="{Binding CaptionNote}" FontSize="14" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 見る場所（1 つか 2 つ） -->
+                    <Grid x:Name="Stage" Background="Transparent" AllowDrop="True" DragEnter="OnStageDrag" DragOver="OnStageDrag" DragLeave="OnStageDragLeave" Drop="OnStageDrop">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="FirstColumn" Width="*" />
+                            <ColumnDefinition x:Name="DividerColumn" Width="0" />
+                            <ColumnDefinition x:Name="SecondColumn" Width="0" />
+                        </Grid.ColumnDefinitions>
+                        <views:ContentPaneView x:Name="FirstView" DataContext="{Binding First}" />
+                        <GridSplitter Grid.Column="1" Style="{StaticResource Splitter}" />
+                        <views:ContentPaneView x:Name="SecondView" Grid.Column="2" DataContext="{Binding Second}"
+                                               Visibility="{Binding DataContext.IsSplit, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}" />
+                        <!-- 一覧から引いてきたとき、落とすとどちらに出るか -->
+                        <Grid x:Name="DropHints" Grid.ColumnSpan="3" IsHitTestVisible="False" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="DropLeft" Margin="4" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource Veil2Brush}">
+                                <TextBlock x:Name="DropLeftText" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="DropRight" Grid.Column="1" Margin="4" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource Veil2Brush}">
+                                <TextBlock x:Name="DropRightText" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </DockPanel>
+            </Grid>
+        </DockPanel>
+
+        <!-- 操作の段（ほかのビューアと同じ並び）: 送りと再生・再生の位置・この作品の中と音・作品の操作。再生していないときは、送りの所に「続きから再生」を出し、音の操作は淡色で残す -->
+        <Border x:Name="Bar" Grid.Row="2" Grid.ColumnSpan="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
+            <StackPanel>
+                <TextBlock x:Name="PlayError" Margin="0,0,0,6" Text="{Binding NowPlaying.Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value="">
                                     <Setter Property="Visibility" Value="Collapsed" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <views:TransportPanel>
+                    <Grid>
+                        <StackPanel x:Name="StartButtons" Orientation="Horizontal" Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}">
+                            <Button Style="{StaticResource PrimaryButton}" Command="{Binding ResumeCommand}" Padding="16,8" ToolTip="{Binding ResumeText}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE768;" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="続きから再生" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CanResume}" Value="False">
+                                                        <Setter Property="Text" Value="再生" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Padding="14,8" Content="最初から再生" Command="{Binding PlayFromStartCommand}"
+                                    Visibility="{Binding CanResume, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                        <StackPanel x:Name="MoveButtons" Orientation="Horizontal" Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVisibility}}">
+                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding NowPlaying.PreviousWorkCommand}" Content="&#xE892;" ToolTip="一覧で前の作品（Ctrl+←）" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.PreviousItemCommand}" Content="前の曲" ToolTip="前の曲（再生の途中なら先頭へ）" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
+                            <Button Command="{Binding NowPlaying.TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BarPlayButton}">
+                                        <Setter Property="Content" Value="&#xE769;" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NowPlaying.IsPaused}" Value="True">
+                                                <Setter Property="Content" Value="&#xE768;" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding NowPlaying.IsFinished}" Value="True">
+                                                <Setter Property="Content" Value="&#xE72C;" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.NextItemCommand}" Content="次の曲" ToolTip="次の曲" />
+                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding NowPlaying.NextWorkCommand}" Content="&#xE893;" ToolTip="一覧で次の作品（Ctrl+→）" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock x:Name="ResumeNote" Text="{Binding ResumeNote}" ToolTip="{Binding ResumeNote}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}" />
+                        <DockPanel DataContext="{Binding NowPlaying}" Visibility="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                            <Slider x:Name="SeekBar" Style="{StaticResource SeekSlider}" views:SeekLine.Loaded="{Binding LoadedRanges, Mode=OneWay}" Minimum="0" Maximum="{Binding SeekMaximum}"
+                                    Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" views:SliderPress.ScrubTarget="{Binding}" AutomationProperties.Name="再生位置" />
+                        </DockPanel>
+                    </Grid>
+                    <!-- 狭いときは中で折り返す -->
+                    <WrapPanel x:Name="SoundTools" DataContext="{Binding NowPlaying}">
+                        <Button x:Name="CaptionButton" Content="字幕" ToolTip="下に字幕を出す・消す（台本があれば台本の文で。まだなければ、押すと聞き取ります）"
+                                Command="{Binding DataContext.ToggleCaptionsCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding NowPlaying.HasOnlySide}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
+                                        <DataTrigger Binding="{Binding DataContext.ShowsCaptions, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </Border.Style>
-                            <DockPanel DataContext="{Binding NowPlaying}">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,6" FontSize="13" Content="{Binding SideButtonText}" Command="{Binding ToggleBothSidesCommand}" />
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7F6;" FontSize="15" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}" />
-                                <TextBlock Text="{Binding SideText}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </Border>
-
-                        <!-- 字幕（2026-12-23 ユーザー希望「字幕は画面下部に出してほしい」）。2 行ぶんの高さを空けておき、文が変わっても上は動かない -->
-                        <Border x:Name="CaptionBand" DockPanel.Dock="Bottom" Height="76" Margin="0,10,0,0" CornerRadius="12" Background="{DynamicResource Veil2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                Visibility="{Binding HasCaptionBand, Converter={StaticResource BoolToVisibility}}">
-                            <Grid Margin="18,4">
-                                <TextBlock x:Name="CaptionWords" Text="{Binding CaptionText}" FontSize="21" LineHeight="31" LineStackingStrategy="BlockLineHeight" MaxHeight="62" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                           TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <TextBlock x:Name="CaptionNote" Text="{Binding CaptionNote}" FontSize="14" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-
-                        <!-- 見る場所（1 つか 2 つ） -->
-                        <Grid x:Name="Stage" Background="Transparent" AllowDrop="True" DragEnter="OnStageDrag" DragOver="OnStageDrag" DragLeave="OnStageDragLeave" Drop="OnStageDrop">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="FirstColumn" Width="*" />
-                                <ColumnDefinition x:Name="DividerColumn" Width="0" />
-                                <ColumnDefinition x:Name="SecondColumn" Width="0" />
-                            </Grid.ColumnDefinitions>
-                            <views:ContentPaneView x:Name="FirstView" DataContext="{Binding First}" />
-                            <GridSplitter Grid.Column="1" Style="{StaticResource Splitter}" />
-                            <views:ContentPaneView x:Name="SecondView" Grid.Column="2" DataContext="{Binding Second}"
-                                                   Visibility="{Binding DataContext.IsSplit, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- 一覧から引いてきたとき、落とすとどちらに出るか -->
-                            <Grid x:Name="DropHints" Grid.ColumnSpan="3" IsHitTestVisible="False" Visibility="Collapsed">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition />
-                                    <ColumnDefinition />
-                                </Grid.ColumnDefinitions>
-                                <Border x:Name="DropLeft" Margin="4" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource Veil2Brush}">
-                                    <TextBlock x:Name="DropLeftText" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <Border x:Name="DropRight" Grid.Column="1" Margin="4" CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource Veil2Brush}">
-                                    <TextBlock x:Name="DropRightText" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                            </Grid>
-                        </Grid>
-                    </DockPanel>
-                </Grid>
-            </DockPanel>
-
-            <!-- 操作の段（ほかのビューアと同じ並び）: 送りと再生・再生の位置・この作品の中と音・作品の操作。再生していないときは、送りの所に「続きから再生」を出し、音の操作は淡色で残す -->
-            <Border x:Name="Bar" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
-                <StackPanel>
-                    <TextBlock x:Name="PlayError" Margin="0,0,0,6" Text="{Binding NowPlaying.Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13" TextWrapping="Wrap">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <Trigger Property="Text" Value="">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <views:TransportPanel>
-                        <Grid>
-                            <StackPanel x:Name="StartButtons" Orientation="Horizontal" Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}">
-                                <Button Style="{StaticResource PrimaryButton}" Command="{Binding ResumeCommand}" Padding="16,8" ToolTip="{Binding ResumeText}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE768;" VerticalAlignment="Center" />
-                                        <TextBlock Margin="8,0,0,0">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Text" Value="続きから再生" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding CanResume}" Value="False">
-                                                            <Setter Property="Text" Value="再生" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </StackPanel>
-                                </Button>
-                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Padding="14,8" Content="最初から再生" Command="{Binding PlayFromStartCommand}"
-                                        Visibility="{Binding CanResume, Converter={StaticResource BoolToVisibility}}" />
-                            </StackPanel>
-                            <StackPanel x:Name="MoveButtons" Orientation="Horizontal" Visibility="{Binding IsNowPlaying, Converter={StaticResource BoolToVisibility}}">
-                                <Button Style="{StaticResource TransportIconButton}" Command="{Binding NowPlaying.PreviousWorkCommand}" Content="&#xE892;" ToolTip="一覧で前の作品（Ctrl+←）" />
-                                <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.PreviousItemCommand}" Content="前の曲" ToolTip="前の曲（再生の途中なら先頭へ）" />
-                                <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
-                                <Button Command="{Binding NowPlaying.TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource BarPlayButton}">
-                                            <Setter Property="Content" Value="&#xE769;" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding NowPlaying.IsPaused}" Value="True">
-                                                    <Setter Property="Content" Value="&#xE768;" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding NowPlaying.IsFinished}" Value="True">
-                                                    <Setter Property="Content" Value="&#xE72C;" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                                <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
-                                <Button Style="{StaticResource TransportButton}" Command="{Binding NowPlaying.NextItemCommand}" Content="次の曲" ToolTip="次の曲" />
-                                <Button Style="{StaticResource TransportIconButton}" Command="{Binding NowPlaying.NextWorkCommand}" Content="&#xE893;" ToolTip="一覧で次の作品（Ctrl+→）" />
-                            </StackPanel>
-                        </Grid>
-                        <Grid VerticalAlignment="Center">
-                            <TextBlock x:Name="ResumeNote" Text="{Binding ResumeNote}" ToolTip="{Binding ResumeNote}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                       Visibility="{Binding IsNotPlaying, Converter={StaticResource BoolToVisibility}}" />
-                            <DockPanel DataContext="{Binding NowPlaying}" Visibility="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-                                <Slider x:Name="SeekBar" Style="{StaticResource SeekSlider}" views:SeekLine.Loaded="{Binding LoadedRanges, Mode=OneWay}" Minimum="0" Maximum="{Binding SeekMaximum}"
-                                        Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" views:SliderPress.ScrubTarget="{Binding}" AutomationProperties.Name="再生位置" />
-                            </DockPanel>
-                        </Grid>
-                        <!-- 狭いときは中で折り返す -->
-                        <WrapPanel x:Name="SoundTools" DataContext="{Binding NowPlaying}">
-                            <Button x:Name="CaptionButton" Content="字幕" ToolTip="下に字幕を出す・消す（台本があれば台本の文で。まだなければ、押すと聞き取ります）"
-                                    Command="{Binding DataContext.ToggleCaptionsCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
-                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding DataContext.ShowsCaptions, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Command="{Binding CycleRepeatCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" ToolTip="{Binding RepeatText}" AutomationProperties.Name="繰り返し">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ZoneIconButton}">
-                                        <Setter Property="Content" Value="&#xE8EE;" />
-                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Repeat}" Value="All">
-                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding Repeat}" Value="One">
-                                                <Setter Property="Content" Value="&#xE8ED;" />
-                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Command="{Binding ToggleAutoNextWorkCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
-                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Style="{StaticResource ZoneButton}" Click="OnSpeedClick" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" MinWidth="58" ToolTip="再生速度">
-                                <TextBlock>
-                                    <Run Text="{Binding SpeedText, Mode=OneWay, FallbackValue=1x}" /><Run Text=" ▾" />
-                                </TextBlock>
-                            </Button>
-                            <!-- 片側からしか音が出ない曲だけに出す（入のときは強調色） -->
-                            <Button Command="{Binding ToggleBothSidesCommand}" Content="両方から" ToolTip="{Binding SideText}"
-                                    Visibility="{Binding HasOnlySide, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
-                                        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding BothSides}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Command="{Binding ToggleMuteCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" ToolTip="消音（M）">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ZoneIconButton}">
-                                        <Setter Property="Content" Value="&#xE767;" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsMuted}" Value="True">
-                                                <Setter Property="Content" Value="&#xE74F;" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Slider Style="{StaticResource PlayerSlider}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Width="120" Margin="0,0,10,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay, FallbackValue=100}" VerticalAlignment="Center"
-                                    Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip, Mode=OneWay}" AutomationProperties.Name="音量" />
-                            <TextBlock Text="{Binding VolumeText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource Accent2Brush}"
-                                       Visibility="{Binding IsBoosted, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                            <Button x:Name="StopButton" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" AutomationProperties.Name="再生をやめる" />
-                        </WrapPanel>
-                        <views:WorkActions x:Name="Actions" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
-                    </views:TransportPanel>
-                </StackPanel>
-            </Border>
-        </Grid>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding CycleRepeatCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" ToolTip="{Binding RepeatText}" AutomationProperties.Name="繰り返し">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ZoneIconButton}">
+                                    <Setter Property="Content" Value="&#xE8EE;" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Repeat}" Value="All">
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Repeat}" Value="One">
+                                            <Setter Property="Content" Value="&#xE8ED;" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding ToggleAutoNextWorkCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Style="{StaticResource ZoneButton}" Click="OnSpeedClick" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" MinWidth="58" ToolTip="再生速度">
+                            <TextBlock>
+                                <Run Text="{Binding SpeedText, Mode=OneWay, FallbackValue=1x}" /><Run Text=" ▾" />
+                            </TextBlock>
+                        </Button>
+                        <!-- 片側からしか音が出ない曲だけに出す（入のときは強調色） -->
+                        <Button Command="{Binding ToggleBothSidesCommand}" Content="両方から" ToolTip="{Binding SideText}"
+                                Visibility="{Binding HasOnlySide, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
+                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding BothSides}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding ToggleMuteCommand}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" ToolTip="消音（M）">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ZoneIconButton}">
+                                    <Setter Property="Content" Value="&#xE767;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                            <Setter Property="Content" Value="&#xE74F;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Slider Style="{StaticResource PlayerSlider}" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Width="120" Margin="0,0,10,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay, FallbackValue=100}" VerticalAlignment="Center"
+                                Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip, Mode=OneWay}" AutomationProperties.Name="音量" />
+                        <TextBlock Text="{Binding VolumeText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource Accent2Brush}"
+                                   Visibility="{Binding IsBoosted, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                        <Button x:Name="StopButton" IsEnabled="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" AutomationProperties.Name="再生をやめる" />
+                    </WrapPanel>
+                    <views:WorkActions x:Name="Actions" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+                </views:TransportPanel>
+            </StackPanel>
+        </Border>
     </Grid>
     </Border>
 </UserControl>

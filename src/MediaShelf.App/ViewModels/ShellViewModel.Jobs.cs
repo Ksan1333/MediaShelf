@@ -22,7 +22,7 @@ public partial class ShellViewModel
     /// <summary>
     /// 左の一覧の下に「裏の作業」の行を出すか。見る画面（ビューア・動画・音声の画面）を開いている間は出さない（作業は続き、閉じると戻る）。
     /// </summary>
-    public bool ShowsActivityPanel => HasActivityPanel && !IsMediaListVisible && !IsContentsOpen;
+    public bool ShowsActivityPanel => HasActivityPanel && !IsMediaListVisible;
 
     /// <summary>行を押して、一覧を開いている。</summary>
     [ObservableProperty]

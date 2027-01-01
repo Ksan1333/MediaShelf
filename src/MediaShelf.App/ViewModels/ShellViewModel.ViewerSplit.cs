@@ -41,8 +41,8 @@ public sealed partial class ShellViewModel
     /// <summary>覚えた割合を使える範囲にする（左右どちらも狭くなりすぎない）。</summary>
     public static double ClampSplitRatio(double ratio) => double.IsFinite(ratio) ? Math.Clamp(ratio, 0.2, 0.8) : DefaultSplitRatio;
 
-    /// <summary>いま並べて出している（ビューア・動画を開いている。ビュワーだけのモードはライブラリの一覧がないので並べない）。</summary>
-    public bool IsSplitShown => SplitWithGallery && IsMediaListVisible && !IsViewerOnly;
+    /// <summary>いま並べて出している（ビューア・動画を開いている。音声の画面は幅が要るので並べない。ビュワーだけのモードはライブラリの一覧がないので並べない）。</summary>
+    public bool IsSplitShown => SplitWithGallery && IsMediaListVisible && !IsContentsOpen && !IsViewerOnly;
 
     /// <summary>帯に「ギャラリーと並べる」を出す（ビュワーだけのモードでは出さない）。</summary>
     public bool CanSplitWithGallery => !IsViewerOnly;
@@ -74,7 +74,7 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(nameof(CanSplitWithGallery));
         if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsViewerOnly) or nameof(SplitWithGallery))
             UpdateSplitShown();
-        if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsContentsOpen) && Jobs is not null)
+        if (e.PropertyName == nameof(IsMediaListVisible) && Jobs is not null)
             RaiseActivity();
         if (AffectsCare(e.PropertyName))
             RefreshCare();

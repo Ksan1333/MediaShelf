@@ -252,8 +252,8 @@
             </GridSplitter.Template>
         </GridSplitter>
 
-        <!-- 音声の画面（作品の中身）。左に自分の一覧を持つので、サイドバーも覆う -->
-        <views:WorkContentsView x:Name="AudioScreen" Grid.ColumnSpan="4" DataContext="{Binding Contents}" HidesList="{Binding DataContext.HidesAudioList, RelativeSource={RelativeSource AncestorType=views:ShellView}, Mode=OneWay}"
+        <!-- 音声の画面（作品の中身）。動画と同じく、サイドバー（メディアの一覧）を残して重ねる -->
+        <views:WorkContentsView x:Name="AudioScreen" Grid.Column="1" DataContext="{Binding Contents}" HidesList="{Binding DataContext.HidesAudioList, RelativeSource={RelativeSource AncestorType=views:ShellView}, Mode=OneWay}"
                                 Visibility="{Binding DataContext.IsContentsOpen, RelativeSource={RelativeSource AncestorType=views:ShellView}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->

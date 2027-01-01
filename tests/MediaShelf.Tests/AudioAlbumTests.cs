@@ -171,6 +171,110 @@ public sealed class AudioAlbumTests : IDisposable
         await WaitUntil(() => shell.Player is { Index: 2 }, "開いた曲から");
     }
 
+    private static WorkRow Listed(ShellViewModel shell, string name) => shell.ViewerItems.Single(r => r.DisplayName.Contains(name, StringComparison.Ordinal));
+
+    private async Task SwitchTo(ShellViewModel shell, string name)
+    {
+        shell.ViewerCurrent = Listed(shell, name); // 左の一覧で押す
+        await WaitUntil(() => shell.IsContentsOpen && shell.Contents!.Title.Contains(name, StringComparison.Ordinal), name);
+        Assert.Same(Listed(shell, name), shell.ViewerCurrent);
+    }
+
+    [Fact]
+    public async Task LeftList_FollowsTheGallery_AndSwitchesWhatIsShown()
+    {
+        var shell = Shell();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        // ギャラリーと同じ並びで、曲の並ぶフォルダーは 1 行
+        Assert.Equal((true, false), (shell.IsMediaListVisible, shell.IsNavVisible));
+        Assert.Equal(shell.Items.Select(i => i is GroupCard card ? card.Title : i.DisplayName), shell.ViewerItems.Select(r => r.DisplayName));
+        Assert.Same(Listed(shell, "海辺の町"), shell.ViewerCurrent);
+
+        // 左で音声を選ぶと、横が入れ替わる。流している音は止めない
+        shell.Contents!.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        var player = shell.Player;
+        await SwitchTo(shell, "雪の駅");
+        Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
+        Assert.Same(player, shell.Player);
+        Assert.True(shell.ShowMiniPlayerBar);
+
+        // 動画を選ぶと動画、音声へ戻ると動画は閉じる
+        shell.ViewerCurrent = Listed(shell, "架空.mp4");
+        await WaitUntil(() => shell is { IsVideoFull: true, IsContentsOpen: false }, "動画");
+        Assert.Equal((false, "架空.mp4"), (shell.IsContentsOpen, shell.ViewerCurrent?.DisplayName));
+        await SwitchTo(shell, "ひとりの夜");
+        Assert.Equal((false, null), (shell.IsVideoOpen, shell.Player));
+
+        // Ctrl+→・← で、前後の音声の作品（動画は飛ばす）
+        var audio = shell.ViewerItems.Where(r => r.Kind == MediaKind.Audio).ToList();
+        var at = audio.IndexOf(shell.ViewerCurrent!);
+        await shell.OpenContentsNeighborCommand.ExecuteAsync(at > 0 ? "previous" : "next");
+        Assert.Same(audio[at > 0 ? at - 1 : 1], shell.ViewerCurrent);
+
+        // 閉じると、見ていた作品を一覧で選ぶ
+        await SwitchTo(shell, "雪の駅");
+        shell.CloseContentsCommand.Execute(null);
+        Assert.Equal((false, null), (shell.IsMediaListVisible, shell.ViewerCurrent));
+        Assert.Same(Card(shell, "雪の駅"), shell.SelectedItem);
+    }
+
+    [Fact]
+    public async Task LeftList_FollowsTheSearch()
+    {
+        var shell = Shell();
+        shell.SearchText = "の歌";
+        await WaitUntil(() => shell.Items.Count == 2, "絞り込み");
+        await shell.OpenItemCommand.ExecuteAsync(shell.Items[0]);
+        Assert.Equal(["朝の歌.mp3", "夜の歌.mp3"], shell.ViewerItems.Select(r => r.DisplayName).Order(StringComparer.Ordinal).Reverse());
+        Assert.Same(shell.Items[0], shell.ViewerCurrent);
+        shell.CloseContentsCommand.Execute(null);
+
+        // 見出しで分けた一覧では、ギャラリーと同じく 1 曲ずつ。開いた曲の行に印が付く
+        shell.SearchText = "";
+        shell.GroupBy = GroupBy.Kind;
+        await WaitUntil(() => shell.Items.Count > 2, "絞り込みを外す");
+        Assert.DoesNotContain(shell.Items, i => i is GroupCard);
+        await shell.OpenItemCommand.ExecuteAsync(shell.Items.OfType<WorkRow>().Single(r => r.DisplayName == "い 波の音.mp3"));
+        Assert.Equal(shell.Items.Select(i => i.DisplayName).Order(), shell.ViewerItems.Select(r => r.DisplayName).Order());
+        Assert.Equal(("海辺の町", "い 波の音.mp3"), (shell.Contents!.Title, shell.ViewerCurrent?.DisplayName));
+        shell.ViewerCurrent = Listed(shell, "か 雪.mp3");
+        await WaitUntil(() => shell.Contents!.Title == "雪の駅", "次の曲");
+        Assert.Equal("か 雪.mp3", Assert.Single(shell.Contents!.Selected).Name);
+    }
+
+    [Fact]
+    public async Task LeftList_AFolderRowStandsForAllItsTracks_AndDeletingOpensTheNextWork()
+    {
+        var shell = Shell();
+        await WaitUntil(() => !shell.IsScanning, "始めの走査の終わり");
+        TestShell.Unhurried(shell);
+        bool Exists(string folder) => Directory.EnumerateFiles(Path.Combine(_root, "音", folder), "*.mp3", SearchOption.AllDirectories).Any();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        Assert.Equal(3, shell.ActionTargets.Count);
+
+        // 選んだ行が相手。見ている作品はそのまま
+        shell.TogglePickCommand.Execute(Listed(shell, "雪の駅"));
+        Assert.Equal((2, "雪の駅"), (shell.ActionTargets.Count, shell.ActionTargetText));
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+        await WaitUntil(() => !Exists("雪の駅"), "選んだフォルダーの削除");
+        Assert.Equal((true, "海辺の町"), (shell.IsContentsOpen, shell.Contents!.Title));
+        Assert.DoesNotContain(shell.ViewerItems, r => r.DisplayName == "雪の駅");
+
+        // 見ている作品を消すと、流している音を止めて、次の作品
+        shell.Contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+        await WaitUntil(() => !Exists("海辺の町"), "見ていたフォルダーの削除");
+        Assert.True(shell.IsMediaListVisible);
+        Assert.NotEqual("海辺の町", shell.ViewerCurrent?.DisplayName);
+        Assert.NotNull(shell.ViewerCurrent);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(Exists("海辺の町"));
+        await WaitUntil(() => shell.ViewerItems.Any(r => r.DisplayName == "海辺の町"), "左の一覧に戻る");
+    }
+
     [Fact]
     public async Task Tree_TheFolderCardOpensTheTracks_AndTracksCanStillBeListed()
     {

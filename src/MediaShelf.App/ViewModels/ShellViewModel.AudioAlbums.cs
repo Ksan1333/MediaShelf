@@ -42,8 +42,18 @@ public sealed partial class ShellViewModel
     private List<GalleryItem> WithAlbums(IReadOnlyList<WorkRow> rows)
     {
         _hasAlbumCards = false;
+        return MergeAlbums<GalleryItem>(rows, row => row, tracks =>
+        {
+            _hasAlbumCards = true;
+            return AlbumCard(AudioAlbum.Of(tracks[0].Work)!.Title, tracks, null);
+        });
+    }
+
+    /// <summary>同じフォルダーの曲を、最初の曲の場所で 1 つにまとめた並び。</summary>
+    private List<T> MergeAlbums<T>(IReadOnlyList<WorkRow> rows, Func<WorkRow, T> one, Func<List<WorkRow>, T> merged)
+    {
         if (IsFolderMode || IsInboxPage || IsCollectionView || !rows.Any(r => r.Kind == MediaKind.Audio))
-            return [.. rows];
+            return [.. rows.Select(one)];
         var albums = new Dictionary<string, List<WorkRow>>(StringComparer.OrdinalIgnoreCase);
         var keys = new string?[rows.Count];
         for (var i = 0; i < rows.Count; i++)
@@ -53,19 +63,65 @@ public sealed partial class ShellViewModel
             keys[i] = album.Key;
             (albums.TryGetValue(album.Key, out var tracks) ? tracks : albums[album.Key] = []).Add(rows[i]);
         }
-        var items = new List<GalleryItem>(rows.Count);
+        var items = new List<T>(rows.Count);
         for (var i = 0; i < rows.Count; i++)
         {
             if (keys[i] is not { } key || albums[key] is not { Count: > 1 } tracks)
-                items.Add(rows[i]);
+                items.Add(one(rows[i]));
             else if (ReferenceEquals(tracks[0], rows[i]))
-            {
-                items.Add(AlbumCard(AudioAlbum.Of(rows[i].Work)!.Title, tracks, null));
-                _hasAlbumCards = true;
-            }
+                items.Add(merged(tracks));
         }
         return items;
     }
+
+    // ---- ビューアの左の一覧 ----
+
+    private readonly Dictionary<string, WorkRow> _albumRows = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>ビューアの左の一覧の元になる並び（ギャラリーと同じ。曲をまとめたカードは 1 行）。</summary>
+    private List<WorkRow> ViewerSource => IsFolderMode ? [.. ViewedSource]
+        : IsTreeView ? [.. Items.SelectMany(i => i is GroupCard { IsAlbum: true } card ? [AlbumRow(card.Rows)] : i is WorkRow row ? (IEnumerable<WorkRow>)[row] : [])]
+        : IsSectionGrouped ? [.. ShownWorks] : MergeAlbums(ShownWorks, row => row, AlbumRow);
+
+    /// <summary>フォルダーの曲をまとめた 1 行。曲が変わらなければ、同じ行を使い回す。</summary>
+    private WorkRow AlbumRow(IReadOnlyList<WorkRow> tracks)
+    {
+        var lead = tracks.OrderBy(t => t.Work.SourcePath, NaturalStringComparer.Instance).First();
+        var album = AudioAlbum.Of(lead.Work)!;
+        if (!_albumRows.TryGetValue(album.Key, out var row) || !ReferenceEquals(row.Work, lead.Work) || !row.Album!.Value.Tracks.SequenceEqual(tracks))
+        {
+            var cover = _albumCovers.GetValueOrDefault(album.Key) ?? lead;
+            var follows = false;
+            _albumRows[album.Key] = row = new(lead.Work, lead.RootName, RootState.Online, FollowCover, _thumbnailBudget) { Album = (album.Title, [.. tracks]), GroupLabel = lead.GroupLabel };
+
+            void FollowCover(WorkRow shown)
+            {
+                if (!follows)
+                {
+                    follows = true;
+                    cover.PropertyChanged += (_, e) =>
+                    {
+                        if (e.PropertyName == nameof(WorkRow.Thumbnail))
+                            shown.SetThumbnail(cover.LoadedThumbnail);
+                    };
+                }
+                if (cover.Thumbnail is { } loaded)
+                    shown.SetThumbnail(loaded);
+            }
+        }
+        ApplyBlur(row);
+        return row;
+    }
+
+    /// <summary>row が、今見ている作品か（1 曲ずつの音声が並ぶフォルダーは、どの曲の行でも）。</summary>
+    private bool IsViewing(WorkRow row) => ViewedRow() is { } viewed
+        && (row.Shows(viewed.Work.Id) || IsContentsOpen && AlbumOf(viewed.Work)?.Contains(row.Work.Id) == true);
+
+    /// <summary>ids を外すと見るものがなくなる、見ている作品（なくならなければ null。フォルダーの曲は、すべて外すとき）。</summary>
+    private WorkRow? ViewedIn(IReadOnlySet<string> ids) =>
+        ActionWork is not { } shown ? null
+        : IsContentsOpen && AlbumOf(shown.Work) is { } album ? album.Tracks.All(t => ids.Contains(t.Id)) ? shown : null
+        : ids.Contains(shown.Work.Id) ? shown : null;
 
     /// <summary>作品を見せている項目（まとめたカードの中なら、そのカード）。</summary>
     private List<GalleryItem> AlbumItemsOf(IEnumerable<WorkRow> rows)

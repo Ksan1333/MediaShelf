@@ -11,12 +11,12 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>見ている作品がライブラリの外のファイルか（右クリックはファイルの操作のメニューを出す）。</summary>
-    public bool IsLooseAction => ShownWork is { } work && IsLoose(work.Work);
+    public bool IsLooseAction => ActionWork is { } work && IsLoose(work.Work);
 
     /// <summary>ライブラリの外のファイルの操作の相手（選んだ画像があればそれ、なければ見ているファイル）。</summary>
     public IReadOnlyList<WorkRow> LooseTargets =>
         _picked.Count > 0 ? ViewerDisplayOrder().Where(r => _picked.Contains(r.Work.Id) && IsLoose(r.Work)).ToList()
-        : ShownWork is { } viewed && IsLoose(viewed.Work) ? [viewed] : [];
+        : ActionWork is { } viewed && IsLoose(viewed.Work) ? [viewed] : [];
 
     public bool IsLooseSingle => LooseTargets.Count == 1;
 

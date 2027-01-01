@@ -6,7 +6,7 @@ using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
 
-// 音声の画面の左の一覧の選択（2026-12-23 ユーザー希望「音声ビュワー上でもドラッグ選択とかできたりしてほしい」）。
+// 音声の画面の曲の一覧の選択（2026-12-23 ユーザー希望「音声ビュワー上でもドラッグ選択とかできたりしてほしい」）。
 // 選び方は作品の一覧と同じ: 押す・Ctrl・Shift・囲む・Ctrl+A。
 public sealed partial class WorkContentsViewModel
 {
@@ -168,7 +168,7 @@ public sealed partial class WorkContentsViewModel
 
     public string SelectionText => Selected switch { [] => "", [var one] => one.Name, var many => $"{many.Count:N0} 件を選択中" };
 
-    /// <summary>左の一覧の下の段の文。</summary>
+    /// <summary>曲の一覧の下の段の文。</summary>
     public string ChosenText => Selected switch
     {
         [] => "選ぶと、ここから削除できます",

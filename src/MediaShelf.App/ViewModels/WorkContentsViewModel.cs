@@ -245,6 +245,9 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>1 曲ずつの作品が並ぶフォルダーを開いているときの、フォルダーの名前。</summary>
     public string? AlbumTitle { get; init; }
 
+    /// <summary>1 曲ずつの作品が並ぶフォルダーで、曲から開いたときの、その曲の作品（フォルダーごと開いたら null）。</summary>
+    internal string? OpenedTrackId { get; set; }
+
     public string Title => AlbumTitle ?? Work.DisplayName; // 2026-11-23: ファイル名そのもの（拡張子つき）
 
     /// <summary>この作品を再生しているプレイヤー（別の作品・再生していなければ null）。</summary>
@@ -267,7 +270,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>操作の段の、再生の位置の代わりに出す文（再生していないとき）。</summary>
     public string ResumeNote => CanResume ? $"続き: {ResumeText}" : "";
 
-    /// <summary>曲の数（「12 曲」）。左の一覧と同じく、出している版の曲を数える。</summary>
+    /// <summary>曲の数（「12 曲」）。曲の一覧と同じく、出している版の曲を数える。</summary>
     public string TrackCountText => $"{Version?.Tracks.Count() ?? AllNodes.Count(n => n.IsAudio):N0} 曲";
 
     /// <summary>大きく出すジャケット（作品の表紙の画像を大きめに読んだもの。読めるまでは画面で一覧のサムネイルを下に重ねて出す）。</summary>

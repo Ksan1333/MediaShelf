@@ -472,13 +472,14 @@ public partial class ShellView : UserControl
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)
             return;
-        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding)
-            && !shell.IsMediaListVisible)
+        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding) or nameof(ShellViewModel.IsContentsOpen)
+            && (!shell.IsMediaListVisible || shell.IsContentsOpen))
         {
+            // 音声の画面に全画面はない。
             // 次の話・次の作品へ移るときは閉じてすぐ開くので、少し待ってもまだ閉じていたら戻す（全画面のまま次へ進む。v0.28.0）
             Dispatcher.BeginInvoke(() =>
             {
-                if (IsFullScreen && !shell.IsMediaListVisible)
+                if (IsFullScreen && (!shell.IsMediaListVisible || shell.IsContentsOpen))
                     ToggleFullScreen();
             }, System.Windows.Threading.DispatcherPriority.Background);
         }
@@ -513,7 +514,7 @@ public partial class ShellView : UserControl
     /// <summary>一覧で打った文字: その名前の項目へ飛ぶ（WorkListPane.Find.cs）。</summary>
     internal void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (DataContext is ShellViewModel shell && (!shell.IsMediaListVisible || shell.IsGalleryActive) && !shell.IsViewedHolding && !shell.IsContentsOpen && !shell.IsEditorShown
+        if (DataContext is ShellViewModel shell && (!shell.IsMediaListVisible || shell.IsGalleryActive) && !shell.IsViewedHolding && !shell.IsEditorShown
             && List.FindTyped(shell, e.Text, Keyboard.FocusedElement))
             e.Handled = true;
     }
@@ -532,7 +533,13 @@ public partial class ShellView : UserControl
             return taken;
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したときは、キーは左のギャラリーに効かせる（ふだんの一覧と同じ）
         var galleryKeys = shell.IsGalleryActive;
-        if (shell.IsMediaListVisible && !galleryKeys)
+        if (shell.IsContentsOpen)
+        {
+            // 左の一覧で作品を選んでいる間だけ、Delete・F2・Esc などは選んだ作品に。ふだんは、この画面の曲とファイルに効かせる
+            if (shell.HasAnyPicks && !typing && OnViewedOrganizeKey(shell, key, modifiers, isRepeat))
+                return true;
+        }
+        else if (shell.IsMediaListVisible && !galleryKeys)
         {
             if (typing)
                 return false; // 名前などを入力中
@@ -576,6 +583,8 @@ public partial class ShellView : UserControl
                 shell.ShowPathPalette();
             return true;
         }
+        if (shell.IsContentsOpen)
+            return AudioScreen.OnKey(key, modifiers, isRepeat); // 後ろの一覧・ビューアの F2 / Delete などは効かせない
         if (shell.Viewer is { } viewer && !galleryKeys)
         {
             if (!isRepeat || CanHold(pressed, video: false))
@@ -587,10 +596,6 @@ public partial class ShellView : UserControl
             // 並べた左のギャラリーで Esc: 右で押したのと同じく、ビューア・動画を閉じる
             (shell.IsVideoFull ? shell.ClosePlayerCommand : shell.CloseViewerCommand).Execute(null);
             return true;
-        }
-        if (shell.IsContentsOpen)
-        {
-            return AudioScreen.OnKey(key, modifiers, isRepeat); // 後ろの一覧の F2 / Delete などは効かせない
         }
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
         if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))
@@ -852,7 +857,7 @@ public partial class ShellView : UserControl
         ViewerColumn.Width = split ? new GridLength(ratio, GridUnitType.Star) : new GridLength(0);
         ViewerColumn.MinWidth = split ? MinSplitViewerWidth : 0;
         var (column, span) = _viewerFullScreen ? (0, 4) : split ? (3, 1) : (1, 1);
-        foreach (var element in new FrameworkElement[] { Viewer, VideoPlayer, ViewedCurtain })
+        foreach (var element in new FrameworkElement[] { Viewer, VideoPlayer, AudioScreen, ViewedCurtain })
         {
             Grid.SetColumn(element, column);
             Grid.SetColumnSpan(element, span);
@@ -928,7 +933,7 @@ public partial class ShellView : UserControl
         e.Handled = true;
         if (e.ChangedButton == MouseButton.XButton1)
             OnMouseBack(shell);
-        else if (shell is { IsEditorShown: false, Viewer: null, IsVideoFull: false, IsContentsOpen: false, IsViewedHolding: false })
+        else if (shell is { IsEditorShown: false, IsMediaListVisible: false })
             shell.PageForwardCommand.Execute(null);
     }
 
@@ -947,6 +952,8 @@ public partial class ShellView : UserControl
             return;
         if (shell.IsQuickLook)
             shell.HideHoverPreview();
+        else if (shell.IsContentsOpen)
+            shell.CloseContentsCommand.Execute(null);
         else if (shell.IsVideoFull || shell.Viewer is not null)
         {
             if (IsFullScreen)
@@ -955,7 +962,7 @@ public partial class ShellView : UserControl
                 (shell.IsVideoFull ? shell.ClosePlayerCommand : shell.CloseViewerCommand).Execute(null);
         }
         else
-            (shell.IsContentsOpen ? shell.CloseContentsCommand : shell.PageBackCommand).Execute(null);
+            shell.PageBackCommand.Execute(null);
     }
 
     /// <summary>
