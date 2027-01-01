@@ -4,7 +4,7 @@ using MediaShelf.Core.Model;
 namespace MediaShelf.App.ViewModels;
 
 // 音声の画面の下に出す字幕（2026-12-23 ユーザー希望「ビュワーに字幕ボタンがほしい。字幕は画面下部に出してほしい」）。
-// 曲と同じ名前の字幕のファイル → 台本の文に聞き取りの時刻を付けたもの（ScriptCaptions）→ 聞き取った文、の順に使う。
+// 曲と同じ名前の字幕のファイル（中国語・韓国語のものは、聞き取れない曲でだけ）→ 台本の文に聞き取りの時刻を付けたもの（ScriptCaptions）→ 聞き取った文、の順に使う。
 // どれもなければ、その場で聞き取る（ユーザー決定「押したら自動で聞き取る」）。
 public sealed partial class WorkContentsViewModel
 {
@@ -90,8 +90,8 @@ public sealed partial class WorkContentsViewModel
     /// <summary>曲の字幕と、聞き取り済みか（聞き取ったが、言葉がなかったこともある）・時刻が粗いか（言葉ごとの時刻を残す前に聞き取ったもの）。</summary>
     private async Task<(IReadOnlyList<TimedLine> Lines, bool IsHeard, bool IsRough)> CaptionsOfAsync(ContentNode track)
     {
-        var words = await WordsOfAsync(track);
-        if (SubtitleOf(track) is not null && words.Count > 0)
+        var (words, isFile, _) = await WordsOfAsync(track);
+        if (isFile)
             return (words, true, false);
         var scripts = _scripts.Where(s => s.IsText && s.Entry!.SizeBytes is > 200 and < MaxScriptBytes).Take(20).ToList();
         return await Task.Run(() =>

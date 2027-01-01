@@ -180,23 +180,42 @@ public sealed partial class WorkContentsViewModel
 
     internal double PlayingSeconds => NowPlaying?.Position ?? 0;
 
-    private readonly Dictionary<ContentNode, Task<IReadOnlyList<TimedLine>>> _words = [];
+    private readonly Dictionary<ContentNode, Task<TrackWords>> _words = [];
 
-    /// <summary>曲の、時刻の付いた文（字幕のファイル、なければ文字起こし。どちらもなければ空）。</summary>
-    internal Task<IReadOnlyList<TimedLine>> WordsOfAsync(ContentNode track)
+    /// <param name="IsFile">隣の字幕のファイルから読んだ。</param>
+    /// <param name="OnlyTranslated">隣の字幕は、中国語か韓国語のものだけ。</param>
+    internal sealed record TrackWords(IReadOnlyList<TimedLine> Lines, bool IsFile, bool OnlyTranslated = false);
+
+    /// <summary>
+    /// 曲の、時刻の付いた文（字幕のファイル、なければ文字起こし。どちらもなければ空）。
+    /// 中国語か韓国語の字幕は、文字に起こせない曲でだけ使う（日本語の作品に、訳だけが付いていることがある）。
+    /// </summary>
+    internal Task<TrackWords> WordsOfAsync(ContentNode track)
     {
         if (_words.TryGetValue(track, out var known))
             return known;
-        var subtitle = SubtitleOf(track);
-        return _words[track] = Task.Run<IReadOnlyList<TimedLine>>(() =>
-            subtitle is not null && ReadText(subtitle.Entry!) is { } text && TimedText.Parse(text, subtitle.Name) is { Count: > 0 } lines ? lines
-            : track.Entry is { ZipEntry: null } entry && Transcript?.Invoke(entry.FullPath) is { } spoken ? spoken : []);
+        var (subtitles, canTranscribe) = (SubtitlesOf(track), CanTranscribe(track));
+        return _words[track] = Task.Run(() =>
+        {
+            IReadOnlyList<TimedLine>? translated = null;
+            foreach (var subtitle in subtitles)
+            {
+                if (ReadText(subtitle.Entry!) is not { } text || TimedText.Parse(text, subtitle.Name) is not { Count: > 0 } lines)
+                    continue;
+                if (!TimedText.IsTranslated(lines))
+                    return new TrackWords(lines, IsFile: true);
+                translated ??= lines;
+            }
+            if (track.Entry is { ZipEntry: null } entry && Transcript?.Invoke(entry.FullPath) is { Count: > 0 } spoken)
+                return new(spoken, IsFile: false);
+            return translated is null ? new([], IsFile: false) : canTranscribe ? new([], IsFile: false, OnlyTranslated: true) : new(translated, IsFile: true);
+        });
     }
 
     /// <summary>曲と同じ名前の字幕（同じフォルダーにあるものを先に）。</summary>
-    internal ContentNode? SubtitleOf(ContentNode track) =>
-        AllNodes.Where(n => n.Entry is not null && TimedText.IsTimedText(n.Name) && TimedText.BelongsTo(n.Name, track.Name))
-            .OrderBy(n => ReferenceEquals(n.Parent, track.Parent) ? 0 : 1).FirstOrDefault();
+    private List<ContentNode> SubtitlesOf(ContentNode track) =>
+        [.. AllNodes.Where(n => n.Entry is not null && TimedText.IsTimedText(n.Name) && TimedText.BelongsTo(n.Name, track.Name))
+            .OrderBy(n => ReferenceEquals(n.Parent, track.Parent) ? 0 : 1)];
 
     /// <summary>字幕のファイルの曲（再生中の曲・同じフォルダーの曲を先に）。</summary>
     internal ContentNode? TrackOf(ContentNode subtitle) =>

@@ -56,7 +56,7 @@ public sealed partial class ShellViewModel
     private void RefreshViewedRating()
     {
         var load = ++_viewedRatingLoad;
-        if (ActionWork is not { } row)
+        if (ShownWork is not { } row)
         {
             ShowViewedStars(0, 0);
             return;
@@ -121,7 +121,7 @@ public sealed partial class ShellViewModel
     /// <summary>見ている作品に★を付ける（0 で外す。1〜6 のキー）。保存と一覧の読み直しを待たずに、見た目を先に変える。</summary>
     public async Task RateViewedAsync(int rating)
     {
-        if (ActionWork is not { } row)
+        if (ShownWork is not { } row)
             return;
         var (id, title, hub) = (row.Work.Id, row.DisplayName, Create);
         var work = IsLoose(row.Work) ? null : row.Work;

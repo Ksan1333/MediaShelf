@@ -20,6 +20,18 @@ public sealed partial class VersionChoice(string name, IReadOnlyList<(string Nam
 
     [ObservableProperty]
     public partial bool IsChosen { get; set; }
+
+    /// <summary>消すときの相手: 曲と、曲の隣の字幕。フォルダーの中身がそれだけなら、フォルダーごと。</summary>
+    public IReadOnlyList<ContentNode> Parts { get; internal set; } = [];
+
+    public bool CanDelete { get; internal set; }
+
+    public string DeleteText => $"この版を削除（ごみ箱へ、{Tracks.Count():N0} 曲）";
+
+    internal Action<VersionChoice>? DeleteRequested { get; set; }
+
+    [RelayCommand]
+    private void Delete() => DeleteRequested?.Invoke(this);
 }
 
 // 左の一覧の中身（2026-12-23 ユーザー希望「音声の一覧が見にくいのでなんとかしてほしい」→「版を選んで、曲だけを並べる」に決定）。
@@ -91,7 +103,32 @@ public sealed partial class WorkContentsViewModel
             for (var i = 0; i < titles.Count; i++)
                 (chapter.Tracks[i].TrackNumber, chapter.Tracks[i].TrackTitle) = ($"{(numbered ? titles[i].Number : i + 1)}", titles[i].Name);
         }
+        foreach (var version in Versions)
+        {
+            version.Parts = PartsOf(version);
+            version.CanDelete = !Work.Work.IsKept && version.Parts.All(n => PathOf(n) is not null);
+            version.DeleteRequested = v =>
+            {
+                if (v.CanDelete)
+                    FileActionRequested?.Invoke("delete", v.Parts);
+            };
+        }
         (VersionOf(DefaultTracks().FirstOrDefault()) ?? Versions.FirstOrDefault())?.IsChosen = true;
+    }
+
+    private List<ContentNode> PartsOf(VersionChoice version)
+    {
+        var gone = version.Tracks.ToHashSet();
+        var beside = gone.Select(t => (t.Parent, t.Name)).Concat(gone.Select(t => (t.Parent, Name: Path.GetFileNameWithoutExtension(t.Name)))).ToHashSet();
+        gone.UnionWith(_subtitles.Where(s => beside.Contains((s.Parent, Path.GetFileNameWithoutExtension(s.Name)))));
+        return [.. gone.Select(Whole).Distinct()];
+
+        ContentNode Whole(ContentNode node)
+        {
+            while (node.Parent is { } folder && folder.Descendants().All(n => n.Entry is null || gone.Contains(n)))
+                node = folder;
+            return node;
+        }
     }
 
     /// <summary>「続きから再生」で流す、作品の既定の曲の一覧（6.9）。</summary>
@@ -119,7 +156,7 @@ public sealed partial class WorkContentsViewModel
         if (version.Tracks.Select(RootOf).Where(r => r.IsVariant).Distinct().ToList() is [var folder])
             SetDefaultVariant(folder);
         OnPropertyChanged(nameof(CanResume));
-        OnPropertyChanged(nameof(SummaryText));
+        OnPropertyChanged(nameof(ResumeNote));
     }
 
     private void Choose(VersionChoice version)
@@ -128,6 +165,7 @@ public sealed partial class WorkContentsViewModel
             each.IsChosen = ReferenceEquals(each, version);
         OnPropertyChanged(nameof(Version));
         OnPropertyChanged(nameof(TracksTabText));
+        OnPropertyChanged(nameof(SummaryText));
         if (Tab != ContentTab.Tracks)
             return;
         Relist();

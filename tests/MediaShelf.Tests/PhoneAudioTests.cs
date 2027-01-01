@@ -102,6 +102,22 @@ public sealed class PhoneAudioTests : IDisposable
         Assert.Empty(shelf.Transcript(other));
     }
 
+    /// <summary>中国語の字幕は飛ばし、ほかのフォルダーの日本語の字幕か、聞き取りを使う（PC と同じ）。</summary>
+    [Fact]
+    public void Captions_InChinese_AreSkipped()
+    {
+        const string translated = "[00:01.00]晚上好，今天晚上下着安静的雨呢。\n[00:05.00]我们坐在窗边慢慢喝一杯热茶吧。";
+        var first = Put(@"[RJ01000001] 架空の朗読\01 島.mp3");
+        Put(@"[RJ01000001] 架空の朗読\01 島.lrc", translated);
+        Put(@"[RJ01000001] 架空の朗読\字幕\01 島.lrc", Lyrics);
+        var second = Put(@"[RJ01000001] 架空の朗読\02 灯台.mp3");
+        Put(@"[RJ01000001] 架空の朗読\02 灯台.lrc", translated);
+        using var shelf = OpenShelf();
+        Assert.Equal((ShelfWords.File, ShelfWords.None), (shelf.WordsOf(first), shelf.WordsOf(second)));
+        Assert.Equal([1000, 5000, 9500], shelf.Transcript(first).Select(l => l.StartMs));
+        Assert.Empty(shelf.Transcript(second));
+    }
+
     [Fact]
     public void OnlySide_IsMeasuredOnThePc()
     {

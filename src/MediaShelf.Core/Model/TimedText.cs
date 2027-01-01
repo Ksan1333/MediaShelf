@@ -40,6 +40,21 @@ public static partial class TimedText
         static bool Same(string a, string b) => a.Length > 0 && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 中国語か韓国語の字幕か（字のほとんどが漢字かハングルで、かながほぼない）。日本語の作品に、訳した字幕だけが付いていることがある。
+    /// 短くて分からないもの・日本語と並べて書いたものは false。
+    /// </summary>
+    public static bool IsTranslated(IEnumerable<TimedLine> lines)
+    {
+        var (kana, other) = (0, 0);
+        foreach (var c in lines.SelectMany(l => l.Text))
+        {
+            if (c is >= 'ぁ' and <= 'ん' or >= 'ァ' and <= 'ヶ') kana++;
+            else if (c is >= '一' and <= '鿿' or >= '가' and <= '힣') other++;
+        }
+        return other >= 20 && kana * 20 < other;
+    }
+
     private static List<TimedLine> Lyrics(string[] lines)
     {
         var offset = 0;

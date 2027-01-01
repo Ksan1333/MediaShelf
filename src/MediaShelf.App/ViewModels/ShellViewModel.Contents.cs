@@ -9,20 +9,32 @@ namespace MediaShelf.App.ViewModels;
 
 // 作品の中身の画面（2026-10-29 ユーザー希望: DLsite のような構成のメニュー）。音声の作品の中のフォルダー・ファイルを木で見せ、
 // 曲を選ぶとそのフォルダーの曲だけを流す。ZIP は展開しない。
-// 画面の下から出すシート。再生バーの絵か作品名を押すと、再生中の作品の中身を出す・しまう（2026-12-23 ユーザー決定「つまみをなくす」）。
+// ほかのビューアと同じく、一覧の画面の上に全面で出す（2027-01-01 ユーザー希望「他のビュワーと同じような形式にして、左にサイドバーを追加したい」）。
+// 一覧に戻っている間は、再生バーの絵か作品名を押すと、再生中の作品の中身を出す。
 public sealed partial class ShellViewModel
 {
     [ObservableProperty]
     public partial WorkContentsViewModel? Contents { get; private set; }
 
-    /// <summary>シートを広げて中身の画面を出している。</summary>
+    /// <summary>中身の画面を広げている（中身を読めていれば、画面に出ている）。</summary>
     [ObservableProperty]
     public partial bool IsSheetExpanded { get; private set; }
 
     public bool IsContentsOpen => Contents is not null && IsSheetExpanded;
 
-    /// <summary>シート（中身の画面かミニプレイヤー）を画面の下に出している。</summary>
-    public bool IsSheetVisible => IsSheetExpanded || IsMiniPlayerVisible;
+    /// <summary>流している作品の中身を出している（再生の操作は、その画面の下の段でする）。</summary>
+    public bool IsPlayingShown => IsContentsOpen && Contents!.NowPlaying is not null;
+
+    /// <summary>音声の画面の左の一覧をしまう（Ctrl+B。終了しても覚える）。</summary>
+    [ObservableProperty]
+    public partial bool HidesAudioList { get; private set; }
+
+    [RelayCommand]
+    private void ToggleAudioList()
+    {
+        HidesAudioList = !HidesAudioList;
+        SaveSettings();
+    }
 
     partial void OnContentsChanged(WorkContentsViewModel? oldValue, WorkContentsViewModel? newValue)
     {
@@ -30,18 +42,22 @@ public sealed partial class ShellViewModel
         newValue?.IsShown = true;
         newValue?.IsSheetShown = IsSheetExpanded;
         oldValue?.Release();
-        OnPropertyChanged(nameof(IsContentsOpen));
-        OnPropertyChanged(nameof(ShowVideoPlayer));
-        OnPropertyChanged(nameof(ShowMiniPlayerBar));
+        NotifyContentsShown();
     }
 
     partial void OnIsSheetExpandedChanged(bool value)
     {
         Contents?.IsSheetShown = value;
+        NotifyContentsShown();
+    }
+
+    private void NotifyContentsShown()
+    {
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
-        OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
+        NotifyActionWork();
+        UpdateTabTitle();
     }
 
     public static bool HasContents(WorkSummary work) => work.Kind == MediaKind.Audio && IsPlayable(work);
@@ -58,7 +74,7 @@ public sealed partial class ShellViewModel
             await ExpandSheetAsync();
     }
 
-    /// <summary>シートを広げる。再生中の作品の中身を出す（読み込み済みならそのまま）。</summary>
+    /// <summary>再生中の作品の中身を出す（読み込み済みならそのまま）。</summary>
     [RelayCommand]
     private async Task ExpandSheetAsync()
     {
@@ -149,8 +165,9 @@ public sealed partial class ShellViewModel
                 StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return null;
         }
-        var contents = new WorkContentsViewModel(row, entries) 
+        var contents = new WorkContentsViewModel(row, entries)
         {
+            CanChangeCover = _library.Covers is not null && !IsLoose(work),
             AlbumTitle = album?.Album.Title, ResumeText = resume, PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
             Transcript = path => ReadTranscript(path), ShowsCaptions = ShowsCaptions, ReadLengths = _library.ReadLengths,
         };
@@ -177,13 +194,15 @@ public sealed partial class ShellViewModel
         };
         contents.TranscribeRequested += (tracks, english) => _ = TranscribeContentsAsync(tracks, english);
         contents.FileActionRequested += (action, nodes) => _ = ContentFileActionAsync(contents, action, nodes);
+        contents.CoverRequested += picture => _ = SetCoverAsync(contents, picture);
+        contents.CoverFileRequested += () => _ = PickCoverAsync(contents);
         contents.PlayWorkRequested += fromStart => _ = AlbumOf(row.Work) is { } tracks ? PlayAlbumAsync(tracks, opened, fromStart) : OpenPlayerAsync(row, fromStart);
         if (opened is not null && _library.FullPathOf(opened, roots) is { } path)
             contents.PickTrack(path);
         return contents;
     }
 
-    /// <summary>音声の画面の下に字幕を出す（再生バーの「字幕」。終了しても覚える）。</summary>
+    /// <summary>音声の画面の下に字幕を出す（操作の段の「字幕」。終了しても覚える）。</summary>
     [ObservableProperty]
     public partial bool ShowsCaptions { get; private set; }
 
@@ -211,7 +230,7 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>シートをしまう（⌄・Esc・後ろを押した・再生バーの絵か作品名）。再生中なら再生バーに戻り、再生は続く。</summary>
+    /// <summary>一覧に戻る（← ・Esc・マウスの戻る）。再生中なら下に再生バーを出し、再生は続く。</summary>
     [RelayCommand]
     private void CloseContents()
     {
@@ -265,5 +284,6 @@ public sealed partial class ShellViewModel
             contents.NowPlaying = same ? Player : null;
         }
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
+        RefreshPartInfo();
     }
 }

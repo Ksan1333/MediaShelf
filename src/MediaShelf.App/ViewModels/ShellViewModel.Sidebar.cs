@@ -51,7 +51,9 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ToggleSidebar()
     {
-        if (!IsSplitShown)
+        if (IsContentsOpen)
+            ToggleAudioList(); // 音声の画面では、その画面の左の一覧
+        else if (!IsSplitShown)
             IsSidebarCollapsed = !IsSidebarCollapsed;
     }
 }

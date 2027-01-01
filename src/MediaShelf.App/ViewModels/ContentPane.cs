@@ -369,14 +369,15 @@ public sealed partial class ContentPane : ObservableObject
     /// <summary>曲の字幕・文字起こし。</summary>
     private async Task ShowWordsAsync(ContentNode track, int version)
     {
-        var words = await _owner.WordsOfAsync(track);
+        var (words, _, onlyTranslated) = await _owner.WordsOfAsync(track);
         if (version != _version)
             return;
         Take(track, $"{track.Name} の文字");
         if (words.Count > 0)
             SetTimed(words, track);
         else
-            SayNote(_owner.CanTranscribe(track) ? "この曲には、字幕も文字起こしもありません"
+            SayNote(onlyTranslated ? "この曲に付いている字幕は、中国語か韓国語です（「台本」から開けます）。文字に起こすと、日本語で出せます"
+                : _owner.CanTranscribe(track) ? "この曲には、字幕も文字起こしもありません"
                 : track.Entry!.ZipEntry is null ? "この曲には字幕がありません" : "この曲には字幕がありません。ZIP の中の曲は、文字に起こせません", _owner.CanTranscribe(track));
         await AlignAsync();
     }
@@ -508,7 +509,7 @@ public sealed partial class ContentPane : ObservableObject
         (Starts, CanFollow, FollowProblem, OffersTranscribe, CurrentLine) = ([], false, "", false, -1);
         if (current is null)
             return;
-        var words = await _owner.WordsOfAsync(current);
+        var words = (await _owner.WordsOfAsync(current)).Lines;
         var match = words.Count == 0 ? null : await Task.Run(() => ScriptAlign.Match(lines, words));
         if (!ReferenceEquals(lines, Lines) || !ReferenceEquals(current, _owner.CurrentTrack))
             return; // その間に、ほかの文を開いた・次の曲へ進んだ

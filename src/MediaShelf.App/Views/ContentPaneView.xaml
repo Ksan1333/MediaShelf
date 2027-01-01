@@ -193,10 +193,24 @@
                             </Border>
                         </Grid>
                     </Viewbox>
-                    <Button Grid.Row="1" Style="{StaticResource GhostButton}" HorizontalAlignment="Center" Margin="0,14,0,0" Padding="16,8" FontSize="13" Content="今の曲の文字を見る"
-                            ToolTip="字幕か、文字に起こした文を出す"
-                            Command="{Binding DataContext.ShowCurrentWordsCommand, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}"
-                            Visibility="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                        <Button x:Name="CoverButton" Style="{StaticResource GhostButton}" Padding="16,8" FontSize="13" Content="サムネイルを変える" Click="OnCoverClick"
+                                ToolTip="この作品の一覧の絵とジャケットを、好きな画像にする（元のファイルは変えません）"
+                                Visibility="{Binding DataContext.CanChangeCover, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}">
+                            <Button.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                    <MenuItem Header="作品の中の画像から選ぶ" Command="{Binding ChooseCoverHereCommand}" IsEnabled="{Binding HasPictures}" />
+                                    <MenuItem Header="PC の画像から選ぶ…" Command="{Binding ChooseCoverFileCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="元の絵に戻す" Command="{Binding ResetCoverCommand}" IsEnabled="{Binding HasOwnCover}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Padding="16,8" FontSize="13" Content="今の曲の文字を見る"
+                                ToolTip="字幕か、文字に起こした文を出す"
+                                Command="{Binding DataContext.ShowCurrentWordsCommand, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}"
+                                Visibility="{Binding DataContext.IsNowPlaying, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
                 </Grid>
 
                 <!-- 画像（ホイールか ‹ › で、同じフォルダーの前後の画像） -->

@@ -43,7 +43,7 @@ public sealed partial class ShellViewModel
     partial void OnShowWorkInfoChanged(bool value) => RefreshWorkInfo();
 
     /// <remarks>2026-12-16: ライブラリの外のファイル（生成結果など）でも出す。前は、出しても何も見えなかった。</remarks>
-    public bool IsWorkInfoVisible => ShowWorkInfo && ActionWork is not null;
+    public bool IsWorkInfoVisible => ShowWorkInfo && ShownWork is not null;
 
     /// <summary>生成したもの・参考画像の、プロンプトと設定（2026-12-16 ユーザー希望「生成結果ではビュワーを開いたら情報タブをだしたい」。記録がなければ空）。</summary>
     [ObservableProperty]
@@ -102,7 +102,7 @@ public sealed partial class ShellViewModel
     /// <summary>見ている作品が変わった・作品の値（タグなど）が変わったときに作り直す。ファイルの日時と信頼率は裏のスレッドで読む。</summary>
     private void RefreshWorkInfo()
     {
-        var open = ActionWork is not null;
+        var open = ShownWork is not null;
         if (open && !_workInfoWasOpen)
         {
             _workInfoWasOpen = true;
@@ -119,7 +119,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsWorkInfoVisible));
         RefreshPartInfo();
         var load = ++_workInfoLoad;
-        if (!ShowWorkInfo || ActionWork is not { } row)
+        if (!ShowWorkInfo || ShownWork is not { } row)
         {
             WorkInfoRows = [];
             WorkInfoTags = [];
@@ -169,7 +169,12 @@ public sealed partial class ShellViewModel
             PartInfoRows = [];
             return;
         }
-        if (IsVideoOpen && Player is { } player)
+        if (IsContentsOpen && Contents!.NowPlaying is null)
+        {
+            PartInfoRows = []; // 曲の長さは、左の一覧にある
+            return;
+        }
+        if ((IsVideoOpen || IsPlayingShown) && Player is { } player)
         {
             var rows = new List<InfoRow>();
             if (player.Items.Count > 1 && player.ItemTitle.Length > 0)
@@ -208,11 +213,13 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ShowTagGallery(WorkInfoTag? tag)
     {
-        if (tag is null || ActionWork is not { } row)
+        if (tag is null || ShownWork is not { } row)
             return;
         var work = row.Work;
         var nav = SelectedNav is { IsMedia: true, Filter: { } current } && current(work) ? SelectedNav
             : NavItems.FirstOrDefault(n => n.IsMedia && n.Filter?.Invoke(work) == true);
+        if (IsContentsOpen)
+            CloseContents();
         if (IsVideoOpen)
             ClosePlayer();
         if (Viewer is not null)

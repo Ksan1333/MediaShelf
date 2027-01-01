@@ -54,7 +54,7 @@ public partial class WorkContentsView
                 continue;
             drags |= part.Name is "Label" or "Thumb";
             chevron |= part.Name == "Chevron";
-            if (part.Name is "Row" or "Thumb" && part.DataContext is ContentNode node)
+            if (part.Name is "Row" or "Thumb" or "Heading" && part.DataContext is ContentNode node)
                 return (node, drags || node.IsSelected, false, chevron);
         }
         return (null, false, false, false);
@@ -83,7 +83,7 @@ public partial class WorkContentsView
             node.IsExpanded = !node.IsExpanded;
             return true;
         }
-        if (clicks == 2 && node is not null && modifiers == ModifierKeys.None)
+        if (clicks == 2 && node is { IsHeading: false } && modifiers == ModifierKeys.None)
         {
             contents.ActivateCommand.Execute(node);
             return true;
@@ -210,6 +210,11 @@ public partial class WorkContentsView
         {
             if (modifiers == ModifierKeys.None)
                 contents.ClearSelection();
+            return true;
+        }
+        if (node.IsHeading)
+        {
+            contents.PickGroup(node, keep: (modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0);
             return true;
         }
         contents.Pick(node, modifiers.HasFlag(ModifierKeys.Control), modifiers.HasFlag(ModifierKeys.Shift));

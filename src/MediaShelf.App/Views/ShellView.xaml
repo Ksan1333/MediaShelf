@@ -252,8 +252,9 @@
             </GridSplitter.Template>
         </GridSplitter>
 
-        <!-- 音声のシート（作品の中身）。下のミニプレイヤーの上から引き出す。表示・非表示はシートが決める -->
-        <views:AudioSheetView x:Name="AudioSheet" Grid.ColumnSpan="4" />
+        <!-- 音声の画面（作品の中身）。左に自分の一覧を持つので、サイドバーも覆う -->
+        <views:WorkContentsView x:Name="AudioScreen" Grid.ColumnSpan="4" DataContext="{Binding Contents}" HidesList="{Binding DataContext.HidesAudioList, RelativeSource={RelativeSource AncestorType=views:ShellView}, Mode=OneWay}"
+                                Visibility="{Binding DataContext.IsContentsOpen, RelativeSource={RelativeSource AncestorType=views:ShellView}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->
         <!-- 動画はサイドバー（メディアの一覧）を残して重ねる。全画面ではすべてを覆う -->

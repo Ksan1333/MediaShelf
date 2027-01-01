@@ -15,12 +15,16 @@ public sealed partial class ShellViewModel
     /// </summary>
     public WorkRow? ActionWork => _openingNext ?? (IsVideoOpen ? PlayingWork : ViewerCurrent);
 
+    /// <summary>画面に出している作品（音声の画面を出していれば、その作品）。★・お気に入り・情報の欄の相手。</summary>
+    public WorkRow? ShownWork => IsContentsOpen ? Contents!.Work : ActionWork;
+
     /// <remarks>ライブラリの外のファイルを開いたとき（v1.13.0）は、DB にない作品なので帯を出さない。</remarks>
-    public bool HasActionWork => ActionWork is { } work && !IsLoose(work.Work);
+    public bool HasActionWork => ShownWork is { } work && !IsLoose(work.Work);
 
     private void NotifyActionWork()
     {
         OnPropertyChanged(nameof(ActionWork));
+        OnPropertyChanged(nameof(ShownWork));
         OnPropertyChanged(nameof(HasActionWork));
         NotifyActionTargets();
         RefreshWorkInfo(); // v0.67.0: 情報の欄
@@ -62,6 +66,11 @@ public sealed partial class ShellViewModel
         {
             // 2026-11-20: ライブラリの作品とライブラリの外のファイル（フォルダー画面のファイル）が混ざっていても、確認なしでまとめてごみ箱へ移す。
             // 見ている作品を消すときは先に次の作品を開く（ビューアを閉じない）。Ctrl+Z で戻せる
+            if (IsContentsOpen)
+            {
+                await DeleteAtOnceAsync([.. targets, .. LooseTargets]); // 音声の画面は、消す前にしまう（LetGoOf）
+                return;
+            }
             await DeleteViewedAsync([.. targets, .. LooseTargets]);
             RebindViewedRows();
             await LeaveViewerOnlyIfNothingOpenAsync();
@@ -235,7 +244,7 @@ public sealed partial class ShellViewModel
         // 一覧（Works）にない作品（アーティストの画面の欄などから開いたもの）は、読み直した作品から行を作る。
         // 前は古い行のままで、お気に入りなどを押しても帯・情報に出なかった（2026-11-13 ユーザー指摘「ビュワーでお気に入り推しても反映されない」）
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in _viewerImages.Append(_viewerWork).Append(_playerWork))
+        foreach (var r in _viewerImages.Append(_viewerWork).Append(_playerWork).Append(Contents?.Work))
             if (r is not null)
                 ids.Add(r.Work.Id);
         var listed = new Dictionary<string, WorkRow>(StringComparer.Ordinal);
@@ -254,7 +263,7 @@ public sealed partial class ShellViewModel
         // 作り直した行は、前の行の絵を引き継ぐ（読み直すまでサムネイルが消えないように）
         static WorkRow WithThumbnailOf(WorkRow next, WorkRow previous)
         {
-            if (!next.HasThumbnail && previous.HasThumbnail)
+            if (!next.HasThumbnail && previous.HasThumbnail && next.Work.ThumbnailPath == previous.Work.ThumbnailPath)
                 next.SetThumbnail(previous.Thumbnail);
             return next;
         }
@@ -262,6 +271,8 @@ public sealed partial class ShellViewModel
         if (_viewerImages.Count > 0)
             _viewerImages = [.. _viewerImages.Select(r => Current(r)!)];
         _playerWork = Current(_playerWork);
+        if (Contents is { } contents && Current(contents.Work) is { } shownRow && !ReferenceEquals(shownRow, contents.Work))
+            contents.Rebind(shownRow);
         UpdateViewerItems(); // 見ている作品（ViewerCurrent）も新しい行にする
         OnPropertyChanged(nameof(PlayingWork));
         NotifyActionWork();

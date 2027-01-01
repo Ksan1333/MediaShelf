@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -39,6 +40,14 @@ public partial class ContentPaneView : UserControl
             return;
         (e.Delta < 0 ? pane.NextImageCommand : pane.PreviousImageCommand).Execute(null);
         e.Handled = true;
+    }
+
+    private void OnCoverClick(object sender, RoutedEventArgs e)
+    {
+        if (Contents is not { } contents || CoverButton.ContextMenu is not { } menu)
+            return;
+        (menu.DataContext, menu.PlacementTarget, menu.Placement) = (contents, CoverButton, PlacementMode.Top);
+        menu.IsOpen = true;
     }
 
     private void OnFollowClick(object sender, RoutedEventArgs e)

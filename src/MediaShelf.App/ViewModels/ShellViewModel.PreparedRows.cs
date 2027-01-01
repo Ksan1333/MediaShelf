@@ -81,7 +81,7 @@ public sealed partial class ShellViewModel
     {
         var work = row.Work;
         if (_thumbnailCarry.Remove(work.Id, out var carried) && carried.Work.RootId == work.RootId
-            && carried.Work.SourcePath == work.SourcePath && carried.Work.SizeBytes == work.SizeBytes)
+            && carried.Work.SourcePath == work.SourcePath && carried.Work.SizeBytes == work.SizeBytes && carried.Work.ThumbnailPath == work.ThumbnailPath)
             row.SetThumbnail(carried.Image);
     }
 }

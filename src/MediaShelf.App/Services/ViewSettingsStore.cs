@@ -68,6 +68,7 @@ public sealed record ViewSettings(
     double AudioBoost = 0,
     double VideoBoost = 0,
     double ReadingTextSize = 15, // 音声の画面の台本の字
+    bool AudioListHidden = false, // 音声の画面の左の一覧をしまう
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
     bool InboxPane = true, // 新着の整理の右の欄（選んだ作品を大きく・入れる先・確認済み・ごみ箱）
     bool HoverToPreview = true,

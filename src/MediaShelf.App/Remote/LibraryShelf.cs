@@ -316,22 +316,22 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             ? ([.. words.Select((l, i) => new TimedLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))], true)
         : (_library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text, l.Words))] : [], false);
 
-    /// <summary>曲と同じ名前の字幕（同じフォルダーになければ、作品のフォルダーの中のもの。PC の音声の画面と同じ）。</summary>
+    /// <summary>曲と同じ名前の字幕（同じフォルダーになければ、作品のフォルダーの中のもの。PC の音声の画面と同じ）。中国語・韓国語のものは使わない（日本語の聞き取りを使う）。</summary>
     private IReadOnlyList<TimedLine> WordsBeside(string track)
     {
         try
         {
-            return Path.GetDirectoryName(track) is { } folder && (Find(folder, SearchOption.TopDirectoryOnly)
-                    ?? (AlbumFolder(track) is { } album ? Find(album, SearchOption.AllDirectories) : null)) is { } file
-                && MediaShelf.Remote.Files.TextFile.Read(file) is { } read ? TimedText.Parse(read.Text, file) : [];
+            return Path.GetDirectoryName(track) is not { } folder ? []
+                : Find(folder, SearchOption.TopDirectoryOnly) ?? (AlbumFolder(track) is { } album ? Find(album, SearchOption.AllDirectories) : null) ?? [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return [];
         }
 
-        string? Find(string folder, SearchOption depth) => Directory.EnumerateFiles(folder, "*", depth)
-            .Where(f => TimedText.IsTimedText(f) && TimedText.BelongsTo(f, track)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        IReadOnlyList<TimedLine>? Find(string folder, SearchOption depth) => Directory.EnumerateFiles(folder, "*", depth)
+            .Where(f => TimedText.IsTimedText(f) && TimedText.BelongsTo(f, track)).Order(StringComparer.OrdinalIgnoreCase)
+            .Select(f => MediaShelf.Remote.Files.TextFile.Read(f) is { } read ? TimedText.Parse(read.Text, f) : []).FirstOrDefault(l => l.Count > 0 && !TimedText.IsTranslated(l));
     }
 
     // ---- 音声の画面 ----

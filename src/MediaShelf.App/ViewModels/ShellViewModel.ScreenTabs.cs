@@ -33,6 +33,9 @@ public sealed partial class ScreenTab : ObservableObject
     /// </summary>
     public ParkedViewer? Viewer { get; set; }
 
+    /// <summary>このタブで出していた音声の画面（ほかのタブに移った間だけ。再生は止めない）。</summary>
+    public WorkContentsViewModel? Audio { get; set; }
+
     /// <summary>このタブの動画で絞っていた左の一覧（ほかのタブに移った間だけ。動画は止めずに流したまま）。</summary>
     public (IReadOnlyList<WorkRow>? List, string Label) VideoList { get; set; }
 
@@ -107,9 +110,11 @@ public sealed partial class ShellViewModel
             return;
         CaptureActiveTab();
         ParkViewer(_activeTab);
+        _activeTab.Audio = IsContentsOpen ? Contents : null;
         _activeTab.IsActive = false;
         _activeTab = tab;
         tab.IsActive = true;
+        IsSheetExpanded = tab.Audio is { } audio && ReferenceEquals(audio, Contents); // 音声の画面も、開いたタブにいる間だけ
         ApplyTabState(tab);
         RestoreViewer(tab);
         if (IsVideoOpen)
@@ -199,6 +204,12 @@ public sealed partial class ShellViewModel
             _activeTab.Glyph = IsVideoFull ? ((char)0xE714).ToString() : _viewerWork is not null ? "\uE736" : "\uE8B9"; // 動画・本は読む・画像は写真
             _activeTab.TileKey = host;
             _activeTab.Path = $"{host.Label} › {viewed.Title}";
+            return;
+        }
+        if (IsContentsOpen)
+        {
+            (_activeTab.Title, _activeTab.Glyph, _activeTab.TileKey) = (Contents!.Title, "\uE8D6", host);
+            _activeTab.Path = $"{host.Label} › {Contents.Title}";
             return;
         }
         if (IsFolderMode && _location.RootId is not null)

@@ -226,15 +226,26 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         DefaultVariantRequested?.Invoke(folder.Name);
     }
 
-    public WorkRow Work { get; }
+    public WorkRow Work { get; private set; }
+
+    /// <summary>一覧を読み直して、作品の行が作り直された（お気に入り・サムネイルなど）。</summary>
+    internal void Rebind(WorkRow row)
+    {
+        var picture = Work.Work.ThumbnailPath != row.Work.ThumbnailPath;
+        Work = row;
+        OnPropertyChanged(nameof(Work));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(SummaryText));
+        if (!picture)
+            return;
+        LargeJacket = null;
+        _ = LoadJacketAsync();
+    }
 
     /// <summary>1 曲ずつの作品が並ぶフォルダーを開いているときの、フォルダーの名前。</summary>
     public string? AlbumTitle { get; init; }
 
     public string Title => AlbumTitle ?? Work.DisplayName; // 2026-11-23: ファイル名そのもの（拡張子つき）
-
-    // ---- 再生の画面（2026-11-12 ユーザー希望「音声はDlsiteみたいなUIで再生したい」）----
-    // 左に大きなジャケット・作品名・作者・再生の操作、右に曲の木。この作品を再生中なら、左に再生の操作を出す（NowPlaying）。
 
     /// <summary>この作品を再生しているプレイヤー（別の作品・再生していなければ null）。</summary>
     [ObservableProperty]
@@ -250,16 +261,18 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public bool HasCreator => Creator.Length > 0;
 
-    /// <summary>作品名の下の文（「作者  ·  12 曲」）。</summary>
-    public string SummaryText => string.Join("  ·  ", new[] { Creator, TrackCountText, IsNotPlaying && CanResume ? $"続き: {ResumeText}" : "" }.Where(t => t.Length > 0));
+    /// <summary>作品名の下の文（「作者  ·  12 曲」）。再生中は、代わりに曲の名前を出す。</summary>
+    public string SummaryText => string.Join("  ·  ", new[] { Creator, TrackCountText }.Where(t => t.Length > 0));
 
-    /// <summary>曲の数（「12 曲」）。</summary>
-    public string TrackCountText => $"{AllNodes.Count(n => n.IsAudio):N0} 曲";
+    /// <summary>操作の段の、再生の位置の代わりに出す文（再生していないとき）。</summary>
+    public string ResumeNote => CanResume ? $"続き: {ResumeText}" : "";
+
+    /// <summary>曲の数（「12 曲」）。左の一覧と同じく、出している版の曲を数える。</summary>
+    public string TrackCountText => $"{Version?.Tracks.Count() ?? AllNodes.Count(n => n.IsAudio):N0} 曲";
 
     /// <summary>大きく出すジャケット（作品の表紙の画像を大きめに読んだもの。読めるまでは画面で一覧のサムネイルを下に重ねて出す）。</summary>
     [ObservableProperty]
     public partial BitmapSource? LargeJacket { get; private set; }
-
 
     /// <summary>作品の表紙の画像（中身のファイルにあれば）を大きめに読む。</summary>
     public async Task LoadJacketAsync()
@@ -272,7 +285,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
                 LargeJacket = await Task.Run(() => _read(picture, MaxImageBytes) is { } bytes ? Decode(bytes, 800) : null);
             return;
         }
-        if (Path.IsPathRooted(thumb)) // DLsite の表紙（作品の外に保存してある）
+        if (Path.IsPathRooted(thumb)) // DLsite の表紙・自分で選んだサムネイル（作品の外に保存してある）
         {
             LargeJacket = await Task.Run(() => BytesOf(thumb) is { } bytes ? Decode(bytes, 800) : null);
             return;
@@ -299,7 +312,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>続きの場所（「02 おやすみ（2 曲目）の 0:05 から」）。なければ null。</summary>
     public string? ResumeText { get; init; }
 
-    public string CloseToolTip => "しまう（Esc）。再生は続きます";
+    public string CloseToolTip => "一覧に戻る（Esc）。再生は続きます";
 
     public bool CanResume => ResumeText is not null && IsDefaultShown;
 

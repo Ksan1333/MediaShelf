@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -22,11 +23,43 @@ public partial class WorkContentsView : UserControl
     public WorkContentsView()
     {
         InitializeComponent();
+        Actions.MoreButton.ContextMenu = null; // 「…」は、一覧の右クリックと同じメニュー
+        Actions.MoreRequested = OpenWorkMenu;
+        KeyTip.SetText(Actions.DeleteButton, "この作品をまるごとごみ箱へ移す（曲やフォルダーだけを消すときは、左の一覧の下の「削除」）。元に戻せます（[file.undo]）");
+        AutomationProperties.SetName(Actions.DeleteButton, "作品をまるごと削除");
+        Actions.Resources.MergedDictionaries[0] = Resources.MergedDictionaries[0]; // ほかのビューアと違い、この画面はアプリの見た目（ライトも）に合わせる
         _marqueeScroll.Tick += (_, _) => ScrollMarquee();
         DataContextChanged += (_, e) => Use(e.NewValue as WorkContentsViewModel);
     }
 
     private WorkContentsViewModel? Contents => _contents;
+
+    public static readonly DependencyProperty HidesListProperty = DependencyProperty.Register(nameof(HidesList), typeof(bool), typeof(WorkContentsView),
+        new PropertyMetadata(false, (d, _) => ((WorkContentsView)d).ApplyList()));
+
+    /// <summary>左の一覧をしまう。</summary>
+    public bool HidesList
+    {
+        get => (bool)GetValue(HidesListProperty);
+        set => SetValue(HidesListProperty, value);
+    }
+
+    private GridLength _listWidth;
+
+    /// <summary>窓を狭くしても、操作の段が画面の外へ出ないだけの幅を右に残す。</summary>
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        ListColumn.MaxWidth = Math.Clamp(sizeInfo.NewSize.Width - 468, 220, 640);
+    }
+
+    private void ApplyList()
+    {
+        if (HidesList)
+            _listWidth = ListColumn.Width;
+        (ListColumn.MinWidth, ListColumn.Width, ListGap.Width) = HidesList ? (0, new GridLength(0), new GridLength(0)) : (220, _listWidth, new GridLength(8));
+        ListArea.Visibility = ListSplitter.Visibility = HidesList ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private ShellViewModel? Shell => ShellPage.FindAncestor<ShellView>(this)?.DataContext as ShellViewModel;
 
@@ -154,9 +187,20 @@ public partial class WorkContentsView : UserControl
         List.ContextMenu!.DataContext = contents;
     }
 
-    // ---- 作品の操作（⋯） ----
+    // ---- 操作の段 ----
 
-    private void OnWorkMenuClick(object sender, RoutedEventArgs e)
+    /// <summary>速度の一覧を、ボタンの上に開く。</summary>
+    private void OnSpeedClick(object sender, RoutedEventArgs e)
+    {
+        if (Contents?.NowPlaying is not { } player || sender is not Button button)
+            return;
+        var menu = new ContextMenu { Style = (Style)FindResource("DarkContextMenu"), PlacementTarget = button, Placement = PlacementMode.Top };
+        foreach (var step in PlayerViewModel.SpeedSteps)
+            menu.Items.Add(new MenuItem { Header = step.ToString("0.##", CultureInfo.InvariantCulture) + "x", IsChecked = Math.Abs(step - player.Speed) < 0.01, Command = player.SetSpeedCommand, CommandParameter = step });
+        menu.IsOpen = true;
+    }
+
+    private void OpenWorkMenu()
     {
         if (Contents is { } contents && Shell is { } shell && TryFindResource("WorkMenu") is ContextMenu menu)
             OpenWorkMenu(shell, contents.Work, menu);
@@ -165,8 +209,8 @@ public partial class WorkContentsView : UserControl
     /// <summary>一覧の右クリックと同じメニューを、この作品を相手に開く。</summary>
     internal void OpenWorkMenu(ShellViewModel shell, WorkRow work, ContextMenu menu)
     {
-        WorkMenuButton.Tag = shell; // メニューの項目は、開いた所の Tag から画面の操作を読む
-        (menu.DataContext, menu.PlacementTarget, menu.Placement) = (work, WorkMenuButton, PlacementMode.Bottom);
+        Actions.MoreButton.Tag = shell; // メニューの項目は、開いた所の Tag から画面の操作を読む
+        (menu.DataContext, menu.PlacementTarget, menu.Placement) = (work, Actions.MoreButton, PlacementMode.Top);
         menu.Opened += (_, _) => shell.PrepareWorkMenu(work); // 開いたときに、一覧で選んでいる作品を相手にし直すので、そのあとで
         menu.Closed += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => shell.EndCardMenu(work));
         menu.IsOpen = true;
@@ -209,12 +253,35 @@ public partial class WorkContentsView : UserControl
                 else
                     contents.ResumeCommand.Execute(null);
                 return true;
+            case (ModifierKeys.Control, Key.Left or Key.Right) when contents.NowPlaying is { } playing:
+                if (!isRepeat)
+                    (key == Key.Left ? playing.PreviousWorkCommand : playing.NextWorkCommand).Execute(null);
+                return true;
             case (ModifierKeys.None, Key.Left) when contents.NowPlaying is { } back:
                 back.SeekBackwardCommand.Execute(null);
                 return true;
             case (ModifierKeys.None, Key.Right) when contents.NowPlaying is { } ahead:
                 ahead.SeekForwardCommand.Execute(null);
                 return true;
+        }
+        // ほかのビューアと同じキー: I 情報・T タグ・M 消音・1〜5 ★
+        if (!isRepeat && Shell is { } viewed)
+        {
+            switch (modifiers, key)
+            {
+                case (ModifierKeys.None, Key.I):
+                    viewed.ToggleWorkInfoCommand.Execute(null);
+                    return true;
+                case (ModifierKeys.None, Key.T):
+                    viewed.WorkActionCommand.Execute("tags");
+                    return true;
+                case (ModifierKeys.None, Key.M) when contents.NowPlaying is { } sounding:
+                    sounding.ToggleMuteCommand.Execute(null);
+                    return true;
+                case (ModifierKeys.None, _) when ShellView.RatingOf(key) is { } rating:
+                    _ = viewed.RateViewedAsync(rating);
+                    return true;
+            }
         }
         if (reading)
             return false; // 文の中の Ctrl+A・Ctrl+C・↑↓ は、文に効かせる

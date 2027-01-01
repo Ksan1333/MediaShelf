@@ -85,10 +85,29 @@ public sealed partial class WorkContentsViewModel
         Pick(node);
     }
 
+    /// <summary>見出しを押した: その下の曲やファイルをまとめて選ぶ。keep は Ctrl・Shift（前に選んだものを残す。もう全部選んであれば外す）。</summary>
+    public void PickGroup(ContentNode heading, bool keep)
+    {
+        var group = GroupOf(heading);
+        var chosen = !keep || group.Any(n => !n.IsSelected);
+        foreach (var node in InOrder)
+            node.IsSelected = group.Contains(node) ? chosen : keep && node.IsSelected;
+        _anchor = group.FirstOrDefault();
+        NotifySelection();
+    }
+
+    private List<ContentNode> GroupOf(ContentNode heading) =>
+        [.. Rows.SkipWhile(r => !ReferenceEquals(r, heading)).Skip(1).TakeWhile(r => !r.IsHeading).SelectMany(r => r.IsGallery ? r.Images : (IEnumerable<ContentNode>)[r])];
+
     /// <summary>右クリック: 選んだものの上ならそのまま、ほかならそれだけを選ぶ。</summary>
     public void PickForMenu(ContentNode node)
     {
-        if (!node.IsSelected)
+        if (node.IsHeading)
+        {
+            if (GroupOf(node).Any(n => !n.IsSelected))
+                PickGroup(node, keep: false);
+        }
+        else if (!node.IsSelected)
             Pick(node);
     }
 
@@ -138,7 +157,7 @@ public sealed partial class WorkContentsViewModel
         {
             nameof(Selected), nameof(SelectionText), nameof(IsOneSelected), nameof(CanPlaySelected), nameof(PlaySelectedText), nameof(CanShowSelected), nameof(CanShowSelectedBeside),
             nameof(ShowBesideText), nameof(CanCopySelected), nameof(CanSeeWords), nameof(CanTranscribeSelected), nameof(TranscribeText), nameof(TranscribeEnglishText), nameof(CanChangeSelected), nameof(DeleteText),
-            nameof(CanRenameSelected), nameof(CanMakeSelectedDefault),
+            nameof(CanRenameSelected), nameof(CanMakeSelectedDefault), nameof(ChosenText), nameof(CanUseAsCover),
         })
             OnPropertyChanged(name);
     }
@@ -148,6 +167,15 @@ public sealed partial class WorkContentsViewModel
     public bool IsOneSelected => One is not null;
 
     public string SelectionText => Selected switch { [] => "", [var one] => one.Name, var many => $"{many.Count:N0} 件を選択中" };
+
+    /// <summary>左の一覧の下の段の文。</summary>
+    public string ChosenText => Selected switch
+    {
+        [] => "選ぶと、ここから削除できます",
+        [{ IsFolder: true } folder] => $"「{folder.Name}」（{folder.Detail}）",
+        [var one] => one.Name,
+        var many => $"{many.Count:N0} 件を選択中",
+    };
 
     public bool CanPlaySelected => SelectedTracks.Count > 0;
 

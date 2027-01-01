@@ -143,7 +143,10 @@ public sealed partial class ShellViewModel : ObservableObject
         _flashPlayer = flashPlayer;
         _dataDirectory = dataDirectory;
         if (!string.IsNullOrEmpty(dataDirectory))
+        {
             library.Sorting ??= new SortingRecord(dataDirectory);
+            library.Covers ??= new WorkCovers(dataDirectory);
+        }
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
         _dialogs = dialogs;
@@ -245,6 +248,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = SavedVolume.Of(view.PlayerVolume, view.AudioBoost, view.VideoBoost);
         _readingTextSize = Math.Clamp(view.ReadingTextSize, 13, 30);
         ShowsCaptions = view.ShowCaptions;
+        HidesAudioList = view.AudioListHidden;
         IsInboxPreview = view.InboxPane;
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
@@ -421,7 +425,7 @@ public sealed partial class ShellViewModel : ObservableObject
             LookUpSeriesNames: LookUpSeriesNames,
             LookUpDlsiteInfo: LookUpDlsiteInfo,
             LookUpBookInfo: LookUpBookInfo, LookUpBooksOnHitomi: LookUpBooksOnHitomi, BookMedia: _bookMedia,
-            ShowCaptions: ShowsCaptions,
+            ShowCaptions: ShowsCaptions, AudioListHidden: HidesAudioList,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,
             PhoneAutostart: _phoneAutostart,

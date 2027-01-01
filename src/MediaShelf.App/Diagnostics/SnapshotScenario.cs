@@ -483,6 +483,8 @@ public static class SnapshotScenario
             if (welcome)
                 foreach (var r in library.GetRoots().ToList())
                     library.RemoveRoot(r.Root.Id);
+            if (options.Contents is not null)
+                library.Covers = new WorkCovers(data); // 「サムネイルを変える」を出す
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect || options.Page == ShellViewModel.EventGuideLabel ? data : null)
             {
@@ -1366,7 +1368,7 @@ public static class SnapshotScenario
             // 2026-12-23: 音声の画面の一覧の右クリックと、⋯（--open 作品 --contents 選ぶファイル と一緒に）
             var screen = Descendants(view).OfType<WorkContentsView>().First();
             var files = (System.Windows.FrameworkElement)screen.FindName("List");
-            (target, card) = options.Dialog == "contents-menu" ? (files, (object)contents) : ((System.Windows.FrameworkElement)screen.FindName("WorkMenuButton"), contents.Work);
+            (target, card) = options.Dialog == "contents-menu" ? (files, (object)contents) : ((System.Windows.FrameworkElement)screen.Actions.MoreButton, contents.Work);
             menu = options.Dialog == "contents-menu" ? files.ContextMenu! : (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
             files.ContextMenu = null;
             if (options.Dialog == "contents-work-menu")

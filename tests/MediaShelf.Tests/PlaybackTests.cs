@@ -585,7 +585,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal((true, row.Title), (shell.IsVideoOpen, tab.Title));
 
         shell.NewTabCommand.Execute(null);
-        Assert.Equal((false, true, true, false), (shell.IsVideoOpen, shell.IsMediaListVisible == false, shell.ShowMiniPlayerBar, shell.IsSheetVisible));
+        Assert.Equal((false, true, true, false), (shell.IsVideoOpen, shell.IsMediaListVisible == false, shell.ShowMiniPlayerBar, shell.IsContentsOpen));
         Assert.Equal(("ホーム", row.Title), (shell.ActiveTab.Title, tab.Title));
         Assert.Same(player, shell.Player); // 止めない
         Assert.Null(shell.ViewerCurrent);
@@ -955,28 +955,29 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
-    public async Task Sheet_OpensWithoutPlaying_CollapsesIntoThePlayBar_AndExpandsAgain()
+    public async Task AudioScreen_OpensWithoutPlaying_LeavesThePlayBarWhenClosed_AndOpensAgain()
     {
         var (_, shell, _) = DemoShell(new FakeFactory());
         var whisper = Row(shell, "架空のささやき");
 
-        // 開くと下からシートが出る（まだ再生しない）。再生せずにしまうと消える
+        // 開くと音声の画面が出る（まだ再生しない）。再生せずに戻ると、何も残らない
         await shell.OpenCommand.ExecuteAsync(whisper);
         Assert.True(shell.IsSheetExpanded);
         Assert.True(shell.IsContentsOpen);
         Assert.Null(shell.Player);
         shell.CloseContentsCommand.Execute(null);
-        Assert.False(shell.IsSheetVisible);
+        Assert.False(shell.IsContentsOpen || shell.ShowMiniPlayerBar);
 
-        // 再生してからしまうと再生バー（ミニプレイヤー）になり、絵か作品名を押してまた広げると同じ中身
+        // 再生してから戻ると再生バーが出て、絵か作品名を押すと同じ中身がまた出る。出している間は、その画面の操作の段を使う
         var player = await PlayAudioAsync(shell, whisper);
         var contents = shell.Contents;
         shell.CloseContentsCommand.Execute(null);
         Assert.False(shell.IsContentsOpen);
-        Assert.True(shell.IsSheetVisible);
+        Assert.True(shell.ShowMiniPlayerBar);
         Assert.Same(player, shell.Player); // 再生は続く
         await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.True(shell.IsContentsOpen);
+        Assert.False(shell.ShowMiniPlayerBar);
         Assert.Same(contents, shell.Contents);
 
         // 別の作品のメニューを開いてしまうと、次に広げたときは再生中の作品の中身
@@ -1215,6 +1216,7 @@ public sealed class PlaybackTests : IDisposable
     [InlineData(1000, 1)]
     [InlineData(640, 2)]
     [InlineData(440, 3)]
+    [InlineData(380, 4)]
     public void TransportPanel_FoldsWithoutMovingTheEnds(double width, int rows)
     {
         UiThread.Run(() =>
@@ -1229,6 +1231,12 @@ public sealed class PlaybackTests : IDisposable
             Assert.Equal((rows * 40) + ((rows - 1) * 4), panel.DesiredSize.Height);
             Assert.Equal(0, At(0).Left);
             Assert.Equal(width, At(3).Right);
+            var pairs = new[] { (0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3) };
+            Assert.All(pairs, p => // どれも重ならない
+            {
+                var both = System.Windows.Rect.Intersect(At(p.Item1), At(p.Item2));
+                Assert.True(both.IsEmpty || both.Width * both.Height == 0, $"{p} が重なる");
+            });
             Assert.Equal(rows == 1 ? width - 250 - 180 - 150 - (14 * 3) : width, At(1).Width);
 
             parts[1].Visibility = System.Windows.Visibility.Collapsed; // 1 ページだけの本: スライダーの段をなくす

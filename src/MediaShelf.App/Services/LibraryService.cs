@@ -128,10 +128,10 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
     /// <summary>作品の一覧の印（前に印を付けたあと DB に書き込みがあれば null。2026-11-19 起動のキャッシュ）。</summary>
-    public string? GetWorksToken() => store.GetWorksToken() is { } token ? token + LockStamp() : null;
+    public string? GetWorksToken() => store.GetWorksToken() is { } token ? token + LockStamp() + Covers?.Stamp() : null;
 
     /// <summary>作品の一覧を DB から読む前に呼ぶ: 印を受け取る（このあと書き込みがあれば消える）。</summary>
-    public string? BeginWorksSnapshot() => store.BeginWorksSnapshot() is { } token ? token + LockStamp() : null;
+    public string? BeginWorksSnapshot() => store.BeginWorksSnapshot() is { } token ? token + LockStamp() + Covers?.Stamp() : null;
 
     /// <summary>ルートの登録を外す（v0.59.0。ファイルには触れない。CatalogStore.RemoveRoot）。</summary>
     public void RemoveRoot(string rootId) => store.RemoveRoot(rootId);
@@ -214,9 +214,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
-    /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
+    /// <summary>作品の一覧。ids を渡すとその作品だけを読む。持ち主が選んだサムネイルを重ねる。</summary>
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null, bool includeMissing = true) =>
-        WithPolicies(store.ListWorks(ids, includeMissing));
+        WithPolicies(store.ListWorks(ids, includeMissing).Select(WithCover));
 
     /// <summary>
     /// ルートの中のフォルダー（"" はルート全体）にある、見つからないではない作品（2026-11-17。走査したフォルダーだけを一覧に入れ替えるのに使う）。

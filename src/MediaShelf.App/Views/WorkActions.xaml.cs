@@ -9,8 +9,16 @@ public partial class WorkActions : UserControl
 {
     public WorkActions() => InitializeComponent();
 
+    /// <summary>「…」で、ここのメニューの代わりに開くもの（音声の画面）。</summary>
+    internal Action? MoreRequested { get; set; }
+
     private void OnMoreClick(object sender, RoutedEventArgs e)
     {
+        if (MoreRequested is { } open)
+        {
+            open();
+            return;
+        }
         if (sender is not Button { ContextMenu: { } menu } button)
             return;
         menu.DataContext = DataContext;

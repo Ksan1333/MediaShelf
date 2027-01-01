@@ -273,6 +273,10 @@ public sealed class AudioViewerTests : IDisposable
 
         public string? PickFolder(string title) => null;
 
+        public string? Picture { get; set; }
+
+        public string? SelectPicture(string title) => Picture;
+
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => Name;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
@@ -391,7 +395,7 @@ public sealed class AudioViewerTests : IDisposable
         contents.PickAll();
         contents.FileActionCommand.Execute("delete");
         await WaitUntil(() => !File.Exists(track.Entry!.FullPath) && !File.Exists(script.Entry!.FullPath), "削除");
-        await WaitUntil(() => shell.Contents is null && !shell.IsSheetVisible, "画面をしまう");
+        await WaitUntil(() => shell.Contents is null && !shell.IsContentsOpen, "画面をしまう");
         Assert.Null(shell.Player);
         // 曲（作品）と台本は別々の取り消しになる。どちらが先に積まれるかは決まっていない
         for (var i = 0; i < 2; i++)
@@ -410,11 +414,13 @@ public sealed class AudioViewerTests : IDisposable
         var contents = await OpenAsync(shell, "架空の音声作品");
         contents.PlayFromStartCommand.Execute(null);
         await WaitUntil(() => shell.Player is not null, "再生");
-        Assert.True(shell.ShowMiniPlayerBar); // 広げている間も、再生の操作は下のバー
+        Assert.False(shell.ShowMiniPlayerBar); // 出している間は、その画面の操作の段を使う
         await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.False(shell.IsContentsOpen);
+        Assert.True(shell.ShowMiniPlayerBar);
         // ほかの作品の中身を見ているときに押すと、流している作品の中身に替わる
         await OpenAsync(shell, "架空のささやき");
+        Assert.True(shell.ShowMiniPlayerBar); // ほかの作品を流している
         await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.True(shell.IsContentsOpen);
         Assert.Contains("架空の音声作品", shell.Contents!.Work.Title);
@@ -422,7 +428,7 @@ public sealed class AudioViewerTests : IDisposable
 
     /// <summary>2026-12-23 ユーザー希望「ビュワーを開いてるときは裏の作業を隠してほしい。もちろん音声ビュワーも」。</summary>
     [Fact]
-    public void WhileTheScreenIsOpen_TheWorkPanelIsHidden_AndTheBarHasCaptions() => UiThread.Run(async () =>
+    public void WhileTheScreenIsOpen_TheWorkPanelIsHidden_AndTheScreenHasCaptions() => UiThread.Run(async () =>
     {
         await Task.Yield();
         var (_, shell, _, folder) = Shell();
@@ -436,8 +442,9 @@ public sealed class AudioViewerTests : IDisposable
         contents.PlayFromStartCommand.Execute(null);
         await WaitUntil(() => contents.CurrentTrack is not null, "再生");
         UiThread.Layout(view, 1280, 800);
-        var button = (Button)All<MiniPlayerView>(view).Single().FindName("CaptionButton");
-        Assert.True(button.IsVisible || button.Visibility == Visibility.Visible);
+        var screen = All<WorkContentsView>(view).Single();
+        Assert.Equal(Visibility.Visible, screen.Visibility);
+        var button = (Button)screen.FindName("CaptionButton");
         button.Command.Execute(null);
         Assert.True(shell.ShowsCaptions);
         Assert.True(contents.HasCaptionBand);
@@ -448,7 +455,7 @@ public sealed class AudioViewerTests : IDisposable
         await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.True(shell.ShowsActivityPanel);
         UiThread.Layout(view, 1280, 800);
-        Assert.Equal(Visibility.Collapsed, button.Visibility); // 画面をしまうと、出す場所がない
+        Assert.Equal(Visibility.Collapsed, screen.Visibility);
         var place = Directory.GetParent(folder)!.Parent!.Parent!.Parent!.FullName;
         Assert.True(new ViewSettingsStore(Path.Combine(place, "data", "settings.json")).Load().ShowCaptions);
     });
@@ -583,6 +590,50 @@ public sealed class AudioViewerTests : IDisposable
 
         contents.ShowsCaptions = false;
         Assert.Equal((false, ""), (contents.HasCaptionBand, contents.CaptionText));
+    });
+
+    private const string Translated = "[00:01.00]晚上好，今天晚上下着安静的雨呢。\n[00:05.00]我们坐在窗边慢慢喝一杯热茶吧。\n[00:09.00]那么，请闭上眼睛。";
+
+    /// <summary>隣の字幕が中国語だけなら、日本語の聞き取りを使う（2027-01-01 ユーザー「なぜかこれ中国語の字幕になってる」）。聞き取れない曲では、隣の字幕を出す。</summary>
+    [Fact]
+    public void Captions_InChinese_GiveWayToTheJapaneseOnes() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        const string track = @"X:\架空の棚\耳\01 雨.mp3";
+        IReadOnlyList<Core.Model.TimedLine>? heard = null;
+        var asked = 0;
+        WorkContentsViewModel Open(bool canListen, params (string Name, string Text)[] subtitles)
+        {
+            var contents = new WorkContentsViewModel(AnyRow(), [new("01 雨.mp3", 1, track), .. subtitles.Select(s => new ContentEntry(s.Name, 900, @"X:\架空の棚\耳\" + s.Name))],
+                (entry, _) => Encoding.UTF8.GetBytes(subtitles.Single(s => s.Name == entry.RelativePath).Text))
+            {
+                AllowsTranscribe = canListen, Transcript = _ => heard, ShowsCaptions = true, IsSheetShown = true,
+            };
+            contents.TranscribeRequested += (tracks, _) => asked += tracks.Count;
+            contents.MarkCurrent(track);
+            return contents;
+        }
+
+        var contents = Open(true, ("01 雨.lrc", Translated));
+        await WaitUntil(() => asked == 1, "聞き取りを頼む");
+        contents.Follow(2);
+        Assert.Equal("", contents.CaptionText);
+        heard = [new(1000, 5000, "こんばんは、今夜は雨です", Core.Model.WordTimes.Write(12, [(0, 0), (6, 800)]))];
+        await contents.RefreshWordsAsync([track]);
+        contents.Follow(2);
+        Assert.Equal("こんばんは、今夜は雨です", contents.CaptionText);
+
+        // 日本語の字幕も付いていれば、それを使う
+        contents = Open(true, ("01 雨.lrc", Translated), ("01 雨.ja.srt", "1\n00:00:01,000 --> 00:00:04,000\n静かな雨の音がします\n"));
+        await WaitUntil(() => contents.CaptionNote != "…", "日本語の字幕");
+        contents.Follow(2);
+        Assert.Equal((1, "静かな雨の音がします"), (asked, contents.CaptionText));
+
+        heard = null;
+        contents = Open(false, ("01 雨.lrc", Translated));
+        await WaitUntil(() => contents.CaptionNote != "…", "隣の字幕");
+        contents.Follow(2);
+        Assert.StartsWith("晚上好", contents.CaptionText);
     });
 
     /// <summary>言葉ごとの時刻がない、前の聞き取りは、字幕を出したまま 1 回だけ聞き取り直し、終われば入れ替える。</summary>
@@ -790,7 +841,7 @@ public sealed class AudioViewerTests : IDisposable
 
     /// <summary>片側からしか音が出ない曲: 画面の上の知らせと、下のバーの「両方から」。押すと直り、次に開いたときも直したまま。</summary>
     [Fact]
-    public void OneSidedTrack_IsToldOnTheScreenAndTheBar() => UiThread.Run(async () =>
+    public void OneSidedTrack_IsToldOnTheScreen() => UiThread.Run(async () =>
     {
         await Task.Yield();
         var (_, shell, _, _) = Shell(players: new LeftOnly());
@@ -806,7 +857,30 @@ public sealed class AudioViewerTests : IDisposable
         Draw(view, "audio-side", 1500, 900);
         UiThread.Layout(view, 1000, 640);
         Draw(view, "audio-side-narrow", 1000, 640);
-        Assert.True(((FrameworkElement)All<MiniPlayerView>(view).Single().FindName("SeekBar")).ActualWidth > 20);
+        Assert.True(((FrameworkElement)All<WorkContentsView>(view).Single().FindName("SeekBar")).ActualWidth > 20);
+
+        // いちばん狭い窓でも、操作は重ならず、画面の外へも出ない
+        foreach (var width in new[] { 1000, 800 })
+        {
+            UiThread.Layout(view, width, 640);
+            Draw(view, $"audio-side-{width}", width, 640);
+            var screen = All<WorkContentsView>(view).Single();
+            var bar = (FrameworkElement)screen.FindName("Bar");
+            bool IsOut(DependencyObject part)
+            {
+                for (var at = part; at != bar; at = VisualTreeHelper.GetParent(at))
+                {
+                    if (at is UIElement { Visibility: not Visibility.Visible })
+                        return false;
+                }
+                return true;
+            }
+            var spots = All<Button>(bar).Where(IsOut).Select(b => new Rect(b.TranslatePoint(default, bar), b.RenderSize)).ToList();
+            Assert.True(spots.Count >= 15, $"{spots.Count}");
+            Assert.All(spots, s => Assert.True(s.Left >= 0 && s.Right <= bar.ActualWidth && s.Bottom <= bar.ActualHeight, $"{width}: {s} が外に出る"));
+            for (var i = 0; i < spots.Count; i++)
+                Assert.DoesNotContain(spots.Skip(i + 1), other => Rect.Intersect(spots[i], other) is { IsEmpty: false, Width: > 1, Height: > 1 });
+        }
 
         All<Button>(notice).Single().Command.Execute(null);
         Assert.True(shell.Player.BothSides);
@@ -838,4 +912,228 @@ public sealed class AudioViewerTests : IDisposable
         Assert.Contains("表示", headers);
         Assert.DoesNotContain("ここから再生", headers);
     });
+
+    // ======== 左の一覧からまとめて消す・サムネイルを変える・ほかのビューアと同じ操作（2027-01-01） ========
+
+    private static async Task<WorkContentsViewModel> OpenTracksAsync(ShellViewModel shell, string title)
+    {
+        var contents = await OpenAsync(shell, title);
+        contents.Tab = ContentTab.Tracks;
+        return contents;
+    }
+
+    // ---- 削除 ----
+
+    [Fact]
+    public async Task DeletingAVersion_MovesItsWholeFolder_StopsItsPlayback_AndUndoBringsItBack()
+    {
+        var (_, shell, _, folder) = Shell();
+        var contents = await OpenTracksAsync(shell, "架空の音声作品");
+        Assert.Equal(["mp3", "wav"], contents.Versions.Select(v => v.Name));
+        Assert.Equal("この版を削除（ごみ箱へ、2 曲）", contents.Versions[1].DeleteText);
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        var player = shell.Player;
+
+        // 流していない版: 再生はそのまま、フォルダーごと消える
+        contents.Versions[1].DeleteCommand.Execute(null);
+        await WaitUntil(() => !Directory.Exists(Path.Combine(folder, "wav")), "wav の削除");
+        await WaitUntil(() => shell.Contents is { } now && now.AllNodes.All(n => n.Name != "wav"), "一覧から消える");
+        Assert.Same(player, shell.Player);
+        Assert.True(Directory.Exists(Path.Combine(folder, "mp3")));
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(folder, "wav")).Length);
+        await WaitUntil(() => shell.Contents!.Versions.Count == 2, "版が戻る");
+
+        // 流している版: 流す曲がなくなるので止める
+        shell.Contents!.Versions[0].DeleteCommand.Execute(null);
+        await WaitUntil(() => !Directory.Exists(Path.Combine(folder, "mp3")), "mp3 の削除");
+        await WaitUntil(() => shell.Player is null, "再生が止まる");
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(folder, "mp3")).Length);
+    }
+
+    [Fact]
+    public void AVersion_IsDeletedWithItsSubtitles_ButNotWithOtherFiles()
+    {
+        var contents = Album(AnyRow(), @"SEあり\01.mp3", @"SEあり\01.lrc", @"SEなし\01.mp3", @"SEなし\説明.txt", @"SEなし\01.mp3.vtt", "台本.txt");
+        List<string> Deleted(int version)
+        {
+            List<string> names = [];
+            void Take(string action, IReadOnlyList<ContentNode> nodes) => names.AddRange(nodes.Select(n => $"{action} {n.Name}"));
+            contents.FileActionRequested += Take;
+            contents.Versions[version].DeleteCommand.Execute(null);
+            contents.FileActionRequested -= Take;
+            return [.. names.Order(StringComparer.Ordinal)];
+        }
+        Assert.Equal(["delete SEあり"], Deleted(0)); // 曲とその字幕だけのフォルダーは、フォルダーごと
+        Assert.Equal(["delete 01.mp3", "delete 01.mp3.vtt"], Deleted(1)); // ほかのファイルがあれば、残す
+    }
+
+    [Fact]
+    public void AVersionInsideAZip_CannotBeDeleted()
+    {
+        var contents = Sample(AnyRow(), inZip: true);
+        Assert.All(contents.Versions, v => Assert.False(v.CanDelete));
+    }
+
+    [Fact]
+    public void Headings_PickEverythingBelow_AndTheListHasADeleteButton() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var contents = Album(AnyRow(), @"SEあり\mp3\01_はじめに.mp3", @"SEあり\mp3\02_おやすみ.mp3", @"SEなし\mp3\01_はじめに.mp3", @"SEなし\mp3\02_おやすみ.mp3", @"おまけ\雨の音.mp3");
+        List<string> deleted = [];
+        contents.FileActionRequested += (action, nodes) => deleted.AddRange(nodes.Select(n => $"{action} {n.Name}"));
+        var view = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(view, 1280, 700);
+        var button = (Button)view.FindName("DeleteChosen");
+        Assert.False(button.IsEnabled);
+        Assert.Equal("選ぶと、ここから削除できます", contents.ChosenText);
+
+        var heading = contents.Rows.First(r => r.IsHeading);
+        var part = Part(view, "Heading", heading.Name);
+        void Press(ModifierKeys keys)
+        {
+            view.PressAt(part, of => part.TranslatePoint(new Point(20, 8), (UIElement)of), 1, keys);
+            view.Release(keys);
+        }
+        Press(ModifierKeys.None);
+        Assert.Equal(["01_はじめに.mp3", "02_おやすみ.mp3"], contents.Selected.Select(n => n.Name));
+        Assert.Equal("2 件を選択中", contents.ChosenText);
+        UiThread.Layout(view, 1280, 700);
+        Assert.True(button.IsEnabled);
+        Draw(view, "audio-heading", 1280, 700);
+
+        // Ctrl を押しながらなら、足す・外す
+        part = Part(view, "Heading", "おまけ");
+        Press(ModifierKeys.Control);
+        Assert.Equal(3, contents.Selected.Count);
+        Press(ModifierKeys.Control);
+        Assert.Equal(2, contents.Selected.Count);
+
+        button.Command.Execute(button.CommandParameter);
+        Assert.Equal(["delete 01_はじめに.mp3", "delete 02_おやすみ.mp3"], deleted);
+    });
+
+    // ---- サムネイル ----
+
+    [Fact]
+    public async Task Cover_ChosenFromTheWork_IsShownEverywhere_AndNeverWrittenToTheWorkOrTheDatabase()
+    {
+        var (library, shell, dialogs, folder) = Shell(root => File.WriteAllBytes(Path.Combine(root, Work, "架空の絵.png"), Picture(60, 40)));
+        var data = _temp.Combine("cover-data");
+        library.Covers = new WorkCovers(data);
+        var original = library.ListWorks().Single(w => w.SourcePath == Work);
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        Assert.True(contents.CanChangeCover);
+        Assert.False(contents.HasOwnCover);
+        Assert.False(contents.CanUseAsCover);
+        var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order().ToList();
+
+        contents.Pick(Node(contents, "架空の絵.png"));
+        Assert.True(contents.CanUseAsCover);
+        contents.UseAsCoverCommand.Execute(null);
+        await WaitUntil(() => contents.HasOwnCover, "サムネイル");
+        var row = shell.Works.First(w => w.Work.Id == original.Id);
+        var chosen = row.Work.ThumbnailPath!;
+        Assert.StartsWith(Path.Combine(data, WorkCovers.FolderName), chosen);
+        Assert.Equal(chosen, contents.Work.Work.ThumbnailPath);
+        var thumbnails = new ThumbnailService(_temp.Combine("thumbs"), new NoShellThumbnails());
+        Assert.Equal(1.5, thumbnails.Load(row.Work, @"X:\使わない") is { } drawn ? Math.Round(drawn.Width / drawn.Height, 1) : 0);
+        Assert.Contains("架空の絵.png", shell.StatusText);
+
+        // 作品のファイルも DB も変えない。起動し直しても残る
+        Assert.Equal(files, Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order());
+        library.Covers = null;
+        Assert.Equal(original.ThumbnailPath, library.ListWorks().Single(w => w.Id == original.Id).ThumbnailPath);
+        library.Covers = new WorkCovers(data);
+        Assert.Equal(chosen, library.ListWorks().Single(w => w.Id == original.Id).ThumbnailPath);
+
+        // PC の画像。読めないものなら、前のまま
+        dialogs.Picture = _temp.Combine("壊れた絵.png");
+        File.WriteAllText(dialogs.Picture, "絵ではない");
+        contents.ChooseCoverFileCommand.Execute(null);
+        await WaitUntil(() => shell.StatusText.Contains("変えられませんでした", StringComparison.Ordinal), "読めない知らせ");
+        Assert.Equal(chosen, contents.Work.Work.ThumbnailPath);
+        File.WriteAllBytes(dialogs.Picture, Picture(20, 50));
+        contents.ChooseCoverFileCommand.Execute(null);
+        await WaitUntil(() => contents.Work.Work.ThumbnailPath != chosen, "PC の画像");
+        Assert.False(File.Exists(chosen)); // 使わなくなった写しは残さない
+
+        contents.ResetCoverCommand.Execute(null);
+        await WaitUntil(() => !contents.HasOwnCover, "元の絵");
+        Assert.Equal(original.ThumbnailPath, shell.Works.First(w => w.Work.Id == original.Id).Work.ThumbnailPath);
+        Assert.Empty(Directory.GetFiles(Path.Combine(data, WorkCovers.FolderName)));
+    }
+
+    private sealed class NoShellThumbnails : IShellThumbnailProvider
+    {
+        public RawImage? GetThumbnail(string fullPath, int size, bool iconOnly) => null;
+    }
+
+    // ---- ほかのビューアと同じ操作 ----
+
+    [Fact]
+    public void Screen_TakesTheKeysOfTheOtherViewers_AndRemembersTheHiddenList() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, folder) = Shell();
+        var view = new ShellView { DataContext = shell };
+        var contents = await OpenTracksAsync(shell, "架空の音声作品");
+        UiThread.Layout(view, 1280, 800);
+        var screen = All<WorkContentsView>(view).Single();
+        var list = (FrameworkElement)screen.FindName("ListArea");
+        Assert.Equal(1280, screen.ActualWidth); // アプリのサイドバーも覆い、左に自分の一覧を出す
+        Assert.InRange(list.ActualWidth, 260, 340);
+
+        // 右下のごみ箱は、左の「削除」（選んだ曲）と違って作品まるごと
+        var whole = All<WorkActions>(screen).Single().DeleteButton;
+        Assert.Contains("まるごと", whole.ToolTip as string);
+
+        // 見ている作品に効く
+        Assert.Equal(contents.Work.Work.Id, shell.ShownWork?.Work.Id);
+        Assert.True(screen.OnKey(Key.I, ModifierKeys.None, false));
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal(Visibility.Visible, ((FrameworkElement)screen.FindName("Info")).Visibility);
+        Assert.True(shell.IsWorkInfoVisible);
+        Draw(view, "audio-info", 1280, 800);
+        Assert.True(screen.OnKey(Key.I, ModifierKeys.None, false));
+        var was = contents.Work.Work.IsFavorite;
+        shell.WorkActionCommand.Execute("favorite");
+        await WaitUntil(() => contents.Work.Work.IsFavorite != was, "お気に入り");
+
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => contents.IsNowPlaying, "再生");
+        Assert.True(screen.OnKey(Key.M, ModifierKeys.None, false));
+        await WaitUntil(() => shell.Player!.IsMuted, "消音");
+
+        shell.ToggleSidebarCommand.Execute(null); // Ctrl+B
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal(Visibility.Collapsed, list.Visibility);
+        Draw(view, "audio-nolist", 1280, 800);
+        var place = Directory.GetParent(folder)!.Parent!.Parent!.Parent!.FullName;
+        Assert.True(new ViewSettingsStore(Path.Combine(place, "data", "settings.json")).Load().AudioListHidden);
+        shell.ToggleSidebarCommand.Execute(null);
+        UiThread.Layout(view, 1280, 800);
+        Assert.InRange(list.ActualWidth, 260, 340);
+    });
+
+    [Fact]
+    public async Task Screen_StaysInItsTab_WhileTheSoundGoesOn()
+    {
+        var (_, shell, _, _) = Shell();
+        var contents = await OpenTracksAsync(shell, "架空の音声作品");
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        var (tab, player) = (shell.ActiveTab, shell.Player);
+        Assert.Equal(contents.Title, tab.Title);
+
+        shell.NewTabCommand.Execute(null);
+        Assert.Equal((false, true), (shell.IsContentsOpen, shell.ShowMiniPlayerBar));
+        Assert.Same(player, shell.Player);
+
+        shell.ActiveTab = tab;
+        Assert.Equal((true, false), (shell.IsContentsOpen, shell.ShowMiniPlayerBar));
+        Assert.Same(contents, shell.Contents);
+    }
 }

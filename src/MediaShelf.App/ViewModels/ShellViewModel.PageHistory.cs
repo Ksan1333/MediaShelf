@@ -13,6 +13,8 @@ public sealed partial class ShellViewModel
     {
         if (oldValue is null || newValue is null || _switchingTab || _returning || oldValue.Label == newValue.Label)
             return; // 同じ名前は、一覧を作り直しただけ
+        if (IsContentsOpen)
+            CloseContents(); // 音声の画面は画面をすっかり覆うので、ほかの画面へ移ったらしまう
         _activeTab.PagesBack.Add(PlaceNow());
         if (_activeTab.PagesBack.Count > MaxPages)
             _activeTab.PagesBack.RemoveAt(0);

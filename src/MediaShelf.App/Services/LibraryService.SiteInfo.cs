@@ -73,6 +73,7 @@ public sealed partial class LibraryService
     /// </summary>
     public IReadOnlyList<string> ApplySiteInfo(IReadOnlyList<WorkSummary> works)
     {
+        works = WithoutCovers(works);
         var parser = CreateNameParser();
         var values = new List<FoundInfo>();
         var tags = new Dictionary<string, IReadOnlyList<string>>();

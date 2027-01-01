@@ -46,14 +46,14 @@ public sealed partial class ShellViewModel
     /// <summary>動画だけを出している（v0.35.0 で並べて表示を外したので IsVideoOpen と同じ）。</summary>
     public bool IsVideoFull => IsVideoOpen;
 
-    /// <summary>動画のプレイヤーを画面に出す（編集している間は、止めて隠しておく。映像の窓は、何を重ねても上に出る）。</summary>
-    public bool ShowVideoPlayer => IsVideoOpen && !IsEditorShown;
+    /// <summary>動画のプレイヤーを画面に出す（編集・音声の画面を重ねている間は隠す。映像の窓は、何を重ねても上に出る）。</summary>
+    public bool ShowVideoPlayer => IsVideoOpen && !IsEditorShown && !IsContentsOpen;
 
     /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };
 
-    /// <summary>画面の下の再生バーを出す（音声の画面を広げている間も。再生の操作は、ここだけにある）。</summary>
-    public bool ShowMiniPlayerBar => IsVideoAway || IsMiniPlayerVisible;
+    /// <summary>画面の下の再生バーを出す（流している作品の音声の画面では、その画面の操作の段があるので出さない）。</summary>
+    public bool ShowMiniPlayerBar => IsVideoAway || IsMiniPlayerVisible && !IsPlayingShown || IsVideoOpen && IsContentsOpen;
 
     /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
     public nint VideoWindow { get; set; }
@@ -93,7 +93,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsNavVisible));
         OnPropertyChanged(nameof(IsMiniPlayerVisible));
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
-        OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(PlayingWork));
         NotifyActionWork();
         RefreshTranscript();

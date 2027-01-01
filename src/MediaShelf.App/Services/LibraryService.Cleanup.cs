@@ -38,7 +38,7 @@ public sealed partial class LibraryService
     /// <summary>掃除できるものを調べる（何も変えない）。keep は、まだ「元に戻す」で戻せる作品（数えない・消さない）。</summary>
     public CleanupReport MeasureCleanup(ThumbnailService? thumbnails, IReadOnlyCollection<string> keep, CancellationToken cancellationToken = default)
     {
-        var (count, bytes) = thumbnails?.MeasureUnused(store.ReadThumbnailSources(), cancellationToken) ?? (0, 0L);
+        var (count, bytes) = thumbnails?.MeasureUnused(ThumbnailSources(), cancellationToken) ?? (0, 0L);
         cancellationToken.ThrowIfCancellationRequested();
         return new CleanupReport(count, bytes, store.CountMissingWorks(keep), store.GetDatabaseSize());
     }
@@ -56,7 +56,7 @@ public sealed partial class LibraryService
             if (choice.Thumbnails && thumbnails is not null)
             {
                 progress?.Report(new CleanupProgress(CleanupStage.Thumbnails));
-                var (files, bytes) = thumbnails.RemoveUnused(store.ReadThumbnailSources(), Relay(CleanupStage.Thumbnails), cancellationToken);
+                var (files, bytes) = thumbnails.RemoveUnused(ThumbnailSources(), Relay(CleanupStage.Thumbnails), cancellationToken);
                 result = result with { Thumbnails = files, FreedBytes = bytes };
             }
             cancellationToken.ThrowIfCancellationRequested();

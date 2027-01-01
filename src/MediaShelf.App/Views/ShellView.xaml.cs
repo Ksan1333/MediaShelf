@@ -460,7 +460,7 @@ public partial class ShellView : UserControl
             (PageOf(SettingsHost) as SettingsPage)?.Update(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
-        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding))
+        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding) or nameof(ShellViewModel.IsContentsOpen))
             UpdateCovers();
         if (e.PropertyName is nameof(ShellViewModel.IsCollectPage) or nameof(ShellViewModel.IsComikePage))
             UpdateLoadingPill(shell);
@@ -590,7 +590,7 @@ public partial class ShellView : UserControl
         }
         if (shell.IsContentsOpen)
         {
-            return AudioSheet.OnKey(key, modifiers, isRepeat); // 後ろの一覧の F2 / Delete などは効かせない
+            return AudioScreen.OnKey(key, modifiers, isRepeat); // 後ろの一覧の F2 / Delete などは効かせない
         }
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
         if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))
