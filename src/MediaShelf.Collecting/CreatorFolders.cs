@@ -170,6 +170,19 @@ public static partial class CreatorFolders
         return (found.Select(t => t.Account).ToList(), name);
     }
 
+    /// <summary>
+    /// hitomi.la と nhentai は作者の名前が英字なので、日本語の名前が分かっていれば（<see cref="Store.RememberLocalName"/>）それをフォルダに使う。
+    /// 作家の名前が分からなければ、サークルの名前。どちらも分からなければ <paramref name="name"/> のまま。
+    /// </summary>
+    public static string? LocalName(Store store, string source, IReadOnlyList<AccountRef> accounts, string? name, BulkAuthor? bulk = null)
+    {
+        if (source is not (Sources.Hitomi or Sources.Nhentai)) return name;
+        if (bulk is not null) return store.LocalNameOf(bulk.AccountId) ?? name;
+        var ranked = accounts.Select(a => a.AccountId).OrderBy(a => AuthorRank(source, a)).ToList();
+        return new[] { ranked.FirstOrDefault(), ranked.Find(a => a.StartsWith("group/", StringComparison.Ordinal)) }.OfType<string>()
+            .Select(store.LocalNameOf).FirstOrDefault(n => n is not null) ?? name;
+    }
+
     /// <summary>1 つの作品にアカウントがいくつもあるときの、作者らしい順（小さいほど先）。</summary>
     public static int AuthorRank(string source, string accountId)
     {
@@ -251,11 +264,19 @@ public static partial class CreatorFolders
     /// </summary>
     public static List<CreatorMove> Plan(Store store, IEnumerable<CreatorAsset> assets)
     {
+        return Plan(store, assets, a => Root(store, a.Source) is { } root ? Folder(root, a.CreatorName) : null);
+    }
+
+    /// <summary>「保存先\@tmp\名前」への移動の計画（登録していない作者の、フォルダの名前を変える）。</summary>
+    public static List<CreatorMove> PlanInTmp(Store store, IEnumerable<CreatorAsset> assets) =>
+        Plan(store, assets, a => TmpRoot(store, a.Source) is { } tmp ? Path.Combine(tmp, Name(a.CreatorName)) : null);
+
+    static List<CreatorMove> Plan(Store store, IEnumerable<CreatorAsset> assets, Func<CreatorAsset, string?> targetOf)
+    {
         var moves = new List<CreatorMove>();
         foreach (var a in assets)
         {
-            if (!Applies(a.Source) || Root(store, a.Source) is not { } root) continue;
-            var target = Folder(root, a.CreatorName);
+            if (!Applies(a.Source) || targetOf(a) is not { } target) continue;
             var dir = System.IO.Path.GetDirectoryName(a.Path);
             if (dir is null || SamePath(dir, target)) continue;
             if (!new[] { store.GetSetting(SettingKeys.SaveFolder), FileNames.ResolveFolder(store, a.Source) }.OfType<string>().Any(r => IsUnder(a.Path, r))) continue;

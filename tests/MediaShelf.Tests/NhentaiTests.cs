@@ -56,7 +56,7 @@ public sealed class NhentaiTests : IDisposable
         _store = new Store(Path.Combine(folder, "collect.db")) { MediaFolder = (_, _) => Manga };
         var service = new DownloadService(_store, Dispatcher.CurrentDispatcher, new ThumbnailCache(Path.Combine(folder, "thumbs")), folder)
         {
-            NhentaiPageGap = TimeSpan.Zero, NhentaiListGap = TimeSpan.Zero,
+            NhentaiPageGap = TimeSpan.Zero, NhentaiListGap = TimeSpan.Zero, NhentaiNameGap = TimeSpan.Zero,
             NhentaiApi = (path, _) => { _asked.Add(path); return Task.FromResult(path == Nhentai.ConfigApi ? Config : api(path)); },
             NhentaiImageGetter = async (url, path, ct) => { _asked.Add(url); await File.WriteAllBytesAsync(path, image?.Invoke(url) ?? [1, 2, 3], ct); },
         };
@@ -78,7 +78,7 @@ public sealed class NhentaiTests : IDisposable
         var downloads = Service(_ => Gallery(12), url => [byte.Parse(Path.GetFileNameWithoutExtension(url))]);
         var job = await SaveAsync(downloads);
         Assert.Equal((DownloadState.Completed, "12ページ", "架空の漫画"), (job.State, job.Detail, job.Title));
-        Assert.Equal([@"@tmp\sample artist\架空の漫画.zip"], Saved());
+        Assert.Equal([@"@tmp\架空の作者\架空の漫画.zip"], Saved());
         using (var zip = ZipFile.OpenRead(job.Path!))
         {
             Assert.Equal(Enumerable.Range(1, 12).Select(i => $"{i:000}.webp"), zip.Entries.Select(e => e.FullName)); // 10 が 2 より前に来ない
@@ -108,7 +108,81 @@ public sealed class NhentaiTests : IDisposable
         downloads.Retry(job);
         for (var i = 0; i < 500 && downloads.Find(Sources.Nhentai, Id) is { State: not DownloadState.Completed }; i++) await Task.Delay(20);
         Assert.Equal(["3.webp", "4.webp"], _asked.Where(u => u.StartsWith("https:", StringComparison.Ordinal)).Select(u => Path.GetFileName(u)));
-        Assert.Equal([@"@tmp\sample artist\架空の漫画.zip"], Saved());
+        Assert.Equal([@"@tmp\架空の作者\架空の漫画.zip"], Saved());
+    });
+
+    private string Put(string id, string folder, string name, params string[] accounts)
+    {
+        var path = Path.Combine(Manga, "@tmp", folder, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [1]);
+        _store.RecordItemAccounts(Sources.Nhentai, accounts.Select(a => (id, a, (string?)name, (string?)Nhentai.GalleryUrl(id), (string?)null)));
+        _store.RecordSaved(Sources.Nhentai, id, Nhentai.GalleryUrl(id), name, path);
+        return path;
+    }
+
+    private static string Titled(string japanese, params string[] accounts) => JsonSerializer.Serialize(new
+    {
+        title = new { english = "Sample", japanese }, pages = new[] { new { path = "galleries/1/1.webp" } },
+        tags = accounts.Select(a => new { type = a.Split('/')[0], name = a.Split('/')[1].Replace('-', ' '), url = $"/{a}/" }),
+    });
+
+    /// <summary>2027-01-01 ユーザー「nhentai経由でDLしたものが英語名になっているのが気になる。既にDLしたやつも直せないか」。</summary>
+    [Fact]
+    public void SavedWorks_MoveToTheJapaneseNameOfTheirAuthor() => UiThread.Run(async () =>
+    {
+        var downloads = Service(path => path switch
+        {
+            "/api/v2/galleries/1" => Titled("[架空サークル (架空の作者)] 架空の漫画", "artist/sample-artist", "group/sample-circle"),
+            "/api/v2/galleries/3" => Titled("名前のない題名", "artist/nameless"),
+            "/api/v2/galleries/4" => throw new HttpRequestException("消えた", null, HttpStatusCode.NotFound),
+            "/api/v2/galleries/5" => Titled("[別の作者] 架空の本", "artist/other"),
+            _ => throw new InvalidOperationException(path),
+        });
+        Put("1", "sample artist", "甲.zip", "artist/sample-artist", "group/sample-circle");
+        Put("2", "sample artist", "乙.zip", "artist/sample-artist");
+        Put("3", "nameless", "丙.zip", "artist/nameless");
+        Put("4", "gone", "丁.zip", "artist/gone");
+        Put("5", "other", "戊.zip", "artist/other");
+        Put("6", "もう日本語", "己.zip", "artist/sixth");
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(Manga, "@tmp", "別の作者")).FullName, "戊.zip"), [9]); // 同じ名前のファイルがもうある
+
+        var (moved, said) = (new List<string>(), new List<string>());
+        var mover = new CreatorWorksMover(_store, downloads, said.Add);
+        mover.PathsMoved += moved.AddRange;
+        await mover.UseLocalNamesAsync(ask: true);
+
+        Assert.Equal([@"@tmp\gone\丁.zip", @"@tmp\nameless\丙.zip", @"@tmp\other\戊.zip", @"@tmp\もう日本語\己.zip", @"@tmp\別の作者\戊.zip", @"@tmp\架空の作者\乙.zip", @"@tmp\架空の作者\甲.zip"], Saved());
+        Assert.False(Directory.Exists(Path.Combine(Manga, "@tmp", "sample artist"))); // 空になったフォルダーは残さない
+        Assert.Equal(Path.Combine(Manga, "@tmp", "架空の作者", "甲.zip"), _store.GetSavedPath(Sources.Nhentai, "1"));
+        Assert.Equal(4, moved.Count);
+        Assert.Contains("2件", Assert.Single(said), StringComparison.Ordinal);
+        Assert.Equal(["1", "3", "4", "5"], _asked.Select(a => a.Split('/')[^1])); // 作者が同じ 2 は、1 で分かった
+
+        // もう一度開いても、サイトへは聞かない
+        _asked.Clear();
+        await mover.UseLocalNamesAsync(ask: true);
+        Assert.Empty(_asked);
+        Assert.Single(said);
+        // hitomi.la の同じ作者にも使う。登録した作者の名前が先
+        Assert.Equal("架空の作者", CreatorFolders.LocalName(_store, Sources.Hitomi, [CreatorAccounts.FromId(Sources.Hitomi, "artist/sample%20artist")!], "sample artist"));
+        Assert.Equal("someone", CreatorFolders.LocalName(_store, Sources.Hitomi, [CreatorAccounts.FromId(Sources.Hitomi, "artist/someone")!], "someone"));
+    });
+
+    [Fact]
+    public void WhenTheSiteRefuses_NamesAreTriedAgainLater() => UiThread.Run(async () =>
+    {
+        var refuses = true;
+        var downloads = Service(_ => refuses ? throw new HttpRequestException("架空の断り", null, HttpStatusCode.Forbidden) : Titled("[架空の作者] 架空の漫画", "artist/sample-artist"));
+        Put("1", "sample artist", "甲.zip", "artist/sample-artist");
+        Put("2", "someone", "乙.zip", "artist/someone");
+        var mover = new CreatorWorksMover(_store, downloads, _ => { });
+        await mover.UseLocalNamesAsync(ask: true);
+        Assert.Single(_asked); // 続けて頼まない
+        Assert.Equal([@"@tmp\sample artist\甲.zip", @"@tmp\someone\乙.zip"], Saved());
+        refuses = false;
+        await mover.UseLocalNamesAsync(ask: true);
+        Assert.Contains(@"@tmp\架空の作者\甲.zip", Saved());
     });
 
     /// <summary>確認の画面を求められたら、続けて頼まずに、サイトの画面で済ませてもらう。混み合っているときは、サイトごと休む。</summary>
@@ -166,6 +240,15 @@ public sealed class NhentaiTests : IDisposable
             var first = page.ItemsView!.Tiles[0].Item;
             Assert.Equal(("100100", "架空の漫画 100100", "架空の作者"), (first.Id, first.Name, first.Author));
             Assert.True(page.ItemsView!.HasNext);
+
+            // サイトの一覧は英字の題名なので、API で日本語の題名と作者に替える。一覧の 1 ページに 1 回だけ
+            var lists = new List<string>();
+            page.NhentaiListApi = api => { lists.Add(api); return Task.FromResult("""{ "result": [ { "id": 100100, "japanese_title": "[甲 (乙)] 日本語の題名" }, { "id": 100101, "japanese_title": null } ] }"""); };
+            // 架空のページには API がないので、開いたときの 1 回目は読めずに終わる。次に並べたときに、もう一度読む
+            await CollectWindow.WaitAsync(() => { _ = page.ReadLocalTitlesAsync(page.ItemsView!); return lists.Count > 0; }, "もう一度読む");
+            await page.ReadLocalTitlesAsync(page.ItemsView!);
+            Assert.Equal([Nhentai.ListApi(Nhentai.Home)!.Value.Path], lists);
+            Assert.Equal(("日本語の題名", "乙", "架空の漫画 100101"), (first.Name, first.Author, page.ItemsView!.Tiles[1].Item.Name));
 
             // 言語を選ぶと、その言語の一覧を開き、「全部保存」もその言語になる
             Assert.Equal("japanese", page.BulkLanguage);

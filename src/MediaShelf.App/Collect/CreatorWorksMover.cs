@@ -29,6 +29,41 @@ public sealed class CreatorWorksMover(Store store, DownloadService downloads, Ac
         if (!running) _ = PumpAsync();
     }
 
+    /// <summary>
+    /// nhentai の作品のうち、英字の作者名のフォルダー（「@tmp\sample artist」）にあるものを、日本語の名前のフォルダーへ移す（2027-01-01 ユーザー希望「既にDLしたやつも直せないか」）。
+    /// </summary>
+    /// <param name="ask">名前が分からない作品の記録を、サイトから読み直すか（作者 1 人に 1 回、間隔を空けて）。</param>
+    public async Task UseLocalNamesAsync(bool ask)
+    {
+        if (isNaming) return;
+        isNaming = true;
+        try
+        {
+            var works = await Task.Run(store.GetNhentaiInRomaji);
+            if (works.Count == 0) return;
+            if (ask) await downloads.LearnNhentaiNamesAsync([.. works.Select(w => (w.Asset.ExternalId, w.Accounts))]);
+            var (moves, moved, errors) = await Task.Run(() =>
+            {
+                var named = works.Select(w => (w.Asset, Name: CreatorFolders.LocalName(store, w.Asset.Source, w.Accounts, null, store.BulkAuthorOf(w.Asset.Source, w.Asset.ExternalId))))
+                    .Where(w => w.Name is not null).Select(w => w.Asset with { CreatorName = w.Name! });
+                var plan = CreatorFolders.PlanInTmp(store, named);
+                var (count, failed) = CreatorFolders.Apply(store, plan);
+                return (plan, count, failed);
+            });
+            if (moves.Count == 0) return;
+            downloads.Log($"nhentai の作品 {moved}件を、作者の日本語の名前のフォルダに移した" + string.Concat(errors.Select(x => "\n  失敗 " + x)));
+            if (moved > 0) PathsMoved?.Invoke([.. moves.SelectMany(m => new[] { m.Asset.Path, m.NewPath })]);
+            status($"nhentai の作品 {moved}件を、作者の日本語の名前のフォルダーに移しました。" + (errors.Count > 0 ? $"（{errors.Count}件は使用中などで移せませんでした）" : ""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            downloads.Log($"nhentai の作者のフォルダーの名前を直せない：{ex.GetType().Name} {ex.Message}");
+        }
+        finally { isNaming = false; }
+    }
+
+    bool isNaming;
+
     async Task PumpAsync()
     {
         running = true;

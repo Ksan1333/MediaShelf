@@ -37,7 +37,7 @@ public sealed partial class DownloadService
         finally { controller.Close(); }
     }
 
-    static async Task<string> NhentaiGetAsync(CoreWebView2 core, string path, CancellationToken ct)
+    internal static async Task<string> NhentaiGetAsync(CoreWebView2 core, string path, CancellationToken ct)
     {
         string? value;
         try { value = await EvaluateAsync(core, Pixiv.FetchScript(path), ct); }
@@ -90,7 +90,10 @@ public sealed partial class DownloadService
             job.Title = gallery.Title;
             if (job.Thumbnail is null && gallery.Cover is { } cover) _ = LoadThumbnailAsync(job, $"{servers.Thumbs[0]}/{cover}");
             // 作家とサークルを記録する（作者に登録すると「作者別」でつながる）
-            var (accounts, author) = CreatorFolders.PickAuthor(job.Source, gallery.Authors, store.BulkAuthorOf(job.Source, job.Id));
+            var bulk = store.BulkAuthorOf(job.Source, job.Id);
+            var (accounts, author) = CreatorFolders.PickAuthor(job.Source, gallery.Authors, bulk);
+            var learned = LearnNames(gallery);
+            author = CreatorFolders.LocalName(store, job.Source, accounts, author, bulk);
             if (accounts.Count > 0)
                 store.RecordItemAccounts(job.Source, accounts.Select(a => (job.Id, a.AccountId, (string?)job.Title, (string?)job.Url, (string?)null)));
             if (StopIfOftenDeleted(job, pageRead: true)) return;
@@ -126,6 +129,7 @@ public sealed partial class DownloadService
             }
             staged = null;
             Complete(job, saved, job.Detail ?? $"{count}ページ");
+            if (learned) AuthorNamed?.Invoke(); // 前に英字の名前のフォルダーへ保存した作品も、同じフォルダーにする
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
@@ -232,6 +236,44 @@ public sealed partial class DownloadService
             return new Collected([.. found.Values], others > 0 ? $"ほかの言語の {others:N0} 件は入れていません。言語は、一覧の上の「言語」で選べます" : null);
         }, ct);
     }
+
+    /// <summary>nhentai の作者の日本語の名前が、新しく分かったとき。</summary>
+    internal event Action? AuthorNamed;
+
+    bool LearnNames(NhentaiGallery gallery) => gallery.LocalNames.Count(n => store.RememberLocalName(n.AccountId, n.Name)) > 0;
+
+    /// <summary>
+    /// 保存した作品の記録を読み直して、作者の日本語の名前を覚える。作者が同じ作品は 1 つだけ読む。つながらなければ、そこでやめる（残りは次に開いたとき）。
+    /// </summary>
+    internal async Task LearnNhentaiNamesAsync(IReadOnlyList<(string Id, IReadOnlyList<AccountRef> Accounts)> works, CancellationToken ct = default)
+    {
+        bool IsKnown((string Id, IReadOnlyList<AccountRef> Accounts) w) => CreatorFolders.LocalName(store, Sources.Nhentai, w.Accounts, null, store.BulkAuthorOf(Sources.Nhentai, w.Id)) is not null;
+        var left = works.Where(w => !IsKnown(w) && store.GetSetting(NameAskedKey + w.Id) is null).ToList();
+        if (left.Count == 0 || environment is null && NhentaiApi is null) return;
+        try
+        {
+            await WithNhentaiAsync(async read =>
+            {
+                foreach (var work in left)
+                {
+                    if (IsKnown(work)) continue; // ほかの作品で分かった
+                    await Task.Delay(NhentaiNameGap, ct);
+                    try { LearnNames(Nhentai.ParseGallery(await read(Nhentai.GalleryApi(work.Id)), work.Id)); }
+                    catch (Exception ex) when (ex is FormatException or JsonException or HttpRequestException { StatusCode: HttpStatusCode.NotFound }) { } // 消えた作品
+                    store.SetSetting(NameAskedKey + work.Id, "1"); // 題名に名前のない作品を、開くたびに読まない
+                }
+                return true;
+            }, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TimeoutException or OperationCanceledException or System.Runtime.InteropServices.COMException)
+        {
+            Log($"nhentai の作者の名前を読めない：{ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    const string NameAskedKey = "nhentai_name_asked_";
+
+    internal TimeSpan NhentaiNameGap { get; set; } = Nhentai.Gap;
 
     /// <summary>作品のページ数を、1 つのブラウザで続けて読む（もう持っているものと比べるため）。読めなかったものは入れない。</summary>
     internal async Task<IReadOnlyDictionary<string, int>> ReadNhentaiPagesAsync(IReadOnlyList<string> ids, CancellationToken ct)

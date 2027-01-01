@@ -48,6 +48,55 @@ public class NhentaiTests
     [InlineData("[架空の作者]", "[架空の作者]")] // 外すと何も残らない
     public void Titles_LoseTheBracketsAround(string title, string expected) => Assert.Equal(expected, Nhentai.CleanTitle(title));
 
+    [Theory]
+    [InlineData("(C99) [架空サークル (架空の作者)] 架空の漫画 [DL版]", "架空サークル", "架空の作者", null)]
+    [InlineData("[架空サークル（架空・ジロー）] 架空の漫画", "架空サークル", "架空・ジロー", null)]
+    [InlineData("[架空の作者] 架空の漫画", null, null, "架空の作者")]
+    [InlineData("[架空サークル (甲、乙)] 架空の漫画", "架空サークル", null, null)] // 何人もいる
+    [InlineData("[アンソロジー] 架空の漫画", null, null, null)]
+    [InlineData("架空の漫画 [架空の作者]", null, null, null)]
+    public void Makers_AreReadFromTheJapaneseTitle(string title, string? circle, string? author, string? only) => Assert.Equal((circle, author, only), Nhentai.MakersIn(title));
+
+    private static string Work(string japanese, params string[] accounts) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        title = new { english = "[Sample] Book", japanese }, pages = new[] { new { path = "galleries/1/1.webp" } },
+        tags = accounts.Select(a => new { type = a.Split('/')[0], name = a.Split('/')[1].Replace('-', ' '), url = $"/{a}/" }),
+    });
+
+    /// <summary>サイトの作者名は英字しかない。作家もサークルも 1 人（1 つ）ずつのときだけ、題名の名前と結び付ける。</summary>
+    [Fact]
+    public void LocalNames_AreTiedOnlyWhenThereIsNoDoubt()
+    {
+        static string Names(string title, params string[] accounts) => string.Join(' ', Nhentai.ParseGallery(Work(title, accounts), "1").LocalNames.Select(n => $"{n.AccountId}={n.Name}"));
+        Assert.Equal("artist/sample-artist=架空の作者 group/sample-circle=架空サークル", Names("[架空サークル (架空の作者)] 架空の漫画", "artist/sample-artist", "group/sample-circle"));
+        Assert.Equal("artist/sample-artist=架空の作者", Names("[架空の作者] 架空の漫画", "artist/sample-artist"));
+        Assert.Equal("group/sample-circle=架空の名前", Names("[架空の名前] 架空の漫画", "artist/sample-artist", "group/sample-circle"));
+        Assert.Equal("group/sample-circle=架空サークル", Names("[架空サークル (架空の作者)] 架空の漫画", "artist/a", "artist/b", "group/sample-circle"));
+        Assert.Equal("", Names("架空の漫画", "artist/sample-artist"));
+    }
+
+    [Theory]
+    [InlineData("https://nhentai.net/language/japanese/?sort=popular-today", null, "/api/v2/galleries/tagged?tag_id=6346&sort=popular-today&page=1")]
+    [InlineData("https://nhentai.net/language/japanese/popular-week?page=3", null, "/api/v2/galleries/tagged?tag_id=6346&sort=popular-week&page=3")]
+    [InlineData("https://nhentai.net/artist/sample-artist/", "artist/sample-artist", "/api/v2/galleries/tagged?tag_id={0}&sort=date&page=1")]
+    [InlineData("https://nhentai.net/search/?q=%E6%9E%B6%E7%A9%BA+language%3Ajapanese&sort=popular", null, "/api/v2/search?query=%E6%9E%B6%E7%A9%BA%20language%3Ajapanese&sort=popular&page=1")]
+    public void Lists_HaveTheSameWorksInTheApi(string url, string? account, string path) => Assert.Equal((account, path), Nhentai.ListApi(url));
+
+    [Theory]
+    [InlineData("https://nhentai.net/")]
+    [InlineData("https://nhentai.net/g/100001/")]
+    [InlineData("https://nhentai.net/search/")]
+    [InlineData("https://nhentai.example/language/japanese/")]
+    public void OtherPages_HaveNoList(string url) => Assert.Null(Nhentai.ListApi(url));
+
+    [Fact]
+    public void Titles_AreReadOnlyWhenJapanese()
+    {
+        var titles = Nhentai.ParseTitles("""{ "result": [ { "id": 1, "english_title": "A", "japanese_title": "[架空サークル (架空の作者)] 架空の漫画 [日本語]" }, { "id": 2, "english_title": "B", "japanese_title": null }, 3 ] }""");
+        Assert.Equal(("架空の漫画", "架空の作者"), Assert.Single(titles).Value);
+        Assert.Empty(Nhentai.ParseTitles("""{ "error": "x" }"""));
+    }
+
     [Fact]
     public void Gallery_IsRead()
     {

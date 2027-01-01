@@ -506,6 +506,37 @@ public sealed partial class Store
         return r.Read() ? new(r.GetString(0), r.GetString(1)) : null;
     }
 
+    /// <summary>英字の作者名（「artist/sample-artist」。hitomi.la と nhentai で同じ人）の、日本語の名前。分からなければ null。</summary>
+    public string? LocalNameOf(string accountId) => GetSetting(LocalNameKey(accountId));
+
+    /// <summary>作者の日本語の名前を覚える（先に覚えたものを変えない）。新しく覚えたら true。</summary>
+    public bool RememberLocalName(string accountId, string name)
+    {
+        if (LocalNameOf(accountId) is not null || name.Trim().Length == 0) return false;
+        SetSetting(LocalNameKey(accountId), name);
+        return true;
+    }
+
+    /// <summary>hitomi.la は「%20」、nhentai は「-」で区切る。</summary>
+    static string LocalNameKey(string accountId) => "local_name_" + Uri.UnescapeDataString(accountId).Replace('-', ' ').ToLowerInvariant();
+
+    /// <summary>登録していない作者の作品で、英字の名前のフォルダー（「@tmp\sample artist」）にある nhentai の作品と、そのアカウント。</summary>
+    public IReadOnlyList<(CreatorAsset Asset, IReadOnlyList<AccountRef> Accounts)> GetNhentaiInRomaji()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT a.external_id, a.path, i.account_id FROM asset a JOIN item_account i ON i.source = a.source AND i.external_id = a.external_id
+            WHERE a.source = $s AND a.path IS NOT NULL ORDER BY a.external_id, i.account_id
+            """, ("$s", Sources.Nhentai));
+        using var r = cmd.ExecuteReader();
+        var rows = new List<(string Id, string Path, string Account)>();
+        while (r.Read())
+            rows.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
+        return [.. rows.GroupBy(w => (w.Id, w.Path)).Select(g => (Folder: CreatorFolders.SiteNameIn(Sources.Nhentai, g.Key.Path), Work: g))
+            .Where(w => w.Folder is { } folder && folder.All(char.IsAscii))
+            .Select(w => (new CreatorAsset(Sources.Nhentai, w.Work.Key.Id, w.Work.Key.Path, w.Folder!), (IReadOnlyList<AccountRef>)[.. w.Work.Select(a => CreatorAccounts.FromId(Sources.Nhentai, a.Account)).OfType<AccountRef>()]))];
+    }
+
     /// <summary>
     /// 保存済みで、登録した作者につながる作品（作者ごとのフォルダに振り分けるのに使う）。作者は先に登録したほう。
     /// まとめて保存した作品は、頼んだ作者だけ（登録していなければ入れない。共作の相手のフォルダーへ移さないように）。

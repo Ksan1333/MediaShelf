@@ -248,6 +248,7 @@ public sealed partial class CollectView : UserControl
         var mover = new CreatorWorksMover(store, downloads, SetStatus);
         this.mover = mover;
         mover.PathsMoved += paths => Dispatcher.BeginInvoke(() => _ = shell.TakeInSavedAsync(paths));
+        downloads.AuthorNamed += () => _ = mover.UseLocalNamesAsync(ask: false);
         avatars.StartBrowser = InitializeBrowsersAsync;
         avatars.LookedUp += found => Dispatcher.BeginInvoke(() =>
         {
@@ -524,6 +525,7 @@ public sealed partial class CollectView : UserControl
             environment = await CreateEnvironmentAsync(browser, options);
             downloads.Attach(environment, BrowserOwner());
             _ = creatorTools?.Avatars.LookUpMissedAsync();
+            _ = mover?.UseLocalNamesAsync(ask: true); // 前に英字の名前のフォルダーへ保存した分（2027-01-01）
             foreach (var page in created.Values.ToList())
                 StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する
         }

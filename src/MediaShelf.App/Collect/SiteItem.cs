@@ -127,6 +127,9 @@ internal sealed class SiteItem(SiteFound found)
         return true;
     }
 
+    /// <summary>日本語の題名と作者に替える（nhentai の一覧には英字の題名しか出ない）。</summary>
+    public void Rename(string title, string? author) => (Title, Author) = (title, author ?? Author);
+
     /// <summary>あとから分かった作者の名前を入れる（Pawchive）。</summary>
     public void Learn(string author) => Author ??= author;
 

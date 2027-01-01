@@ -8,7 +8,11 @@ namespace MediaShelf.Collecting;
 /// <param name="Images">ページの順の、絵の場所（「galleries/123/1.webp」）。</param>
 /// <param name="Cover">表紙の場所（なければ null）。</param>
 /// <param name="Authors">作家とサークルのページの URL と名前。</param>
-public sealed record NhentaiGallery(string Title, IReadOnlyList<string> Images, string? Cover, IReadOnlyList<(string Url, string Text)> Authors);
+public sealed record NhentaiGallery(string Title, IReadOnlyList<string> Images, string? Cover, IReadOnlyList<(string Url, string Text)> Authors)
+{
+    /// <summary>日本語の題名から分かった、作家・サークルの日本語の名前（サイトの名前は英字しかない）。</summary>
+    public IReadOnlyList<(string AccountId, string Name)> LocalNames { get; init; } = [];
+}
 
 /// <summary>作者の作品の一覧の 1 ページ。</summary>
 /// <param name="Pages">一覧のページの数。</param>
@@ -54,6 +58,31 @@ public static partial class Nhentai
 
     public static string WorksApi(long tag, int page) => $"/api/v2/galleries/tagged?tag_id={tag}&sort=date&page={page}";
 
+    /// <summary>
+    /// 画面の一覧と同じ作品を返す API。一覧のページには英字の題名しか出ないので、日本語の題名を引くのに使う。言葉で探す一覧と、作家・タグなどの一覧。ほかは null。
+    /// Account があれば、先に <see cref="TagApi"/> で番号を引いて、Path の {0} に入れる。
+    /// </summary>
+    public static (string? Account, string Path)? ListApi(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsHost(uri.Host))
+            return null;
+        var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(q => q.Split('=', 2)).Where(q => q.Length == 2)
+            .DistinctBy(q => q[0]).ToDictionary(q => q[0], q => Uri.UnescapeDataString(q[1].Replace('+', ' ')));
+        var page = int.TryParse(query.GetValueOrDefault("page"), out var n) && n > 0 ? n : 1;
+        if (uri.AbsolutePath.TrimEnd('/') == "/search")
+            return query.GetValueOrDefault("q") is { Length: > 0 } words ? (null, $"/api/v2/search?query={Uri.EscapeDataString(words)}&sort={Sort(null)}&page={page}") : null;
+        if (ListPath().Match(uri.AbsolutePath) is not { Success: true } m)
+            return null;
+        var (area, name) = (m.Groups[1].Value, m.Groups[2].Value);
+        var known = area == "language" ? Languages.FirstOrDefault(l => l.Value == name).Tag : 0;
+        return (known > 0 ? null : $"{area}/{name}", $"/api/v2/galleries/tagged?tag_id={(known > 0 ? known.ToString() : "{0}")}&sort={Sort(m.Groups[3].Value)}&page={page}");
+
+        string Sort(string? inPath) => new[] { query.GetValueOrDefault("sort"), inPath }.FirstOrDefault(s => s is "popular" or "popular-today" or "popular-week" or "popular-month") ?? "date";
+    }
+
+    [GeneratedRegex(@"^/(artist|group|tag|character|parody|category|language)/([a-z0-9-]+)(?:/([a-z-]+))?/?$")]
+    private static partial Regex ListPath();
+
     /// <summary>作品の番号（/g/123/ と、ページを見ている /g/123/4/）。</summary>
     [GeneratedRegex(@"^/g/(\d+)(?:/\d+)?/?$")]
     public static partial Regex GalleryPath();
@@ -71,6 +100,29 @@ public static partial class Nhentai
     [GeneratedRegex(@"(?:\s*(?:\[[^\[\]]*\]|\{[^{}]*\}))+\s*$")]
     private static partial Regex Trailing();
 
+    /// <summary>
+    /// 日本語の題名の頭の「[サークル (作者)]」から、サークルと作者の名前。かっこが 1 つだけなら、どちらか分からないので Only に入れる。
+    /// 何人もいるとき（「、」などで並ぶ）と、名前でないもの（アンソロジーなど）は null。
+    /// </summary>
+    public static (string? Circle, string? Author, string? Only) MakersIn(string title)
+    {
+        if (Makers().Match(title) is not { Success: true } m)
+            return default;
+        var text = m.Groups[1].Value.Trim();
+        return CircleAndAuthor().Match(text) is { Success: true } both ? (Single(both.Groups[1].Value), Single(both.Groups[2].Value), null) : (null, null, Single(text));
+
+        static string? Single(string name) => name.Trim() is { Length: > 0 and <= 60 } one && !NotOneName().IsMatch(one) ? one : null;
+    }
+
+    [GeneratedRegex(@"^(?:\s*\([^()]*\))*\s*\[([^\[\]]+)\]")]
+    private static partial Regex Makers();
+
+    [GeneratedRegex(@"^(.*?)\s*[(（]([^()（）]+)[)）]$")]
+    private static partial Regex CircleAndAuthor();
+
+    [GeneratedRegex(@"[、,，&＆/／]|\s[x×+]\s|^(?:アンソロジー|よろず|オムニバス|雑誌|pixiv|fanbox|fantia|patreon|twitter|artist ?cg)$|翻訳|無修正", RegexOptions.IgnoreCase)]
+    private static partial Regex NotOneName();
+
     /// <summary>作品の記録を読む。作りが違えば <see cref="FormatException"/>。</summary>
     public static NhentaiGallery ParseGallery(string json, string id)
     {
@@ -87,7 +139,37 @@ public static partial class Nhentai
             foreach (var tag in tags.EnumerateArray())
                 if (Text(tag, "type") is "artist" or "group" && Text(tag, "url") is { } url && Text(tag, "name") is { } name && url.StartsWith('/'))
                     authors.Add((Origin + url, name));
-        return new(CleanTitle(title ?? "ID " + id), images, root.TryGetProperty("cover", out var cover) ? PathOf(cover) : null, authors);
+        return new(CleanTitle(title ?? "ID " + id), images, root.TryGetProperty("cover", out var cover) ? PathOf(cover) : null, authors)
+        {
+            LocalNames = names.ValueKind == JsonValueKind.Object && Text(names, "japanese") is { } japanese ? LocalNamesOf(japanese, [.. authors.Select(a => CreatorAccounts.Parse(a.Item1)?.AccountId).OfType<string>()]) : [],
+        };
+    }
+
+    /// <summary>作家もサークルも 1 人（1 つ）ずつのときだけ、題名の名前と結び付ける。</summary>
+    private static IReadOnlyList<(string, string)> LocalNamesOf(string title, IReadOnlyList<string> accounts)
+    {
+        string? One(string kind) => accounts.Where(a => a.StartsWith(kind, StringComparison.Ordinal)).ToList() is [var only] ? only : null;
+        var (artist, group, makers) = (One("artist/"), One("group/"), MakersIn(title));
+        var hasArtist = accounts.Any(a => a.StartsWith("artist/", StringComparison.Ordinal));
+        List<(string, string)> names = [];
+        if (artist is not null && (makers.Author ?? (accounts.Count == 1 ? makers.Only : null)) is { } author)
+            names.Add((artist, author));
+        // 「[名前]」だけで作家もサークルもいるときは、サークルの名前とみなす
+        if (group is not null && (makers.Circle ?? (!hasArtist || accounts.Count > 1 ? makers.Only : null)) is { } circle)
+            names.Add((group, circle));
+        return names;
+    }
+
+    /// <summary>一覧の作品の、日本語の題名と作者（日本語の題名がある作品だけ）。</summary>
+    public static IReadOnlyDictionary<string, (string Title, string? Author)> ParseTitles(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var titles = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Array)
+            foreach (var item in result.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.Object && Number(item, "id") is { } id && Text(item, "japanese_title") is { } title)
+                    titles[id.ToString()] = (CleanTitle(title), MakersIn(title) is var (circle, author, only) ? author ?? only ?? circle : null);
+        return titles;
     }
 
     /// <summary>作家・サークルの番号（<see cref="TagApi"/> の答え）。</summary>

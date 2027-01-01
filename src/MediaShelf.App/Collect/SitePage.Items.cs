@@ -212,8 +212,10 @@ internal sealed partial class SitePage
         if (items is null || found.Count == 0)
             return;
         moreLimit.Stop();
-        items.Show(found, made => SetStates(made));
+        items.Show([.. found.Select(WithLocalTitle)], made => SetStates(made));
         UpdateItems();
+        if (source == Sources.Nhentai)
+            _ = ReadLocalTitlesAsync(items);
         if (source == Sources.Pawchive)
             _ = NameAuthorsAsync(items);
     }
