@@ -110,8 +110,7 @@ public sealed partial class ShellViewModel
         {
             ++_viewerOpen; // 読み込み中のビューア・動画は開かない
             _viewerLoadingId = null;
-            if (IsVideoOpen)
-                ++_playerOpen;
+            ForgetOpeningVideo();
         }
         var viewer = _viewerOpen;
         var contents = await BuildContentsAsync(row, wholeAlbum: wholeAlbum);

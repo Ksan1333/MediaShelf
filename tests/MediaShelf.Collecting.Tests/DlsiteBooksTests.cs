@@ -33,6 +33,42 @@ public class DlsiteBooksTests
         Assert.Equal((null, "1 2"), Choose("架空の海の長い物語", Nobody, Work(1, "架空の海の長い物語"), Work(2, "架空の海の長い物語", "別の架空サークル")));
     }
 
+    /// <summary>保存したサイトの付けた英字の名前は、店の日本語の名前と比べられないだけなので、違う人とはみなさない。比べられる名前は比べる。</summary>
+    [Theory]
+    [InlineData("架空の海の長い物語", "架空サークル", "架空 波子", true)] // 漢字の作家とは比べられない
+    [InlineData("架空の海の長い物語", "架空サークル", null, true)] // サークルは作家ではないので、違って当たり前
+    [InlineData("架空の海の長い物語", "架空サークル", "ほしのかくう", true)] // 読みが同じ
+    [InlineData("架空の海の長い物語", "架空サークル", "カクーホシノ", true)] // 姓と名の順と、伸ばす音
+    [InlineData("架空の海の長い物語", "架空サークル", "まったくべつのひと", false)]
+    [InlineData("架空の海の長い物語", "架空サークル", "Hoshino Kakuu", true)]
+    [InlineData("架空の海の長い物語", "架空サークル", "Betsujin", false)]
+    [InlineData("架空の海の物語", "架空サークル", "架空 波子", false)] // 7 文字
+    public void ARomanizedName_IsComparedOnlyWhereItCanBe(string title, string maker, string? author, bool isSure)
+    {
+        var work = Work(1, title, maker, author is null ? [] : [author]);
+        var (sure, others) = DlsiteBooks.Choose(title, [], DlsiteBooks.Rank(title, [], [work]), ["kakuu hoshino"]);
+        Assert.Equal((isSure, isSure ? 0 : 1), (sure is not null, others.Count));
+        // 同じ題名の品がいくつもあれば、決めない
+        Assert.Null(DlsiteBooks.Choose(title, [], DlsiteBooks.Rank(title, [], [work, Work(2, title, "別の架空サークル")]), ["kakuu hoshino"]).Sure);
+    }
+
+    [Theory]
+    [InlineData("かくう", "かくう波子", true)]
+    [InlineData("かくう波子", "かくう", true)]
+    [InlineData("波子", "かくう波子", false)] // 後ろだけ同じ
+    [InlineData("か", "かくう波子", false)]
+    public void TheSameAuthor_MayBeWrittenInPart(string own, string author, bool isSure)
+    {
+        Assert.Equal(isSure, Choose("架空の海の長い物語", [own], Work(1, "架空の海の長い物語", "架空サークル", author)).Sure is not null);
+        Assert.Null(Choose("架空の海の物語", [own], Work(1, "架空の海の物語", "架空サークル", author)).Sure); // 短い題名
+        Assert.Null(Choose("架空の海の長い物語", [own], Work(1, "架空の海の長い物語", author)).Sure); // サークルの名前は、一部が同じでも別のサークルがある
+    }
+
+    /// <summary>店に 1 作目しか見つからなくても、続きの本には入れない。</summary>
+    [Fact]
+    public void ALaterBook_IsNeverTheFirstOne() =>
+        Assert.Equal((null, "1"), Choose("架空の海の長い物語2", Circle, Work(1, "架空の海の長い物語")));
+
     [Fact]
     public void AnotherCircleOrAnotherPart_IsNeverSure()
     {

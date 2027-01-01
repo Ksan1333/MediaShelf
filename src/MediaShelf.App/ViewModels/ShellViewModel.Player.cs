@@ -112,9 +112,13 @@ public sealed partial class ShellViewModel
     /// </summary>
     private async Task OpenVideoAsync(WorkRow row)
     {
+        var open = _viewerOpen;
         if (!await IsBackAsync(row))
             return;
-        if (await IsVideoPostWithPicturesAsync(row))
+        var hasPictures = await IsVideoPostWithPicturesAsync(row);
+        if (open != _viewerOpen)
+            return; // 確かめている間に、あとから別の作品を選んだ
+        if (hasPictures)
             await OpenViewerAsync(row);
         else
             await OpenPlayerAsync(row);
@@ -126,6 +130,20 @@ public sealed partial class ShellViewModel
 
     /// <summary>開く操作の番号（あとから始めた読み込みが先に済んだら、古い結果は捨てる）。</summary>
     private int _playerOpen;
+
+    /// <summary>いちばん新しく動画を開いた操作の番号（<see cref="_playerOpen"/> と同じ間は、その動画を開いている途中か、開いている）。</summary>
+    private int _videoOpen;
+
+    /// <summary>左の一覧で動画のほかを選んだ: 開く途中の動画を、あとから出さない（流している音と、流し始めている音は止めない）。</summary>
+    private void ForgetOpeningVideo()
+    {
+        if (!IsVideoOpen && _videoOpen != _playerOpen)
+            return;
+        ++_playerOpen;
+        _playerOpening = null;
+        if (YieldSaves && !IsVideoOpen)
+            SaveGate.Release();
+    }
 
     /// <summary>アプリ内で再生できる作品か（再生部品があるときだけ）。</summary>
     public bool CanPlay(WorkSummary work) => _players is not null && IsPlayable(work);
@@ -171,9 +189,11 @@ public sealed partial class ShellViewModel
             StopCardFrames(); // 押したカードのコマを取り出している途中なら、同じ HDD を取り合わないようにやめる
         }
         _playerOpening = Stopwatch.GetTimestamp();
+        var request = ++_playerOpen;
+        if (work.Kind == MediaKind.Video)
+            _videoOpen = request;
         await _variantSave;
         var roots = _roots;
-        var request = ++_playerOpen;
         var tab = _activeTab;
         // 続きの位置（C: の DB）と、ファイルの確かめ（HDD）は、別々に進める
         var reading = OnOwnThread(() => _library.GetProgress(work));

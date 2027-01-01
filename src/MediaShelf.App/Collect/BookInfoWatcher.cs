@@ -36,11 +36,19 @@ internal sealed class BookInfoWatcher(string dataDirectory, DlsiteInfoWatcher dl
     /// <summary>その本を、今 hitomi.la で調べてよいか。一般向けの本と、R-18 の売り場を見ない設定のときは調べない。</summary>
     private bool AsksHitomi(DlsiteBookSubject subject, bool onHitomi) => onHitomi && subject is { Title: not null, Floor: AdultFloor } && !hitomi.IsResting && !hitomi.IsBroken;
 
-    /// <summary>これから調べる本（新しく入ったものから。同じ本は 1 回だけ）。</summary>
+    /// <summary>選んでもらうのを待っている本のうち、前の決め方で残り、今の決め方なら決まる品（検索し直さずに決め直す）。</summary>
+    private static DlsiteCandidate? SettledIn(DlsiteBookSubject subject, BookInfo? info) =>
+        info is { State: DlsiteInfoState.Undecided, AskedHitomi: false, Rules: < DlsiteBooks.Rules } && subject.Title is { } title ? subject.Choose(title, info.Choices).Sure?.Work : null;
+
+    /// <summary>
+    /// これから調べる本（決め直せるもの、作者もサークルも分からないもの、ほかの順。その中では新しく入ったものから。同じ本は 1 回だけ）。
+    /// </summary>
     /// <param name="onHitomi">「DLsite にない本は hitomi.la で調べる」がオンか。</param>
     public IReadOnlyList<DlsiteBookSubject> Due(IEnumerable<DlsiteBookSubject> subjects, bool onHitomi) =>
-        [.. subjects.Where(s => s.Key is { } key && BookInfos.IsDue(Get(key), s.Title is not null, s.Floor == AdultFloor, AsksHitomi(s, onHitomi), _now()))
-            .OrderByDescending(s => s.Work.CreatedAt).DistinctBy(s => s.Key)];
+        [.. subjects.Where(s => s.Key is not null).Select(s => (Subject: s, Info: Get(s.Key!))).Select(s => (s.Subject, s.Info, IsSettled: SettledIn(s.Subject, s.Info) is not null))
+            .Where(s => s.IsSettled || BookInfos.IsDue(s.Info, s.Subject.Title is not null, s.Subject.Floor == AdultFloor, AsksHitomi(s.Subject, onHitomi), _now()))
+            .OrderByDescending(s => s.IsSettled).ThenBy(s => s.Subject.People.Count > 0).ThenByDescending(s => s.Subject.Work.CreatedAt)
+            .Select(s => s.Subject).DistinctBy(s => s.Key)];
 
     // ---- 調べる ----
 
@@ -52,6 +60,10 @@ internal sealed class BookInfoWatcher(string dataDirectory, DlsiteInfoWatcher dl
         var found = Get(key);
         if (BookInfos.AsksDlsite(found, subject.Title is not null, subject.Floor == AdultFloor, _now()))
             found = await AskDlsiteAsync(subject, key, ct);
+        else if (SettledIn(subject, found) is { } settled)
+            found = await dlsite.ReadWorkAsync(settled.Id, ct) is (true, var work)
+                ? found! with { CheckedAt = _now(), Rules = DlsiteBooks.Rules, State = work is null ? DlsiteInfoState.Undecided : DlsiteInfoState.Sure, Work = work, Candidates = work is null ? found.Candidates : null }
+                : null;
         if (found is null)
             return null;
         if (found.State == DlsiteInfoState.NotFound && !found.AskedHitomi && AsksHitomi(subject, onHitomi))
@@ -65,7 +77,7 @@ internal sealed class BookInfoWatcher(string dataDirectory, DlsiteInfoWatcher dl
     private async Task<BookInfo?> AskDlsiteAsync(DlsiteBookSubject subject, string key, CancellationToken ct)
     {
         BookInfo Result(DlsiteInfoState state, DlsiteWork? work = null, IReadOnlyList<DlsiteCandidate>? candidates = null) =>
-            new(key, subject.Name, _now(), state, work, null, candidates is { Count: > 0 } ? candidates : null, subject.Floor == AdultFloor) { AskedTitle = subject.Title is not null };
+            new(key, subject.Name, _now(), state, work, null, candidates is { Count: > 0 } ? candidates : null, subject.Floor == AdultFloor) { AskedTitle = subject.Title is not null, Rules = DlsiteBooks.Rules };
 
         if (subject.Id is { } id)
         {
@@ -83,7 +95,7 @@ internal sealed class BookInfoWatcher(string dataDirectory, DlsiteInfoWatcher dl
             return Result(DlsiteInfoState.NotFound); // 覚えないと、次の日も同じ本から始まり、残りが進まない
         if (answer.Text is not { } html)
             return null;
-        var choice = DlsiteBooks.Choose(title, subject.People, DlsiteBooks.Rank(title, subject.People, Shops.AsksAge(page, html) ? [] : Shops.DlsiteWorksOn(html)));
+        var choice = subject.Choose(title, Shops.AsksAge(page, html) ? [] : Shops.DlsiteWorksOn(html));
         if (choice.Sure is { } sure)
         {
             var (isRead, work) = await dlsite.ReadWorkAsync(sure.Work.Id, ct);

@@ -92,6 +92,9 @@ public sealed class BookInfoTests : IDisposable
         Stars = @"同人誌\(C109) [架空の星の人] 星空の観測日誌の本.zip", Morning = @"成人\[架空サークル] 架空の朝の物語の本.zip", Audio = @"音声\架空の海の物語の本.zip", Office = @"仕事\だめ仕事の書類.zip",
         Hidden = @"隠し\[架空サークル] だめ隠した架空の本.zip", Locked = @"同人誌\[架空サークル] だめ鍵付きの架空の本.zip", Plain = @"漫画\だめ商業の架空の漫画 第3巻.zip";
 
+    /// <summary>名前から作者もサークルも分からない本。</summary>
+    private const string Plainly = @"同人誌\架空の海の物語の本.zip", Adultly = @"成人\架空の朝の物語の本.zip", Declined = @"同人誌\架空の山の物語の本.zip";
+
     private sealed record Shelf(LibraryService Library, ShellViewModel Shell, FakeDlsite Site, FakeHitomiSite Hitomi, DlsiteInfoWatcher Info, BookInfoWatcher Books, Picking Dialogs, Store Collect, CatalogStore Catalog)
     {
         public WorkSummary Work(string path) => Library.ListWorks().Single(w => w.SourcePath == path);
@@ -420,6 +423,67 @@ public sealed class BookInfoTests : IDisposable
         Assert.True(await shelf.RoundAsync());
         Assert.Single(shelf.Site.Asked, u => u.Contains("架空の海の物語", StringComparison.Ordinal));
         Assert.Equal("2026-10-11", Fact(shelf.Work(Morning), NameFields.Date));
+    }
+
+    /// <summary>前の決め方で残った本は、検索し直さずに、候補の中から決め直す。題名を送ってはいけない本と、持ち主が決めた本は、そのまま。</summary>
+    [Fact]
+    public async Task WaitingBooks_AreDecidedAgain_WithoutSearching()
+    {
+        var shelf = Open();
+        // 前の版の記録：DLsite の候補は 1 つ。サイトの付けた英字の作者がいたので、決まらなかった
+        BookInfo Old(string path, string title, string id, DlsiteInfoState state = DlsiteInfoState.Undecided) =>
+            new(DlsiteBookShelf.KeyOf(path, WorkUnit.File)!, title, DateTimeOffset.Now, state, Candidates: [new(id, title, "架空サークル", ["架空 波子"])], Adult: true) { AskedTitle = true };
+        foreach (var (from, to) in new[] { (Sea, Plainly), (Morning, Adultly), (Mountain, Declined) })
+            File.Copy(Path.Combine(_temp.Combine("E", "棚"), from), Path.Combine(_temp.Combine("E", "棚"), to));
+        shelf.Rescan();
+        shelf.Catalog.SetPageAuthors(new[] { Plainly, Adultly, Declined }.ToDictionary(p => shelf.Work(p).Id, _ => (IReadOnlyList<string>)["kakuu namiko"]));
+        shelf.Shell.Reload();
+        var store = new BookInfoStore(_temp.Combine("data", BookInfoWatcher.FileName));
+        store.Put(Old(Plainly, "架空の海の物語の本", "RJ01000011"));
+        store.Put(Old(Adultly, "架空の朝の物語の本", "RJ01000015"));
+        store.Put(Old(Declined, "架空の山の物語の本", "RJ01000013", DlsiteInfoState.Declined));
+        var books = new BookInfoWatcher(_temp.Combine("data"), shelf.Info, new ShopNewsWatcher(_temp.Combine("data"), shelf.Site, gap: TimeSpan.Zero), new HitomiReader(shelf.Hitomi.Handler, null, TimeSpan.Zero));
+        List<DlsiteBookSubject> Subjects(bool adult) => [.. DlsiteBookShelf.SubjectsOf(shelf.Library.ListWorks().Where(w => w.SourcePath is Plainly or Adultly or Declined), shelf.Library.GetMediaDefinitions(),
+            shelf.Library.GetMediaDefinitions().Select(m => m.Id).ToHashSet(), _ => false, adult)];
+
+        Assert.DoesNotContain(books.Due(Subjects(adult: false), onHitomi: false), s => s.Work.SourcePath == Adultly); // R18 の本は、番号も送らない
+        var due = books.Due(Subjects(adult: true), onHitomi: false);
+        Assert.Equal([Plainly, Adultly], due.Select(s => s.Work.SourcePath).Order(StringComparer.Ordinal));
+        foreach (var subject in due)
+            Assert.Equal(DlsiteInfoState.Sure, (await books.LookUpAsync(subject, onHitomi: false, CancellationToken.None))!.State);
+        Assert.Equal(2, shelf.Site.Asked.Count);
+        Assert.All(shelf.Site.Asked, u => Assert.Contains("product.json", u, StringComparison.Ordinal)); // 作品のページだけ。検索はしない
+        Assert.Equal(("架空 波子", "架空サークル"), (books.Get(DlsiteBookShelf.KeyOf(Plainly, WorkUnit.File)!)!.Work!.Authors![0], books.Get(DlsiteBookShelf.KeyOf(Plainly, WorkUnit.File)!)!.Work!.MakerName));
+        Assert.Empty(books.Due(Subjects(adult: true), onHitomi: false));
+    }
+
+    /// <summary>候補の作品が店からなくなっていたら、選んでもらうのを待つまま残し、何度も聞かない。</summary>
+    [Fact]
+    public async Task AWaitingBook_WhoseWorkIsGone_IsAskedOnce()
+    {
+        var shelf = Open();
+        File.Copy(Path.Combine(_temp.Combine("E", "棚"), Sea), Path.Combine(_temp.Combine("E", "棚"), Plainly));
+        shelf.Rescan();
+        var key = DlsiteBookShelf.KeyOf(Plainly, WorkUnit.File)!;
+        new BookInfoStore(_temp.Combine("data", BookInfoWatcher.FileName)).Put(new(key, "架空の海の物語の本", DateTimeOffset.Now, DlsiteInfoState.Undecided, Candidates: [new("RJ01000099", "架空の海の物語の本", "架空サークル")], Adult: true) { AskedTitle = true });
+        var books = new BookInfoWatcher(_temp.Combine("data"), shelf.Info, new ShopNewsWatcher(_temp.Combine("data"), shelf.Site, gap: TimeSpan.Zero), new HitomiReader(shelf.Hitomi.Handler, null, TimeSpan.Zero));
+        List<DlsiteBookSubject> subjects = [.. DlsiteBookShelf.SubjectsOf(shelf.Library.ListWorks().Where(w => w.SourcePath == Plainly), shelf.Library.GetMediaDefinitions(), shelf.Library.GetMediaDefinitions().Select(m => m.Id).ToHashSet(), _ => false, true)];
+        var found = (await books.LookUpAsync(Assert.Single(books.Due(subjects, onHitomi: false)), onHitomi: false, CancellationToken.None))!;
+        Assert.Equal((DlsiteInfoState.Undecided, 1), (found.State, found.Choices.Count));
+        Assert.Empty(books.Due(subjects, onHitomi: false));
+    }
+
+    /// <summary>作者もサークルも分からない本から調べる。</summary>
+    [Fact]
+    public void BooksWithoutAnyName_ComeFirst()
+    {
+        var shelf = Open();
+        File.Copy(Path.Combine(_temp.Combine("E", "棚"), Sea), Path.Combine(_temp.Combine("E", "棚"), Plainly));
+        shelf.Rescan();
+        var works = shelf.Library.ListWorks().Where(w => w.SourcePath is Plainly or Sea or Mountain or Stars).Select(w => w with { CreatedAt = w.SourcePath == Plainly ? new(2020, 1, 1) : w.SourcePath == Mountain ? new(2027, 1, 1) : new(2026, 1, 1) });
+        var due = shelf.Books.Due(DlsiteBookShelf.SubjectsOf(works, shelf.Library.GetMediaDefinitions(), shelf.Library.GetMediaDefinitions().Select(m => m.Id).ToHashSet(), _ => false, true), onHitomi: false);
+        Assert.Equal([Plainly, Mountain], due.Select(s => s.Work.SourcePath).Take(2)); // 分からない本は古くても先。その次は、新しい順
+        Assert.Equal(4, due.Count);
     }
 
     /// <summary>hitomi.la が混んでいるときは、DLsite の結果だけを残し、あとで hitomi.la から続ける。</summary>

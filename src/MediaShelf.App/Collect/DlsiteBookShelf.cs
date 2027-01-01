@@ -4,6 +4,7 @@ using MediaShelf.Collecting;
 using MediaShelf.Core.Bundles;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Data;
 using MediaShelf.Remote.Shelf;
 
 namespace MediaShelf.App.Collect;
@@ -13,13 +14,18 @@ namespace MediaShelf.App.Collect;
 /// <param name="Title">探す題名。題名を送ってはいけない本と、名前から題名が読めない本は null。</param>
 /// <param name="People">サークルと作者（名前・読み取った値・作者のフォルダー）。</param>
 /// <param name="Floor">探す売り場（home か maniax）。Title が null なら null。</param>
-internal sealed record DlsiteBookSubject(WorkSummary Work, string? Id, string? Title, IReadOnlyList<string> People, string? Floor)
+/// <param name="Romanized">People のうち、保存したサイトが付けた英字の作者の名前（ファイルの名前にはないもの）。</param>
+internal sealed record DlsiteBookSubject(WorkSummary Work, string? Id, string? Title, IReadOnlyList<string> People, string? Floor, IReadOnlyList<string>? Romanized = null)
 {
     /// <summary>覚えておくときの鍵（<see cref="DlsiteBookShelf.KeyOf"/>）。</summary>
     public string? Key { get; } = DlsiteBookShelf.KeyOf(Work.SourcePath, Work.Unit);
 
     /// <summary>画面に出す名前。</summary>
     public string Name { get; } = DlsiteBookShelf.TitleOf(Work);
+
+    /// <summary>題名で見つけた品から、1 つに決める。</summary>
+    public DlsiteBookChoice Choose(string title, IEnumerable<DlsiteCandidate> found) =>
+        DlsiteBooks.Choose(title, [.. People.Except(Romanized ?? [])], DlsiteBooks.Rank(title, People, found), Romanized);
 }
 
 /// <summary>
@@ -64,7 +70,7 @@ internal static class DlsiteBookShelf
             var book = BookNames.Read(name);
             var floor = isPicked && book.Title is not null ? DlsiteBooks.FloorOf(ToAge(work.EffectiveAgeRating), adult) : null;
             if (id is not null || floor is not null)
-                yield return new(work, id, floor is null ? null : book.Title, PeopleOf(work, book), floor);
+                yield return new(work, id, floor is null ? null : book.Title, PeopleOf(work, book), floor, RomanizedOf(work, book));
         }
     }
 
@@ -88,6 +94,14 @@ internal static class DlsiteBookShelf
         var name = NameOf(path, unit);
         var book = BookNames.Read(name);
         return BookInfos.KeyOf(DlsiteLookup.IdIn(name), book.Title, book.People.Append(AuthorFolders.Find(path)?.Name ?? ""));
+    }
+
+    /// <summary>保存したサイト（hitomi.la など）が付けた、英字の作者の名前。同じ名前がファイルの名前にもあれば、本人の書き方なので入れない。</summary>
+    private static List<string> RomanizedOf(WorkSummary work, BookName book)
+    {
+        var written = book.People.Concat(work.Facts.Where(f => f.Field is NameFields.Author or NameFields.Circle && f.Pattern != CatalogStore.PagePattern).Select(f => f.Value))
+            .Append(AuthorFolders.Find(work.SourcePath)?.Name ?? "").Select(CreatorSiteSearch.Key).ToHashSet(StringComparer.Ordinal);
+        return [.. work.Facts.Where(f => f is { Field: NameFields.Author, Pattern: CatalogStore.PagePattern } && DlsiteBooks.IsRomanized(f.Value) && !written.Contains(CreatorSiteSearch.Key(f.Value))).Select(f => f.Value)];
     }
 
     private static List<string> PeopleOf(WorkSummary work, BookName book) =>

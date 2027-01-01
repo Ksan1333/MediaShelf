@@ -27,6 +27,9 @@ public sealed record BookInfo(string Key, string Name, DateTimeOffset CheckedAt,
     /// <summary>題名で探したか（番号だけで調べた本は、あとで題名を送ってよくなったら探す）。</summary>
     public bool AskedTitle { get; init; }
 
+    /// <summary>どの版の決め方で決めたか（<see cref="DlsiteBooks.Rules"/>。書いていない前の記録は 0）。</summary>
+    public int Rules { get; init; }
+
     /// <summary>hitomi.la も探したか。</summary>
     public bool AskedHitomi { get; init; }
 

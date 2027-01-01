@@ -50,7 +50,7 @@ internal static class DlsiteBookTrial
             if (await reader.ReadAsync(page, ct) is not { } html)
                 return (tries, true);
             var ranked = DlsiteBooks.Rank(book.Title!, book.People, Shops.DlsiteWorksOn(html));
-            tries.Add(new(Path.GetFileName(book.Work.SourcePath), book, DlsiteBooks.Choose(book.Title!, book.People, ranked),
+            tries.Add(new(Path.GetFileName(book.Work.SourcePath), book, book.Choose(book.Title!, ranked.Select(r => r.Work)),
                 [.. ranked.Where(m => m.IsSame || m.Score >= LeastShown).Take(MostShown)]));
             done?.Invoke(tries);
         }

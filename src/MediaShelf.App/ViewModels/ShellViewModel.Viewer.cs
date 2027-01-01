@@ -196,6 +196,9 @@ public sealed partial class ShellViewModel
 
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
+        var isVideo = value is not null && (IsInAppVideo(value) || (IsLoose(value.Work) && value.Work.Kind == MediaKind.Video));
+        if (!_syncingSelection && value is not null && !isVideo)
+            ForgetOpeningVideo(); // 前に選んだ動画がまだ開く途中なら、あとから出さない（出したままの音声へ戻ったときも）
         FollowViewing(); // 見た記録（画像は、送るたびに作品が替わる）
         if (!_syncingSelection)
             _openingNext = null; // 消したあとの次の作品を待たずに、自分で選んだ
@@ -212,7 +215,7 @@ public sealed partial class ShellViewModel
                 _ = ShowContentsAsync(value, value.Album is not null, replaces: true);
             return;
         }
-        if (IsInAppVideo(value) || (IsLoose(value.Work) && value.Work.Kind == MediaKind.Video))
+        if (isVideo)
         {
             if (IsLoose(value.Work))
             {
@@ -232,8 +235,6 @@ public sealed partial class ShellViewModel
             }
             return;
         }
-        if (IsVideoOpen)
-            ++_playerOpen;
         _ = OpenViewerAsync(value);
     }
 

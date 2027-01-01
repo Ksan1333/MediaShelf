@@ -180,43 +180,96 @@ public sealed class AudioAlbumTests : IDisposable
         Assert.Same(Listed(shell, name), shell.ViewerCurrent);
     }
 
-    [Fact]
-    public async Task LeftList_FollowsTheGallery_AndSwitchesWhatIsShown()
+    /// <summary>実際のアプリと同じく、画面のスレッドで動かすもの。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
     {
-        var shell = Shell();
-        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
-        // ギャラリーと同じ並びで、曲の並ぶフォルダーは 1 行
-        Assert.Equal((true, false), (shell.IsMediaListVisible, shell.IsNavVisible));
-        Assert.Equal(shell.Items.Select(i => i is GroupCard card ? card.Title : i.DisplayName), shell.ViewerItems.Select(r => r.DisplayName));
-        Assert.Same(Listed(shell, "海辺の町"), shell.ViewerCurrent);
+        private readonly AudioAlbumTests _shelf = new();
 
-        // 左で音声を選ぶと、横が入れ替わる。流している音は止めない
-        shell.Contents!.PlayFromStartCommand.Execute(null);
-        await WaitUntil(() => shell.Player is not null, "再生");
-        var player = shell.Player;
-        await SwitchTo(shell, "雪の駅");
-        Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
-        Assert.Same(player, shell.Player);
-        Assert.True(shell.ShowMiniPlayerBar);
+        public void Dispose() => _shelf.Dispose();
 
-        // 動画を選ぶと動画、音声へ戻ると動画は閉じる
-        shell.ViewerCurrent = Listed(shell, "架空.mp4");
-        await WaitUntil(() => shell is { IsVideoFull: true, IsContentsOpen: false }, "動画");
-        Assert.Equal((false, "架空.mp4"), (shell.IsContentsOpen, shell.ViewerCurrent?.DisplayName));
-        await SwitchTo(shell, "ひとりの夜");
-        Assert.Equal((false, null), (shell.IsVideoOpen, shell.Player));
+        [Fact]
+        public void LeftList_FollowsTheGallery_AndSwitchesWhatIsShown() => UiThread.Run(async () =>
+        {
+            var shell = _shelf.Shell();
+            await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+            // ギャラリーと同じ並びで、曲の並ぶフォルダーは 1 行
+            Assert.Equal((true, false), (shell.IsMediaListVisible, shell.IsNavVisible));
+            Assert.Equal(shell.Items.Select(i => i is GroupCard card ? card.Title : i.DisplayName), shell.ViewerItems.Select(r => r.DisplayName));
+            Assert.Same(Listed(shell, "海辺の町"), shell.ViewerCurrent);
 
-        // Ctrl+→・← で、前後の音声の作品（動画は飛ばす）
-        var audio = shell.ViewerItems.Where(r => r.Kind == MediaKind.Audio).ToList();
-        var at = audio.IndexOf(shell.ViewerCurrent!);
-        await shell.OpenContentsNeighborCommand.ExecuteAsync(at > 0 ? "previous" : "next");
-        Assert.Same(audio[at > 0 ? at - 1 : 1], shell.ViewerCurrent);
+            // 左で音声を選ぶと、横が入れ替わる。流している音は止めない
+            shell.Contents!.PlayFromStartCommand.Execute(null);
+            await _shelf.WaitUntil(() => shell.Player is not null, "再生");
+            var player = shell.Player;
+            await _shelf.SwitchTo(shell, "雪の駅");
+            Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
+            Assert.Same(player, shell.Player);
+            Assert.True(shell.ShowMiniPlayerBar);
 
-        // 閉じると、見ていた作品を一覧で選ぶ
-        await SwitchTo(shell, "雪の駅");
-        shell.CloseContentsCommand.Execute(null);
-        Assert.Equal((false, null), (shell.IsMediaListVisible, shell.ViewerCurrent));
-        Assert.Same(Card(shell, "雪の駅"), shell.SelectedItem);
+            // 動画を選ぶと動画、音声へ戻ると動画は閉じる
+            shell.ViewerCurrent = Listed(shell, "架空.mp4");
+            await _shelf.WaitUntil(() => shell is { IsVideoFull: true, IsContentsOpen: false }, "動画");
+            Assert.Equal((false, "架空.mp4"), (shell.IsContentsOpen, shell.ViewerCurrent?.DisplayName));
+            await _shelf.SwitchTo(shell, "ひとりの夜");
+            Assert.Equal((false, null), (shell.IsVideoOpen, shell.Player));
+
+            // Ctrl+→・← で、前後の音声の作品（動画は飛ばす）
+            var audio = shell.ViewerItems.Where(r => r.Kind == MediaKind.Audio).ToList();
+            var at = audio.IndexOf(shell.ViewerCurrent!);
+            await shell.OpenContentsNeighborCommand.ExecuteAsync(at > 0 ? "previous" : "next");
+            Assert.Same(audio[at > 0 ? at - 1 : 1], shell.ViewerCurrent);
+
+            // 閉じると、見ていた作品を一覧で選ぶ
+            await _shelf.SwitchTo(shell, "雪の駅");
+            shell.CloseContentsCommand.Execute(null);
+            Assert.Equal((false, null), (shell.IsMediaListVisible, shell.ViewerCurrent));
+            Assert.Same(Card(shell, "雪の駅"), shell.SelectedItem);
+        });
+
+        /// <summary>動画がまだ開き切っていないうちに、左で音声や画像を選ぶ: あとから動画が割り込まない。</summary>
+        [Fact]
+        public void LeftList_TheLastChoiceWins_WhileAVideoIsStillOpening() => UiThread.Run(async () =>
+        {
+            var shell = _shelf.Shell();
+            _shelf.Put(@"絵\架空の絵.jpg");
+            _shelf._library.ScanRoot(_shelf._library.GetRoots().Single());
+            shell.Reload();
+            await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+            shell.Contents!.PlayFromStartCommand.Execute(null);
+            await _shelf.WaitUntil(() => shell.Player is not null, "再生");
+            var (player, made) = (shell.Player, _shelf._players.Count);
+
+            shell.ViewerCurrent = Listed(shell, "架空.mp4");
+            await _shelf.SwitchTo(shell, "雪の駅");
+            await StaysAsync(() => shell is { IsContentsOpen: true, IsVideoOpen: false });
+            if (_shelf._players.Count == made) // PC が混んでいると、音声を選ぶ前に動画が開き終えていることがある
+                Assert.Same(player, shell.Player); // 流していた音も、そのまま
+
+            shell.ViewerCurrent = Listed(shell, "架空.mp4");
+            await _shelf.SwitchTo(shell, "雪の駅"); // 出したままの音声へ、すぐ戻る
+            await StaysAsync(() => shell is { IsContentsOpen: true, IsVideoOpen: false });
+
+            shell.ViewerCurrent = Listed(shell, "架空.mp4");
+            shell.ViewerCurrent = Listed(shell, "架空の絵");
+            await _shelf.WaitUntil(() => shell.Viewer is not null, "画像");
+            await StaysAsync(() => shell is { Viewer: not null, IsVideoOpen: false });
+
+            // あとから選んだ動画は、ふつうに開く
+            await _shelf.SwitchTo(shell, "ひとりの夜");
+            shell.ViewerCurrent = Listed(shell, "架空.mp4");
+            await _shelf.WaitUntil(() => shell is { IsVideoOpen: true, IsContentsOpen: false }, "動画");
+
+            // 動画の読み込みが済むころまで、そのまま
+            static async Task StaysAsync(Func<bool> condition)
+            {
+                for (var i = 0; i < 20; i++)
+                {
+                    await Task.Delay(20);
+                    Assert.True(condition());
+                }
+            }
+        });
     }
 
     [Fact]
