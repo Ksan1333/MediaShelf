@@ -16,6 +16,9 @@ sealed class FakeHitomiSite
 
     public List<(string Url, (long From, long To)? Range)> Asked { get; } = [];
 
+    /// <summary>番号 → ページ数（なければ 0）。</summary>
+    public Dictionary<int, int> PageCounts { get; } = [];
+
     /// <summary>これを返すと、どこを聞かれてもその番号で断る。</summary>
     public HttpStatusCode? Refusal { get; set; }
 
@@ -104,7 +107,7 @@ sealed class FakeHitomiSite
             "/galleriesindex/galleries.1700000000.data" => Part(data),
             var path when works.Find(w => path == $"/galleries/{w.Id}.js") is { Id: > 0 } work => Encoding.UTF8.GetBytes("var galleryinfo = " + JsonSerializer.Serialize(new
             {
-                files = Array.Empty<object>(), japanese_title = work.Title, title = "romaji", language = work.Language,
+                files = Enumerable.Repeat(new { hash = new string('a', 64), width = 400, height = 560 }, PageCounts.GetValueOrDefault(work.Id)), japanese_title = work.Title, title = "romaji", language = work.Language,
                 artists = work.Artists.Select(a => new { artist = a, url = $"/artist/{Uri.EscapeDataString(a)}-all.html" }), parodys = work.Parodies.Select(p => new { parody = p }), tags = new[] { new { tag = "glasses" } }, date = "2026-12-30 12:00:00+09",
             })),
             _ => throw new HttpRequestException("ない", null, HttpStatusCode.NotFound),

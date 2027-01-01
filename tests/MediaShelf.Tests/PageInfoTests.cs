@@ -184,6 +184,104 @@ public sealed class PageInfoTests : IDisposable
         Assert.DoesNotContain(site.Asked, a => a.Url.Contains("/101.js", StringComparison.Ordinal) || a.Url.Contains("/103.js", StringComparison.Ordinal));
     });
 
+    private void Book(string relative, int pages)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Full(relative))!);
+        using var zip = System.IO.Compression.ZipFile.Open(Full(relative), System.IO.Compression.ZipArchiveMode.Create);
+        for (var n = 1; n <= pages; n++)
+            using (var page = zip.CreateEntry($"{n:000}.png").Open())
+                page.Write([0xFF, 0xFB, 0x90, (byte)n]);
+    }
+
+    private ShellViewModel BookShell()
+    {
+        var rootId = _library.AddRoot(_root).Root!.Id;
+        _library.AddMediaDefinition("架空の本棚", "book", MediaKind.Manga, ["zip"], [new(rootId, "2_book")], null);
+        var shell = Shell();
+        _library.ScanRoot(_library.GetRoots().Single());
+        shell.Reload();
+        return shell;
+    }
+
+    /// <summary>2027-01-01 ユーザー報告「hitomi.laでDLしたものでタイトルが数字の列になってることがある」。</summary>
+    [Fact]
+    public void BooksSavedUnderTheirNumber_GetTheirTitle() => UiThread.Run(async () =>
+    {
+        var store = Collect(new(["Sample Artist"], []));
+        void Saved(string id, string relative, string title = "| Hitomi.la")
+        {
+            store.RecordSaved(Sources.Hitomi, id, null, title, Full(relative));
+            store.AddDownloadLog(Sources.Hitomi, id, title, null, Full(relative));
+        }
+        foreach (var (id, folder) in new[] { ("3000001", @"2_book\@tmp\架空の作家"), ("3000002", @"2_book\作者^架空の作家"), ("3000003", @"2_book\@tmp\架空の作家"), ("12", @"2_book\架空の連載") })
+        {
+            Book($@"{folder}\{id}.zip", 2);
+            Saved(id, $@"2_book\@tmp\架空の作家\{id}.zip"); // 3000002 は、保存したあとで移した。12 は、番号が同じだけの別の本
+        }
+        Book(@"2_book\@tmp\架空の作家\架空の題名 一.zip", 5); // 同じ題名の本が、もうある
+        Saved("3000004", @"2_book\@tmp\架空の作家\3000004.zip"); // もう手元にない
+        Saved("3000005", @"2_book\@tmp\架空の作家\架空の本.zip", "架空の本");
+        Book(@"2_book\@tmp\架空の作家\架空の本.zip", 1);
+        var site = new MediaShelf.Collecting.Tests.FakeHitomiSite();
+        site.Add(3000001, "架空の題名 一", "japanese", ["sample artist"]);
+        site.Add(3000002, "架空の題名/二", "japanese", ["sample artist"], "touhou project");
+        site.Add(3000003, "3000003", "japanese", ["sample artist"]); // 題名が本当に番号の本
+        site.Add(3000004, "架空の題名 四", "japanese", ["sample artist"]);
+        site.Add(3000005, "架空の本", "japanese", ["sample artist"]);
+        site.Add(12, "架空の題名 十二", "japanese", ["sample artist"]);
+        site.PageCounts[3000002] = 2;
+        var shell = BookShell();
+
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        await shell.SavedInfoRead;
+
+        Assert.Equal(
+            [@"2_book\@tmp\架空の作家\3000003.zip", @"2_book\@tmp\架空の作家\架空の本.zip", @"2_book\@tmp\架空の作家\架空の題名 一 (2).zip", @"2_book\@tmp\架空の作家\架空の題名 一.zip",
+             @"2_book\作者^架空の作家\架空の題名_二.zip", @"2_book\架空の連載\12.zip"],
+            _library.ListWorks().Select(w => w.SourcePath).Order(StringComparer.Ordinal));
+        Assert.All(_library.ListWorks(), w => Assert.True(File.Exists(Full(w.SourcePath))));
+        var second = _library.ListWorks().Single(w => w.SourcePath.EndsWith("二.zip", StringComparison.Ordinal));
+        Assert.Contains("原作:東方Project", second.Tags); // 直したあとの名前でも、タグが付く
+        Assert.Contains(shell.Works, w => w.Work.Id == second.Id && w.Title == "架空の題名_二");
+        Assert.Equal("架空の題名 四", store.GetDownloadLog().Single(l => l.ExternalId == "3000004").Title); // 手元にないものは、記録だけ
+        Assert.Equal("架空の本", store.GetDownloadLog().Single(l => l.ExternalId == "3000005").Title);
+
+        // 2 回目は、もう聞かない
+        site.Asked.Clear();
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        await shell.SavedInfoRead;
+        Assert.DoesNotContain(site.Asked, a => a.Url.Contains("/300000", StringComparison.Ordinal));
+    });
+
+    /// <summary>保存したあとで移した本にも、名前で見つけて付ける。同じ名前の別の本（ページ数が違う・2 冊ある）には付けない。</summary>
+    [Fact]
+    public void BooksMovedAfterSaving_GetTheTags_WhenTheyAreSurelyTheSame() => UiThread.Run(async () =>
+    {
+        var store = Collect(new(["Sample Artist"], []));
+        var site = new MediaShelf.Collecting.Tests.FakeHitomiSite();
+        foreach (var (id, title) in new[] { (3000001, "架空の本 一"), (3000002, "架空の本 二"), (3000003, "架空の本 三") })
+        {
+            store.RecordSaved(Sources.Hitomi, $"{id}", null, title, Full($@"2_book\@tmp\架空の作家\{title}.zip"));
+            site.Add(id, title, "japanese", ["sample artist"], "touhou project");
+            site.PageCounts[id] = 3;
+        }
+        Book(@"2_book\整理済み\架空の本 一.zip", 3);
+        Book(@"2_book\整理済み\架空の本 二.zip", 8); // ページ数が違う
+        Book(@"2_book\整理済み\架空の本 三.zip", 3);
+        Book(@"2_book\別の棚\架空の本 三.zip", 3);
+        store.RememberLocalName("artist/sample artist", "架空の作家");
+        var shell = BookShell();
+
+        shell.StartSavedInfo(new(site.Handler, gap: TimeSpan.Zero), TimeSpan.Zero);
+        Assert.Equal(1, await shell.SavedInfoRead);
+
+        var tagged = Assert.Single(_library.ListWorks(), w => w.Tags.Count > 0);
+        Assert.Equal(@"2_book\整理済み\架空の本 一.zip", tagged.SourcePath);
+        Assert.Equal(["ジャンル:メガネ", "原作:東方Project"], tagged.Tags.Order(StringComparer.Ordinal));
+        Assert.Equal(["架空の作家"], Authors(tagged));
+        Assert.Equal("2026-12-30", tagged.FirstFact("date"));
+    });
+
     /// <summary>手で直した作者は、ページの作者で変えない。</summary>
     [Fact]
     public void AnAuthorFixedByHand_IsKept() => UiThread.Run(async () =>

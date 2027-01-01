@@ -73,7 +73,7 @@ public sealed partial class DownloadService
             var usedCookies = YtDlpDownload.UsesCookies(cookieMode);
 
             var japaneseAudio = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
-            var (exitCode, error, files, downloaded) = await RunYtDlpProcessAsync(job, exe,
+            var (exitCode, error, files, downloaded, info) = await RunYtDlpProcessAsync(job, exe,
                 YtDlpDownload.BuildArguments(job.Id, target, template, ffmpeg, job.Redownload ? null : YtDlpDownload.OwnArchive(dataFolder),
                     cookieCopy, cookieBrowser, alsoJapanese: japaneseAudio, audioOnly: job.AudioOnly));
             if (ct.IsCancellationRequested) { job.State = DownloadState.Canceled; return; }
@@ -121,6 +121,7 @@ public sealed partial class DownloadService
             job.Detail = detail;
             job.CompletedAt = DateTimeOffset.Now;
             job.State = DownloadState.Completed;
+            RememberInfo(job, info);
             store.RecordSaved(Sources.YouTube, job.Id, job.Url, job.Title, file);
             store.RemoveUnavailable(Sources.YouTube, job.Id);
             job.LogId = store.AddDownloadLog(Sources.YouTube, job.Id, job.Title, job.Url, file);
@@ -171,7 +172,7 @@ public sealed partial class DownloadService
 
     /// <param name="Files">保存したファイル（複数出ることがある。同じ名前は1つにまとめる）。</param>
     /// <param name="Downloaded">進み具合が一度でも出たか。出ずにファイル名だけ出たら、同じ名前のファイルが既にあった。</param>
-    public sealed record YtDlpRun(int ExitCode, string Error, List<string> Files, bool Downloaded);
+    public sealed record YtDlpRun(int ExitCode, string Error, List<string> Files, bool Downloaded, PageInfo? Info = null);
 
     /// <summary>yt-dlp を動かす代わりに呼ぶ関数（テストで差し替える。アプリでは null）。</summary>
     public Func<DownloadJob, IReadOnlyList<string>, Task<YtDlpRun>>? YtDlpRunner { get; init; }
@@ -224,6 +225,7 @@ public sealed partial class DownloadService
         var files = new List<string>();
         string? line;
         var downloaded = false;
+        PageInfo? info = null;
         while ((line = await process.StandardOutput.ReadLineAsync()) != null)
         {
             if (YtDlpDownload.ParseProgress(line) is { } p)
@@ -244,6 +246,10 @@ public sealed partial class DownloadService
                 var printed = line[(YtDlpDownload.TitlePrefix.Length + 1)..].Trim();
                 if (printed.Length > 0 && printed != "NA" && job.Title.StartsWith("ID ", StringComparison.Ordinal)) { job.Title = printed; Raise(job.Source, job.Id); }
             }
+            else if (line.StartsWith(YtDlpDownload.InfoPrefix + " ", StringComparison.Ordinal))
+            {
+                if (line[(YtDlpDownload.InfoPrefix.Length + 1)..].Split('|', 2) is [var day, var channel]) info = PageInfo.OfVideo(channel, day);
+            }
             else if (YtDlpDownload.ParsePostProcess(line) is { } step)
             {
                 // 後処理の間は進捗が出ないので、何をしているかと始めた時刻を出す（進捗バーは流れる表示にする）
@@ -255,6 +261,6 @@ public sealed partial class DownloadService
         }
         await stderr;
         await process.WaitForExitAsync(CancellationToken.None);
-        return new(process.ExitCode, error, files, downloaded);
+        return new(process.ExitCode, error, files, downloaded, info);
     }
 }

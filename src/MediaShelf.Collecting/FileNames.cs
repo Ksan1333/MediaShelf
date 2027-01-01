@@ -20,6 +20,10 @@ public static partial class FileNames
         return name + extension;
     }
 
+    /// <summary>題名がまだ分からないか（空・サイトの名前だけ・「ID 123」・番号そのもの）。</summary>
+    public static bool IsNameless(string? title, string id) =>
+        Sanitize(title) is var name && (name.Length == 0 || name == id || name == "ID " + id);
+
     /// <summary>
     /// 何枚かのファイルに分かれる作品の、ファイル名の元（番号と拡張子の前）。元から作るファイルのどれかと同じ名前のファイルが
     /// フォルダにあれば「元 (2)」「元 (3)」…と番号を付ける。拡張子だけ違うファイルも同じ名前とみなす

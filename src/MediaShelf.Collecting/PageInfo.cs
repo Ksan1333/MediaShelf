@@ -30,6 +30,17 @@ public sealed partial record PageInfo(IReadOnlyList<string> Authors, IReadOnlyLi
     public static PageInfo Of(PixivIllust illust) =>
         new([], [.. illust.Tags.Select(t => t.Replace(':', '：').Trim()).Where(t => t.Length is > 0 and <= MaxLength && !PixivMark().IsMatch(t)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTags)]) { Posted = illust.Date };
 
+    /// <summary>Pawchive の投稿のタグ。作者はフォルダーの名前から、日付はファイルの名前からも分かる。</summary>
+    public static PageInfo Of(PawchivePost post) =>
+        new([], [.. post.Tags.Select(t => t.Replace(':', '：').Trim()).Where(t => t.Length is > 0 and <= MaxLength && !PixivMark().IsMatch(t)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTags)]) { Posted = post.Date };
+
+    /// <summary>YouTube の動画のチャンネルと、投稿した日（yt-dlp の upload_date。yyyyMMdd）。</summary>
+    public static PageInfo? OfVideo(string channel, string day) =>
+        new PageInfo(channel.Trim() is { Length: > 0 and <= MaxLength } name ? [name] : [], [])
+        {
+            Posted = DateOnly.TryParseExact(day, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : null,
+        } is { IsEmpty: false } info ? info : null;
+
     [GeneratedRegex(@"^R-?18G?$|users入り", RegexOptions.IgnoreCase)]
     private static partial Regex PixivMark();
 

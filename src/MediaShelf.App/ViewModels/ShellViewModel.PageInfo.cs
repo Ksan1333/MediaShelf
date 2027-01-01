@@ -6,6 +6,7 @@ using MediaShelf.App.Collect;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Reading;
 using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.App.ViewModels;
@@ -14,7 +15,7 @@ namespace MediaShelf.App.ViewModels;
 // 1. 保存したファイルがライブラリに入ったら、ページにあった作者・タグ・投稿した日を作品に付ける。
 // 2. 入れる先の候補に、作品のタグと同じ名前のフォルダーを出す（作者のフォルダーは ShellViewModel.RegisterAuthor）。
 // 3. 「新しいフォルダーを作って入れる…」の窓に、作者とタグを名前の候補として出す。
-// 4. 前に hitomi.la から保存した作品は、保存した番号で記録を読んで、裏で少しずつ付ける。
+// 4. 前に hitomi.la から保存した作品は、保存した番号で記録を読んで、裏で少しずつ付ける。題名が番号のままの作品は、ファイルの名前も直す。
 public sealed partial class ShellViewModel
 {
     /// <summary>右クリックの「入れる先」に出す、タグと同じ名前のフォルダーの数。</summary>
@@ -85,11 +86,14 @@ public sealed partial class ShellViewModel
         try
         {
             await Task.Delay(delay);
-            var left = await Task.Run(() => store.GetSavedWithoutPageInfo(Sources.Hitomi).Where(s => File.Exists(s.Path)).ToList());
-            if (left.Count == 0)
-                return 0;
             reader ??= new HitomiReader();
-            foreach (var (id, path) in left)
+            await NameSavedWorksAsync(store, reader);
+            var find = SavedWorkFinder();
+            var roots = _roots;
+            var left = await Task.Run(() => store.GetSavedWithoutPageInfo(Sources.Hitomi)
+                .Select(s => File.Exists(s.Path) ? (s.Id, s.Path, Moved: null) : (s.Id, Path: find(s.Path) is { } work ? _library.FullPathOf(work, roots) : null, Moved: find(s.Path)))
+                .Where(s => s.Path is not null).ToList());
+            foreach (var (id, path, moved) in left)
             {
                 if (!int.TryParse(id, out var number))
                     continue;
@@ -107,18 +111,77 @@ public sealed partial class ShellViewModel
                         store.RecordPageInfo(Sources.Hitomi, missing, new([], []));
                 });
                 gone.Clear();
-                read.Add((path, info));
+                if (moved is not null && await Task.Run(() => MediaLength.PagesOf(path!)) != gallery.Pages.Count)
+                    continue; // 名前が同じだけの、別の本かもしれない
+                read.Add((path!, moved is null || moved.Facts.Any(f => f.Field == "author") ? info : info with { Authors = AuthorsOf(store, gallery) }));
                 count++;
                 if (read.Count >= SavedInfoBatch)
                     await ApplySavedInfoAsync(read);
             }
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or SqliteException or IOException)
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or SqliteException or IOException or UnauthorizedAccessException)
         {
             CrashLog.Write($"保存した作品の情報を {count} 件まで読んだ（続きは次に開いたとき）: {ex.Message}");
         }
         await ApplySavedInfoAsync(read);
         return count;
+    }
+
+    /// <summary>移したあとの作者は、フォルダーの名前からは分からないので、記録の作家かサークルにする（日本語の名前が分かっていれば、それ）。</summary>
+    private static IReadOnlyList<string> AuthorsOf(Store store, HitomiGallery gallery) =>
+        CreatorFolders.LocalName(store, Sources.Hitomi, [.. (gallery.Accounts ?? []).Select(a => new AccountRef(Sources.Hitomi, a, ""))], gallery.Author) is { Length: > 0 } name ? [name] : [];
+
+    /// <summary>保存したあとで別のフォルダーへ移した本を、ファイルの名前で探す関数（同じ名前のものが 2 つ以上あれば null）。</summary>
+    private Func<string, WorkSummary?> SavedWorkFinder()
+    {
+        var works = _allWorks;
+        var byName = new Lazy<Dictionary<string, WorkSummary?>>(() =>
+        {
+            var names = new Dictionary<string, WorkSummary?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var work in works.Where(w => w is { Kind: MediaKind.Manga, Unit: WorkUnit.File, Availability: Availability.Online }))
+                names[Path.GetFileName(work.SourcePath)] = names.ContainsKey(Path.GetFileName(work.SourcePath)) ? null : work;
+            return names;
+        });
+        return path => byName.Value.GetValueOrDefault(Path.GetFileName(path));
+    }
+
+    /// <summary>題名が出る前に保存が始まり、番号の名前になった本（「123.zip」）を、hitomi.la の題名に直す。ライブラリにないものは、保存の記録だけを直す。</summary>
+    private async Task NameSavedWorksAsync(Store store, HitomiReader reader)
+    {
+        var (find, roots, renamed) = (SavedWorkFinder(), _roots, new List<string>());
+        foreach (var (id, path, known) in await Task.Run(() => store.GetSavedByNumber(Sources.Hitomi)))
+        {
+            var asked = "hitomi_title_asked_" + id;
+            if (known is null && (!int.TryParse(id, out _) || await Task.Run(() => store.GetSetting(asked)) is not null))
+                continue;
+            var title = known ?? (await reader.GalleryAsync(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture), CancellationToken.None))?.Title;
+            await Task.Run(() =>
+            {
+                if (FileNames.IsNameless(title, id))
+                {
+                    store.SetSetting(asked, "1"); // 消えた作品と、題名が本当に番号の作品。もう聞かない
+                    return;
+                }
+                if (known is null)
+                    store.NameSaved(Sources.Hitomi, id, title!);
+                // 移した先は、名前だけで探す。短い番号は、別の本の名前（巻の番号など）かもしれないので触らない
+                if (find(path) is not { } work || (id.Length < 6 && !string.Equals(_library.FullPathOf(work, roots), path, StringComparison.OrdinalIgnoreCase)))
+                    return;
+                if (Enumerable.Range(1, 9).Select(n => _library.PlanRename(work, roots, FileNames.Sanitize(title) + (n > 1 ? $" ({n})" : ""))).FirstOrDefault(p => p.IsValid) is not { } plan)
+                    return;
+                if (_library.Rename(work, plan) is { } error)
+                {
+                    CrashLog.Write($"番号の名前で保存した本の名前を直せなかった: {error}");
+                    return;
+                }
+                renamed.Add(work.Id);
+                store.MoveAssetPath(Sources.Hitomi, id, path, Path.Combine(plan.RootPath, plan.ToSourcePath));
+            });
+        }
+        if (renamed.Count == 0)
+            return;
+        await MergeWorksAsync(renamed);
+        StatusText = $"題名が番号になっていた hitomi.la の本 {renamed.Count:N0} 冊の名前を直しました";
     }
 
     private async Task ApplySavedInfoAsync(List<(string Path, PageInfo Info)> read)

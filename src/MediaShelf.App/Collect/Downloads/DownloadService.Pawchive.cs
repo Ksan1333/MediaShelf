@@ -37,6 +37,7 @@ public sealed partial class DownloadService
             try { creator = Pawchive.ParseCreatorName(await PawchiveTextAsync(Pawchive.ProfileApiUrl(job.Id), ct)); }
             catch (Exception ex) when (ex is HttpRequestException or JsonException) { } // 作者名が取れなければ、作者IDのフォルダにする
             job.Title = post.Title;
+            RememberInfo(job, PageInfo.Of(post));
             if (job.Thumbnail is null && post.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, post.ThumbnailUrl);
             if (post.Files.Count == 0 && post.Deferred > 0)
                 throw new InvalidOperationException($"添付ファイル（{post.Deferred}件）がまだサイトに取り込まれていません。時間をおいて再試行してください。");

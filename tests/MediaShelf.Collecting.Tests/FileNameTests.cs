@@ -47,6 +47,16 @@ public class FileNameTests
         Assert.Equal(Path.Combine(db.Folder, "a (2).mp4"), FileNames.Unique(path));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("| Hitomi.la", true)]
+    [InlineData("ID 3000001", true)]
+    [InlineData("3000001", true)]
+    [InlineData("架空の本 | Hitomi.la", false)]
+    [InlineData("12345678", false)]
+    public void 題名がまだ分からないものを見分ける(string? title, bool nameless) => Assert.Equal(nameless, FileNames.IsNameless(title, "3000001"));
+
     [Fact]
     public void 提供元ごとの保存先がなければ共通の保存先を使う()
     {

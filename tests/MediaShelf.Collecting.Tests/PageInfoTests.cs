@@ -44,6 +44,59 @@ public class PageInfoTests
         Assert.Contains(JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions), script);
     }
 
+    [Theory]
+    [InlineData("""["海", "夏 休み", "R-18", "作:品", "海", 5]""")]
+    [InlineData("""
+        "{海,\"夏 休み\",R-18,作:品,海}"
+        """)]
+    public void Pawchiveの投稿のタグと日付を覚える(string tags)
+    {
+        var info = PageInfo.Of(Pawchive.ParsePost($$"""{"title":"架空の投稿","published":"2026-12-30T01:02:03","tags":{{tags}},"attachments":[]}""", "patreon/1/2"));
+        Assert.Equal(["海", "夏 休み", "作：品"], info.Tags);
+        Assert.Equal(new DateOnly(2026, 12, 30), info.Posted);
+        Assert.Empty(info.Authors); // 作者は、保存したフォルダーの名前から分かる
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"{}\"")]
+    [InlineData("\"海\"")]
+    [InlineData("{}")]
+    public void Pawchiveのタグがないか_知らない形なら_付けない(string tags) =>
+        Assert.Empty(PageInfo.Of(Pawchive.ParsePost($$"""{"title":"架空の投稿","tags":{{tags}},"attachments":[]}""", "patreon/1/2")).Tags);
+
+    [Fact]
+    public void YouTubeのチャンネルと投稿した日を覚える()
+    {
+        var info = PageInfo.OfVideo(" 架空のチャンネル ", "20261230")!;
+        Assert.Equal(["架空のチャンネル"], info.Authors);
+        Assert.Equal(new DateOnly(2026, 12, 30), info.Posted);
+        Assert.Null(PageInfo.OfVideo("架空のチャンネル", "NA")!.Posted);
+        Assert.Null(PageInfo.OfVideo("", ""));
+        Assert.Contains($"before_dl:{YtDlpDownload.InfoPrefix} %(upload_date|)s|%(channel,uploader|)s", YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", null, null));
+    }
+
+    [Fact]
+    public void 番号の名前で保存したものだけを探し_題名が分かったら記録を直す()
+    {
+        using var db = new TestDb();
+        void Saved(string id, string? title, string file)
+        {
+            db.Store.RecordSaved(Sources.Hitomi, id, null, title, Path.Combine(db.Folder, file));
+            db.Store.AddDownloadLog(Sources.Hitomi, id, title, null, Path.Combine(db.Folder, file));
+        }
+        Saved("3000001", "| Hitomi.la", "3000001.zip");
+        Saved("3000002", "ID 3000002", "3000002 (2).zip");
+        Saved("3000003", "架空の本", "架空の本.zip");
+        Saved("3000004", "架空の本", "架空の本 3000004.zip");
+        Assert.Equal([("3000001", null), ("3000002", null)], db.Store.GetSavedByNumber(Sources.Hitomi).OrderBy(s => s.Id).Select(s => (s.Id, s.Title)));
+
+        db.Store.NameSaved(Sources.Hitomi, "3000001", "架空の題名");
+        Assert.Equal("架空の題名", db.Store.GetSavedByNumber(Sources.Hitomi).Single(s => s.Id == "3000001").Title);
+        Assert.Equal("架空の題名", db.Store.GetDownloadLog().Single(l => l.ExternalId == "3000001").Title);
+        Assert.Equal("架空の本", db.Store.GetDownloadLog().Single(l => l.ExternalId == "3000003").Title);
+    }
+
     [Fact]
     public void 投稿した日だけでも覚える()
     {

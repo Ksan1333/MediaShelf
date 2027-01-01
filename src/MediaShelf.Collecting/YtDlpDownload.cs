@@ -57,6 +57,9 @@ public static partial class YtDlpDownload
     public const string FilePrefix = "MDFILE";
     public const string TitlePrefix = "MDTITLE";
 
+    /// <summary>投稿した日とチャンネルの行（「日|名前」）。</summary>
+    public const string InfoPrefix = "MDINFO";
+
     /// <summary>cookie を読み込めるブラウザ（yt-dlp の --cookies-from-browser に渡す名前, 表示名）。</summary>
     public static readonly IReadOnlyList<(string Name, string Label)> CookieBrowsers =
     [
@@ -111,6 +114,8 @@ public static partial class YtDlpDownload
         "--print", $"after_move:{FilePrefix} %(filepath)s",
         // URL を直接入力した動画はタイトルがわからないので、yt-dlp から受け取る
         "--print", $"before_dl:{TitlePrefix} %(title)s",
+        // チャンネルと投稿した日（作品の作者と日付にする）
+        "--print", $"before_dl:{InfoPrefix} %(upload_date|)s|%(channel,uploader|)s",
         .. audioOnly
             ? (string[])["-f", alsoJapanese ? BothLanguagesAudioFormat : AudioFormat,
                 // 音声を取り出すだけで、変換はしない（形式を変えても音質は上がらず、劣化するだけ）

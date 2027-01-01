@@ -8,7 +8,11 @@ namespace MediaShelf.Collecting;
 public sealed record PawchiveFile(string FileName, string Url);
 
 /// <summary>Pawchive の投稿（API の /api/v1/{service}/user/{user}/post/{id} を読んだもの）。</summary>
-public sealed record PawchivePost(string Title, DateOnly? Date, IReadOnlyList<PawchiveFile> Files, int Deferred, string? ThumbnailUrl);
+public sealed record PawchivePost(string Title, DateOnly? Date, IReadOnlyList<PawchiveFile> Files, int Deferred, string? ThumbnailUrl)
+{
+    /// <summary>投稿した人が付けたタグ。</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
 
 /// <summary>
 /// Pawchive（Patreon・Fanbox などの投稿のアーカイブ）。作品IDは「service.user.post」（例：patreon.3295915.174460964）。
@@ -120,8 +124,18 @@ public static partial class Pawchive
             var name = $"{baseName}_{(i + 1).ToString("D" + digits, CultureInfo.InvariantCulture)}{ext}";
             return new PawchiveFile(name, FileUrl(s.Path, s.Name, s.Node));
         }).ToList();
-        return new PawchivePost(title ?? id, date, files, deferred, thumb);
+        return new PawchivePost(title ?? id, date, files, deferred, thumb) { Tags = TagsIn(root) };
     }
+
+    /// <summary>投稿のタグ。配列か、データベースの配列の形の文字（「{海,"夏 休み"}」）で来る。</summary>
+    static IReadOnlyList<string> TagsIn(JsonElement root) =>
+        !root.TryGetProperty("tags", out var tags) ? []
+        : tags.ValueKind == JsonValueKind.Array ? [.. tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!)]
+        : tags.ValueKind == JsonValueKind.String && tags.GetString() is ['{', .. var inner, '}'] ? [.. ListedTag().Matches(inner).Select(m => m.Groups[1].Success ? m.Groups[1].Value.Replace("\\\"", "\"") : m.Value)]
+        : [];
+
+    [GeneratedRegex(@"""((?:[^""\\]|\\.)*)""|[^,""]+")]
+    private static partial Regex ListedTag();
 
     /// <summary>「yyyymmdd-タイトル」。日付がなければタイトルだけ、タイトルがなければ投稿ID。</summary>
     public static string BaseName(DateOnly? date, string? title, string id)

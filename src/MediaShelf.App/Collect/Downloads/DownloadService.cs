@@ -637,7 +637,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
                 var og = await core.ExecuteScriptAsync("document.querySelector('meta[property=\"og:image\"]')?.content || ''");
                 _ = LoadThumbnailAsync(job, System.Text.Json.JsonSerializer.Deserialize<string>(og));
             }
-            if (string.IsNullOrWhiteSpace(job.Title) || job.Title.StartsWith("ID ")) job.Title = core.DocumentTitle;
+            if (FileNames.IsNameless(job.Title, job.Id) || job.Title.StartsWith("ID ")) job.Title = core.DocumentTitle;
             author = await RecordPageAuthorAsync(core, job);
             await RecordPageInfoAsync(core, job);
             if (StopIfOftenDeleted(job, pageRead: true)) return;

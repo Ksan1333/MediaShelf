@@ -407,7 +407,7 @@ public sealed partial class DownloadService
         try
         {
             if (job.Source == Sources.Hitomi)
-                RememberInfo(job, await ReadHitomiAsync(job.Id, null, job.Cancellation.Token) is { } gallery ? PageInfo.Of(gallery) : null);
+                await RecordHitomiInfoAsync(job);
             else if (PageInfo.Applies(job.Source))
                 RememberInfo(job, PageInfo.Parse(await core.ExecuteScriptAsync(PageInfo.Script(job.Source))));
         }
@@ -415,6 +415,14 @@ public sealed partial class DownloadService
         {
             Log($"作品のページのタグを読めない {job.Url}：{ex.GetType().Name} {ex.Message}");
         }
+    }
+
+    /// <summary>hitomi.la の作品の記録を覚える。題名が出る前のページから保存を始めた作品（「| Hitomi.la」）は、記録の題名にする。</summary>
+    internal async Task RecordHitomiInfoAsync(DownloadJob job)
+    {
+        if (await ReadHitomiAsync(job.Id, null, job.Cancellation.Token) is not { } gallery) return;
+        if (FileNames.IsNameless(job.Title, job.Id) && gallery.Title is { } title) job.Title = title;
+        RememberInfo(job, PageInfo.Of(gallery));
     }
 
     void RememberInfo(DownloadJob job, PageInfo? info)

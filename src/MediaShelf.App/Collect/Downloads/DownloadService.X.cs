@@ -67,7 +67,7 @@ public sealed partial class DownloadService
             job.Detail = "yt-dlp で準備しています…";
             (cookieFile, var loggedIn) = await ExportXCookiesAsync(job);
 
-            var (exitCode, error, files, downloaded) = await RunYtDlpProcessAsync(job, exe, XDownload.BuildArguments(job.Id, folder, ffmpeg, cookieFile, userFolder: creatorFolder is null));
+            var (exitCode, error, files, downloaded, _) = await RunYtDlpProcessAsync(job, exe, XDownload.BuildArguments(job.Id, folder, ffmpeg, cookieFile, userFolder: creatorFolder is null));
             if (ct.IsCancellationRequested) { job.State = DownloadState.Canceled; return; }
             if (exitCode != 0)
             {

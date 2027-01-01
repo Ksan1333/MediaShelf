@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.Collecting;
@@ -61,6 +62,35 @@ public sealed partial class Store
         while (r.Read())
             found.Add((r.GetString(0), r.GetString(1)));
         return found;
+    }
+
+    /// <summary>題名が分からないまま、番号の名前（「123.zip」）で保存した作品。Title は、あとから分かった題名（まだなら null）。</summary>
+    public IReadOnlyList<(string Id, string Path, string? Title)> GetSavedByNumber(string source)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT a.external_id, a.path, (SELECT l.title FROM download_log l WHERE l.source=a.source AND l.external_id=a.external_id ORDER BY l.id DESC LIMIT 1)
+            FROM asset a WHERE a.source=$s AND a.path IS NOT NULL AND instr(a.path, a.external_id) > 0
+            """, ("$s", source));
+        using var r = cmd.ExecuteReader();
+        var found = new List<(string, string, string?)>();
+        while (r.Read())
+        {
+            var (id, path, title) = (r.GetString(0), r.GetString(1), Str(r, 2));
+            if (Path.GetFileNameWithoutExtension(path) is var name && (name == id || name.StartsWith(id + " (", StringComparison.Ordinal)))
+                found.Add((id, path, FileNames.IsNameless(title, id) ? null : title));
+        }
+        return found;
+    }
+
+    /// <summary>保存したあとで分かった題名を、記録に入れる。</summary>
+    public void NameSaved(string source, string id, string title)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        foreach (var table in new[] { "download_log", "item", "item_account" })
+            Exec(c, $"UPDATE {table} SET title=$t WHERE source=$s AND external_id=$id", ("$t", title), ("$s", source), ("$id", id));
+        tx.Commit();
     }
 
     static PageInfo ReadPageInfo(SqliteConnection c, string source, string id)

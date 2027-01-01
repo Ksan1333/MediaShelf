@@ -51,7 +51,7 @@ public sealed class DownloadDiskTests : IDisposable
                 await Task.Delay(30);
                 var file = Path.Combine(YtDlpDownload.StagingFolder(Saves, job.Id), "video.mp4");
                 File.WriteAllText(file, "new"); // 作業フォルダーは先にできている
-                return new DownloadService.YtDlpRun(0, "", [file], Downloaded: true);
+                return new DownloadService.YtDlpRun(0, "", [file], Downloaded: true, PageInfo.OfVideo("架空のチャンネル", "20261230"));
             },
         };
         service.Attach((CoreWebView2Environment)RuntimeHelpers.GetUninitializedObject(typeof(CoreWebView2Environment)), IntPtr.Zero);
@@ -90,6 +90,8 @@ public sealed class DownloadDiskTests : IDisposable
         Assert.Equal("同じ名前のファイルがあったため、番号を付けました", job.Detail);
         Assert.Equal(["video (2).mp4", "video.mp4"], Directory.EnumerateFileSystemEntries(Saves).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)); // 作業フォルダーは残さない
         Assert.Equal(1, _runs); // 1 回だけ始めた
+        var (_, info) = Assert.Single(new Store(_temp.Combine("collect", "collect.db")).GetSavedPageInfo(_ => true)); // チャンネルと日付は、作品に付ける
+        Assert.Equal(("架空のチャンネル", new DateOnly(2026, 12, 30)), (info.Authors.Single(), info.Posted));
     });
 
     [Fact]

@@ -50,6 +50,30 @@ public sealed class EHentaiTests : IDisposable
         return collect;
     }
 
+    /// <summary>題名が出る前のページから保存を始めると、題名がサイトの名前だけになる。番号の名前で保存しないよう、記録の題名を使う。</summary>
+    [Fact]
+    public void ATitleNotYetOnThePage_IsTakenFromTheRecord() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            async Task<string> TitleOf(string id, string title)
+            {
+                var job = new DownloadJob(Sources.Hitomi, id, $"https://hitomi.la/reader/{id}.html#1", title);
+                await collect.Downloads.RecordHitomiInfoAsync(job);
+                return FileNames.Titled(job.Title, job.Id, "zip");
+            }
+            Assert.Equal("架空の本 100101.zip", await TitleOf("100101", "| Hitomi.la"));
+            Assert.Equal("架空の本 100101.zip", await TitleOf("100101", "ID 100101"));
+            Assert.Equal("ページの題名.zip", await TitleOf("100101", "ページの題名 | Hitomi.la"));
+            Assert.Equal("100102.zip", await TitleOf("100102", "| Hitomi.la")); // 記録も読めないときだけ、番号
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
     private static SitePage PageOf(CollectWindow collect) => collect.Created.Values.OfType<SitePage>().Single(p => p.Source == Sources.EHentai);
 
     [Fact]
