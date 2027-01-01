@@ -534,7 +534,7 @@ public partial class ShellView : UserControl
         if (shell.IsMediaListVisible && !galleryKeys)
         {
             if (typing)
-                return false; // 帯の「入れる先を探す」に入力中
+                return false; // 名前などを入力中
             if (OnViewedOrganizeKey(shell, key, modifiers, isRepeat))
                 return true;
         }

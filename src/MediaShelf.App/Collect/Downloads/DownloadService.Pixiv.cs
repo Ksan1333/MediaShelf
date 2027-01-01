@@ -129,6 +129,7 @@ public sealed partial class DownloadService
             if (job.Thumbnail is null && illust.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, illust.ThumbnailUrl);
             // 投稿者を記録する（作者に登録すると「作者」の画面でつながる）
             store.RecordItemAccounts(Sources.Pixiv, [(job.Id, illust.UserId, (string?)illust.Title, (string?)job.Url, illust.ThumbnailUrl)]);
+            RememberInfo(job, PageInfo.Of(illust));
             if (StopIfOftenDeleted(job, pageRead: true)) return;
             // うごイラは GIF にするので ffmpeg が要る（読みに行く前に確かめる）
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } fp && File.Exists(fp) ? fp : null;

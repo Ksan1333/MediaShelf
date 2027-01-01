@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.Collecting;
 
-// 作品のページに載っていた作者とタグ（PageInfo）。保存したファイルがライブラリに入るときに、作品に付ける。
+// 作品のページに載っていた作者・タグ・投稿した日（PageInfo）。保存したファイルがライブラリに入るときに、作品に付ける。
 public sealed partial class Store
 {
     const string PageInfoSchema = """
@@ -11,14 +11,15 @@ public sealed partial class Store
             PRIMARY KEY(source, external_id, position)) WITHOUT ROWID;
         """;
 
-    /// <summary>作品のページの作者とタグを覚える（前に覚えたものと入れ替える）。</summary>
+    /// <summary>作品のページの作者・タグ・投稿した日を覚える（前に覚えたものと入れ替える）。</summary>
     public void RecordPageInfo(string source, string id, PageInfo info)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
         Exec(c, "DELETE FROM item_tag WHERE source=$s AND external_id=$id", ("$s", source), ("$id", id));
         var position = 0;
-        foreach (var (kind, name) in info.Authors.Select(a => ("author", a)).Concat(info.Tags.Select(t => ("tag", t))))
+        foreach (var (kind, name) in info.Authors.Select(a => ("author", a)).Concat(info.Tags.Select(t => ("tag", t)))
+            .Concat(info.Posted is { } day ? [("posted", day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))] : []))
             Exec(c, "INSERT INTO item_tag(source, external_id, position, kind, name) VALUES($s, $id, $p, $k, $n)",
                 ("$s", source), ("$id", id), ("$p", position++), ("$k", kind), ("$n", name));
         tx.Commit();
@@ -45,10 +46,15 @@ public sealed partial class Store
     static PageInfo ReadPageInfo(SqliteConnection c, string source, string id)
     {
         List<string> authors = [], tags = [];
+        DateOnly? posted = null;
         using var cmd = Cmd(c, "SELECT kind, name FROM item_tag WHERE source=$s AND external_id=$id ORDER BY position", ("$s", source), ("$id", id));
         using var r = cmd.ExecuteReader();
         while (r.Read())
-            (r.GetString(0) == "author" ? authors : tags).Add(r.GetString(1));
-        return new(authors, tags);
+        {
+            var (kind, name) = (r.GetString(0), r.GetString(1));
+            if (kind == "posted") posted = PageInfo.ParseDay(name);
+            else (kind == "author" ? authors : tags).Add(name);
+        }
+        return new(authors, tags) { Posted = posted };
     }
 }

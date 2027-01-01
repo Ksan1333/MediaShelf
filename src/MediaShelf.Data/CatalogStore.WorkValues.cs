@@ -35,29 +35,35 @@ public sealed partial class CatalogStore
     public const string PagePattern = "page";
 
     /// <summary>保存したページに載っていた作者を付ける。手で直した作者は変えない。変わった作品の数を返す。</summary>
-    public int SetPageAuthors(IReadOnlyDictionary<string, IReadOnlyList<string>> authorsByWork)
+    public int SetPageAuthors(IReadOnlyDictionary<string, IReadOnlyList<string>> authorsByWork) => SetPageFacts("author", authorsByWork);
+
+    /// <summary>サイトに投稿した日（yyyy-MM-dd）を付ける。名前から日付が読める作品では、そちらを先に出す。手で直した日付は変えない。</summary>
+    public int SetPageDates(IReadOnlyDictionary<string, string> dateByWork) => SetPageFacts("date", dateByWork.ToDictionary(d => d.Key, d => (IReadOnlyList<string>)[d.Value]));
+
+    private int SetPageFacts(string field, IReadOnlyDictionary<string, IReadOnlyList<string>> valuesByWork)
     {
-        if (authorsByWork.Count == 0)
+        if (valuesByWork.Count == 0)
             return 0;
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        // 名前から読めた作者と同じでも、付けた作者にする（名前を変えたり場所を移したりしても残るように）
+        // 名前から読めた値と同じでも、付けた値にする（名前を変えたり場所を移したりしても残るように）
         using var insert = Command(connection, transaction, """
             INSERT INTO work_facts (work_id, field, value, pattern)
-            SELECT $id, 'author', $value, $pattern
-            WHERE EXISTS (SELECT 1 FROM works WHERE id = $id) AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author')
+            SELECT $id, $field, $value, $pattern
+            WHERE EXISTS (SELECT 1 FROM works WHERE id = $id) AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:' || $field)
             ON CONFLICT (work_id, field, value) DO UPDATE SET pattern = excluded.pattern WHERE pattern NOT IN ('manual', excluded.pattern);
             """);
         var (pId, pValue) = (insert.Parameters.Add("$id", SqliteType.Text), insert.Parameters.Add("$value", SqliteType.Text));
         insert.Parameters.AddWithValue("$pattern", PagePattern);
+        insert.Parameters.AddWithValue("$field", field);
         var changed = 0;
-        foreach (var (id, authors) in authorsByWork)
+        foreach (var (id, values) in valuesByWork)
         {
             pId.Value = id;
             var added = 0;
-            foreach (var author in authors)
+            foreach (var value in values)
             {
-                pValue.Value = author;
+                pValue.Value = value;
                 added += insert.ExecuteNonQuery();
             }
             changed += added > 0 ? 1 : 0;

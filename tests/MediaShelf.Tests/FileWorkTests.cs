@@ -378,30 +378,6 @@ public sealed class FileWorkTests : IDisposable
         Assert.Equal(all, Ids(shell));
     });
 
-    /// <summary>名前で探して移したら欄がすぐ空き、前の移動が終わっても、探している途中の候補は消えない。</summary>
-    [Fact]
-    public void Move_ToASearchedFolder_FreesTheBoxAtOnce() => UiThread.Run(async () =>
-    {
-        var (shell, rows, _) = MoveShell();
-        shell.SelectCommand.Execute(rows[0]);
-        shell.DestinationQuery = "架空の先";
-        await shell.SearchDestinationsAsync();
-        Assert.Single(shell.DestinationResults);
-        _copy.Open.Reset();
-
-        var first = shell.MoveToFirstResultCommand.ExecuteAsync(null);
-        Assert.Equal("", shell.DestinationQuery);
-        Assert.DoesNotContain(rows[0].Work.Id, Ids(shell));
-        shell.DestinationQuery = "架空の先";
-        await shell.SearchDestinationsAsync();
-        _copy.Open.Set();
-        await first;
-        Assert.Single(shell.DestinationResults); // 前の移動が終わっても、そのまま Enter で移せる
-        await shell.MoveToFirstResultCommand.ExecuteAsync(null);
-
-        Assert.All(rows.Take(2), r => Assert.True(File.Exists(Path.Combine(RootPath, "80_sorted", "架空の先", Path.GetFileName(r.Work.SourcePath)))));
-    });
-
     /// <summary>ビューアで移したら、左の一覧とギャラリーからすぐ外れて次の作品になる。Ctrl+Z で、元の位置にすぐ戻る。</summary>
     [Fact]
     public void Viewer_MovingUpdatesTheListsAtOnce_AndUndoToo() => UiThread.Run(async () =>

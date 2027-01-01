@@ -11,12 +11,12 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.App.ViewModels;
 
 // 保存したページの作者とタグ（2026-12-30 ユーザー希望「rule34videoから動画をDLするときにタグや作者も一緒に入れて、移行先の候補に表示する」）:
-// 1. 保存したファイルがライブラリに入ったら、ページにあった作者とタグを作品に付ける。
+// 1. 保存したファイルがライブラリに入ったら、ページにあった作者・タグ・投稿した日を作品に付ける。
 // 2. 入れる先の候補に、作品のタグと同じ名前のフォルダーを出す（作者のフォルダーは ShellViewModel.RegisterAuthor）。
 // 3. 「新しいフォルダーを作って入れる…」の窓に、作者とタグを名前の候補として出す。
 public sealed partial class ShellViewModel
 {
-    /// <summary>右の欄・帯・メニューに出す、タグと同じ名前のフォルダーの数。</summary>
+    /// <summary>右クリックの「入れる先」に出す、タグと同じ名前のフォルダーの数。</summary>
     private const int TagDestinationLimit = 2;
 
     /// <summary>新しいフォルダーの名前の候補の数。</summary>
@@ -25,9 +25,15 @@ public sealed partial class ShellViewModel
     /// <summary>サイトのタグの名前（英語）を、AI のタグと同じ日本語の名前にそろえる（表にないものは英語のまま）。</summary>
     private static readonly Lazy<AiTagNames> PageTagNames = new(() => AiTagNames.Create(null));
 
-    internal static string PageTagName(string tag) => PageTagNames.Value.Translate(tag.Trim().Replace(' ', '_'));
+    internal static string PageTagName(string tag)
+    {
+        if (!tag.StartsWith(HitomiWords.Character, StringComparison.Ordinal))
+            return tag.Contains(':') ? tag : PageTagNames.Value.Translate(tag.Trim().Replace(' ', '_'));
+        var name = tag[HitomiWords.Character.Length..];
+        return PageTagNames.Value.Translate(name.Replace(' ', '_')) is var known && known.Contains('(') ? known : tag; // 表のキャラクターは「名前 (作品)」。ほかの意味の同じ綴りには直さない
+    }
 
-    /// <summary>裏で: 走査したフォルダーに入った保存したファイルへ、ページの作者とタグを付ける。集めるを使っていなければ何もしない。</summary>
+    /// <summary>裏で: 走査したフォルダーに入った保存したファイルへ、ページの作者・タグ・投稿した日を付ける。集めるを使っていなければ何もしない。</summary>
     private void ApplyPageInfo(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes)
     {
         if (_dataDirectory is null || !CollectTakeover.IsOwned(_dataDirectory))
@@ -88,8 +94,7 @@ public sealed partial class ShellViewModel
 
     private async Task ReadFolderNamesAsync()
     {
-        var tops = DestinationTops();
-        var index = _destinationIndex ??= Task.Run(() => IndexDestinations(tops)); // 「入れる先を探す」と同じ一覧（1 度だけ読む）
+        var index = DestinationIndex(); // 1 度だけ読む
         var reading = _foldersByName = Task.Run(async () => (await index)
             .SelectMany(f => FolderKeys(Path.GetFileName(f.Item2)).Select(k => (Key: k, Folder: (f.Item1, f.Item2, f.Item3, f.Item4))))
             .ToLookup(f => f.Key, f => f.Folder, StringComparer.Ordinal));

@@ -6,7 +6,10 @@ namespace MediaShelf.Collecting;
 
 /// <summary>pixiv の作品（/ajax/illust/{id} を読んだもの）。</summary>
 /// <param name="Type">0：イラスト、1：マンガ、2：うごイラ。</param>
-public sealed record PixivIllust(string Title, string UserId, string? UserName, DateOnly? Date, int Type, int PageCount, string? ThumbnailUrl);
+public sealed record PixivIllust(string Title, string UserId, string? UserName, DateOnly? Date, int Type, int PageCount, string? ThumbnailUrl)
+{
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
 
 /// <summary>うごイラの 1 コマ（zip の中のファイル名と、表示する時間（ミリ秒））。</summary>
 public sealed record PixivFrame(string File, int Delay);
@@ -123,7 +126,11 @@ public static partial class Pixiv
         string? thumb = null;
         if (b.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
             thumb = Str(urls, "small") ?? Str(urls, "thumb") ?? Str(urls, "regular");
-        return new(string.IsNullOrWhiteSpace(title) ? id : title.Trim(), userId, Str(b, "userName")?.Trim(), date, type, pages, thumb);
+        return new(string.IsNullOrWhiteSpace(title) ? id : title.Trim(), userId, Str(b, "userName")?.Trim(), date, type, pages, thumb)
+        {
+            Tags = b.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Object && tags.TryGetProperty("tags", out var list) && list.ValueKind == JsonValueKind.Array
+                ? [.. list.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.Object).Select(t => Str(t, "tag")).OfType<string>()] : [],
+        };
     }
 
     /// <summary>

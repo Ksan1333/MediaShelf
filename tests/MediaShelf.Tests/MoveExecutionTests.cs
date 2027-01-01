@@ -676,38 +676,6 @@ public sealed class MoveExecutionTests : IDisposable
             many.RecentDestinations.Select(r => r.Header));
     }
 
-    /// <summary>v0.81.0（「名前で検索して選ぶ」）: 入れる先の中のフォルダーまで名前で探せ、Enter でいちばん上の先へ移す。移したら欄を消す。</summary>
-    [Fact]
-    public async Task DestinationSearch_FindsNestedFolders_AndEnterMovesToTheFirst()
-    {
-        Directory.CreateDirectory(Full(@"20_anime\架空の監督\秋の架空作品"));
-        Directory.CreateDirectory(Full(@"20_anime\別の作品"));
-        var shell = InboxShell(new Dialogs());
-        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
-
-        shell.DestinationQuery = "秋の";
-        await shell.SearchDestinationsAsync();
-
-        var found = Assert.Single(shell.DestinationResults);
-        Assert.Equal("アニメ: 20_anime › 架空の監督 › 秋の架空作品", found.Header);
-        Assert.Equal(DestinationKind.Found, found.Kind);
-
-        shell.DestinationQuery = "架空 秋"; // 空白で区切るとすべてを含むもの
-        await shell.SearchDestinationsAsync();
-        Assert.Single(shell.DestinationResults);
-
-        shell.DestinationQuery = "見つからない名前";
-        await shell.SearchDestinationsAsync();
-        Assert.True(shell.ShowNoDestinationResults);
-
-        shell.DestinationQuery = "秋の";
-        await shell.SearchDestinationsAsync();
-        await shell.MoveToFirstResultCommand.ExecuteAsync(null);
-        Assert.True(File.Exists(Full(@"20_anime\架空の監督\秋の架空作品\星見サークル; 夜明けの記録.mp4")));
-        Assert.Equal("", shell.DestinationQuery);
-        Assert.Empty(shell.DestinationResults);
-    }
-
     /// <summary>
     /// 2026-11-20: メディアのまとまり（「動画 ▾」）は、開いたときに対象フォルダーがいちばん下かを確かめる（作ったときには読まない。
     /// 入れる先を作り直すたびに、止まっているドライブを起こさないため）。いちばん下の対象フォルダーは押すとすぐ移し、中にフォルダーができたら開くフォルダーに戻す。
@@ -803,7 +771,7 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Contains("架空の新作", shell.RecentDestinations[0].Header); // 次の作品も、すぐ同じ所へ入れられる
     }
 
-    /// <summary>場所を決めずに押したとき（メニューの終わり・帯）は、場所も選ぶ。探していた言葉は名前の欄に入れ、同じ名前のフォルダーがあればその中へ入れる。</summary>
+    /// <summary>場所を決めずに押したとき（メニューの終わり・帯）は、場所も選ぶ。同じ名前のフォルダーがあればその中へ入れる。</summary>
     [Fact]
     public async Task NewFolder_FromTheEndOfTheMenu_AsksWhere_AndUsesAnExistingFolderOfTheSameName()
     {
@@ -811,11 +779,10 @@ public sealed class MoveExecutionTests : IDisposable
         var dialogs = new Dialogs();
         var shell = InboxShell(dialogs);
         shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
-        shell.DestinationQuery = " 架空の題 ";
         dialogs.NewFolder = asked =>
         {
-            Assert.Equal("架空の題", asked.Name);
-            return new(asked.Places.ToList().FindIndex(p => p.Contains("20_anime")), asked.Name);
+            Assert.Equal("", asked.Name);
+            return new(asked.Places.ToList().FindIndex(p => p.Contains("20_anime")), "架空の題");
         };
         Assert.Same(shell.NewFolderDestination, shell.DestinationMenu.Last());
 

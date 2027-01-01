@@ -10,6 +10,12 @@ namespace MediaShelf.Collecting;
 /// <param name="Authors">作家とサークルのページの URL と名前。</param>
 public sealed record NhentaiGallery(string Title, IReadOnlyList<string> Images, string? Cover, IReadOnlyList<(string Url, string Text)> Authors)
 {
+    /// <summary>原作（parody）・キャラクター（character）・タグ（tag）。名前は英字。</summary>
+    public IReadOnlyList<(string Type, string Name)> Tags { get; init; } = [];
+
+    /// <summary>サイトに投稿した日時。</summary>
+    public DateTimeOffset? Posted { get; init; }
+
     /// <summary>日本語の題名から分かった、作家・サークルの日本語の名前（サイトの名前は英字しかない）。</summary>
     public IReadOnlyList<(string AccountId, string Name)> LocalNames { get; init; } = [];
 }
@@ -135,12 +141,17 @@ public static partial class Nhentai
             throw new FormatException("nhentai の作品の絵の場所を読めませんでした（サイトの作りが変わった可能性があります）。");
         var title = root.TryGetProperty("title", out var names) && names.ValueKind == JsonValueKind.Object ? Text(names, "japanese") ?? Text(names, "english") ?? Text(names, "pretty") : null;
         List<(string, string)> authors = [];
+        List<(string, string)> kinds = [];
         if (root.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
             foreach (var tag in tags.EnumerateArray())
-                if (Text(tag, "type") is "artist" or "group" && Text(tag, "url") is { } url && Text(tag, "name") is { } name && url.StartsWith('/'))
+                if (Text(tag, "type") is "parody" or "character" or "tag" && Text(tag, "name") is { } kind)
+                    kinds.Add((Text(tag, "type")!, kind));
+                else if (Text(tag, "type") is "artist" or "group" && Text(tag, "url") is { } url && Text(tag, "name") is { } name && url.StartsWith('/'))
                     authors.Add((Origin + url, name));
         return new(CleanTitle(title ?? "ID " + id), images, root.TryGetProperty("cover", out var cover) ? PathOf(cover) : null, authors)
         {
+            Tags = kinds,
+            Posted = root.TryGetProperty("upload_date", out var at) && at.ValueKind == JsonValueKind.Number && at.TryGetInt64(out var seconds) && seconds is > 0 and < 253402300800 ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null,
             LocalNames = names.ValueKind == JsonValueKind.Object && Text(names, "japanese") is { } japanese ? LocalNamesOf(japanese, [.. authors.Select(a => CreatorAccounts.Parse(a.Item1)?.AccountId).OfType<string>()]) : [],
         };
     }

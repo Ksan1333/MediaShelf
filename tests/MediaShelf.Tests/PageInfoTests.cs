@@ -113,6 +113,32 @@ public sealed class PageInfoTests : IDisposable
         Assert.Equal(["sample character"], Work().Tags);
     });
 
+    /// <summary>投稿した日は、名前に日付のない作品にだけ出す。手で直した日付は変えない。</summary>
+    [Fact]
+    public void ThePostingDay_IsShown_UnlessTheNameOrAPersonSaysOtherwise() => UiThread.Run(async () =>
+    {
+        const string dated = @"1_video\@tmp\Sample Artist\20240105-架空の動画.mp4";
+        var (path, other) = (Write(Video), Write(dated));
+        var store = Collect(new(["Sample Artist"], []) { Posted = new(2026, 12, 30) });
+        store.RecordPageInfo(Sources.Rule34Video, "124", new([], []) { Posted = new(2026, 12, 30) });
+        store.RecordSaved(Sources.Rule34Video, "124", null, "架空の動画", other);
+        var shell = Shell();
+
+        await TakeInAsync(shell, path);
+        await TakeInAsync(shell, other);
+
+        WorkSummary Of(string relative) => _library.ListWorks().Single(w => w.SourcePath == relative);
+        Assert.Equal("2026-12-30", Of(Video).FirstFact("date"));
+        Assert.Equal(new DateOnly(2026, 12, 30), WorkDates.Of(Of(Video)));
+        Assert.Equal("2024-01-05", Of(dated).FirstFact("date"));
+
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Equal("2026-12-30", Of(Video).FirstFact("date"));
+        _store.SetFactsManually(Of(Video).Id, "date", ["2025-01-01"]);
+        await TakeInAsync(shell, path);
+        Assert.Equal("2025-01-01", Of(Video).FirstFact("date"));
+    });
+
     /// <summary>手で直した作者は、ページの作者で変えない。</summary>
     [Fact]
     public void AnAuthorFixedByHand_IsKept() => UiThread.Run(async () =>
@@ -148,7 +174,7 @@ public sealed class PageInfoTests : IDisposable
         var tags = shell.AuthorDestinations.Skip(1).ToList();
         Assert.All(tags, t => Assert.Equal((DestinationKind.Tag, "タグ"), (t.Kind, t.Reason)));
         Assert.All(tags, t => Assert.Contains(t.RelativePath, new[] { @"1_video\原作^Sample_Character", @"1_video\長い髪", @"1_video\シリーズ\another" }));
-        Assert.Equal(shell.AuthorDestinations, shell.PaneDestinations.Take(3));
+        Assert.Equal(shell.AuthorDestinations, shell.DestinationMenu.Take(3));
         Assert.StartsWith("タグ: ", tags[0].MenuHeader);
         Assert.Contains($"タグ「{tags[0].Tag}」と同じ名前のフォルダー", tags[0].Note);
 
@@ -180,16 +206,11 @@ public sealed class PageInfoTests : IDisposable
 
         Assert.Equal([@"1_video\作者^Sample Artist"], shell.AuthorDestinations.Select(d => d.RelativePath));
         Assert.Equal([@"1_video\シリーズ"], shell.RecentDestinations.Select(d => d.RelativePath));
-        Assert.Equal([@"1_video\作者^Sample Artist", @"1_video\シリーズ"], shell.PaneDestinations.Take(2).Select(d => d.RelativePath));
+        Assert.Equal([@"1_video\作者^Sample Artist", @"1_video\シリーズ"], shell.DestinationMenu.Take(2).Select(d => d.RelativePath));
         var top = shell.Destinations.Single(d => d.RelativePath == "1_video");
         await top.EnsureLoadedAsync();
         Assert.Contains(top.Children, c => c.RelativePath == @"1_video\シリーズ");
         Assert.DoesNotContain(top.Children, c => c.RelativePath.Contains("作者^", StringComparison.Ordinal));
-
-        // 名前で探せば出る（作者が違って付いていたときなど）
-        shell.DestinationQuery = "Someone";
-        await shell.SearchDestinationsAsync();
-        Assert.Equal([@"1_video\作者^Someone Else"], shell.DestinationResults.Select(d => d.RelativePath));
 
         // ほかの画面の「入れる先」では、これまでどおり並べる
         shell.ShowNavPage("フォルダー");

@@ -302,6 +302,22 @@ public sealed partial class CatalogStore
         return ids;
     }
 
+    /// <summary>ファイルの作品（そのファイルが 1 つの作品か、同じ投稿の何枚かをまとめた作品）。フォルダーで 1 つの作品の、中のファイルなら null。</summary>
+    public string? FindWorkOfFile(string rootId, string relativePath)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT id FROM works WHERE root_id = $root AND path_key = $key
+            UNION ALL
+            SELECT w.id FROM assets a JOIN work_assets wa ON wa.asset_id = a.id JOIN works w ON w.id = wa.work_id
+            WHERE a.root_id = $root AND a.path_key = $key AND w.unit = 'group'
+            LIMIT 1;
+            """);
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$key", PathKey(relativePath));
+        return command.ExecuteScalar() as string;
+    }
+
     /// <summary>作品を DB から除く（アプリでごみ箱へ移したとき）。ほかの作品が使っていないファイルの記録も消す。</summary>
     public void RemoveWork(string workId)
     {

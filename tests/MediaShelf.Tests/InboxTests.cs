@@ -113,19 +113,13 @@ public sealed class InboxTests : IDisposable
         Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.StartsWith("10_video", StringComparison.Ordinal));
     }
 
-    /// <summary>右の欄: 最近使った先を先に、同じ先は 1 つにして並べ、押すと選んだ作品を移す。新着のフォルダーの作品も「確認済みにする」で外せる。</summary>
+    /// <summary>入れる先へ移すと次の作品を選ぶ。新着のフォルダーの作品も「確認済みにする」で外せる。</summary>
     [Fact]
     public async Task InboxPane_MovesTheSelectedWork_AndMarksItReviewed()
     {
         MakeInbox("40_voice");
         var shell = Shell();
         ShowInbox(shell);
-
-        Assert.Equal(shell.Destinations.Take(5).Select(d => d.Header), shell.PaneDestinations.Select(d => d.Header));
-        var used = shell.Destinations[^1];
-        shell.SeedRecentDestination(used.RootId, used.RelativePath);
-        Assert.Equal(used.RelativePath, shell.PaneDestinations[0].RelativePath);
-        Assert.Single(shell.PaneDestinations, d => d.RelativePath == used.RelativePath);
 
         var row = shell.Works[0];
         shell.SelectedItem = row;
@@ -342,7 +336,6 @@ public sealed class InboxTests : IDisposable
         shell.OpenItemCommand.Execute(pictures.First(c => c.Label.Contains("架空の絵師", StringComparison.Ordinal)));
         var post = shell.Items.OfType<WorkRow>().Single(r => r.Work.Unit == WorkUnit.Group);
         shell.SelectCommand.Execute(post);
-        Assert.Equal("「架空の絵師」を登録して入れる…", shell.RegisterAndMoveText);
 
         await shell.RegisterAuthorAndMoveCommand.ExecuteAsync(null);
 

@@ -584,9 +584,7 @@ public sealed partial class ShellViewModel
         if (q.Length > 0)
         {
             var words = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (_destinationMediaId is null)
-                await SearchDestinationsAsync(); // PC の「入れる先を探す」と同じ一覧を使い回す
-            IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)> index = _destinationMediaId is null && _destinationIndex is { } shared ? await shared
+            IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)> index = _destinationMediaId is null ? await DestinationIndex()
                 : await Task.Run(() => IndexDestinations([.. tops.Select(t => (t.RootId, t.RelativePath, t.FolderText, t.PathText, FullPathOf(t.RootId, t.RelativePath)))]));
             foreach (var (root, relative, _, text) in index.Where(e => words.All(w => e.PathText.Contains(w, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(e => Path.GetFileName(e.RelativePath).StartsWith(words[^1], StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(e => e.PathText.Length).Take(30))

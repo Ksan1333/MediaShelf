@@ -600,20 +600,17 @@ public static class SnapshotScenario
                     Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの作家のグループに入った投稿の一覧
                 if (shell.IsInboxPage && library.GetRoots().FirstOrDefault() is { } inboxRoot)
                 {
-                    // v0.81.0: 最近使った先の見本と、入れる先を探した状態
+                    // v0.81.0: 最近使った先の見本
                     shell.SeedRecentDestination(inboxRoot.Root.Id, @"30_manga\架空作者 (架空サークル)");
                     shell.SeedRecentDestination(inboxRoot.Root.Id, @"20_anime\架空の監督");
-                    if (options.DestinationSearch is { } query)
-                    {
-                        shell.DestinationQuery = query;
-                        Wait(shell.SearchDestinationsAsync());
-                    }
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                 {
                     shell.SelectCommand.Execute(shell.Works.FirstOrDefault(w => options.Dialog == "inbox-page-info" && w.Work.Facts.Any(f => f.Pattern == MediaShelf.Data.CatalogStore.PagePattern))
                         ?? shell.Works[0]); // 新着の整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                     Wait(shell.FolderNamesRead);
+                    if (options.Dialog == "inbox-pane-closed")
+                        shell.IsInboxPreview = false;
                 }
                 if (options.Dialog == "inbox-pixiv" && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == "画像") is { } pictureCard)
                 {

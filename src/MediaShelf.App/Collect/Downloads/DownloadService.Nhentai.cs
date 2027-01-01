@@ -90,6 +90,7 @@ public sealed partial class DownloadService
             job.Title = gallery.Title;
             if (job.Thumbnail is null && gallery.Cover is { } cover) _ = LoadThumbnailAsync(job, $"{servers.Thumbs[0]}/{cover}");
             // 作家とサークルを記録する（作者に登録すると「作者別」でつながる）
+            RememberInfo(job, PageInfo.Of(gallery));
             var bulk = store.BulkAuthorOf(job.Source, job.Id);
             var (accounts, author) = CreatorFolders.PickAuthor(job.Source, gallery.Authors, bulk);
             var learned = LearnNames(gallery);

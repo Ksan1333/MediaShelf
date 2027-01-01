@@ -25,7 +25,7 @@ public enum DestinationKind
     Group,
     /// <summary>最近使った入れる先（押すとすぐ移す）。</summary>
     Recent,
-    /// <summary>名前で探した入れる先（押すとすぐ移す）。</summary>
+    /// <summary>画面に並べていない先（新しく作ったフォルダー・しまう所・スマホで選んだ先）。</summary>
     Found,
     /// <summary>作品の作者のフォルダー（「作者^名前」。作品と同じ種類のメディアのもの。押すとすぐ移す。2026-11-24）。</summary>
     Author,
@@ -435,25 +435,21 @@ public sealed partial class ShellViewModel
     /// <summary>最近使った入れる先の数。</summary>
     public const int RecentDestinationLimit = 5;
 
-    /// <summary>探した先を出す数。</summary>
-    public const int DestinationResultLimit = 8;
-
-    /// <summary>探すときに読むフォルダーの深さ（入れる先から何階層下まで）と数の上限。</summary>
-    private const int DestinationSearchDepth = 3;
-    private const int DestinationSearchLimit = 5000;
+    /// <summary>タグと同じ名前のフォルダーを探すときに読む深さ（入れる先から何階層下まで）と数の上限。</summary>
+    private const int DestinationIndexDepth = 3;
+    private const int DestinationIndexLimit = 5000;
 
     /// <summary>入れる先（メディアに登録したフォルダー。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(PaneShowsDiskTree))]
+    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(PaneShowsDiskTree))]
     public partial IReadOnlyList<MoveDestination> Destinations { get; private set; } = [];
 
-    /// <summary>受信箱の帯のメディアのまとまり（「動画 ▾」）。</summary>
+    /// <summary>右クリックの「入れる先」の、メディアのまとまり（「動画 ›」）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> DestinationGroups { get; private set; } = [];
 
-    /// <summary>受信箱の帯の最近使った先（新しい順）。</summary>
+    /// <summary>右クリックの「入れる先」の、最近使った先（新しい順）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasRecentDestinations))]
     public partial IReadOnlyList<MoveDestination> RecentDestinations { get; private set; } = [];
 
     /// <summary>作品・グループの右クリックの「入れる先」（最近使った先 → メディアのまとまり）。</summary>
@@ -464,39 +460,20 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> ActionDestinationMenu { get; private set; } = [];
 
-    /// <summary>ビューア・プレイヤーの仕分けの帯（受信箱で開いたとき。v1.4.0）の最近使った先（見ている作品を移す）。</summary>
+    /// <summary>ビューア・プレイヤーの右クリックの、最近使った先（見ている作品を移す）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> ActionRecentDestinations { get; private set; } = [];
 
-    /// <summary>ビューア・プレイヤーの仕分けの帯のメディアのまとまり（「動画 ▾」。見ている作品を移す）。</summary>
+    /// <summary>ビューア・プレイヤーの右クリックの、メディアのまとまり（見ている作品を移す）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> ActionDestinationGroups { get; private set; } = [];
 
-    /// <summary>入れる先を名前で探す欄。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowNoDestinationResults))]
-    public partial string DestinationQuery { get; set; } = "";
-
-    /// <summary>探した先（最大 8 件）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDestinationResults), nameof(ShowNoDestinationResults))]
-    public partial IReadOnlyList<MoveDestination> DestinationResults { get; private set; } = [];
-
     public bool HasDestinations => Destinations.Count > 0;
-
-    public bool HasNoDestinations => Destinations.Count == 0;
-
-    public bool HasRecentDestinations => RecentDestinations.Count > 0;
-
-    public bool HasDestinationResults => DestinationResults.Count > 0;
-
-    /// <summary>探したが見つからない（「見つかりません」を出す）。</summary>
-    public bool ShowNoDestinationResults => DestinationResults.Count == 0 && DestinationQuery.Trim().Length > 0 && _destinationIndex is { IsCompleted: true };
 
     /// <summary>最近使った入れる先（ルートと相対パス。新しい順。settings.json の RecentDestinations）。</summary>
     private List<RecentDestinationState> _recentDestinations = [];
 
-    /// <summary>探すときに使う、入れる先の中のフォルダーの一覧（作り直すまで使い回す）。</summary>
+    /// <summary>タグと同じ名前を探す、入れる先の中のフォルダーの一覧（作り直すまで使い回す）。</summary>
     private Task<IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)>>? _destinationIndex;
 
     /// <summary>
@@ -507,7 +484,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 入れる先に、作者のフォルダー（「作者^名前」）を並べない。新着の整理では、その作品の作者のフォルダーだけを先頭に出す
-    /// （2026-12-31 ユーザー希望「整理で入れる先に作者別を出さないでほしい。出すなら、その動画の作者のみ」）。名前で探したときは出す。
+    /// （2026-12-31 ユーザー希望「整理で入れる先に作者別を出さないでほしい。出すなら、その動画の作者のみ」）。
     /// </summary>
     private bool _hidesAuthorFolders;
 
@@ -532,10 +509,6 @@ public sealed partial class ShellViewModel
         DestinationGroups = MakeGroups(Destinations, MoveToCommand);
         (_destinationIndex, _foldersByName) = index;
         BuildRecentDestinations();
-        if (DestinationQuery.Trim().Length > 0)
-            _ = SearchDestinationsAsync(); // 探している途中なら、新しい入れる先で探し直す
-        else
-            UpdateDestinationResults();
     }
 
     /// <summary>最近使った先と右クリックのメニューを作り直す（入れる先が消えた先は出さない）。</summary>
@@ -620,45 +593,21 @@ public sealed partial class ShellViewModel
     /// <summary>画面の書き出し用: 最近使った先を 1 つ足す（ファイルは動かさない）。</summary>
     public void SeedRecentDestination(string rootId, string path) => RememberDestination(rootId, path);
 
-    partial void OnDestinationQueryChanged(string value)
-    {
-        if (value.Trim().Length > 0)
-        {
-            _ = SearchDestinationsAsync();
-            return;
-        }
-        if (_destinationFoldersChanged)
-            ForgetDestinationFolders();
-        UpdateDestinationResults();
-    }
-
-    private bool _destinationFoldersChanged;
-
     /// <summary>
-    /// 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーと探す一覧を、次に開く・探すときに読み直す。
-    /// 次の先を探している途中なら、探し終わるまでは今の一覧のまま（読み直す間、Enter が効かなくなる）。
+    /// 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーを、次に開くときに読み直す。
     /// </summary>
     private void ForgetDestinationFolders()
     {
         foreach (var top in Destinations)
             top.Forget();
-        _destinationFoldersChanged = DestinationQuery.Trim().Length > 0;
-        if (!_destinationFoldersChanged)
-            _destinationIndex = null;
+        _destinationIndex = null;
     }
 
-    /// <summary>探す欄に文字があるとき: 入れる先の中のフォルダーを（初めてなら裏で読んでから）名前で絞る。</summary>
-    public async Task SearchDestinationsAsync()
+    /// <summary>入れる先の中のフォルダー（初めてなら裏で読む）。</summary>
+    private Task<IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)>> DestinationIndex()
     {
-        if (_destinationIndex is null)
-        {
-            var tops = DestinationTops();
-            _destinationIndex = Task.Run(() => IndexDestinations(tops));
-        }
-        var index = _destinationIndex;
-        await index;
-        if (ReferenceEquals(index, _destinationIndex))
-            UpdateDestinationResults();
+        var tops = DestinationTops();
+        return _destinationIndex ??= Task.Run(() => IndexDestinations(tops));
     }
 
     /// <summary>中のフォルダーを読む、いちばん上の入れる先（つながっていないものは Full が null）。</summary>
@@ -681,10 +630,10 @@ public sealed partial class ShellViewModel
                 continue;
             var queue = new Queue<(string Full, string Relative, string FolderText, string PathText, int Depth)>();
             queue.Enqueue((top.Full, top.RelativePath, top.FolderText, top.PathText, 0));
-            while (queue.Count > 0 && list.Count < DestinationSearchLimit)
+            while (queue.Count > 0 && list.Count < DestinationIndexLimit)
             {
                 var (full, relative, folderText, pathText, depth) = queue.Dequeue();
-                if (depth >= DestinationSearchDepth)
+                if (depth >= DestinationIndexDepth)
                     continue;
                 foreach (var name in MoveDestination.ListFolders(full))
                 {
@@ -699,37 +648,6 @@ public sealed partial class ShellViewModel
         }
         return list;
     }
-
-    /// <summary>探す欄の言葉（空白で区切るとすべてを含むもの）で絞る。フォルダー名が言葉で始まるものを先に出す。</summary>
-    private void UpdateDestinationResults()
-    {
-        var words = DestinationQuery.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0 || _destinationIndex is not { IsCompletedSuccessfully: true } index)
-        {
-            DestinationResults = [];
-            return;
-        }
-        DestinationResults = index.Result
-            .Where(e => words.All(w => e.PathText.Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(e => Path.GetFileName(e.RelativePath).StartsWith(words[^1], StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenBy(e => e.PathText.Length)
-            .Take(DestinationResultLimit)
-            .Select(e => MoveDestination.Leaf(DestinationKind.Found, e.PathText, e.RootId, e.RelativePath, e.FolderText, MoveToCommand))
-            .ToList();
-    }
-
-    /// <summary>探す欄で Enter: いちばん上の先へ移す。</summary>
-    [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task MoveToFirstResultAsync()
-    {
-        // 出ている行が、今の言葉より前の言葉のもののことがある（裏で読んでいる間など）。違う先へ移さないよう、ここで絞り直す
-        UpdateDestinationResults();
-        return DestinationResults.FirstOrDefault() is { } first ? MoveToAsync(first) : Task.CompletedTask;
-    }
-
-    /// <summary>探す欄で Esc: 言葉を消す。</summary>
-    [RelayCommand]
-    private void ClearDestinationQuery() => DestinationQuery = "";
 
     /// <summary>
     /// 入れる先のメニューの 1 段を開いたとき: 中の階層の行にも同じ書式（押せる項目だけ押せる）を渡し、中のフォルダーを読む。
@@ -756,7 +674,6 @@ public sealed partial class ShellViewModel
             return Task.CompletedTask;
         if (destination.Kind == DestinationKind.NewFolder)
             return MoveToNewFolderAsync(destination, IsMediaListVisible && !IsGalleryActive ? ActionTargets : TargetsOf(null), MoveToAsync);
-        // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）。
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したなら、ギャラリーで選んだ作品を移す（見ている作品なら先に次の作品を開く）
         return IsMediaListVisible && !IsGalleryActive ? ActionMoveToAsync(destination)
             : !IsNewPress("move", SortPressGap) ? Task.CompletedTask
@@ -833,8 +750,6 @@ public sealed partial class ShellViewModel
             await Task.Delay(100);
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
         await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, afterReload, viewerBefore);
-        if (destination.Kind == DestinationKind.Found)
-            DestinationQuery = "";
     }
 
     /// <summary>ドラッグで移す作品: row が複数選択の一部なら選んだ作品すべて、そうでなければ row だけ。</summary>

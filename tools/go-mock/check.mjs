@@ -163,7 +163,9 @@ try {
     await check('PC で移せなければ、元の位置に戻して理由を出す', await until(`document.querySelector('.ask')?.textContent.includes('同じ名前のファイル')`) && (await cards())[1] === fresh[1], () => text('.ask'));
     await js(`[...document.querySelectorAll('.ask button')].at(-1).click()`);
     await mock('slow=700&clear=1');
-    await menu(`.dwork[data-id="${fresh[1]}"]`); await until(`!!document.querySelector('.ask .item')`); await item('しまう');
+    await menu(`.dwork[data-id="${fresh[1]}"]`); await until(`!!document.querySelector('.ask .item')`);
+    await check('長押しのメニューは、「しまう」「タグ」「PC のごみ箱へ」を続けて並べる', await js(`/しまう（[^）]*）タグ.*?PC のごみ箱へ.*フォルダーへ移す/s.test([...document.querySelectorAll('.ask .item')].map((b) => b.textContent.trim()).join(''))`), () => text('.ask'));
+    await item('しまう');
     await check('「しまう」は、場所を聞かずにすぐ外れる', (await cards())[1] === fresh[2] && (await notice()).includes('をしまっています') && !(await js(`!!document.querySelector('.ask')`)), notice);
     await check('PC が終えたら、しまった所を知らせる', await onPc(fresh[1], false) && await until(`document.querySelector('.note-toast')?.textContent.includes('「漫画」にしまいました')`), notice);
     await takeBack(); await check('「しまう」も元に戻せる', await onPc(fresh[1], true) && (await cards())[1] === fresh[1]); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
@@ -179,6 +181,17 @@ try {
     await check('「選ぶ」を押しても、一覧を読み直さない', (await cards()).slice(0, 60).join() === fresh.join() && await js(`!!document.querySelector('.selbar')`), async () => `${(await cards()).length} 件`);
     for (const id of fresh.slice(3, 5)) await press(`.dwork[data-id="${id}"]`);
     await check('選ぶと数が出る', (await text('[data-count]')) === '2 件');
+    await check('新着の整理の「選ぶ」の帯は、ほか・タグ・削除・しまう（幅に収まる）', await js(`(() => { const bar = document.querySelector('.selbar'), b = [...bar.querySelectorAll('.btn')]; return b.map((x) => x.textContent).join() === 'ほか,タグ,削除,しまう' && bar.scrollWidth <= bar.clientWidth && b.every((x) => x.offsetHeight === b[0].offsetHeight && x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= innerWidth); })()`), () => js(`[...document.querySelectorAll('.selbar .btn')].map((x) => x.textContent + Math.round(x.getBoundingClientRect().left) + '-' + Math.round(x.getBoundingClientRect().right)).join()`));
+    await js(`document.querySelector('.selbar [data-act="tags"]').click()`); await check('帯の「タグ」で、選んだものにまとめて付ける窓が出る', await until(`document.querySelector('.ask')?.textContent.includes('タグ')`)); await js(`document.querySelector('.ask [data-close]').click()`); await until(`!document.querySelector('.ask')`); await sleep(300);
+    await mock('slow=300'); await js(`document.querySelector('.selbar [data-act="shelve"]').click()`); await sleep(50);
+    await check('帯の「しまう」で、すぐ外れて、選ぶのも終わる', !(await cards()).some((id) => fresh.slice(3, 5).includes(id)) && await js(`!document.querySelector('.selbar')`) && await onPc(fresh[4], false), async () => (await cards()).slice(0, 8).join());
+    await until(`document.querySelector('.note-toast')?.textContent.includes('しまいました')`); await takeBack(); await onPc(fresh[4], true); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
+    await js(`document.querySelector('.top [data-act="select"]').click()`); for (const id of fresh.slice(3, 5)) await press(`.dwork[data-id="${id}"]`);
+    await mock('slow=300'); await js(`document.querySelector('.selbar [data-act="trash"]').click()`); await until(`document.querySelector('.ask')?.textContent.includes('移しますか')`);
+    await js(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent === 'ごみ箱へ').click()`); await sleep(50);
+    await check('帯の「削除」で、まとめて PC のごみ箱へ移す', !(await cards()).some((id) => fresh.slice(3, 5).includes(id)) && await onPc(fresh[4], false), async () => (await cards()).slice(0, 8).join());
+    await until(`document.querySelector('.note-toast')?.textContent.includes('2 件をごみ箱へ移しました')`); await takeBack(); await onPc(fresh[4], true); await until(`document.querySelector('.note-toast')?.textContent.includes('元に戻しました')`);
+    await js(`document.querySelector('.top [data-act="select"]').click()`); for (const id of fresh.slice(3, 5)) await press(`.dwork[data-id="${id}"]`);
     await mock('slow=600'); await js(`document.querySelector('.selbar [data-act="more"]').click()`); await until(`!!document.querySelector('.ask .item')`); await item('PC のごみ箱へ'); await until(`document.querySelector('.ask')?.textContent.includes('移しますか')`);
     await js(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent === 'ごみ箱へ').click()`); await sleep(50);
     await check('まとめて消すと、すぐ外れて、選ぶのも終わる', !(await cards()).some((id) => fresh.slice(3, 5).includes(id)) && await js(`!document.querySelector('.selbar')`), async () => (await cards()).slice(0, 8).join());
@@ -471,7 +484,7 @@ try {
   await go('#/gallery'); await go('#/read/' + encodeURIComponent(book));
   await check('設定で入れると、しおりを出す', await until(`!!document.querySelector('[data-act="mark"]')`));
   await go('#/desk'); await until(`document.querySelector('.dwork')`); await menu('.dwork');
-  await check('設定で入れると、★と色ラベルを出す', await until(`/評価.*色ラベル.*タグ/.test(${items}) && !!document.querySelector('.dcolor')`));
+  await check('設定で入れると、★と色ラベルを出す', await until(`/しまう.*タグ.*評価.*色ラベル/.test(${items}) && !!document.querySelector('.dcolor')`));
   await js(`document.querySelector('.ask [data-close]').click(); localStorage.setItem('msgo.ratings', 'false'); localStorage.setItem('msgo.bookmarks', 'false')`);
   for (const asks of [true, false]) {
     await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork')`);

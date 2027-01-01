@@ -16,7 +16,6 @@ namespace MediaShelf.App.Diagnostics;
 /// [--settings-tab メディア|受信箱|表示|タグ|削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
 /// [--settings-tab ようこそ（--page ホーム で、新しく入れた人のホーム。2026-12-19）]
 /// [--settings-tab media|author|folder（--page 新着の整理 のまとめ方。2026-11-24）]
-/// [--destination-search 言葉（--page 受信箱 の「入れる先を探す」に入れた状態。v0.81.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
 /// [--tabs（画面のタブを 3 つにした状態。2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）]
 /// [--detached（--page で開いた画面のタブを別の窓に分けた状態。2026-11-18）]
@@ -122,9 +121,6 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page 設定 で開く設定のタブ（v0.65.0。メディア・受信箱・削除・表示・タグ・その他）。</summary>
     public string? SettingsTab { get; init; }
 
-    /// <summary>--destination-search: 受信箱の「入れる先を探す」に言葉を入れた状態で描く（v0.81.0）。</summary>
-    public string? DestinationSearch { get; init; }
-
     /// <summary>作者別の見本: 「--page 作者別 --settings-tab 作者のページ --open 名前」（渡さなければ、集めるを引き継ぐ前の作者のカード）。</summary>
     public static IReadOnlyList<string> ArtistTabs => DemoCreators.Scenes;
 
@@ -140,7 +136,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>作るの見本（2026-12-16）: 「--page 生成 --settings-tab 生成中」など（DemoKiln.PoseAsync）。</summary>
     public static readonly IReadOnlyList<string> CreatePages = ["生成", "生成結果", "プロンプト", "モデル", "AIのサイト", "GPUの温度", "生成のコツ"];
 
-    public static readonly IReadOnlyList<string> Dialogs = ["owned", "owned-list", "stopped-authors", "site-stopped", "setup-skips", "setup-names", "setup-kinds", "setup-kind", "setup-split-start", "setup-split", "setup-split-reading", "setup-split-part", "setup-split-result", "setup-check", "setup-check-rest", "setup-check-shape", "setup-grown", "setup-grown-only", "setup-result", "setup-inside", "edit-image", "edit-image-changed", "edit-gif", "edit-gif-changed", "edit-video", "edit-video-changed", "edit-video-tall", "transcript", "audio-albums", "audio-albums-open", "albums", "contents-menu", "contents-work-menu", "rest-menu", "text-menu", "video-away", "collection", "collection-opened", "collection-pick", "collection-rule", "collection-lock", "collection-pin", "inbox-pixiv", "inbox-page-info", "search", "search-texts", "duplicates-videos", "duplicates-compare", "jobs", "jobs-closed", "jobs-ended", "media-add", "gather", "missing-folders", "properties", "recycle-bin", "recycle-bin-purge", "shop-news", "shop-find", "quick-look", "settings-search", "palette", "palette-search", "palette-command", "palette-owned", "address", "tabs-top", "rename", "rename-error", "new-folder", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "creator-taken", "shoot", "event", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "artist-menu", "artist-page-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "external-drop", "external-drop-move", "db-upgrade", "db-upgrade-stop", "db-upgrade-error", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age", "duplicates-folder", "duplicates-dir", "tags-random", "collect-elsewhere", "disk-file-menu", "registered-folders", "loose-ai", "toast", "toast-details", "group-collapsed", "details-pane", "bulk-rename", "scrub", "sort-menu", "group-menu", "filter-menu", "view-menu", "inbox-saved-audio", "inbox-saved-audio-menu", "volume-menu", "folder-settings-menu", "media-document", "merge-activity", "site-item", "site-creator", "site-list", "site-loading", "site-model", "site-image", "site-post", "site-hf", "site-downloads", "site-genres", "site-tags", "comike-map", "comike-venue", "booth-pick", "data-cleanup", "data-cleanup-records", "data-cleanup-confirm", "data-cleanup-progress", "data-cleanup-done"];
+    public static readonly IReadOnlyList<string> Dialogs = ["owned", "owned-list", "stopped-authors", "site-stopped", "setup-skips", "setup-names", "setup-kinds", "setup-kind", "setup-split-start", "setup-split", "setup-split-reading", "setup-split-part", "setup-split-result", "setup-check", "setup-check-rest", "setup-check-shape", "setup-grown", "setup-grown-only", "setup-result", "setup-inside", "edit-image", "edit-image-changed", "edit-gif", "edit-gif-changed", "edit-video", "edit-video-changed", "edit-video-tall", "transcript", "audio-albums", "audio-albums-open", "albums", "contents-menu", "contents-work-menu", "rest-menu", "text-menu", "video-away", "collection", "collection-opened", "collection-pick", "collection-rule", "collection-lock", "collection-pin", "inbox-pixiv", "inbox-page-info", "inbox-pane-closed", "search", "search-texts", "duplicates-videos", "duplicates-compare", "jobs", "jobs-closed", "jobs-ended", "media-add", "gather", "missing-folders", "properties", "recycle-bin", "recycle-bin-purge", "shop-news", "shop-find", "quick-look", "settings-search", "palette", "palette-search", "palette-command", "palette-owned", "address", "tabs-top", "rename", "rename-error", "new-folder", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "creator-taken", "shoot", "event", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "artist-menu", "artist-page-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "external-drop", "external-drop-move", "db-upgrade", "db-upgrade-stop", "db-upgrade-error", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age", "duplicates-folder", "duplicates-dir", "tags-random", "collect-elsewhere", "disk-file-menu", "registered-folders", "loose-ai", "toast", "toast-details", "group-collapsed", "details-pane", "bulk-rename", "scrub", "sort-menu", "group-menu", "filter-menu", "view-menu", "inbox-saved-audio", "inbox-saved-audio-menu", "volume-menu", "folder-settings-menu", "media-document", "merge-activity", "site-item", "site-creator", "site-list", "site-loading", "site-model", "site-image", "site-post", "site-hf", "site-downloads", "site-genres", "site-tags", "comike-map", "comike-venue", "booth-pick", "data-cleanup", "data-cleanup-records", "data-cleanup-confirm", "data-cleanup-progress", "data-cleanup-done"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -156,7 +152,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
         var groupDisplay = GroupDisplay.Sections;
-        string? openFile = null, page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
+        string? openFile = null, page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null;
         var openNext = 0;
         var noSidebar = false;
         var masonry = false;
@@ -187,7 +183,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--skin" or "--background" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-file" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
+            if (name is not ("--render-snapshot" or "--skin" or "--background" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-file" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -210,7 +206,6 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
                 "--settings-tab" => (settingsTab = value) == "ようこそ" || ViewModels.ShellViewModel.SettingsSections.Contains(value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || ShootTabs.Contains(value) || EventGuideTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
-                "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
@@ -223,7 +218,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Skin = skin ?? "", Background = background, SwitchLook = switchLook, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, ItemMarks = itemMarks, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Skin = skin ?? "", Background = background, SwitchLook = switchLook, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, ItemMarks = itemMarks, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, NoSidebar = noSidebar, Detached = detached, Split = split };
         return true;
     }
 

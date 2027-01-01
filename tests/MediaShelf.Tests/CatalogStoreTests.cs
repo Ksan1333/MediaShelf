@@ -216,6 +216,15 @@ public sealed class CatalogStoreTests : IDisposable
         Assert.Equal(Availability.Missing, works["集X"].Availability); // 名前が似ているだけの別の場所
     }
 
+    /// <summary>何枚かある投稿は、覚えているのが 1 枚目の場所だけでも、まとめた作品が見つかる。フォルダーの作品の中のファイルは、その作品のものとは言えない。</summary>
+    [Fact]
+    public void FindWorkOfFile_FindsTheWork_OfOneFileOrOfAPost()
+    {
+        _store.ApplyScan(_rootId, [Bundle(@"投稿\束", WorkUnit.Group, @"投稿\p0.png", @"投稿\p1.png"), Bundle(@"本", WorkUnit.Folder, @"本\1.png", @"本\2.png"), Video(@"別\q.mp4")], [], DateTime.UtcNow);
+        string? Found(string path) => _store.FindWorkOfFile(_rootId, path) is { } id ? _store.ListWorks().Single(w => w.Id == id).SourcePath : null;
+        Assert.Equal([@"投稿\束", @"投稿\束", null, @"別\q.mp4", null], new[] { @"投稿\p0.png", @"投稿\P1.png", @"本\1.png", @"別\q.mp4", @"ない.png" }.Select(Found));
+    }
+
     [Fact]
     public void FilesJoinedIntoAGroup_AndGroupSplitBack_AreRemoved()
     {

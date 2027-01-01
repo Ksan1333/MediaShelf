@@ -45,6 +45,59 @@ public class PageInfoTests
     }
 
     [Fact]
+    public void 投稿した日だけでも覚える()
+    {
+        Assert.Equal(new DateOnly(2026, 12, 30), PageInfo.Parse(Links(("posted", "2026-12-30"), ("tag", "1080p")))!.Posted);
+        Assert.Null(PageInfo.Parse(Links(("posted", "きのう"))));
+
+        using var db = new TestDb();
+        var path = Path.Combine(db.Folder, "a.zip");
+        db.Store.RecordPageInfo(Sources.Hitomi, "1", new([], []) { Posted = new(2026, 12, 30) });
+        db.Store.RecordSaved(Sources.Hitomi, "1", null, "架空の漫画", path);
+        var (_, info) = Assert.Single(db.Store.GetSavedPageInfo(_ => true));
+        Assert.Equal(new DateOnly(2026, 12, 30), info.Posted);
+        Assert.Empty(info.Authors.Concat(info.Tags));
+    }
+
+    /// <summary>英字のタグは、hitomi.la と nhentai で同じ日本語になる。表にないタグは付けない。</summary>
+    [Fact]
+    public void 漫画のサイトのタグを_原作とキャラクターとジャンルに分ける()
+    {
+        string[] expected = ["原作:東方Project", "原作:sample show", "キャラクター:sample hero", "ジャンル:メガネ"];
+        var day = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Local);
+
+        var hitomi = PageInfo.Of(new HitomiGallery(["1.webp"], null, null, day)
+        {
+            Parodies = ["touhou project", "original", "sample show"], Characters = ["sample hero"], Tags = ["glasses", "no such tag"],
+        });
+        Assert.Equal(expected, hitomi.Tags);
+        Assert.Equal(new DateOnly(2026, 12, 30), hitomi.Posted);
+
+        var nhentai = PageInfo.Of(Nhentai.ParseGallery($$"""
+            { "id": 1, "title": { "japanese": "架空の漫画" }, "num_pages": 1, "upload_date": {{new DateTimeOffset(day).ToUnixTimeSeconds()}}, "pages": [ { "number": 1, "path": "galleries/1/1.webp" } ],
+              "tags": [ { "type": "parody", "name": "touhou project", "url": "/parody/a/" }, { "type": "parody", "name": "original", "url": "/parody/b/" }, { "type": "parody", "name": "sample show", "url": "/parody/c/" },
+                        { "type": "character", "name": "sample hero", "url": "/character/d/" }, { "type": "tag", "name": "glasses", "url": "/tag/e/" }, { "type": "tag", "name": "no such tag", "url": "/tag/f/" },
+                        { "type": "language", "name": "japanese", "url": "/language/japanese/" }, { "type": "artist", "name": "sample artist", "url": "/artist/sample-artist/" } ] }
+            """, "1"));
+        Assert.Equal(expected, nhentai.Tags);
+        Assert.Equal(new DateOnly(2026, 12, 30), nhentai.Posted);
+        Assert.Null(PageInfo.Of(Nhentai.ParseGallery("""{ "id": 1, "title": {}, "num_pages": 1, "pages": [ { "number": 1, "path": "galleries/1/1.webp" } ] }""", "1")).Posted);
+    }
+
+    [Fact]
+    public void Pixivのタグから_年齢の区分と人気の印を除く()
+    {
+        var illust = Pixiv.ParseIllust("""
+            {"error":false,"body":{"illustTitle":"架空の絵","userId":"9","createDate":"2026-12-30T03:00:00+00:00","illustType":0,"pageCount":1,
+             "tags":{"tags":[{"tag":"R-18"},{"tag":"架空の作品"},{"tag":"架空の作品1000users入り"},{"tag":"種類:笑顔"},{"tag":"架空の作品"},{"tag":""},{}]}}}
+            """, "1");
+        var info = PageInfo.Of(illust);
+        Assert.Equal(["架空の作品", "種類：笑顔"], info.Tags);
+        Assert.Equal(new DateOnly(2026, 12, 30), info.Posted);
+        Assert.Empty(PageInfo.Of(illust with { Tags = [] }).Tags);
+    }
+
+    [Fact]
     public void 保存した作品の作者とタグを_並びのまま返す()
     {
         using var db = new TestDb();

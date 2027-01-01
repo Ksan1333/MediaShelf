@@ -25,69 +25,45 @@
         </Grid.ColumnDefinitions>
         <!-- 日付の順の一覧の、右端の日付の列（2026-12-16。出している間はスクロールバーの代わり。ShellView.DateRail） -->
         <views:DayRail x:Name="GalleryRail" Grid.Column="1" Margin="4,0,16,8" Visibility="Collapsed" />
-        <!-- 新着の整理の右の欄: 選んだ作品を大きく出し、その下に入れる先・「確認済みにする」・「ごみ箱へ」を置く。
+        <!-- 新着の整理の右の欄: 選んだ作品を大きく出し、その下に「しまう」・「タグを追加」・「削除」を置く。
              一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
         <Border x:Name="InboxPane" Grid.Column="2" Width="380" Margin="0,0,16,8" CornerRadius="16" Padding="16"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}" SizeChanged="OnInboxPaneSizeChanged">
+                Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
             <!-- 押すものは、作品の名前の長さで動かないよう、下の端から積む -->
             <StackPanel x:Name="PaneActions" DockPanel.Dock="Bottom" Margin="0,12,0,0">
                 <!-- 2026-12-31 ユーザー希望「移動先の指定もしなくていいかも。…ワンクリックで移動できるので楽なはず」（ADR 0026）: いちばん押すものなので、いちばん上に大きく -->
-                <Button x:Name="ShelfButton" Style="{StaticResource PrimaryButton}" Height="38" Margin="0,0,0,10" Padding="12,0" IsEnabled="{Binding HasSelectedWork}"
+                <Button x:Name="ShelfButton" Style="{StaticResource PrimaryButton}" Height="44" Margin="0,0,0,8" Padding="12,0" IsEnabled="{Binding HasSelectedWork}"
                         Command="{Binding MoveToCommand}" CommandParameter="{Binding ShelfDestination}" AutomationProperties.Name="しまう"
                         ToolTip="選んだ作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" FontSize="15" VerticalAlignment="Center" />
-                        <TextBlock Margin="10,0,0,0" Text="しまう" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B8;" FontSize="16" VerticalAlignment="Center" />
+                        <TextBlock Margin="10,0,0,0" Text="しまう" FontSize="15" VerticalAlignment="Center" />
                         <TextBlock Margin="8,0,0,0" Text="{Binding ShelfPlaceText}" FontSize="13" FontWeight="Normal" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="200" />
                     </StackPanel>
                 </Button>
-                <DockPanel Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="0" Command="{Binding MoveToCommand}" CommandParameter="{Binding NewFolderDestination}"
-                            Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding HasSelectedWork}"
-                            AutomationProperties.Name="新しいフォルダーを作って入れる" ToolTip="作る場所と名前を決めて、選んだ作品をそこへ移します">
+                <Grid IsEnabled="{Binding HasSelectedWork}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="PaneTagButton" Style="{StaticResource GhostButton}" Height="38" Padding="12,0" Command="{Binding EditTagsCommand}" AutomationProperties.Name="タグを追加"
+                            ToolTip="選んだ作品のタグを足す・外す（T）">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" FontSize="13" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
-                            <TextBlock Margin="6,0,0,0" Text="新しいフォルダー…" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="タグを追加" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="入れる先（押すと移す）" />
-                </DockPanel>
-                <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="まだありません（メディア別の「メディアを足す」で作れます）"
-                           Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}" />
-                <ItemsControl x:Name="PaneDestinationList" ItemsSource="{Binding PaneDestinations}" IsEnabled="{Binding HasSelectedWork}" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Style="{StaticResource GhostButton}" Height="36" Margin="0,0,0,5" Padding="12,0" HorizontalContentAlignment="Left"
-                                    Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding Note}">
-                                <StackPanel Orientation="Horizontal">
-                                    <!-- 絵文字で、出した理由（作者・タグ・最近使った先）が分かるように -->
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
-                                    <TextBlock Margin="10,0,0,0" Text="{Binding Header}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="250" />
-                                    <TextBlock Margin="8,0,0,0" Text="{Binding Reason}" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Button Style="{StaticResource GhostButton}" Height="36" Padding="12,0" HorizontalContentAlignment="Left" IsEnabled="{Binding HasSelectedWork}"
-                        Command="{Binding RegisterAuthorAndMoveCommand}" ToolTip="選んだ作品の作者を登録し、メディアに「作者^名前」のフォルダーを作って、そこへ移します">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
-                        <TextBlock Margin="10,0,0,0" Text="{Binding RegisterAndMoveText}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="290" />
-                    </StackPanel>
-                </Button>
-                <StackPanel Margin="0,8,0,0" Orientation="Horizontal" IsEnabled="{Binding HasSelectedWork}">
-                    <Button Style="{StaticResource PrimaryButton}" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}"
-                            Content="確認済みにする" ToolTip="今の場所に置いたまま、新着の整理から外します（右クリックの「新着の整理に戻す」で戻せます）" />
-                    <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" views:KeyTip.Text="ごみ箱へ移す（[file.delete]）。確認なしで移します。元に戻せます（[file.undo]）">
+                    <Button x:Name="PaneDeleteButton" Grid.Column="2" Style="{StaticResource GhostButton}" Height="38" Padding="12,0" Command="{Binding DeleteCommand}" AutomationProperties.Name="削除"
+                            views:KeyTip.Text="ごみ箱へ移す（[file.delete]）。確認なしで移します。元に戻せます（[file.undo]）">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="ごみ箱へ" Foreground="{DynamicResource DangerTextBrush}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" FontSize="15" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="削除" Foreground="{DynamicResource DangerTextBrush}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                </Grid>
             </StackPanel>
             <Grid>
                 <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
@@ -95,7 +71,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding SelectedWork}"
                               Visibility="{Binding DataContext.HasSelectedWork, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
-                        <Grid Height="240" ClipToBounds="True">
+                        <Grid x:Name="PanePicture" Height="240" ClipToBounds="True">
                             <Border CornerRadius="10" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" FontSize="64" Opacity="0.85"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -130,8 +106,7 @@
                             </Border>
                         </Grid>
                         <TextBlock Margin="0,14,0,0" Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,6,0,0" Text="{Binding LocationLabel}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
-                        <Grid Margin="0,12,0,0">
+                        <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="80" />
                                 <ColumnDefinition Width="*" />
@@ -143,17 +118,18 @@
                             <TextBlock x:Name="PaneAuthor" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextWrapping="Wrap" />
                             <TextBlock Grid.Row="1" Text="日付" Visibility="{Binding Visibility, ElementName=PaneDate}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock x:Name="PaneDate" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="1" Grid.Column="1" Text="{Binding DateText}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="2" Text="容量" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
+                            <TextBlock Grid.Row="3" Text="容量" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,4,0,0">
                                 <Run Text="{Binding SizeText, Mode=OneWay}" /><Run Text="（" /><Run Text="{Binding UnitLabel, Mode=OneWay}" /><Run Text="）" />
                             </TextBlock>
-                            <TextBlock Grid.Row="3" Text="年齢区分" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AgeLabel}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="4" Text="タグ" Visibility="{Binding Visibility, ElementName=PaneTags}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
-                            <TextBlock x:Name="PaneTags" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="4" Grid.Column="1" Text="{Binding TagsText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="4" Text="年齢区分" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding AgeLabel}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="2" Text="タグ" Visibility="{Binding Visibility, ElementName=PaneTags}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="PaneTags" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="2" Grid.Column="1" Text="{Binding TagsText}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="5" Text="判定" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </Grid>
+                        <TextBlock Margin="0,10,0,0" Text="{Binding LocationLabel}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

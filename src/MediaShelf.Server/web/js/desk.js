@@ -175,14 +175,14 @@ export async function showWorks(part, params, keepScroll = false) {
     ${S.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(S.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
     <div data-crumbs></div><div data-body>${known ? '' : all && !S.q ? ALL_HINT : '<p class="note">読み込んでいます…</p>'}</div>
     ${S.select ? `<div style="height:72px"></div><div class="selbar"><button class="icon-btn" data-act="select" aria-label="選ぶのをやめる">${icon.close()}</button><span class="grow" data-count></span>
-      <button class="btn" data-act="more">ほか</button><button class="btn primary" data-act="move">移す</button></div>` : ''}`, keepScroll);
+      <button class="btn" data-act="more">ほか</button>${inbox ? `<button class="btn" data-act="tags">タグ</button><button class="btn danger" data-act="trash">削除</button><button class="btn primary" data-act="shelve">しまう</button>` : '<button class="btn primary" data-act="move">移す</button>'}</div>` : ''}`, keepScroll);
   const $ = (s) => el.querySelector(s);
   const body = $('[data-body]');
   const picked = () => S.items.filter((w) => S.sel.has(w.id));
   const count = () => {
     if (!S.select) return;
     $('[data-count]').textContent = S.sel.size ? `${S.sel.size} 件` : '選んでください';
-    for (const a of ['more', 'move']) $(`.selbar [data-act="${a}"]`).disabled = !S.sel.size;
+    el.querySelectorAll('.selbar .btn').forEach((b) => { b.disabled = !S.sel.size; });
   };
   el.querySelectorAll('[data-act="select"]').forEach((b) => b.addEventListener('click', () => { S.select = !S.select; S.sel = new Set(); again(true); }));
   $('[data-act="search"]')?.addEventListener('click', () => { S.searching = !S.searching; S.q = ''; again(); if (S.searching) document.querySelector('.screen .search input')?.focus(); });
@@ -197,6 +197,9 @@ export async function showWorks(part, params, keepScroll = false) {
   const inHand = collection && params.get('r') !== '1' ? collection : '';   // 手で作ったコレクション（外せる）
   const done = () => { S.select = false; S.sel = new Set(); again(true); };
   $('.selbar [data-act="move"]')?.addEventListener('click', () => movePicker(picked(), done, leaves));
+  $('.selbar [data-act="shelve"]')?.addEventListener('click', () => shelve(picked(), done, leaves));
+  $('.selbar [data-act="tags"]')?.addEventListener('click', () => { const works = picked(); tagSheet(works, changer(works, done, leaves)); });
+  $('.selbar [data-act="trash"]')?.addEventListener('click', () => { const works = picked(); trash(works, changer(works, done, leaves)); });
   $('.selbar [data-act="more"]')?.addEventListener('click', () => workMenu(picked(), done, null, inHand, leaves));
   count();
 
@@ -324,19 +327,29 @@ function runOn(works, op, args, after, leaves, words = WORDS[op]) {
 const SHELF = '*shelf*';
 const shelve = (works, after, leaves) => runOn(works, 'move', { ids: works.map((w) => w.id), root: SHELF, path: '' }, after, leaves, ['しまっています', 'しまった']);
 
-/** leaves(op) は、その操作をすると、今の一覧から出るか */
+/** 作品を変える run(操作, 引数) を作る。leaves(op) は、その操作をすると、今の一覧から出るか */
+const changer = (works, after, leaves) => (op, args = {}) => runOn(works, op, { ids: works.map((w) => w.id), ...args }, after, leaves);
+
+async function trash(works, run) {
+  if (works.length > 1 && await ask({ title: `${works.length} 件をごみ箱へ移しますか？`, body: 'PC のごみ箱へ移します。すぐあとなら「元に戻す」で戻せます。', ok: 'ごみ箱へ' }) !== 'ok') return;
+  run('delete');
+}
+
 function workMenu(works, after, selectMore = null, collection = '', leaves = null) {
   const one = works.length === 1 ? works[0] : null;
-  const ids = works.map((w) => w.id);
   const all = (f) => works.every(f);
-  const run = (op, args = {}) => runOn(works, op, { ids, ...args }, after, leaves);
+  const run = changer(works, after, leaves);
+  const inbox = all((w) => w.inbox && !w.kept && w.kind !== 'game');
+  // 新着の整理では、「しまう」「タグ」「ごみ箱へ」を先頭に並べる（PC の右の欄と同じ）
+  const tags = { icon: icon.tag(20), label: 'タグ', val: one ? one.tags.slice(0, 2).join('、') : '', run: () => tagSheet(works, run) };
+  const bin = { icon: icon.trash(20), label: 'PC のごみ箱へ', danger: true, run: () => trash(works, run) };
   const fav = all((w) => w.favorite);
   const actions = [];
   if (one?.kind === 'game') actions.push({ icon: icon.game(20), label: 'PC で起動する', run: () => playGame(one) });
   if (one && canOpenWork(one)) actions.push({ icon: kindIcon(one.kind), label: '開く', run: () => openWork(one, S.items.includes(one) ? S.items : [one]) });
   actions.push(...offlineAction(works));
   if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
-  if (all((w) => w.inbox && !w.kept && w.kind !== 'game')) actions.push({ icon: icon.inbox(20), label: 'しまう（メディアのフォルダーへ）', run: () => shelve(works, after, leaves) });
+  if (inbox) actions.push({ icon: icon.inbox(20), label: 'しまう（メディアのフォルダーへ）', run: () => shelve(works, after, leaves) }, tags, bin);
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after, leaves) });
   if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
   actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) });
@@ -344,13 +357,10 @@ function workMenu(works, after, selectMore = null, collection = '', leaves = nul
   if (collection) actions.push({ icon: icon.close(20), label: 'このコレクションから外す', run: () => run('uncollect', { collection }) });
   if (uses.ratings) actions.push({ icon: icon.star(20), label: '評価', val: one?.rating ? `★${one.rating}` : '', run: () => choose('評価', works, [5, 4, 3, 2, 1, 0].map((n) => [n, n ? '★'.repeat(n) : 'なし']), one?.rating, (value) => run('rating', { value })) },
     { icon: icon.bookmark(20), label: '色ラベル', val: one && one.color !== 'none' ? COLORS.find(([k]) => k === one.color)?.[1] : '', run: () => choose('色ラベル', works, COLORS, one?.color, (value) => run('color', { value }), (k) => `<i class="dot c-${k}"></i>`) });
-  actions.push({ icon: icon.tag(20), label: 'タグ', val: one ? one.tags.slice(0, 2).join('、') : '', run: () => tagSheet(works, run) },
-    { icon: icon.file(20), label: '年齢区分', val: one ? AGES.find(([k]) => k === one.age)?.[1] : '', run: () => choose('年齢区分', works, AGES, one ? (one.ownAge ? one.age : 'inherit') : null, (value) => run('age', { value })) });
+  if (!inbox) actions.push(tags);
+  actions.push({ icon: icon.file(20), label: '年齢区分', val: one ? AGES.find(([k]) => k === one.age)?.[1] : '', run: () => choose('年齢区分', works, AGES, one ? (one.ownAge ? one.age : 'inherit') : null, (value) => run('age', { value })) });
   if (one && !one.kept) actions.push({ icon: icon.pencil(20), label: '名前を変える', run: () => renameSheet(one, run) });
-  if (!all((w) => w.kept)) actions.push({ icon: icon.trash(20), label: 'PC のごみ箱へ', danger: true, run: async () => {
-    if (works.length > 1 && await ask({ title: `${works.length} 件をごみ箱へ移しますか？`, body: 'PC のごみ箱へ移します。すぐあとなら「元に戻す」で戻せます。', ok: 'ごみ箱へ' }) !== 'ok') return;
-    run('delete');
-  } });
+  if (!inbox && !all((w) => w.kept)) actions.push(bin);
   actionSheet({ title: one ? one.title : `${works.length} 件`, sub: one ? [one.author, KINDS[one.kind], fmtSize(one.size)].filter(Boolean).join('、') : 'まとめて変えます' }, actions);
   if (!one) return;
   const menu = document.querySelector('.menu-head');

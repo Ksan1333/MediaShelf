@@ -328,9 +328,12 @@ public sealed class InboxPaneTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    /// <summary>窓が低いときは入れる先の行を減らし、選んだ作品の絵と、下のボタンを隠さない。</summary>
+    /// <summary>
+    /// 2027-01-01 ユーザー希望「整理のところは、入れる先を消して、しまう、削除、タグ追加ボタンを追加する形にしてほしい」。
+    /// 窓が低くても、選んだ作品の絵と 3 つのボタンは隠れない。欄をしまうと、同じ 3 つが帯に出て、帯のほかのボタンは動かない。
+    /// </summary>
     [Fact]
-    public void LowWindow_ShowsFewerPlaces_SoThePictureAndTheButtonsStay() => UiThread.Run(async () =>
+    public void Inbox_HasThreeButtons_AndNoPlacesToChoose() => UiThread.Run(async () =>
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
@@ -352,24 +355,53 @@ public sealed class InboxPaneTests : IDisposable
         var view = new ShellView { DataContext = shell };
         await Task.Yield();
 
-        UiThread.Layout(view, 1280, 1000);
-        Assert.Equal(5, shell.PaneDestinations.Count);
-
         UiThread.Layout(view, 1000, 640);
-        Assert.Single(shell.PaneDestinations);
         var pane = (Border)view.List.FindName("InboxPane");
         var inside = new Rect(pane.RenderSize);
-        foreach (var name in new[] { "しまう", "確認済みにする" })
-        {
-            var button = All<Button>(pane).Single(b => b.ActualHeight > 0 && (b.Content as string == name || System.Windows.Automation.AutomationProperties.GetName(b) == name));
-            Assert.True(inside.Contains(button.TransformToAncestor(pane).TransformBounds(new Rect(button.RenderSize))), name);
-        }
+        Assert.Equal(["しまう", "タグを追加", "削除"], Shown(pane).Select(Name));
+        foreach (var button in Shown(pane))
+            Assert.True(inside.Contains(button.TransformToAncestor(pane).TransformBounds(new Rect(button.RenderSize))), Name(button));
+        var band = (Border)All<PageBar>(view).Single().FindName("InboxBand");
+        Assert.Equal(["右の欄をしまう", "年齢区分（R）", "確認済みにする"], Shown(band).Select(Name));
+        var age = Left(Shown(band)[1]);
+        Assert.DoesNotContain(All<TextBlock>(view), t => t.ActualHeight > 0 && t.Text.Contains("入れる先", StringComparison.Ordinal));
         var picture = All<ScrollViewer>(pane).First(s => s.ActualHeight > 0);
         Assert.True(picture.ActualHeight >= 50, $"絵の欄の高さ {picture.ActualHeight}");
 
-        UiThread.Layout(view, 1280, 1000);
-        Assert.Equal(5, shell.PaneDestinations.Count);
+        shell.ToggleInboxPreviewCommand.Execute(null);
+        UiThread.Layout(view, 1000, 640);
+        Assert.Equal(["右の欄を出す", "年齢区分（R）", "確認済みにする", "しまう", "タグを追加（T）", "削除（Del）"], Shown(band).Select(Name));
+        Assert.Equal(age, Left(Shown(band)[1]));
+        foreach (var button in Shown(band))
+            Assert.True(new Rect(band.RenderSize).Contains(button.TransformToAncestor(band).TransformBounds(new Rect(button.RenderSize))), Name(button));
+
+        double Left(Button button) => button.TransformToAncestor(band).Transform(default).X;
     });
+
+    /// <summary>ビューアの帯も同じ 3 つ。「タグを追加」と「削除」は、見ている作品に効く。</summary>
+    [Fact]
+    public void ViewerBar_HasTheSameButtons() => UiThread.Run(async () =>
+    {
+        var bar = new WorkActionBar { DataContext = new { IsInboxPage = true, HasActionWork = true, HasPicks = false } };
+        await Task.Yield();
+        UiThread.Layout(bar, 700, 60);
+        var buttons = Shown(bar);
+        Assert.Equal(["しまう", "タグを追加", "削除"], buttons.Select(Name));
+        Assert.Equal([null, "tags", "delete"], buttons.Select(b => b.CommandParameter as string));
+    });
+
+    private static List<Button> Shown(DependencyObject parent) => [.. All<Button>(parent).Where(b => b.ActualHeight > 0 && IsShown(b, parent))];
+
+    private static bool IsShown(DependencyObject? node, DependencyObject top)
+    {
+        for (; node is not null && node != top; node = VisualTreeHelper.GetParent(node))
+            if (node is UIElement { Visibility: not Visibility.Visible })
+                return false;
+        return true;
+    }
+
+    /// <summary>ボタンの文（絵文字は除く）。</summary>
+    private static string Name(Button button) => button.Content as string ?? All<TextBlock>(button).First(t => t.Text.Length > 1).Text;
 
     private static IEnumerable<T> All<T>(DependencyObject parent) where T : DependencyObject
     {

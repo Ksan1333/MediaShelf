@@ -238,34 +238,6 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.True(Diff(290, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
     }
 
-    /// <summary>
-    /// v0.81.0（2026-11-06 ユーザー回答「名前で検索して選ぶ」）: 「入れる先を探す」に言葉を入れると、帯の 2 段目（y=235〜262）に見つかった先が描かれる。
-    /// 1 段目の操作のボタン（y=192〜226）は探す前と同じ（2026-11-13 に入れる先の段をなくしたので、見つかった先は 2 段目）。
-    /// </summary>
-    [Fact]
-    public void DestinationSearch_DrawsTheFoundFoldersBelowTheDestinations()
-    {
-        var plain = Path.Combine(_tempDir, "inbox.png");
-        var search = Path.Combine(_tempDir, "inbox-search.png");
-        StaRunner.Run(() =>
-        {
-            var options = new SnapshotOptions(plain, 1280, 800, 1.0, Demo: true) { Page = "新着の整理" };
-            SnapshotScenario.Run(options);
-            SnapshotScenario.Run(options with { OutputPath = search, DestinationSearch = "秋の" });
-            return 0;
-        });
-        var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
-        int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
-        // 2026-11-13: 新着の整理には検索欄・絞り込みの段を出さなくなったので、帯は 47 上がった
-        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、帯は 55 下がった
-        // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
-        // 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: タブと帯はパンくずの下になり、帯は 96 下がった
-        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Equal(0, Diff(195, 229, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
-        Assert.True(Diff(235, 263, 320, 700) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(199, 225, 940, 1140) > 20, "探す欄に言葉が描かれていない");
-    }
-
     private static uint[] Pixels(string path)
     {
         using var stream = File.OpenRead(path);

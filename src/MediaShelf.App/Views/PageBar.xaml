@@ -96,76 +96,34 @@
                         Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
         <Border x:Name="InboxBand" Margin="0,10,0,0" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" Padding="10,8"
                 Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
-            <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
-                 探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
-            <StackPanel>
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- 名前で探す（入れる先の中のフォルダーも。Enter でいちばん上へ移す・Esc で消す） -->
-                        <TextBox x:Name="DestinationSearchBox" Width="220" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="入れる先を探す"
-                                 Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}"
-                                 Text="{Binding DestinationQuery, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                                 PreviewKeyDown="OnDestinationSearchKey" ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）" />
-                        <Button Style="{StaticResource FilterButton}" Margin="0" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
-                                ToolTip="選んだ作品を右に大きく出して、入れる先を選ぶ" />
-                    </StackPanel>
-                    <WrapPanel VerticalAlignment="Center">
-                        <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
-                                <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
-                            </StackPanel>
-                        </Button>
-                        <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
-                        <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
-                        <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
-                        <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding MarkReviewedCommand}"
-                                IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}" Visibility="{Binding IsInboxPaneClosed, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="選んだ作品を確かめたことにして、新着の整理から外します（ファイルは今の場所に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                                <TextBlock Margin="8,0,0,0" Text="確認済みにする" />
-                            </StackPanel>
-                        </Button>
-                        <Button Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding MoveToCommand}" CommandParameter="{Binding ShelfDestination}"
-                                IsEnabled="{Binding HasSelectedWork}" Visibility="{Binding IsInboxPaneClosed, Converter={StaticResource BoolToVisibility}}" Content="しまう"
-                                ToolTip="選んだ作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます" />
-                    </WrapPanel>
-                </DockPanel>
-                <!-- 2026-11-13 ユーザー希望「新着の整理の上部の入れる先、各メディアボタンは削除してください」: 入れる先の段（最近使った先・メディアごとの ▾）をなくした。
-                     移すときは左のツリーへドラッグするか、右クリックの「入れる先」・「入れる先を探す」を使う -->
-                <!-- 探した先（押すとすぐ移す） -->
-                <WrapPanel Margin="0,6,0,0" Visibility="{Binding ShowNoDestinationResults, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Margin="2,0,10,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）" />
-                    <Button Margin="0,0,6,4" Style="{StaticResource FilterButton}" Command="{Binding MoveToCommand}" CommandParameter="{Binding NewFolderDestination}"
-                            ToolTip="探した言葉を名前にして、作る場所を選びます。選んだ作品はそこへ移します">
+            <!-- 「しまう」「タグを追加」「削除」は右の欄にある。欄をしまっているときは、ここに出す（ほかのボタンの位置が動かないよう、後ろに） -->
+            <DockPanel>
+                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Margin="0" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
+                        ToolTip="選んだ作品を右に大きく出す・しまう" />
+                <WrapPanel VerticalAlignment="Center">
+                    <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
+                    <Button Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
+                    <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding MarkReviewedCommand}"
+                            IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}"
+                            ToolTip="選んだ作品を確かめたことにして、新着の整理から外します（ファイルは今の場所に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                            <TextBlock Margin="6,0,0,0" Text="新しいフォルダーを作って入れる…" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="確認済みにする" />
                         </StackPanel>
                     </Button>
+                    <StackPanel Orientation="Horizontal" Margin="16,0,0,0" Visibility="{Binding IsInboxPaneClosed, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding HasSelectedWork}">
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding MoveToCommand}" CommandParameter="{Binding ShelfDestination}" Content="しまう"
+                                ToolTip="選んだ作品を、そのメディアのフォルダーへ移します。作者のフォルダーは作らず、作者とタグは MediaShelf が覚えて、ファイルのメモにも書きます。Ctrl+Z で元に戻せます" />
+                        <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグを追加（T）" />
+                        <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。元に戻せます）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="削除（Del）" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </WrapPanel>
-                <WrapPanel Margin="0,6,0,0" Visibility="{Binding HasDestinationResults, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Margin="2,0,8,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="見つかった先" />
-                    <ItemsControl ItemsSource="{Binding DestinationResults}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:MoveDestination}">
-                                <Button Margin="0,0,6,4" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding FolderText}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Margin="6,0,0,0" Text="{Binding Header}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </WrapPanel>
-            </StackPanel>
+            </DockPanel>
         </Border>
     </StackPanel>
 </views:ShellPage>

@@ -28,14 +28,14 @@ public sealed partial class ShellViewModel
             return;
         var what = targets.Count == 1 ? $"「{targets[0].DisplayName}」" : $"{targets.Count:N0} 件";
         var ideas = await FolderIdeasAsync(targets[0]);
-        if (_dialogs.AskNewFolder(new NewFolderRequest(what, [.. places.Select(p => p.PathText)], 0, DestinationQuery.Trim()) { Ideas = ideas }) is not { } answer
+        if (_dialogs.AskNewFolder(new NewFolderRequest(what, [.. places.Select(p => p.PathText)], 0, "") { Ideas = ideas }) is not { } answer
             || answer.Place < 0 || answer.Place >= places.Count)
             return;
         var place = places[answer.Place];
         var relative = place.RelativePath.Length == 0 ? answer.Name : place.RelativePath + "\\" + answer.Name;
         await move(MoveDestination.Leaf(DestinationKind.Found, place.PathText + " › " + answer.Name, place.RootId, relative,
             place.FolderText + "\\" + answer.Name, asked.Command));
-        ForgetDestinationFolders(); // 作ったフォルダーも探せるように
+        ForgetDestinationFolders();
         _foldersByName = null;
     }
 

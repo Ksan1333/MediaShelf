@@ -400,19 +400,27 @@ public sealed partial class DownloadService
         }
     }
 
-    /// <summary>作品のページに載っている作者とタグを覚える（保存したファイルがライブラリに入るときに付ける）。読めなくても、保存は続ける。</summary>
+    /// <summary>作品の作者・タグ・投稿した日を覚える（保存したファイルがライブラリに入るときに付ける）。読めなくても、保存は続ける。</summary>
     async Task RecordPageInfoAsync(CoreWebView2 core, DownloadJob job)
     {
-        if (job.Id.Length == 0 || !PageInfo.Applies(job.Source)) return;
+        if (job.Id.Length == 0) return;
         try
         {
-            if (PageInfo.Parse(await core.ExecuteScriptAsync(PageInfo.Script(job.Source))) is { } info)
-                store.RecordPageInfo(job.Source, job.Id, info);
+            if (job.Source == Sources.Hitomi)
+                RememberInfo(job, await ReadHitomiAsync(job.Id, null, job.Cancellation.Token) is { } gallery ? PageInfo.Of(gallery) : null);
+            else if (PageInfo.Applies(job.Source))
+                RememberInfo(job, PageInfo.Parse(await core.ExecuteScriptAsync(PageInfo.Script(job.Source))));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TimeoutException or System.Runtime.InteropServices.COMException or Microsoft.Data.Sqlite.SqliteException)
         {
             Log($"作品のページのタグを読めない {job.Url}：{ex.GetType().Name} {ex.Message}");
         }
+    }
+
+    void RememberInfo(DownloadJob job, PageInfo? info)
+    {
+        if (job.Id.Length > 0 && info is { IsEmpty: false })
+            store.RecordPageInfo(job.Source, job.Id, info);
     }
 
     sealed record PageLink([property: System.Text.Json.Serialization.JsonPropertyName("url")] string? Url,

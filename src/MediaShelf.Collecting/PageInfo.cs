@@ -5,13 +5,37 @@ namespace MediaShelf.Collecting;
 
 /// <summary>
 /// 作品のページに載っていた作者とタグ（2026-12-30 ユーザー希望「rule34videoから動画をDLするときにタグや作者も一緒に入れて、移行先の候補に表示する」）。
-/// 保存のために開いた作品のページから読むので、サイトへ読みに行く回数は増えない。
+/// 保存のために開いた作品のページか、保存のために読んだ作品の記録から取る（hitomi.la だけは、記録を 1 回読む）。
 /// </summary>
 public sealed partial record PageInfo(IReadOnlyList<string> Authors, IReadOnlyList<string> Tags)
 {
     public const int MaxAuthors = 10, MaxTags = 60, MaxLength = 60;
 
-    /// <summary>作者とタグを読むサイトか。</summary>
+    /// <summary>サイトに投稿した日（ファイルの名前に日付が付くサイトでは要らない）。</summary>
+    public DateOnly? Posted { get; init; }
+
+    public bool IsEmpty => Authors.Count + Tags.Count == 0 && Posted is null;
+
+    /// <summary>hitomi.la の作品の記録から。作者は、フォルダーの名前から分かる。</summary>
+    public static PageInfo Of(HitomiGallery gallery) =>
+        new([], [.. HitomiWords.TagsOf(gallery.Parodies, gallery.Characters, gallery.Tags).Take(MaxTags)]) { Posted = DayOf(gallery.Posted) };
+
+    public static PageInfo Of(NhentaiGallery gallery)
+    {
+        IEnumerable<string> In(string type) => gallery.Tags.Where(t => t.Type == type).Select(t => t.Name);
+        return new([], [.. HitomiWords.TagsOf(In("parody"), In("character"), In("tag")).Take(MaxTags)]) { Posted = DayOf(gallery.Posted) };
+    }
+
+    /// <summary>pixiv の作品のタグ（年齢の区分と「〇〇users入り」は除く）。</summary>
+    public static PageInfo Of(PixivIllust illust) =>
+        new([], [.. illust.Tags.Select(t => t.Replace(':', '：').Trim()).Where(t => t.Length is > 0 and <= MaxLength && !PixivMark().IsMatch(t)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTags)]) { Posted = illust.Date };
+
+    [GeneratedRegex(@"^R-?18G?$|users入り", RegexOptions.IgnoreCase)]
+    private static partial Regex PixivMark();
+
+    private static DateOnly? DayOf(DateTimeOffset? at) => at is { } time ? DateOnly.FromDateTime(time.LocalDateTime) : null;
+
+    /// <summary>作者とタグを、作品のページのリンクから読むサイトか。</summary>
     public static bool Applies(string source) => source == Sources.Rule34Video;
 
     /// <summary>ページの作者とタグのリンクの文字を集めるスクリプト（関連作品などの欄は除く）。返す値：[{ kind, text }]。</summary>
@@ -27,7 +51,8 @@ public sealed partial record PageInfo(IReadOnlyList<string> Authors, IReadOnlyLi
               if (kind) out.push({ kind, text: (a.textContent || '').replace(/\s+/g, ' ').trim() });
             } catch { }
           }
-          return out.slice(0, 200);
+          const day = [...document.querySelectorAll('script[type="application/ld+json"]')].map(s => /"(?:uploadDate|datePublished)"\s*:\s*"(\d{4}-\d{2}-\d{2})/.exec(s.textContent)?.[1]).find(d => d);
+          return [...(day ? [{ kind: 'posted', text: day }] : []), ...out.slice(0, 200)];
         })()
         """.Replace("__KINDS__", JsonSerializer.Serialize(Paths(source)))
         .Replace("__EXCLUDE__", JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions));
@@ -46,9 +71,15 @@ public sealed partial record PageInfo(IReadOnlyList<string> Authors, IReadOnlyLi
         catch (JsonException) { return null; }
         var info = new PageInfo(
             [.. Names(links, "author").Take(MaxAuthors)],
-            [.. Names(links, "tag").Select(t => t.Replace(':', ' ')).Where(t => !Technical().IsMatch(t)).Take(MaxTags)]);
-        return info.Authors.Count + info.Tags.Count > 0 ? info : null;
+            [.. Names(links, "tag").Select(t => t.Replace(':', ' ')).Where(t => !Technical().IsMatch(t)).Take(MaxTags)])
+        {
+            Posted = ParseDay(links.Find(l => l.Kind == "posted")?.Text),
+        };
+        return info.IsEmpty ? null : info;
     }
+
+    internal static DateOnly? ParseDay(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) ? day : null;
 
     private static IEnumerable<string> Names(IEnumerable<Link> links, string kind) =>
         links.Where(l => l.Kind == kind).Select(l => (l.Text ?? "").Trim())

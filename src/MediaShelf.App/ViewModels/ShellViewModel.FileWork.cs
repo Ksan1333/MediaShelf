@@ -139,8 +139,6 @@ public sealed partial class ShellViewModel
     /// <summary>新着の整理の作品 leaving をすぐ一覧から外し、裏で入れる先へ移す。skipped は、一緒に選んだが移せない（保管・ゲーム）件数。</summary>
     private Task MoveAtOnceAsync(IReadOnlyList<WorkRow> leaving, MoveDestination destination, int skipped)
     {
-        if (destination.Kind == DestinationKind.Found)
-            DestinationQuery = ""; // 続けて次の作品の先を探せるように、移し終わるのを待たない
         var pending = new PendingChange(leaving, ++_undoOrder, destination) { ViewerBefore = (_viewerList, _viewerListLabel) };
         return RunPendingAsync(pending, () => RunMovesAsync([.. leaving.Select(r => r.Work)], destination, -1, skipped, pending: pending));
     }

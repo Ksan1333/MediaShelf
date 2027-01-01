@@ -33,12 +33,9 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> AuthorDestinations { get; private set; } = [];
 
-    /// <summary>ビューアで見ている作品の作者のフォルダーと、タグと同じ名前のフォルダー（仕分けの帯・右クリックの「入れる先」の先頭）。</summary>
+    /// <summary>ビューアで見ている作品の作者のフォルダーと、タグと同じ名前のフォルダー（右クリックの「入れる先」の先頭）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActionAuthorDestinations))]
     public partial IReadOnlyList<MoveDestination> ActionAuthorDestinations { get; private set; } = [];
-
-    public bool HasActionAuthorDestinations => ActionAuthorDestinations.Count > 0;
 
     /// <summary>作者を登録する（row がなければ、ビューアの相手か選んだ作品）。</summary>
     [RelayCommand]
@@ -48,14 +45,10 @@ public sealed partial class ShellViewModel
         if (row is null || await RegisterAuthorOfAsync(row) is not { } author)
             return;
         StatusText = author.Folder is { } folder
-            ? $"「{author.Name}」を作者に登録し、{folder.Header} を作りました。入れる先の候補の先頭に出ます"
+            ? $"「{author.Name}」を作者に登録し、{folder.Header} を作りました"
             : $"「{author.Name}」を作者に登録しました（作者のフォルダーを作るメディアのフォルダーが見つかりません）";
         AuthorRegistered?.Invoke();
     }
-
-    /// <summary>右の欄のボタンに出す文。押すと、選んだ作品の作者を登録して、作者のフォルダーへ入れる。</summary>
-    public string RegisterAndMoveText => IsInboxPage && SelectedWork is { } row && AuthorNameOf(row) is { } name
-        ? $"「{(name.Length > 16 ? name.Cut(16) + "…" : name)}」を登録して入れる…" : "作者を登録して入れる…";
 
     /// <summary>
     /// 新着の整理: 作者を登録し、そのまま作者のフォルダーへ作品を移す。もう登録してある作者なら、窓を出さずに移す。
@@ -218,30 +211,9 @@ public sealed partial class ShellViewModel
         return MoveDestination.Leaf(DestinationKind.Author, $"{folder.MediaName}: {folderName}", folder.RootId, relative, rootName + "\\" + relative, command);
     }
 
-    /// <summary>新着の整理の右の欄に並べる入れる先の数の上限。</summary>
-    internal const int PaneDestinationLimit = 5;
-
-    /// <summary>新着の整理の右の欄に並べる入れる先の数。窓が低いときは、選んだ作品の絵と下のボタンが隠れないように、画面が減らす。</summary>
-    internal int PaneDestinationCount
-    {
-        get;
-        set
-        {
-            if (field == value)
-                return;
-            field = value;
-            ShowPaneDestinations();
-        }
-    } = PaneDestinationLimit;
-
-    /// <summary>新着の整理の右の欄の入れる先: 作品の作者のフォルダー・タグと同じ名前のフォルダー・最近使った先・メディアのフォルダーの順。</summary>
-    [ObservableProperty]
-    public partial IReadOnlyList<MoveDestination> PaneDestinations { get; private set; } = [];
-
     /// <summary>入れる先の候補の先頭の作者のフォルダーを作り直す（選んだ作品・ビューアの作品が変わったとき）。</summary>
     private void RefreshAuthorDestinations()
     {
-        OnPropertyChanged(nameof(RegisterAndMoveText));
         OnPropertyChanged(nameof(ShelfPlaceText));
         var check = ++_authorFolderCheck;
         var listed = AuthorDestinationsFor(IsInboxPage ? SelectedWork : null, MoveToCommand);
@@ -268,7 +240,6 @@ public sealed partial class ShellViewModel
         AuthorDestinations = WithTags(listed, IsInboxPage ? SelectedWork : null, MoveToCommand);
         ActionAuthorDestinations = WithTags(viewed, IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
         DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups, .. NewFolderItems(NewFolderDestination)];
-        ShowPaneDestinations();
         ActionDestinationMenu = [.. ActionAuthorDestinations, .. ActionRecentDestinations, .. ActionDestinationGroups, .. NewFolderItems(ActionNewFolderDestination)];
 
         // 作者のフォルダー（あるもの）→ タグと同じ名前のフォルダー
@@ -276,7 +247,4 @@ public sealed partial class ShellViewModel
             [.. authors.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination).Concat(TagDestinationsFor(row, command))
                 .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant()))];
     }
-
-    private void ShowPaneDestinations() => PaneDestinations = [.. AuthorDestinations.Concat(RecentDestinations).Concat(Destinations)
-        .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant())).Take(PaneDestinationCount)];
 }
