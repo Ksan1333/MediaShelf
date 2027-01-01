@@ -184,7 +184,7 @@ internal sealed class ComikeMapDialog
         foreach (var sheet in sheets)
         {
             var text = sheet.Source.Hall.Name.Replace("ホール", "") + (sheet.Draft is { Doubts.Count: > 0 and var left } ? $"（確かめる {left}）" : sheet.Draft is null && sheet.Note != "待っています" ? "（読めない）" : "");
-            sheet.Tab.Content = text;
+            sheet.Tab.Content = new TextBlock { Text = text, Margin = new Thickness(12, 0, 12, 0) };
             AutomationProperties.SetName(sheet.Tab, text);
             sheet.Tab.Tag = ReferenceEquals(sheet, shown);
         }

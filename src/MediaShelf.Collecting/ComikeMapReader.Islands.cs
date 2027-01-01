@@ -35,6 +35,9 @@ public static partial class ComikeMapReader
         public List<Sign> Signs { get; set; } = [];
         public char Name { get; set; }
         public double NameCost { get; set; } = 1;
+
+        /// <summary>1 つのブロックがいくつかの島に分かれているとき、番号の続く前の島（C107 の東7「N」）。</summary>
+        public Island? Before { get; set; }
     }
 
     static double Middle(IEnumerable<double> values) => values.Order().ToList() is var sorted ? sorted[sorted.Count / 2] : 0;
@@ -183,8 +186,12 @@ public static partial class ComikeMapReader
             var all = islands.SelectMany(i => i.Desks).ToList();
             var usual = all.GroupBy(d => d.Desk.Kind).ToDictionary(g => g.Key, g => g.GroupBy(d => d.Number).MaxBy(n => n.Count())!.Key);
             agree = (double)all.Count(d => usual[d.Desk.Kind] == d.Number) / all.Count;
-            score = g => BestFit(g, corner, usual);
+            var seen = all.GroupBy(d => d.Desk.Kind).ToDictionary(g => g.Key, g => g.Count());
+            score = g => BestFit(g, corner, usual, seen);
         }
+        foreach (var island in islands)
+            if (island.Desks.Min(d => d.Number) is var first && first > Most + 1)
+                island.Before = islands.Where(i => i != island && i.Desks.Max(d => d.Number) == first - 1).MinBy(i => Math.Abs(i.Line.Seam - island.Line.Seam));
         return (islands, agree);
 
         static Func<List<List<Row>>, (double, int[])> FirstLook(Corner corner) => groups =>
@@ -217,10 +224,13 @@ public static partial class ComikeMapReader
         }
     }
 
+    /// <summary>まとまりの前・間・後ろで、欠けているとみなす行の数の上限。</summary>
+    const int Most = 4;
+
     /// <summary>いつもの番号にいちばん合う、欠けた行の入れ方を探す（ほとんど合っていれば、欠けはないとする）。</summary>
-    static (double Score, int[] Missing) BestFit(List<List<Row>> groups, Corner corner, Dictionary<int, int> usual)
+    /// <param name="seen">番号の形の組ごとの、図の中の数。</param>
+    static (double Score, int[] Missing) BestFit(List<List<Row>> groups, Corner corner, Dictionary<int, int> usual, Dictionary<int, int> seen)
     {
-        const int Most = 4;
         double Score(int[] missing) => Number(groups, missing, corner).Sum(d => usual[d.Desk.Kind] == d.Number ? 1 : -0.3) - 0.5 - 0.6 * missing.Sum();
         var missing = new int[groups.Count + 1];
         var best = Score(missing);
@@ -250,6 +260,30 @@ public static partial class ComikeMapReader
                 break;
             missing = better;
         }
-        return (best, missing);
+        return Continued(groups, corner, usual, seen, missing) ?? (best, missing);
+    }
+
+    /// <summary>
+    /// ほかの島の番号の続きから始まる島か（C107 の東7「N」は、1〜12・13〜36・37〜60 の 3 つの島に分かれている）。
+    /// ここにしかない形は、この島に振った番号がそのまま「いつもの番号」になっているので、ほかの島にもある番号と形だけで決める。
+    /// </summary>
+    static (double Score, int[] Missing)? Continued(List<List<Row>> groups, Corner corner, Dictionary<int, int> usual, Dictionary<int, int> seen, int[] missing)
+    {
+        const int Farthest = 60;
+        var own = groups.SelectMany(g => g).SelectMany(r => r.Sides).OfType<Desk>().GroupBy(d => d.Kind).ToDictionary(g => g.Key, g => g.Count());
+        bool IsElsewhere(int kind) => seen[kind] > own.GetValueOrDefault(kind);
+        var numbers = usual.Where(k => IsElsewhere(k.Key)).Select(k => k.Value).ToHashSet();
+        (int Same, int All) Fit(int[] tried) => Number(groups, tried, corner).Where(d => numbers.Contains(d.Number)).ToList() is var known
+            ? (known.Count(d => IsElsewhere(d.Desk.Kind) && usual[d.Desk.Kind] == d.Number), known.Count) : default;
+        var (same, all) = Fit(missing);
+        if (same >= all * 0.8)
+            return null;
+        var best = Enumerable.Range(Most + 1, Farthest - Most).Select(rows =>
+        {
+            var tried = new int[groups.Count + 1];
+            tried[corner.Bottom ? ^1 : 0] = rows;
+            return (Fit: Fit(tried), Missing: tried);
+        }).MaxBy(t => t.Fit.Same);
+        return best.Fit.Same >= 8 && best.Fit.Same >= best.Fit.All * 0.8 ? (best.Fit.Same - 0.3 * (best.Fit.All - best.Fit.Same) - 3, best.Missing) : null;
     }
 }

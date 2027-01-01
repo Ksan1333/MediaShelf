@@ -117,7 +117,12 @@ sealed class FakeHallMap
     /// <summary>縦の島 1 つ。1 は右下の角で、右の列を上がり、左の列を下がる。<paramref name="rows"/> は、上からのまとまりごとの行の数。</summary>
     /// <param name="seam">左右の列の境。</param>
     /// <param name="top">いちばん上の机の上の縁。</param>
-    public void Island(char letter, double seam, double top, params int[] rows)
+    public void Island(char letter, double seam, double top, params int[] rows) => Island(letter, 0, seam, top, rows);
+
+    /// <summary>分かれた島の続き（字は書いていない）。<paramref name="before"/> は、前の島までの机の数。</summary>
+    public void IslandRest(int before, double seam, double top, params int[] rows) => Island(null, before, seam, top, rows);
+
+    void Island(char? letter, int before, double seam, double top, int[] rows)
     {
         const double Aisle = 16;
         var (all, at, y) = (rows.Sum(), 0, top);
@@ -125,11 +130,11 @@ sealed class FakeHallMap
         {
             for (var i = 0; i < rows[g]; i++, at++, y += DeskHeight)
             {
-                Desk(all - at, seam + DeskWidth / 2, y + DeskHeight / 2);
-                Desk(all + 1 + at, seam - DeskWidth / 2, y + DeskHeight / 2);
+                Desk(before + all - at, seam + DeskWidth / 2, y + DeskHeight / 2);
+                Desk(before + all + 1 + at, seam - DeskWidth / 2, y + DeskHeight / 2);
             }
-            if (g == 0)
-                Letter(letter, seam, y + Aisle / 2);
+            if (g == 0 && letter is { } sign)
+                Letter(sign, seam, y + Aisle / 2);
             y += Aisle;
         }
     }

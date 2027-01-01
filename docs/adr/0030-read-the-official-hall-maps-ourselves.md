@@ -1,6 +1,6 @@
 # ADR 0030: コミケの配置図は、公式の地図の PDF を自分で読んで作る
 
-- 状態: 採用（次の版。本物の PDF をアプリで読む試しは、利用者の PC で行う）
+- 状態: 採用（次の版）。C104〜C109 の本物の PDF 24 枚を、利用者の PC で読んで確かめた（2027-01-01）
 - 日付: 2027-01-01
 - 関連: docs/design/features/event-route.md（読み方と試した値）、docs/design/features/event-pictures.md
 

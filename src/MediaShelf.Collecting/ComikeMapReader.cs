@@ -24,6 +24,9 @@ public sealed record MapDoubt(MapDoubtKind Kind, string Block, int From, int Cou
 /// <param name="Agree">島の番号と字の形が合った割合（0〜1）。低ければ、読み方が合っていない。</param>
 public sealed record ComikeMapDraft(ComikeMap Map, IReadOnlyList<MapDoubt> Doubts, double Agree)
 {
+    /// <summary>黒い柱があって、机のない番号（試しで、前からある配置図と比べるとき用）。</summary>
+    public IReadOnlyList<(string Block, int Number)> Pillars { get; init; } = [];
+
     /// <summary>ブロックの字を直す（机・字の場所・確かめる所をまとめて）。</summary>
     public ComikeMapDraft Rename(string from, string to) => this with
     {
@@ -57,7 +60,7 @@ public sealed record ComikeMapDraft(ComikeMap Map, IReadOnlyList<MapDoubt> Doubt
 /// <summary>
 /// 公式サイトの「サークルスペース地図」（PDF）の図形から、配置図を作る（2027-01-01 ユーザー希望）。文字の情報は入っていないので、番号は手書き風の字の形で読む。
 /// 島は、字の細さ（「1」）と並びの決まりだけで番号が決まる。その番号と字の組を見本にして、壁の番号を読む。ブロックの字は、字体の見本と並びの順で決める。
-/// C104〜C109 の 24 枚で確かめた値を使っている（東8 のような、横に並ぶ島は読めない）。PDF を知らない形なので、架空の図形で試せる。
+/// C104〜C109 の本物の 24 枚で確かめた（東8 のような、横に並ぶ島は読めない）。PDF を知らない形なので、架空の図形で試せる。
 /// </summary>
 public static partial class ComikeMapReader
 {
@@ -78,8 +81,10 @@ public static partial class ComikeMapReader
 
         var (desks, doubts, taken) = (new List<ComikeDesk>(), new List<MapDoubt>(), islands.SelectMany(i => i.Desks).SelectMany(d => d.Desk.Drawn).ToHashSet());
         var covers = CoversOf(page.Shapes);
+        var pillars = new List<(string Block, int Number)>();
         foreach (var island in islands)
         {
+            pillars.AddRange(island.Desks.Where(d => covers(d.Desk)).Select(d => (island.Name.ToString(), d.Number)));
             desks.AddRange(island.Desks.Where(d => !covers(d.Desk)).Select(d => new ComikeDesk(RectOf(d.Desk), island.Name.ToString(), d.Number, true, d.Up, false, "")));
             if (island.NameCost > 0.7 || margin < 0.1)
                 doubts.Add(new(MapDoubtKind.Block, island.Name.ToString(), 0, island.Desks.Count, Around(island.Desks.Select(d => d.Desk))));
@@ -88,22 +93,27 @@ public static partial class ComikeMapReader
         var onIslands = islands.SelectMany(i => i.Desks).Select(d => d.Desk).ToHashSet();
         var rest = found.Where(d => !onIslands.Contains(d)).ToList();
         TurnDigits(rest, samples);
-        foreach (var wall in rest.GroupBy(d => signs.Count == 0 ? "" : signs.MinBy(s => Square(s.Sign.Look.Box.Center.X - d.X) + Square(s.Sign.Look.Box.Center.Y - d.Y))!.Name.ToString()))
+        var walls = rest.GroupBy(d => signs.Count == 0 ? "" : signs.MinBy(s => Square(s.Sign.Look.Box.Center.X - d.X) + Square(s.Sign.Look.Box.Center.Y - d.Y))!.Name.ToString())
+            .Select(g => new Wall(g.Key, [.. g], NumberWall([.. g], samples))).ToList();
+        TakeBack(walls, samples);
+        if (walls.Exists(w => w.Read.Count > 0))
+            signs = [.. signs.Where(s => walls.Find(w => w.Name == s.Name.ToString()) is not { Read.Count: 0 })];
+        foreach (var (name, all, read) in walls)
         {
-            var read = NumberWall([.. wall], samples);
             taken.UnionWith(read.SelectMany(d => d.Desk.Drawn));
+            pillars.AddRange(read.Where(d => covers(d.Desk)).Select(d => (name, d.Number)));
             desks.AddRange(read.Where(d => !covers(d.Desk)).Select(d => Math.Abs(d.Next.X) > Math.Abs(d.Next.Y)
-                ? new ComikeDesk(RectOf(d.Desk), wall.Key, d.Number, false, d.Next.X < 0, true, "")
-                : new ComikeDesk(RectOf(d.Desk), wall.Key, d.Number, true, d.Next.Y < 0, true, "")));
-            if (wall.Key.Length == 0 && read.Count > 0)
+                ? new ComikeDesk(RectOf(d.Desk), name, d.Number, false, d.Next.X < 0, true, "")
+                : new ComikeDesk(RectOf(d.Desk), name, d.Number, true, d.Next.Y < 0, true, "")));
+            if (name.Length == 0 && read.Count > 0)
                 doubts.Add(new(MapDoubtKind.Block, "", 0, read.Count, Around(read.Select(d => d.Desk))));
             foreach (var strip in Strips(read.Where(d => !d.Sure).OrderBy(d => d.Number)))
-                doubts.Add(new(MapDoubtKind.Number, wall.Key, strip[0].Number, strip.Count, Around(strip.Select(d => d.Desk))));
+                doubts.Add(new(MapDoubtKind.Number, name, strip[0].Number, strip.Count, Around(strip.Select(d => d.Desk))));
             // 見取り図の字など、机の並びから離れた所のものは数えない
             var hall = Around(onIslands.Concat(read.Select(d => d.Desk)));
-            var unread = wall.Except(read.Select(d => d.Desk)).Where(d => hall.Contains(d.X, d.Y)).ToList();
+            var unread = all.Except(read.Select(d => d.Desk)).Where(d => hall.Contains(d.X, d.Y)).ToList();
             if (unread.Count > 0)
-                doubts.Add(new(MapDoubtKind.Unread, wall.Key, 0, unread.Count, Around(unread)));
+                doubts.Add(new(MapDoubtKind.Unread, name, 0, unread.Count, Around(unread)));
         }
 
         var pitch = Middle(islands.SelectMany(i => i.Groups).SelectMany(g => g.Zip(g.Skip(1), (a, b) => b.Y - a.Y))); // 2 重の枠では、机の四角が少し小さく読めるので、行の間で測る
@@ -113,7 +123,7 @@ public static partial class ComikeMapReader
         var bounds = desks.Select(d => d.Rect).ToList();
         var view = Grown(new(bounds.Min(r => r.X), bounds.Min(r => r.Y), bounds.Max(r => r.X + r.Width) - bounds.Min(r => r.X), bounds.Max(r => r.Y + r.Height) - bounds.Min(r => r.Y)), pitch * 5);
         var (buildings, structures, pictures) = Scenery([.. page.Shapes.Where(s => !taken.Contains(s))], found, view);
-        return new(new(view, pitch, desks, labels, buildings, structures, [], []) { Meter = pitch / 1.8, Pictures = pictures }, doubts, agree);
+        return new(new(view, pitch, desks, labels, buildings, structures, [], []) { Meter = pitch / 1.8, Pictures = pictures }, doubts, agree) { Pillars = pillars };
 
         static List<List<WallDesk>> Strips(IEnumerable<WallDesk> desks)
         {
@@ -161,21 +171,22 @@ public static partial class ComikeMapReader
         return inside;
     }
 
-    /// <summary>あとから黒く塗りつぶしてある机か（柱の下。番号は数えるが、机はない）。</summary>
+    /// <summary>
+    /// 黒く塗りつぶしてある机か（柱。番号は数えるが、机はない）。番号は黒い字なので、黒より先に書いてあってもあとに書いてあっても、紙の上では見えない。
+    /// 黒の上に、机の白い地が重ねてあれば机。
+    /// </summary>
     static Func<Desk, bool> CoversOf(IReadOnlyList<PdfShape> shapes)
     {
-        var blacks = shapes.Select((s, i) => (Shape: s, Order: i)).Where(s => s.Shape.Dark && IsSolid(s.Shape)).ToList();
-        var orders = shapes.Select((s, i) => (s, i)).ToDictionary(s => s.s, s => s.i);
+        var fills = shapes.Where(IsSolid).ToList(); // 描いた順
         return desk =>
         {
-            var drawn = desk.Drawn.Max(m => orders[m]);
-            var over = blacks.Where(b => b.Order > drawn && Math.Abs(b.Shape.CenterX - desk.X) < (b.Shape.Width + desk.Width) / 2 && Math.Abs(b.Shape.CenterY - desk.Y) < (b.Shape.Height + desk.Height) / 2).ToList();
-            if (over.Count == 0)
+            var over = fills.Where(f => Math.Abs(f.CenterX - desk.X) < (f.Width + desk.Width) / 2 && Math.Abs(f.CenterY - desk.Y) < (f.Height + desk.Height) / 2 && !desk.Drawn.Contains(f)).ToList();
+            if (!over.Exists(f => f.Dark))
                 return false;
             var hidden = 0;
             for (var i = -2; i <= 2; i++)
                 for (var k = -2; k <= 2; k++)
-                    if (over.Exists(b => IsInside(b.Shape, desk.X + i * desk.Width * 0.2, desk.Y + k * desk.Height * 0.2)))
+                    if (over.FindLast(f => IsInside(f, desk.X + i * desk.Width * 0.2, desk.Y + k * desk.Height * 0.2)) is { Dark: true })
                         hidden++;
             return hidden >= 15;
         };

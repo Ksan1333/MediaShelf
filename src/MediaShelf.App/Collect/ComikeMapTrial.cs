@@ -44,7 +44,7 @@ internal static class ComikeMapTrial
                         foreach (var doubt in draft.Doubts)
                             write($"　確かめる所：{doubt.Kind} {doubt.Block}{(doubt.From > 0 ? doubt.From : "")} {doubt.Count} 台");
                         if (new ComikeFiles(root, id) is { HasWholeList: true } files && files.LoadMap(source.Hall.Key) is { } known)
-                            write("　" + Compare(draft.Map, known));
+                            write("　" + Compare(draft, known));
                     }
                     catch (FormatException ex)
                     {
@@ -69,15 +69,38 @@ internal static class ComikeMapTrial
             + $"・壁 {string.Concat(walls.Select(d => d.Block).Distinct())}・合った割合 {draft.Agree:P0}・1 m は {draft.Map.Meter:0.00}";
     }
 
-    /// <summary>前からある配置図と、同じ番号の机があるか、a と b の向きが同じか。</summary>
-    internal static string Compare(ComikeMap read, ComikeMap known)
+    /// <summary>前からある配置図と、同じ番号の机があるか、a と b の向きが同じか。図そのものの向きが違えば（C109 の東7 と西1・2 は 90 度）、回してから比べる。</summary>
+    internal static string Compare(ComikeMapDraft draft, ComikeMap known)
     {
-        var mine = read.Desks.GroupBy(d => (d.Block, d.Number)).ToDictionary(g => g.Key, g => g.First());
+        var mine = draft.Map.Desks.GroupBy(d => (d.Block, d.Number)).ToDictionary(g => g.Key, g => g.First());
         var theirs = known.Desks.GroupBy(d => (d.Block, d.Number)).ToDictionary(g => g.Key, g => g.First());
         var both = mine.Keys.Where(theirs.ContainsKey).ToList();
         string Some(IEnumerable<(string Block, int Number)> keys) => keys.Order().ToList() is { Count: > 0 } list ? $"（{string.Join("・", list.Take(12).Select(k => $"{k.Block}{k.Number}"))}{(list.Count > 12 ? " ほか" : "")}）" : "";
-        var (extra, lost) = (mine.Keys.Except(theirs.Keys).ToList(), theirs.Keys.Except(mine.Keys).ToList());
-        var turned = both.Where(k => (mine[k].Stacked, mine[k].Reversed) != (theirs[k].Stacked, theirs[k].Reversed)).ToList();
-        return $"手元の配置図と：同じ番号 {both.Count:N0}・こちらだけ {extra.Count:N0}{Some(extra)}・手元だけ {lost.Count:N0}{Some(lost)}・a と b の向きが違う {turned.Count:N0}{Some(turned)}";
+        var (extra, lost) = (mine.Keys.Except(theirs.Keys).ToList(), theirs.Keys.Except(mine.Keys).Except(draft.Pillars).ToList());
+        var pillars = theirs.Keys.Intersect(draft.Pillars).ToList();
+        var quarters = QuartersTo([.. both.Select(k => (mine[k].Rect.Center, theirs[k].Rect.Center))]);
+        var turned = both.Where(k => Turn(Toward(mine[k]), quarters) != Toward(theirs[k])).ToList();
+        return $"手元の配置図と{(quarters == 0 ? "" : $"（{quarters * 90} 度回して）")}：同じ番号 {both.Count:N0}・こちらだけ {extra.Count:N0}{Some(extra)}・手元だけ {lost.Count:N0}{Some(lost)}・a と b の向きが違う {turned.Count:N0}{Some(turned)}"
+            + (pillars.Count > 0 ? $"・手元の図では机で、公式の図では黒い柱 {pillars.Count:N0}{Some(pillars)}" : "");
+
+        // a から b へ向かう向き
+        static (int X, int Y) Toward(ComikeDesk d) => d.Stacked ? (0, d.Reversed ? -1 : 1) : (d.Reversed ? -1 : 1, 0);
+        static (int X, int Y) Turn((int X, int Y) v, int quarters)
+        {
+            for (var i = 0; i < quarters; i++)
+                v = (-v.Y, v.X);
+            return v;
+        }
+    }
+
+    /// <summary>前の図を 90 度ずつ何回まわすと、あとの図と机の並びが合うか。</summary>
+    static int QuartersTo(IReadOnlyList<(MapPoint From, MapPoint To)> desks)
+    {
+        if (desks.Count < 2)
+            return 0;
+        var (fx, fy, tx, ty) = (desks.Average(d => d.From.X), desks.Average(d => d.From.Y), desks.Average(d => d.To.X), desks.Average(d => d.To.Y));
+        var along = desks.Sum(d => (d.From.X - fx) * (d.To.X - tx) + (d.From.Y - fy) * (d.To.Y - ty));
+        var aside = desks.Sum(d => (d.From.X - fx) * (d.To.Y - ty) - (d.From.Y - fy) * (d.To.X - tx));
+        return Math.Abs(along) >= Math.Abs(aside) ? along >= 0 ? 0 : 2 : aside > 0 ? 1 : 3;
     }
 }

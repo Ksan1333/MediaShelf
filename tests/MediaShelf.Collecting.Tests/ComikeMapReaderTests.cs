@@ -6,9 +6,10 @@ namespace MediaShelf.Collecting.Tests;
 public class ComikeMapReaderTests
 {
     /// <summary>島 7 つ（い〜く。右から左へ）と、壁「あ」。下の壁は 1〜12、右の壁は 13〜20、上の壁は 25〜32（21〜24 は出入口で、ない）。</summary>
-    static FakeHallMap Hall(FakeHallMap.Frame frames = FakeHallMap.Frame.Lines, string names = "いうえおかきく", char wall = 'あ')
+    static FakeHallMap Hall(FakeHallMap.Frame frames = FakeHallMap.Frame.Lines, string names = "いうえおかきく", char wall = 'あ', Action<FakeHallMap>? first = null)
     {
         var hall = new FakeHallMap { Frames = frames };
+        first?.Invoke(hall);
         hall.Ink(0.8);
         for (var i = 0; i < names.Length; i++)
             hall.Island(names[i], 560 - i * 62, i % 3 == 1 ? 90 : 107.2, i % 3 == 1 ? [11, 9, 7] : [9, 9, 6]);
@@ -101,6 +102,33 @@ public class ComikeMapReaderTests
         Assert.Single(draft.Map.Structures);
     }
 
+    /// <summary>C109 の西1・2「あ35」「め20」の形：黒い柱を先に塗り、その上に番号を黒で書いてある（紙の上では見えない）。</summary>
+    [Fact]
+    public void DeskOnABlackBox_IsLeftOut_EvenWhenItsNumberIsDrawnLater()
+    {
+        var draft = Hall(first: hall =>
+        {
+            hall.Ink(1);
+            hall.Box(500 - 3 * 11.4 - 5.7, 50 - 3.8, 11.4, 7.6); // 上の壁の あ28
+            hall.Box(200 + 4 * 11.4 - 6.2, 440 - 4.3, 12.4, 8.6); // 下の壁の あ5 は、黒の上に白を重ねてあるので、机
+            hall.Ink(0);
+            hall.Box(200 + 4 * 11.4 - 5.7, 440 - 3.8, 11.4, 7.6);
+        }).Read();
+        Assert.Equal([.. Enumerable.Range(1, 20), 25, 26, 27, 29, 30, 31, 32], draft.Map.Desks.Where(d => d.Wall).Select(d => d.Number).Order());
+        Assert.Equal("あ29", Name(At(draft.Map, 500 - 4 * 11.4, 50)));
+        Assert.Empty(draft.Doubts);
+    }
+
+    /// <summary>C109 の南1・2「a20」の形：右の壁に 1 台だけ離れていて、次の番号は上の壁にある。向きは、同じ壁の前の番号にそろえる。</summary>
+    [Fact]
+    public void LoneDeskNextToACorner_FollowsItsOwnWall()
+    {
+        var hall = Hall();
+        hall.Desk(21, 640, 185, 7.6, 11.4);
+        var lone = At(hall.Read().Map, 640, 185);
+        Assert.Equal(("あ21", true, true), (Name(lone), lone.Stacked, lone.Reversed));
+    }
+
     [Fact]
     public void Blocks_AreNamedByTheirOrder_EvenWhenTheOneNextToTheWallIsClosed()
     {
@@ -112,6 +140,40 @@ public class ComikeMapReaderTests
         // 大文字と小文字・パ行のある並び
         Assert.Equal(["c", "d", "e", "f", "g", "h", "i"], Hall(names: "cdefghi", wall: 'b').Read().Map.Desks.Where(d => !d.Wall).Select(d => d.Block).Distinct().Order());
         Assert.Contains(Hall(names: "ネノハパヒピフ", wall: 'ヌ').Read().Map.Desks, d => d.Block == "パ");
+    }
+
+    /// <summary>C107 の東7「N」の形：1 つのブロックが 3 つの島に分かれ、番号が続く。字は、はじめの島の下だけにある。</summary>
+    [Fact]
+    public void BlockSplitIntoSeveralIslands_IsReadAsOne()
+    {
+        var hall = Hall(names: "いうえおか");
+        hall.Island('き', 250, 107.2, 6);
+        hall.IslandRest(12, 188, 107.2, 9, 3);
+        hall.IslandRest(36, 126, 107.2, 12);
+        var draft = hall.Read();
+        Assert.Equal([.. Enumerable.Range(1, 60)], draft.Map.Desks.Where(d => d.Block == "き").Select(d => d.Number).Order());
+        Assert.Equal("き7 き6", Row(draft.Map, 250, 107.2, 0, 0));
+        Assert.Equal("き25 き24", Row(draft.Map, 188, 107.2, 0, 0));
+        Assert.Equal("き36 き13", Row(draft.Map, 188, 107.2, 11, 1));
+        Assert.Equal("き49 き48", Row(draft.Map, 126, 107.2, 0, 0));
+        Assert.Equal("あいうえおかき", string.Concat(draft.Map.Desks.Select(d => d.Block).Distinct().Order()));
+        Assert.Empty(draft.Doubts);
+    }
+
+    /// <summary>C107 の東7 の形：隣のホール（東8）の壁の字が、次の字で、こちらの壁の近くにある。隣のホールは島が横に並んでいて読めない。</summary>
+    [Fact]
+    public void LetterOfTheNextHall_DoesNotTakeTheWallDesks()
+    {
+        var hall = Hall();
+        hall.Letter('け', 670, 440); // あ13 には、「あ」の字より近い
+        for (var i = 0; i < 14; i++)
+        {
+            hall.Desk(14 - i, 500 + i * 11.4, 470, 11.4, 7.6);
+            hall.Desk(15 + i, 500 + i * 11.4, 477.6, 11.4, 7.6);
+        }
+        var walls = hall.Read().Map.Desks.Where(d => d.Wall).ToList();
+        Assert.All(walls, d => Assert.Equal("あ", d.Block));
+        Assert.Equal([.. Enumerable.Range(1, 20), .. Enumerable.Range(25, 8)], walls.Select(d => d.Number).Order());
     }
 
     [Fact]

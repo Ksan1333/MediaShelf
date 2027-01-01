@@ -20,6 +20,9 @@ public static partial class ComikeMapReader
     /// <summary>読んだ壁の机（<paramref name="Next"/> は番号の増える向き）。</summary>
     sealed record WallDesk(Desk Desk, int Number, bool Sure, MapPoint Next);
 
+    /// <summary>壁 1 つ分（<paramref name="Desks"/> は、字がいちばん近い机。<paramref name="Read"/> は、番号を読めた机）。</summary>
+    sealed record Wall(string Name, List<Desk> Desks, List<WallDesk> Read);
+
     /// <summary>1 字ずつに切り分ける。横に重なる図形（塗りと枠・縦に離れた画）は同じ字。</summary>
     static List<MapPicture> DigitsOf(List<PdfShape> marks)
     {
@@ -120,6 +123,36 @@ public static partial class ComikeMapReader
             var (dx, dy) = (Math.Abs(p.X - q.X), Math.Abs(p.Y - q.Y));
             return dy < 2 && Math.Abs(dx - (a.Width + b.Width) / 2) < 1.5 || dx < 2 && Math.Abs(dy - (a.Height + b.Height) / 2) < 1.5;
         }
+    }
+
+    /// <summary>
+    /// 1 台も読めない壁の字は、隣のホールのもの（C107 の東7 の図にある、東8 の「V」）。その字に近かった机のひと続きを、近い順に、読めた壁へ足してみる。
+    /// 受け取るのは、机 10 台分より近く、もとの番号が変わらず、足した机も自信を持って読めたときだけ（隣のホールの島にも、番号の続きに見える机がある）。
+    /// </summary>
+    static void TakeBack(List<Wall> walls, Samples samples)
+    {
+        const double Reach = 10;
+        foreach (var wrong in walls.Where(w => w.Read.Count == 0).ToList())
+            for (var (strips, taken) = (StripsOf(wrong.Desks), true); taken;)
+            {
+                taken = false;
+                foreach (var (strip, at) in strips.Select(s => (s, Nearest(s))).Where(s => s.Item2.Away < Square(Math.Max(s.s[0].Width, s.s[0].Height) * Reach)).OrderBy(s => s.Item2.Away).ToList())
+                {
+                    var wall = walls[at.Wall];
+                    var read = NumberWall([.. wall.Read.Select(d => d.Desk), .. strip], samples);
+                    var numbers = read.ToDictionary(d => d.Desk, d => d);
+                    if (read.Count != wall.Read.Count + strip.Count || !strip.TrueForAll(d => numbers[d].Sure) || wall.Read.Exists(d => numbers[d.Desk].Number != d.Number))
+                        continue;
+                    walls[at.Wall] = wall with { Desks = [.. wall.Desks, .. strip], Read = read };
+                    wrong.Desks.RemoveAll(strip.Contains);
+                    strips.Remove(strip);
+                    taken = true;
+                    break; // 壁が伸びたので、近い順を付け直す
+                }
+            }
+
+        (int Wall, double Away) Nearest(List<Desk> strip) =>
+            walls.Select((w, i) => (Wall: i, Away: w.Read.Select(d => strip.Min(s => Square(s.X - d.Desk.X) + Square(s.Y - d.Desk.Y))).DefaultIfEmpty(double.MaxValue).Min())).MinBy(w => w.Away);
     }
 
     /// <summary>
@@ -323,12 +356,16 @@ public static partial class ComikeMapReader
             var least = Gain(strip, placed);
             var other = Math.Min(0, Places(strip).Where(p => p.Start != placed.Start && IsFree(p.Start, desks.Count)).Select(p => Gain(strip, p)).DefaultIfEmpty(0).Min());
             var sure = other - least > 0.3 && Cost(strip, placed) < 0.5;
-            // 1 台だけなら、前か次の番号の机へ向かう向き
+            // 1 台だけなら、前か次の番号の机へ向かう向き。角のそばでは、まっすぐ並んでいるほう（同じ壁の机）に合わせる
             var (before, after) = (Before(placed.Start), After(placed.Start + desks.Count));
             Set(strip, placed);
-            var single = after >= 0 ? End(after, at[after]!.Value, false) is var a ? new MapPoint(a.X - desks[0].X, a.Y - desks[0].Y) : default
-                : before >= 0 ? End(before, at[before]!.Value, true) is var b ? new MapPoint(desks[0].X - b.X, desks[0].Y - b.Y) : default : new(0, 1);
-            var next = desks.Count > 1 ? new MapPoint(desks[^1].X - desks[0].X, desks[^1].Y - desks[0].Y) : single;
+            var ways = new List<MapPoint>();
+            if (after >= 0 && End(after, at[after]!.Value, false) is var a)
+                ways.Add(new(a.X - desks[0].X, a.Y - desks[0].Y));
+            if (before >= 0 && End(before, at[before]!.Value, true) is var b)
+                ways.Add(new(desks[0].X - b.X, desks[0].Y - b.Y));
+            var next = desks.Count > 1 ? new MapPoint(desks[^1].X - desks[0].X, desks[^1].Y - desks[0].Y)
+                : ways.Count == 0 ? new(0, 1) : ways.MinBy(w => Math.Min(Math.Abs(w.X), Math.Abs(w.Y)) / Math.Max(0.1, Math.Max(Math.Abs(w.X), Math.Abs(w.Y))))!;
             return [.. desks.Select((d, i) => new WallDesk(d, placed.Start + i, sure, next))];
         }
     }

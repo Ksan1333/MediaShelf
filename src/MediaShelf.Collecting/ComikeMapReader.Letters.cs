@@ -84,8 +84,9 @@ public static partial class ComikeMapReader
     /// 島のブロックの字を決める。1 つずつでは「む」と「あ」のように取り違えるので、字の並びの続いた範囲を全部試し、いちばん合う範囲にする。
     /// 返すのは、その範囲の前か次の字が書いてある所（壁のブロック）と、2 番目に合う範囲との差。
     /// </summary>
-    static (List<WallSign> Walls, double Margin) NameIslands(List<Island> islands, List<Sign> loose, Alphabet alphabet)
+    static (List<WallSign> Walls, double Margin) NameIslands(List<Island> all, List<Sign> loose, Alphabet alphabet)
     {
+        var islands = all.Where(i => i.Before is null).ToList();
         var costs = Letters.ToDictionary(c => c, c => islands.Select(i => i.Signs.Select(s => alphabet.Unlike(s, c)).DefaultIfEmpty(1).Min()).ToArray());
         var around = loose.Select(s => Letters.ToDictionary(c => c, c => alphabet.Unlike(s, c)) is var all ? (Sign: s, Costs: all, Least: all.Values.Min()) : default).ToList();
         var found = new List<(double Cost, string Names, int[] At, List<(char Name, double Extra)> Beside)>();
@@ -104,6 +105,8 @@ public static partial class ComikeMapReader
         var best = found.MinBy(f => f.Cost);
         for (var i = 0; i < islands.Count; i++)
             (islands[i].Name, islands[i].NameCost) = (best.Names[best.At[i]], costs[best.Names[best.At[i]]][i]);
+        foreach (var rest in all.Where(i => i.Before is not null).OrderBy(i => i.Desks.Min(d => d.Number))) // 前の島から順に
+            (rest.Name, rest.NameCost) = (rest.Before!.Name, rest.Before.NameCost);
         var walls = best.Beside.GroupBy(b => b.Extra).OrderBy(g => g.Key)
             .Select(g => g.SelectMany(b => around.Where(s => s.Costs[b.Name] < 0.55 && s.Costs[b.Name] <= s.Least + 0.02).Select(s => new WallSign(b.Name, s.Sign))).ToList())
             .FirstOrDefault(signs => signs.Count > 0) ?? [];

@@ -241,9 +241,16 @@ public sealed class ComikeOwnPageTests : IDisposable
         Assert.Contains("南1・2ホール：PDF ではありません", written[1]);
         Assert.Contains("まだ公開されていません", written[2]);
 
-        var map = ComikeMapReader.Read(PdfDrawing.Read(Hall()), FakeHallMap.Letters).Map;
+        var draft = ComikeMapReader.Read(PdfDrawing.Read(Hall()), FakeHallMap.Letters);
+        var map = draft.Map;
         var known = map with { Desks = [.. map.Desks.Skip(1).Select((d, i) => i == 0 ? d with { Reversed = !d.Reversed } : d)] };
-        Assert.Contains("同じ番号 347・こちらだけ 1（く24）・手元だけ 0・a と b の向きが違う 1（く25）", ComikeMapTrial.Compare(map, known));
+        Assert.Contains("同じ番号 347・こちらだけ 1（く24）・手元だけ 0・a と b の向きが違う 1（く25）", ComikeMapTrial.Compare(draft, known));
+        Assert.EndsWith("手元だけ 0・a と b の向きが違う 0・手元の図では机で、公式の図では黒い柱 1（く24）", ComikeMapTrial.Compare(draft with { Map = map with { Desks = [.. map.Desks.Skip(1)] }, Pillars = [("く", 24)] }, map));
+
+        // 図を描いた向きだけが違えば（C109 の東7 と西1・2）、回してから比べる
+        var turned = map with { Desks = [.. map.Desks.Select(d => d with { Rect = new(-d.Rect.Y - d.Rect.Height, d.Rect.X, d.Rect.Height, d.Rect.Width), Stacked = !d.Stacked, Reversed = d.Stacked ? !d.Reversed : d.Reversed })] };
+        Assert.Contains("（90 度回して）：同じ番号 348・こちらだけ 0・手元だけ 0・a と b の向きが違う 0", ComikeMapTrial.Compare(draft, turned));
+        Assert.Contains("（270 度回して）：同じ番号 348・こちらだけ 0・手元だけ 0・a と b の向きが違う 0", ComikeMapTrial.Compare(draft with { Map = turned }, map));
     }
 
     [Fact]
@@ -384,6 +391,33 @@ public sealed class ComikeOwnPageTests : IDisposable
         await page.UndoVenueAsync();
         Assert.Equal([(1, first.Url), (2, null)], files.VenuePictures().Select(p => (p.Number, p.Url))); // 元の投稿も残っている
         await page.UndoVenueAsync(); // もう戻すものはない
+    });
+
+    /// <summary>会場の地図に PDF を入れると、ページごとに 1 枚の絵になる。</summary>
+    [Fact]
+    public void Venue_MakesOnePictureOfEachPdfPage() => UiThread.Run(async () =>
+    {
+        var (page, _, status) = await OpenAsync();
+        var files = new ComikeFiles(_temp.Combine("collect", "comike"), "C110");
+        var guide = _temp.Combine("案内.pdf");
+        using (var stream = File.Create(guide))
+        {
+            var pdf = new DrawingPdf(stream);
+            foreach (var (brush, size) in new[] { (System.Windows.Media.Brushes.Red, new Size(400, 200)), (System.Windows.Media.Brushes.Blue, new Size(200, 400)) })
+                pdf.AddPage(new System.Windows.Media.GeometryDrawing(brush, null, new System.Windows.Media.RectangleGeometry(new(20, 20, size.Width - 40, size.Height - 40))), size);
+            pdf.Finish("架空の会場の案内");
+        }
+        await page.AddVenueFilesAsync(files, [guide]);
+        Assert.Contains("会場の地図に 2 枚入れました", status[^1]);
+        Assert.Equal([1, 2], files.VenuePictures().Select(p => p.Number));
+        var sheets = files.VenuePictures().Select(p => ComikeCuts.FromFile(p.Path)!).ToList();
+        Assert.Equal([true, false], sheets.Select(s => s.PixelWidth > s.PixelHeight)); // 横長と縦長
+        Assert.Equal(["赤", "青"], sheets.Select(s =>
+        {
+            var at = new byte[4];
+            new System.Windows.Media.Imaging.FormatConvertedBitmap(s, System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(new(s.PixelWidth / 2, s.PixelHeight / 2, 1, 1), at, 4, 0);
+            return at is [< 60, _, > 200, _] ? "赤" : at is [> 200, _, < 60, _] ? "青" : string.Join(',', at);
+        }));
     });
 
     [Fact]
