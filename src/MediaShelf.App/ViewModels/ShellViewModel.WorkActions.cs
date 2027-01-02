@@ -18,9 +18,13 @@ public sealed partial class ShellViewModel
     /// <remarks>ライブラリの外のファイルを開いたとき（v1.13.0）は、DB にない作品なので帯を出さない。</remarks>
     public bool HasActionWork => ActionWork is { } work && !IsLoose(work.Work);
 
+    /// <summary>何かを見ているか（情報の欄は、ライブラリの外のファイルでも出せる）。</summary>
+    public bool HasViewedWork => ActionWork is not null;
+
     private void NotifyActionWork()
     {
         OnPropertyChanged(nameof(ActionWork));
+        OnPropertyChanged(nameof(HasViewedWork));
         OnPropertyChanged(nameof(HasActionWork));
         NotifyActionTargets();
         RefreshWorkInfo(); // v0.67.0: 情報の欄

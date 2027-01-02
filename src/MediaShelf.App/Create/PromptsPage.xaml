@@ -109,9 +109,6 @@
                         </DockPanel>
                     </Border>
                 </Grid>
-                <ScrollViewer x:Name="TrendScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <StackPanel x:Name="Trend" Margin="0,0,12,20" />
-                </ScrollViewer>
             </Grid>
         </DockPanel>
     </Grid>

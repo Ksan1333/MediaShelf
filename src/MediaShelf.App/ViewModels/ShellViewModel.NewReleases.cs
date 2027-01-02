@@ -62,8 +62,11 @@ public sealed partial class ShellViewModel
                 {
                     _ownedSeries = await Task.Run(OwnedSeriesReader(), ct);
                     ShowNewVolumes(_releaseWatcher!.Newer(_ownedSeries));
+                    using var shown = new LookupActivity(this, "持っている漫画の新刊を調べています");
+                    shown.Left(_releaseWatcher.CountDue(_ownedSeries));
                     await _releaseWatcher.CheckAsync(_ownedSeries, _ =>
                     {
+                        shown.Left(_releaseWatcher.CountDue(_ownedSeries));
                         if (!ct.IsCancellationRequested)
                             ShowNewVolumes(_releaseWatcher.Newer(_ownedSeries));
                     }, ct);

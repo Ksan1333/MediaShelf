@@ -388,16 +388,11 @@ public partial class ShellView : UserControl
         (ShootHost.Content as MediaShelf.App.Collect.ShootPage)?.PlaceParts(ShootBoxHost);
     }
 
-    /// <summary>「イベント › お役立ち情報」（2026-12-23）。読むだけなので、集めるを始めていなくても使える。</summary>
+    /// <summary>「イベント › お役立ち情報」。ページへのリンクを並べ、いつものブラウザーで開く（2027-01-02）。</summary>
     private void ShowEventGuide(ShellViewModel shell)
     {
-        if (EventGuideHost.Content is not MediaShelf.App.Collect.EventGuidePage page)
-            EventGuideHost.Content = page = new MediaShelf.App.Collect.EventGuidePage(shell, url =>
-            {
-                if (EnsureCollect(shell) is { } collect) collect.OpenFromPage(shell, url, ShellViewModel.EventGuideLabel);
-                else Create.CreatePages.OpenUrl(url);
-            }, () => EnsureCollect(shell)?.CreateGuideBrowser());
-        page.PlaceParts(EventGuideBoxHost);
+        if (EventGuideHost.Content is not MediaShelf.App.Collect.EventGuidePage)
+            EventGuideHost.Content = new MediaShelf.App.Collect.EventGuidePage(shell, Create.CreatePages.OpenUrl, () => EnsureCollect(shell)?.CreateGuideBrowser());
     }
 
     private TextBlock NeedsCollect(string page) => new()
@@ -712,6 +707,7 @@ public partial class ShellView : UserControl
             Key.Escape when IsFullScreen => null,
             Key.Escape => shell.CloseViewerCommand,
             Key.I when Keyboard.Modifiers == ModifierKeys.None => shell.ToggleWorkInfoCommand, // v0.67.0: 情報の欄
+            Key.X when Keyboard.Modifiers == ModifierKeys.None && shell.CanExcludeViewed => shell.ToggleViewedAdoptedCommand, // 2027-01-02: 生成した画像を除外
             Key.B when !shell.ShowBookmarks => null, // しおりは、設定で入れたときだけ
             _ => ViewerCommand(viewer, key),
         };
@@ -1139,7 +1135,6 @@ public partial class ShellView : UserControl
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
         : shell.IsShootPage ? (ShootHost.Content as Collect.ShootPage)?.SearchBox
-        : shell.IsEventGuidePage ? (EventGuideHost.Content as Collect.EventGuidePage)?.SearchBox
         : shell.IsCreatePage ? CreateSearchBox
         : shell.ShowSiteAddress ? _collect?.ArrivalSearch
         : null;

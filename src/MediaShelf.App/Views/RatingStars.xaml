@@ -10,34 +10,41 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         </ResourceDictionary>
     </UserControl.Resources>
-    <ItemsControl x:Name="Stars" ItemsSource="{Binding ViewedStars}" Focusable="False" AutomationProperties.Name="評価">
-        <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="{x:Type vm:RatingStar}">
-                <Button Command="{Binding DataContext.PressStarCommand, ElementName=Stars}" CommandParameter="{Binding}" Focusable="False"
-                        ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Name}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="Padding" Value="5,6" />
-                            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-                            <Setter Property="FontSize" Value="18" />
-                            <Setter Property="Content" Value="&#xE734;" />
-                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsOn}" Value="True">
-                                    <Setter Property="Content" Value="&#xE735;" />
-                                    <Setter Property="Foreground" Value="{DynamicResource FavoriteBrush}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-            </DataTemplate>
-        </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <StackPanel Orientation="Horizontal">
+        <!-- 生成した画像だけに出す（2027-01-02） -->
+        <Button x:Name="ExcludeButton" Style="{StaticResource FilterButton}" Margin="0,0,8,0" Focusable="False" VerticalAlignment="Center" Command="{Binding ToggleViewedAdoptedCommand}" Content="{Binding ExcludeViewedText}"
+                ToolTip="除外して、次の画像へ送ります（X）。ファイルは残り、生成結果の「除外」から戻せます"
+                Visibility="{Binding CanExcludeViewed, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+        <ItemsControl x:Name="Stars" ItemsSource="{Binding ViewedStars}" Focusable="False" AutomationProperties.Name="評価">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:RatingStar}">
+                    <Button Command="{Binding DataContext.PressStarCommand, ElementName=Stars}" CommandParameter="{Binding}" Focusable="False"
+                            ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Name}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Padding" Value="5,6" />
+                                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                                <Setter Property="FontSize" Value="18" />
+                                <Setter Property="Content" Value="&#xE734;" />
+                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsOn}" Value="True">
+                                        <Setter Property="Content" Value="&#xE735;" />
+                                        <Setter Property="Foreground" Value="{DynamicResource FavoriteBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
 </UserControl>

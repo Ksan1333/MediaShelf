@@ -16,6 +16,7 @@ internal static class CreatePages
         ShellViewModel.ResultsLabel => new ResultsPage(shell, hub),
         ShellViewModel.ModelsLabel => new ModelsPage(shell, hub),
         ShellViewModel.PromptsLabel => new PromptsPage(shell, hub),
+        ShellViewModel.TrendsLabel => new TrendsPage(shell, hub),
         ShellViewModel.HeatLabel => new HeatPage(shell, hub),
         ShellViewModel.GuideLabel => new GuidePage(shell),
         _ => new GeneratePage(shell, hub),

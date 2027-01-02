@@ -38,7 +38,7 @@ public sealed class FeatureToggleTests : IDisposable
         shell.ShowNavPage("生成");
         Assert.True(shell.SetFeature(Feature.Create, false));
         Assert.True(shell.SelectedNav!.IsHome); // 見ていた画面がなくなったら、ホームへ
-        Assert.DoesNotContain(Sidebar(shell), l => l is "生成" or "生成結果" or "プロンプト" or "モデル");
+        Assert.DoesNotContain(Sidebar(shell), l => l is "生成" or "生成結果" or "プロンプト・モデル" or "生成の記録");
         Assert.DoesNotContain(shell.Home.Shortcuts, n => n.Label == "生成");
         Assert.DoesNotContain(shell.Home.Cards, c => c.Page == "生成結果");
         Assert.Equal(3, shell.Home.Shortcuts.Count(n => n.Label is "即売会" or "撮影会" or "お役立ち情報"));

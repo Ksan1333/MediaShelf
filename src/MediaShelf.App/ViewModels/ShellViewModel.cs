@@ -99,7 +99,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsLibrarySetup => Label == ShellViewModel.LibrarySetupLabel;
 
     /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
-    public bool IsCreate => (Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel) && Label != ShellViewModel.CreateSitesLabel;
+    public bool IsCreate => (Section == ShellViewModel.CreateSection || Host is ShellViewModel.GenerateLabel or ShellViewModel.PromptsLabel) && Label != ShellViewModel.CreateSitesLabel;
 
     /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。同じ見出しの「新着の整理」は、ライブラリの一覧の画面。</summary>
     public bool IsCollect => Section == ShellViewModel.CollectSection && !IsInbox || Label == ShellViewModel.CreateSitesLabel; // AIのサイトは、集めるのサイトの画面で出す
@@ -192,11 +192,13 @@ public sealed partial class ShellViewModel : ObservableObject
             new(EventSection, ShootLabel, "\uE722", null),
             new(EventSection, EventGuideLabel, "\uE946", null),
             // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く
+            // 2027-01-02 ユーザー「作るをサイト、生成、生成結果、プロンプト・モデル、記録の並びに変えて、プロンプトとモデルを一緒にしてほしい」
+            new(CreateSection, CreateSitesLabel, "\uE774", null),
             new(CreateSection, GenerateLabel, "\uE945", null),
             new(CreateSection, ResultsLabel, "\uE91B", null),
-            new(CreateSection, PromptsLabel, "\uE8D2", null),
-            new(CreateSection, ModelsLabel, "\uE7B8", null),
-            new(CreateSection, CreateSitesLabel, "\uE774", null),
+            new(CreateSection, PromptsLabel, "\uE8D2", null, TabLabel: "プロンプト"),
+            new("", ModelsLabel, "\uE7B8", null, Host: PromptsLabel),
+            new(CreateSection, TrendsLabel, "\uE9F9", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト。ダウンロードは 2026-12-22 からサイトの右の欄。移行計画の画面イメージ①）
@@ -206,8 +208,6 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」
             // 2026-12-16 ユーザー「バックアップと重複がなんかいまいち…まとめちゃうのどうかな？」: 「お手入れ」1 つにし、中の 3 つ（掃除は設定から移した）はカードから開く
             new("ツール", CareLabel, "\uE90F", null),
-            // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」: サーバーの窓をやめ、ここに設定のページ
-            new("ツール", RemoteLabel, "", null),
             // 2026-12-19 ユーザー決定: データの救出。今ある行の位置を変えないように、最後に足す
             new("ツール", RecoveryLabel, "\uE95E", null),
             new("ツール", StatsLabel, "\uE9D2", null), // 2026-12-20
@@ -217,6 +217,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
             new("", WatchLabel, "\uE9D9", null, Host: CareLabel),
             new("", ShrinkLabel, "\uE73F", null, Host: CareLabel),
+            // 2027-01-02 ユーザー「お手入れにスマホから見るを入れてくれますか」（前は「ツール」の 2 つ目）
+            new("", RemoteLabel, "\uE8EA", null, Host: CareLabel),
             new("", "設定", "", null),
         ];
         var nav = new ListCollectionView(_nav);

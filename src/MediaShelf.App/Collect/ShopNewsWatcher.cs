@@ -60,17 +60,25 @@ internal sealed class ShopNewsWatcher
     /// 読むころのページを読む（店ごとに並べて進める）。新しい品を見つけるたびに found を呼ぶ。見つけた数を返す。
     /// 1 つのページを読めなくても、ほかは続ける。店が休みになったら、その店の残りは次の回に回す。
     /// </summary>
-    public async Task<int> CheckAsync(IReadOnlyList<string> accounts, bool adult, Action? found, CancellationToken ct)
+    /// <param name="left">残りのページの数（1 ページごと。呼んだスレッドで呼ぶ）。</param>
+    public async Task<int> CheckAsync(IReadOnlyList<string> accounts, bool adult, Action? found, CancellationToken ct, Action<int>? left = null)
     {
         var pages = accounts.SelectMany(a => Shops.PagesOf(a, adult).Select(p => (Account: a, Page: p))).DistinctBy(p => p.Page.Key)
-            .Where(p => _store.IsDue(p.Page.Key, _now())).GroupBy(p => p.Page.Shop);
+            .Where(p => _store.IsDue(p.Page.Key, _now())).GroupBy(p => p.Page.Shop).Select(g => (g.Key, Pages: g.ToList())).ToList();
+        var rest = pages.Sum(p => p.Pages.Count);
+        left?.Invoke(rest);
         var counts = await Task.WhenAll(pages.Select(async shop =>
         {
-            var count = 0;
-            foreach (var (account, page) in shop)
+            var (count, done) = (0, 0);
+            foreach (var (account, page) in shop.Pages)
             {
                 if (_reader.IsResting(shop.Key))
+                {
+                    left?.Invoke(rest -= shop.Pages.Count - done); // この店の残りは、次の回
                     break;
+                }
+                if (done++ > 0)
+                    left?.Invoke(--rest);
                 if (await _reader.ReadAsync(page, ct) is not { } html)
                     continue;
                 var fresh = await Task.Run(() => _store.Put(page, account, Shops.ItemsOn(page, html), _now()), ct);

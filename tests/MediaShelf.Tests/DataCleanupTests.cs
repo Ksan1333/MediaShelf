@@ -446,6 +446,34 @@ public sealed class DataCleanupTests : IDisposable
         Assert.Equal((1, 1), (dialogs.Asked, lib.Cached.Length));
     });
 
+    /// <summary>走査の間は、断らずに待ち、終わったら始める。待っている間はやめられる（2027-01-02）。</summary>
+    [Fact]
+    public void Page_StartsByItself_WhenTheScanEnds() => UiThread.Run(async () =>
+    {
+        var lib = Images();
+        File.Delete(Path.Combine(lib.Folder, "a.png"));
+        lib.Scan();
+        var dialogs = new Dialogs { Answer = true };
+        var shell = new ShellViewModel(lib.Library, new NullOpener(), dialogs, lib.Thumbnails);
+        await shell.MeasureCleanupCommand.ExecuteAsync(null);
+        void Scanning(bool on) => typeof(ShellViewModel).GetProperty(nameof(ShellViewModel.IsScanning))!.SetValue(shell, on);
+
+        Scanning(true);
+        var stopped = shell.RunCleanupCommand.ExecuteAsync(null);
+        Assert.Equal((true, 1), (shell.IsCleanupWaiting, dialogs.Asked));
+        Assert.StartsWith("走査が終わるのを待っています", shell.CleanupNote);
+        shell.RunCleanupCancelCommand.Execute(null);
+        await stopped;
+        Assert.Equal((false, 2), (shell.IsCleanupWaiting, lib.Cached.Length));
+        Assert.Equal("掃除をやめました。何も消していません。", shell.CleanupNote);
+
+        var run = shell.RunCleanupCommand.ExecuteAsync(null);
+        Assert.Equal(2, lib.Cached.Length);
+        Scanning(false);
+        await run;
+        Assert.Equal((false, 2, 1), (shell.IsCleanupWaiting, dialogs.Asked, lib.Cached.Length));
+    });
+
     [Theory]
     [InlineData(3, 0, 2048, false, null, "2.0 KB 空きました。使っていないサムネイル 3 枚を消しました。")]
     [InlineData(3, 4, 0, true, null, "途中で中止しました。使っていないサムネイル 3 枚と見つからない作品の記録 4 件を消しました。")]

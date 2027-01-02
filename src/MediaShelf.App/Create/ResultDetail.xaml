@@ -10,6 +10,27 @@
             </StackPanel>
             <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
                 <StackPanel Margin="16,16,14,20">
+                    <!-- 選んだ絵（2027-01-02）。ぼかしは一覧と同じ -->
+                    <Grid x:Name="PictureHost" Margin="0,0,0,12" SizeChanged="OnPictureHostSize">
+                        <Button x:Name="PictureButton" HorizontalAlignment="Center" Cursor="Hand" FocusVisualStyle="{StaticResource AccentFocusVisual}" ToolTip="押すと大きく見ます" AutomationProperties.Name="大きく見る" Click="OnPicture">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border CornerRadius="10" Background="{DynamicResource Surface2Brush}" ClipToBounds="True">
+                                        <Grid>
+                                            <Border x:Name="Pic" CornerRadius="10" RenderOptions.BitmapScalingMode="HighQuality" Background="{TemplateBinding Background}" Effect="{DynamicResource PicBlur}" />
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Pic" Property="Effect" Value="{DynamicResource PicBlurOver}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <TextBlock x:Name="PlayMark" Style="{StaticResource Glyph}" Text="&#xF5B0;" FontSize="34" Foreground="White" />
+                        </Button>
+                    </Grid>
                     <TextBlock x:Name="Heading" Style="{StaticResource Section}" TextWrapping="Wrap" />
                     <TextBlock x:Name="Facts" Style="{StaticResource Sub}" Margin="0,4,0,0" />
                     <TextBlock x:Name="Reasons" Style="{StaticResource Warn}" Margin="0,4,0,0" />

@@ -223,17 +223,22 @@ public sealed class CreatePageTests : IDisposable
         task.GetAwaiter().GetResult();
     }
 
-    /// <summary>サイドバーの「作る」に 5 つ並び、GPU の温度・ガイドは生成の中のページになる。「AIのサイト」は集めるのサイトの画面で出す（2026-12-22）。</summary>
+    /// <summary>サイドバーの「作る」に 5 つ並び（2027-01-02 の順）、モデルはプロンプトの画面のタブ、GPU の温度・ガイドは生成の中のページになる。「AIのサイト」は集めるのサイトの画面で出す（2026-12-22）。</summary>
     [Fact]
     public void Sidebar_HasTheCreateSection() => Run((shell, _) =>
     {
-        Assert.Equal(["生成", "生成結果", "プロンプト", "モデル", "AIのサイト"], shell.NavItems.Where(n => n.Section == ShellViewModel.CreateSection && n.Host is null).Select(n => n.Label));
+        Assert.Equal(["AIのサイト", "生成", "生成結果", "プロンプト・モデル", "生成の記録"], shell.NavItems.Where(n => n.Section == ShellViewModel.CreateSection && n.Host is null).Select(n => n.Label));
         var ai = shell.NavItems.Single(n => n.Label == ShellViewModel.CreateSitesLabel);
         Assert.Equal((true, false), (ai.IsCollect, ai.IsCreate));
         shell.SelectedNav = ai;
         Assert.Equal(ShellViewModel.CreateSitesLabel, shell.CollectPageName);
+        shell.OpenCreatePage(ShellViewModel.ModelsLabel);
+        Assert.Equal((ShellViewModel.ModelsLabel, true, ShellViewModel.PromptsLabel), (shell.CreatePageName, shell.HasPageTabs, shell.SidebarNav?.Label));
+        Assert.Equal(["プロンプト", "モデル"], shell.PageTabs.Select(t => t.Text));
+        shell.SelectedPageTab = shell.PageTabs[0];
+        Assert.Equal(ShellViewModel.PromptsLabel, shell.CreatePageName);
         shell.OpenCreatePage(ShellViewModel.HeatLabel);
-        Assert.Equal(ShellViewModel.HeatLabel, shell.CreatePageName);
+        Assert.Equal((ShellViewModel.HeatLabel, false), (shell.CreatePageName, shell.HasPageTabs));
         shell.OpenCreateSettings();
         Assert.Equal((ShellViewModel.CreateSection, true), (shell.SettingsSection, shell.IsSettingsPage));
     });
@@ -295,6 +300,9 @@ public sealed class CreatePageTests : IDisposable
         Assert.False(shell.ShowWorkInfoOnOpen);
         shell.CloseViewerCommand.Execute(null);
 
+        Assert.DoesNotContain(page.Items, i => i.Ref is not null); // 2027-01-02: 「すべて」は生成したものだけ
+        page.OpenTab(OutTab.Refs);
+        Wait(page.Loading);
         var reference = page.Items.First(i => i.Ref is not null);
         Wait(page.OpenAsync(reference));
         Wait(shell.WhenWorkInfoLoaded());
@@ -543,6 +551,18 @@ public sealed class CreatePageTests : IDisposable
         Assert.Equal(Visibility.Collapsed, pane.Visibility);
         page.Select(page.Items[0]);
         Assert.Equal(Visibility.Visible, pane.Visibility);
+
+        // 選んだ絵を、縦横の比のまま欄の上に出す。2 枚以上を選ぶと出さない（2027-01-02）
+        UiThread.Layout(page, 1200, 800);
+        var detail = (ResultDetail)((Panel)pane).Children[0];
+        Wait(detail.PictureLoading);
+        UiThread.Layout(page, 1200, 800);
+        var picture = (Button)detail.FindName("PictureButton");
+        Assert.IsType<System.Windows.Media.ImageBrush>(picture.Background);
+        Assert.Equal(page.Items[0].Ratio, picture.ActualWidth / picture.ActualHeight, 2);
+        Assert.True(picture.ActualWidth > 150, $"{picture.ActualWidth}");
+        page.Select(page.Items[1], System.Windows.Input.ModifierKeys.Control);
+        Assert.Equal(Visibility.Collapsed, ((FrameworkElement)detail.FindName("PictureHost")).Visibility);
         page.Close();
 
         hub.SaveUi("resultsPane", false);
@@ -1026,6 +1046,8 @@ public sealed class CreatePageTests : IDisposable
         Wait(page.LoadAsync());
         Assert.Equal(6, page.Items.First(i => i.Image?.Id == item.Image.Id).Rating);
 
+        page.OpenTab(OutTab.Refs);
+        Wait(page.Loading);
         var reference = page.Items.First(i => i.Ref is { FavoriteAt: null });
         Wait(page.OpenAsync(reference));
         Wait(shell.WhenViewedRatingLoaded());
@@ -1047,6 +1069,45 @@ public sealed class CreatePageTests : IDisposable
         Assert.Equal(2, shell.Works.Single().Work.Rating);
         Assert.False(shell.ShowRatings); // 作品の★を使わない設定でも、生成したものには付けられる
         shell.CloseViewerCommand.Execute(null);
+    });
+
+    /// <summary>生成結果のビューア（2027-01-02）: 情報の欄を閉じても「詳細」で出し直せる。除外すると次の画像へ送り、戻ると採用に戻せる。</summary>
+    [Fact]
+    public void Results_ViewerBringsTheInfoBack_AndExcludes() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        var item = page.Items.Where(i => i.Image is { Adopted: true }).First();
+        Wait(page.OpenAsync(item));
+        Wait(shell.WhenViewedRatingLoaded());
+        var actions = new WorkActions { DataContext = shell };
+        UiThread.Layout(actions, 300, 60);
+        Assert.False(shell.HasActionWork);
+        var info = (Button)actions.FindName("InfoButton");
+        Assert.Equal((true, false), (info.IsEnabled, actions.DeleteButton.IsEnabled));
+        info.Command.Execute(null);
+        Assert.False(shell.IsWorkInfoVisible);
+        info.Command.Execute(null);
+        Assert.True(shell.IsWorkInfoVisible);
+
+        Assert.Equal((true, "除外"), (shell.CanExcludeViewed, shell.ExcludeViewedText));
+        Wait(shell.ToggleViewedAdoptedCommand.ExecuteAsync(null));
+        Wait(shell.WhenViewedRatingLoaded());
+        Assert.False(hub.Store.Image(item.Image!.Id)!.Adopted);
+        Assert.NotEqual(item.Shown, shell.ActionWork!.Work.SourcePath);
+        Assert.Equal("除外", shell.ExcludeViewedText);
+        shell.CloseViewerCommand.Execute(null);
+
+        page.OpenTab(OutTab.Rejected);
+        Wait(page.Loading);
+        var excluded = page.Items.Single(i => i.Image!.Id == item.Image.Id);
+        Wait(page.OpenAsync(excluded));
+        Wait(shell.WhenViewedRatingLoaded());
+        Assert.Equal("採用に戻す", shell.ExcludeViewedText);
+        Wait(shell.ToggleViewedAdoptedCommand.ExecuteAsync(null));
+        Assert.True(hub.Store.Image(item.Image.Id)!.Adopted);
+        shell.CloseViewerCommand.Execute(null);
+        page.Close();
     });
 
     /// <summary>「ライブラリに入れる」で、メディア「生成作品」の年-月へ移り、★と記録の場所も付いていく。</summary>

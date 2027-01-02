@@ -108,11 +108,11 @@
                             <views:SettingsSwitch Content="重複 › 似ている動画" Note="「重複」で、画質や長さが違うだけの同じ内容の動画も探す" IsChecked="{Binding Features[similar-videos].IsOn}" />
                             <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す" IsChecked="{Binding Features[watch].IsOn}" />
                             <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする" IsChecked="{Binding Features[shrink].IsOn}" />
+                            <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="ツール" Words="機能 入れる 切る 隠す サイドバー 履歴">
                         <views:SettingsRows>
-                            <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
                             <views:SettingsSwitch Content="記録" Note="見た・読んだ・聴いた・遊んだ時間を残す（この PC の中だけ）" IsChecked="{Binding Features[records].IsOn}"
                                                   Help="ビューア・動画と音声・ゲームと、スマホから見た分を残します。5 分以上操作のない間は数えません。スマホに保存して見た分は残りません。集計は、サイドバーの「記録」に出ます。" />

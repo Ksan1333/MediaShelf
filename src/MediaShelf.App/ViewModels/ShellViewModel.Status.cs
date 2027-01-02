@@ -12,8 +12,8 @@ public partial class ShellViewModel
 
     public bool HasActivities => Running.HasItems;
 
-    /// <summary>「裏の作業」に出ている作業（閉じるまで残る知らせは入れない）。</summary>
-    internal IEnumerable<StatusActivity> WorkActivities => Running.Items.Where(a => !a.IsNotice);
+    /// <summary>「裏の作業」に出ている作業（閉じるまで残る知らせと、サイトでの調べものは入れない）。</summary>
+    internal IEnumerable<StatusActivity> WorkActivities => Running.Items.Where(a => !a.IsNotice && !a.IsLookup);
 
     public StatusActivity BeginActivity(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null) => Running.Begin(text, cancel, open, openTip);
 

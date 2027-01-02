@@ -162,7 +162,8 @@ public sealed partial class ShellViewModel
     private async Task CheckPagesAsync(CancellationToken ct)
     {
         var authors = await Task.Run(ReadShopAuthors, ct);
-        await _shopWatcher!.CheckAsync([.. authors.Keys], ShopNewsAdult, () => _ = ReadShopNewsAsync(ct), ct);
+        using var shown = new LookupActivity(this, "登録した作者の新作を調べています");
+        await _shopWatcher!.CheckAsync([.. authors.Keys], ShopNewsAdult, () => _ = ReadShopNewsAsync(ct), ct, shown.Left);
     }
 
     /// <summary>1 人ずつ知らせる人数（まとめて見つけたときは、終わってから数だけを知らせる）。</summary>

@@ -138,8 +138,10 @@ public static class DemoKiln
                 if (tab == "近い画像")
                     p.PickRow(1);
                 await p.SideLoading;
-                if (prompts == PromptsPage.Tab.Trends)
-                    p.PoseTrends();
+                break;
+            case TrendsPage p:
+                await p.Loading;
+                p.Pose();
                 break;
         }
     }

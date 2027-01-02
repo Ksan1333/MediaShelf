@@ -23,7 +23,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
     private const int Limit = 4000;
 
     private static readonly (OutTab Tab, string Label)[] AllTabs =
-        [(OutTab.All, "すべて"), (OutTab.Adopted, "採用"), (OutTab.Refs, "参考画像"), (OutTab.Explore, "組み合わせ探索"), (OutTab.Clips, "動画"), (OutTab.Rejected, "除外")];
+        [(OutTab.All, "すべて"), (OutTab.Refs, "参考画像"), (OutTab.Explore, "組み合わせ探索"), (OutTab.Clips, "動画"), (OutTab.Rejected, "除外")];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -255,7 +255,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
             }
             foreach (var gone in old.Values.Where(i => !stay.Contains(i)))
                 gone.IsSelected = false;
-            int[] numbers = [counts.Adopted + counts.Refs, counts.Adopted, counts.Refs, counts.Explore, counts.Clips, counts.Rejected];
+            int[] numbers = [counts.Adopted, counts.Refs, counts.Explore, counts.Clips, counts.Rejected];
             for (var i = 0; i < numbers.Length; i++)
                 ((RadioButton)Tabs.Children[i]).Tag = numbers[i].ToString("N0");
             ShowAll(toTop);
@@ -324,8 +324,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
         if (!_shown)
             return;
         var picked = _items.Count(i => i.IsSelected);
-        var refs = _items.Count(i => i.Ref is not null);
-        _shell.CreateCountText = $"{_items.Count:N0} 件" + (refs > 0 && refs < _items.Count ? $"（生成 {_items.Count - refs:N0}・参考画像 {refs:N0}）" : "") + (picked > 0 ? $"・{picked:N0} 件を選択中" : "");
+        _shell.CreateCountText = $"{_items.Count:N0} 件" + (picked > 0 ? $"・{picked:N0} 件を選択中" : "");
     }
 
     // ---- 並べる ----
@@ -463,9 +462,10 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
         finally { _pictures.Release(); }
     }
 
-    internal async Task<ImageSource?> PictureAsync(ResultItem item)
+    internal Task<ImageSource?> PictureAsync(ResultItem item) => FileAsync(item.PictureFile);
+
+    private async Task<ImageSource?> FileAsync(string file)
     {
-        var file = item.PictureFile;
         return await Task.Run(() =>
         {
             try { return _shell.FilePicture(file); }

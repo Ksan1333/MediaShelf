@@ -40,6 +40,48 @@ public sealed partial class ShellViewModel
         public bool IsMade => Image is not null || Clip is not null || Ref is not null;
     }
 
+    /// <summary>見ている生成した画像を採用しているか（除外したものは false、生成した画像でなければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanExcludeViewed), nameof(ExcludeViewedText))]
+    public partial bool? ViewedAdopted { get; private set; }
+
+    public bool CanExcludeViewed => ViewedAdopted is not null;
+
+    public string ExcludeViewedText => ViewedAdopted == false ? "採用に戻す" : "除外";
+
+    /// <summary>
+    /// 見ている生成した画像を除外して、次の画像へ送る（X）。除外したものを見ているときは、採用に戻す
+    /// （2027-01-02 ユーザー「ビュワーで除外できない」）。ファイルは残るので、確かめない。
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleViewedAdoptedAsync()
+    {
+        if (ActionWork is not { } row || ViewedAdopted is not { } adopted || Create is not { IsReady: true } hub || FullPathOf(row) is not { } path)
+            return;
+        try
+        {
+            if (await Task.Run(() => hub.Store.Find(path).Image is { } image && hub.Store.SetVerdict(image.Id, adopted ? "bisque" : "fired")) is false)
+                return;
+        }
+        catch (DbException e)
+        {
+            StatusText = "除外を保存できませんでした: " + e.Message;
+            return;
+        }
+        StatusText = adopted ? $"「{row.DisplayName}」を除外しました（生成結果の「除外」から戻せます）" : $"「{row.DisplayName}」を採用に戻しました";
+        hub.RaiseResults();
+        if (adopted && IsViewerOpen && ActionWork?.Work.Id == row.Work.Id)
+        {
+            var said = StatusText;
+            if (_viewerWork is null && Viewer is { } viewer)
+                viewer.Next(); // 画像は 1 枚が 1 ページ
+            else
+                await OpenVolumeAsync(1);
+            StatusText = said;
+        }
+        RefreshViewedRating();
+    }
+
     private int _viewedRatingLoad;
     private Task _viewedRatingTask = Task.CompletedTask;
     private readonly SemaphoreSlim _ratingWrite = new(1);
@@ -58,6 +100,7 @@ public sealed partial class ShellViewModel
         var load = ++_viewedRatingLoad;
         if (ActionWork is not { } row)
         {
+            ViewedAdopted = null;
             ShowViewedStars(0, 0);
             return;
         }
@@ -66,6 +109,7 @@ public sealed partial class ShellViewModel
         if (path is null)
         {
             var place = new RatingPlace(work, null, null, null);
+            ViewedAdopted = null;
             ShowViewedStars(StarsOf(place), RatingShown(row.Work.Id, place.Rating));
             return;
         }
@@ -76,8 +120,10 @@ public sealed partial class ShellViewModel
     {
         // 続けて送っているときは、もう見ていないものを読まない
         var place = await Task.Run(() => load == Volatile.Read(ref _viewedRatingLoad) ? PlaceOf(work, path, hub) : null);
-        if (place is not null && load == _viewedRatingLoad)
-            ShowViewedStars(StarsOf(place), RatingShown(id, place.Rating));
+        if (place is null || load != _viewedRatingLoad)
+            return;
+        ViewedAdopted = place.Image?.Adopted;
+        ShowViewedStars(StarsOf(place), RatingShown(id, place.Rating));
     }
 
     /// <summary>出す★の数。作品の★を使わない設定なら、生成したものだけに出す。</summary>

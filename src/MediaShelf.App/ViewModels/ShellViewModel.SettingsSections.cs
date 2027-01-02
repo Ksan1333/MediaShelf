@@ -26,7 +26,15 @@ public sealed partial class ShellViewModel
         ["タグ"] = LibrarySettings,
         ["削除"] = DataSettings,
         [ExtensionSettings] = CollectSettings,
+        [LookupSettings] = LibrarySettings,
     };
+
+    /// <summary>「作品の情報を自動で調べる」のまとまり。</summary>
+    public const string LookupSettings = "作品の情報を自動で調べる";
+
+    /// <summary>「裏の作業」の調べものの「設定」。</summary>
+    [RelayCommand]
+    private void OpenLookupSettings() => ShowSettings(LookupSettings);
 
     /// <summary>いま出している節。</summary>
     [ObservableProperty]

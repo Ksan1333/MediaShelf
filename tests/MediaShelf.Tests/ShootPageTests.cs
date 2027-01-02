@@ -221,10 +221,12 @@ public sealed class ShootPageTests : IDisposable
         _library.Open(); // 集めるを始めたあと
         var watcher = new ShootWatcher(_library.Data, web);
         var dialog = new ShootDialog(null, watcher);
-        Assert.False(await dialog.SaveAsync("https://example.com/none"));
-        Assert.Contains("18 歳以上", dialog.Message, StringComparison.Ordinal);
         Assert.False(await dialog.SaveAsync("example"));
         Assert.Contains("https://", dialog.Message, StringComparison.Ordinal);
+        Assert.False(dialog.AsksForRules); // 書いてあるページの欄は、自動で見つからなかったときだけ（2027-01-02）
+        Assert.False(await dialog.SaveAsync("https://example.com/none"));
+        Assert.Contains("18 歳以上", dialog.Message, StringComparison.Ordinal);
+        Assert.True(dialog.AsksForRules);
         Assert.Empty(_library.Store.GetShootSources());
         Assert.True(await dialog.SaveAsync("https://example.com/ok"));
         Assert.Equal("架空撮影会", dialog.Saved);

@@ -153,16 +153,17 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 走査などの途中で、今は始められない理由（始められるなら null）。「裏の作業」の知らせ（「新しく使える機能があります」など）は作業ではないので数えない。
+    /// IsShort は、待てばすぐ終わるもの（走査は、保存のたびに数秒ずつ走る）。
     /// </summary>
-    internal string? CleanupBlocker()
+    internal (string Text, bool IsShort)? CleanupBlocker()
     {
         var shells = Group?.Shells ?? [this];
         if (shells.Any(s => s.IsScanning))
-            return "走査が終わってから、もう一度押してください。";
+            return ("走査が終わるのを待っています。終わると始めます…", true);
         if (shells.Any(s => s.IsExecuting || s._undoing || !s.FileWork.IsCompleted))
-            return "ファイルの操作が終わってから、もう一度押してください。";
+            return ("ファイルの操作が終わるのを待っています。終わると始めます…", true);
         var running = shells.SelectMany(s => s.WorkActivities).Select(a => a.Text.Split('…', '（', ':')[0].Trim()).Where(t => t.Length > 0).Distinct().ToList();
-        return running.Count == 0 ? null : $"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、左の一覧の下の「動いている」から中止してから、もう一度押してください。";
+        return running.Count == 0 ? null : ($"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、左の一覧の下の「動いている」から中止してから、もう一度押してください。", false);
     }
 
     [RelayCommand]
@@ -184,25 +185,55 @@ public sealed partial class ShellViewModel
 
     private bool CanRunCleanup => ChosenCleanup is not null;
 
-    [RelayCommand(CanExecute = nameof(CanRunCleanup))]
-    private async Task RunCleanupAsync()
+    /// <summary>走査などが終わるのを待っている（「やめる」を出す）。</summary>
+    [ObservableProperty]
+    public partial bool IsCleanupWaiting { get; private set; }
+
+    /// <summary>
+    /// 走査とファイルの操作が終わるのを待つ（2027-01-02 ユーザー「掃除をしようとすると走査が終わってからやってくださいと言われる」: 前は待たずに断っていた）。
+    /// 始められるなら true。長くかかる作業が動いていれば、理由を出して false。
+    /// </summary>
+    private async Task<bool> WaitToCleanAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (CleanupBlocker() is { } busy)
+            {
+                CleanupNote = busy.Text;
+                if (!busy.IsShort)
+                    return false;
+                IsCleanupWaiting = true;
+                await Task.Delay(200, cancellationToken);
+            }
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            CleanupNote = "掃除をやめました。何も消していません。";
+            return false;
+        }
+        finally
+        {
+            IsCleanupWaiting = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunCleanup), IncludeCancelCommand = true)]
+    private async Task RunCleanupAsync(CancellationToken cancellationToken)
     {
         if (ChosenCleanup is not { } choice)
             return;
-        if (CleanupBlocker() is { } busy)
+        if (CleanupBlocker() is { IsShort: false } busy)
         {
-            CleanupNote = busy;
+            CleanupNote = busy.Text;
             return;
         }
         if (!_dialogs.Confirm(choice is { Thumbnails: false, MissingRecords: false } ? "データベースを詰めますか？" : "選んだデータを消しますか？",
                 "作品のファイルは消しません。終わるまで、MediaShelf のほかの操作はできません。", CleanupDetails(choice),
                 choice is { Thumbnails: false, MissingRecords: false } ? "詰める" : "消す"))
             return;
-        if (CleanupBlocker() is { } started) // 確かめている間に始まった
-        {
-            CleanupNote = started;
+        if (!await WaitToCleanAsync(cancellationToken))
             return;
-        }
         var keep = UndoableWorks();
         var result = new CleanupResult();
         await _dialogs.RunBlockingAsync(CleanupHeading, CleanupAbout,

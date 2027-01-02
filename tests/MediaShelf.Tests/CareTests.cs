@@ -35,16 +35,17 @@ public sealed class CareTests : IDisposable
     {
         var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
         shell.SetFeature(MediaShelf.Core.Features.Feature.Watch, true); // 新しく入れた人は切
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Phone, true);
         shell.SelectedNav = shell.NavItems.Single(n => n.IsCare);
         return shell;
     }
 
-    /// <summary>カードは 4 枚。押すと細かい画面に入り、上へで戻る。左の一覧では「お手入れ」が選ばれたまま。</summary>
+    /// <summary>カードは 5 枚（スマホから見るは 2027-01-02 にツールから移した）。押すと細かい画面に入り、上へで戻る。左の一覧では「お手入れ」が選ばれたまま。</summary>
     [Fact]
     public void Cards_OpenTheDetailPages_AndUpComesBack()
     {
         var shell = Shell();
-        Assert.Equal(["バックアップ", "重複", "掃除", "ファイルの見張り"], shell.CareCards.Select(c => c.Page));
+        Assert.Equal(["バックアップ", "重複", "掃除", "ファイルの見張り", "スマホから見る"], shell.CareCards.Select(c => c.Page));
         Assert.False(shell.CanPageUp);
         foreach (var card in shell.CareCards)
         {
@@ -172,7 +173,7 @@ public sealed class CareTests : IDisposable
         var dialogs = new Dialogs();
         var shell = Shell(dialogs);
         shell.LoadBackups();
-        Assert.Equal(["まだ決めていません", "まだ探していません", "まだ調べていません", "まだ調べていません"], shell.CareCards.Select(c => c.State));
+        Assert.Equal(["まだ決めていません", "まだ探していません", "まだ調べていません", "まだ調べていません", "止まっています"], shell.CareCards.Select(c => c.State));
         Assert.All(shell.CareCards, c => Assert.False(c.NeedsAttention));
         await shell.RunCareCommand.ExecuteAsync(shell.CareCards[0]);
         await shell.RunCareCommand.ExecuteAsync(shell.CareCards[1]); // 探すフォルダーがない

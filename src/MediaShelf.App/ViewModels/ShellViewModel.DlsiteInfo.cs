@@ -141,8 +141,10 @@ public sealed partial class ShellViewModel
         await ApplyDlsiteAsync(info, ct); // 前に調べた分（表紙を取りそこねたもの・走査で増えた作品）
         var last = DateTime.UtcNow;
         var isWaiting = false;
-        while (await Task.Run(() => info.Due(_dlsiteSubjects, SearchesAdultFloor).FirstOrDefault(), ct) is { } next)
+        using var shown = new LookupActivity(this, "音声作品の情報を DLsite で調べています");
+        while (await Task.Run(() => info.Due(_dlsiteSubjects, SearchesAdultFloor), ct) is [var next, ..] due)
         {
+            shown.Left(due.Count);
             if (await info.LookUpAsync(next, SearchesAdultFloor, ct) is not { } found)
             {
                 if (isWaiting)

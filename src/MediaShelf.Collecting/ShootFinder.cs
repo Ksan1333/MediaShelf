@@ -48,7 +48,7 @@ public sealed partial class ShootFinder(HttpMessageHandler? handler = null, Func
             statement ??= ShootAges.Statement(text, recruiting);
         }
         if (minors) throw new ShootAgeException();
-        if (statement is null) throw new FormatException("出演者が 18 歳以上だという記載が見つかりませんでした。モデルの募集や規約など、書いてあるページの URL を「年齢の記載があるページ」に入れてください。");
+        if (statement is null) throw new ShootStatementException();
         return (string.IsNullOrWhiteSpace(name) ? TitleOf(html) ?? page.Host : name.Trim(), statement, entries);
     }
 
@@ -144,6 +144,10 @@ public sealed partial class ShootFinder(HttpMessageHandler? handler = null, Func
 
 /// <summary>18 歳未満の人が出る撮影会も扱っている主催者（日程を出さない）。</summary>
 public sealed class ShootAgeException() : FormatException("18 歳未満の人が出る撮影会も扱っている主催者のようなので、日程を出せません。");
+
+/// <summary>出演者が 18 歳以上だという記載が見つからない（登録の窓が、書いてあるページの欄を出す）。</summary>
+public sealed class ShootStatementException()
+    : FormatException("出演者が 18 歳以上だという記載が見つかりませんでした。モデルの募集や規約など、書いてあるページの URL を「18 歳以上と書いてあるページ」に入れてください。");
 
 /// <summary>日程の名前から、登録した人を見つける。</summary>
 public sealed class ShootPeople

@@ -14,8 +14,11 @@ public sealed partial class ShellViewModel
     public const string CreateSection = "作る";
     public const string GenerateLabel = "生成";
     public const string ResultsLabel = "生成結果";
-    public const string PromptsLabel = "プロンプト";
+    public const string PromptsLabel = "プロンプト・モデル";
     public const string ModelsLabel = "モデル";
+
+    /// <summary>「ツール › 記録」（見た時間）と名前が重ならないように、「生成の」を付ける。</summary>
+    public const string TrendsLabel = "生成の記録";
     /// <summary>作る › AIのサイト（Civitai・Hugging Face）。中身は集めるのサイトの画面と同じもの（2026-12-22 ユーザー「サイトを作るに作って、AI用のサイトを見れるようにしてほしい」）。</summary>
     public const string CreateSitesLabel = "AIのサイト";
     public const string HeatLabel = "GPUの温度";

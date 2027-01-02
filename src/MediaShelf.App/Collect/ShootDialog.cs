@@ -15,6 +15,7 @@ sealed class ShootDialog
     readonly Window window;
     readonly TextBox url, name, rules;
     readonly TextBlock message;
+    readonly StackPanel rulesPart = new() { Visibility = Visibility.Collapsed };
     readonly Button ok;
     readonly ShootWatcher watcher;
     readonly CancellationTokenSource closing = new();
@@ -27,14 +28,18 @@ sealed class ShootDialog
         this.watcher = watcher;
         url = Box("https://…（日付と名前が並んでいるページ）");
         name = Box("空のままなら、ページの題名");
-        rules = Box("https://…（モデルの募集・規約など。空のままなら自動で探します）");
+        rules = Box("https://…（モデルの募集・規約など）");
         message = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
         var form = new StackPanel { Width = 480 };
-        foreach (var (label, field) in new[] { ("スケジュールのページ", url), ("主催者の名前", name), ("年齢の記載があるページ", rules) })
+        foreach (var (label, field) in new[] { ("スケジュールのページ", url), ("主催者の名前", name) })
         {
             form.Children.Add(new TextBlock { Text = label, FontSize = 13 });
             form.Children.Add(field);
         }
+        // 2027-01-02: 自動で見つからなかったときだけ出す（ふだんは入れなくてよい）
+        rulesPart.Children.Add(new TextBlock { Text = "18 歳以上と書いてあるページ", FontSize = 13 });
+        rulesPart.Children.Add(rules);
+        form.Children.Add(rulesPart);
         var note = new TextBlock { Text = "出演者が 18 歳以上だと書いてある主催者だけを登録できます。ページと、そこからリンクしているモデルの募集・規約のページで確かめます。", FontSize = 13, TextWrapping = TextWrapping.Wrap };
         note.SetResourceReference(TextBlock.ForegroundProperty, "SubtleTextBrush");
         form.Children.Add(note);
@@ -76,6 +81,9 @@ sealed class ShootDialog
         return dialog.window;
     }
 
+    /// <summary>「18 歳以上」と書いてあるページの欄を出しているか。</summary>
+    internal bool AsksForRules => rulesPart.Visibility == Visibility.Visible;
+
     internal string Message => message.Visibility == Visibility.Visible ? message.Text : "";
 
     internal async Task<bool> SaveAsync(string? page = null)
@@ -96,6 +104,8 @@ sealed class ShootDialog
         }
         catch (Exception ex) when (ex is FormatException or HttpRequestException or IOException or OperationCanceledException or System.Data.Common.DbException)
         {
+            if (ex is MediaShelf.Collecting.ShootStatementException)
+                rulesPart.Visibility = Visibility.Visible;
             Say(ex is OperationCanceledException ? "ページの返事がありませんでした。時間をおいて、もう一度試してください。" : ex.Message, "DangerTextBrush");
             return false;
         }

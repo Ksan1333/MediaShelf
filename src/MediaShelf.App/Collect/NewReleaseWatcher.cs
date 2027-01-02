@@ -53,6 +53,9 @@ internal sealed class NewReleaseWatcher
         return [.. list.OrderByDescending(v => v.Issued ?? "", StringComparer.Ordinal).ThenBy(v => v.Title, StringComparer.CurrentCulture)];
     }
 
+    /// <summary>これから調べるシリーズの数（回数の制限で休んでいる間は 0）。</summary>
+    public int CountDue(IReadOnlyList<OwnedSeries> owned) => _web.IsResting ? 0 : owned.Count(s => NewReleases.IsDue(_store.Get(s.Key), _web.Now));
+
     /// <summary>
     /// 調べるころのシリーズを順に調べる。回数の制限・つながらないときは、その回はそこでやめる（次の回に続きから）。
     /// found は 1 シリーズ調べるごとに呼ぶ。調べた数を返す。

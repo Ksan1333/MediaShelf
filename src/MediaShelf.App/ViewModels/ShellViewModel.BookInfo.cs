@@ -155,8 +155,10 @@ public sealed partial class ShellViewModel
         var last = DateTime.UtcNow;
         var waiting = new HashSet<string>(StringComparer.Ordinal);
         var isReached = true;
-        while (!_dlsiteWake.Task.IsCompleted && await Task.Run(() => books.Due(_bookSubjects, LookUpBooksOnHitomi).FirstOrDefault(), ct) is { } next)
+        using var shown = new LookupActivity(this, "同人誌・CG 集の情報を調べています");
+        while (!_dlsiteWake.Task.IsCompleted && await Task.Run(() => books.Due(_bookSubjects, LookUpBooksOnHitomi), ct) is [var next, ..] due)
         {
+            shown.Left(due.Count);
             // 調べている間に、鍵・R-18・メディアの選び方・名前が変わっているかもしれない
             var current = _allWorks.FirstOrDefault(w => w.Id == next.Work.Id);
             var now = current is null ? null : await Task.Run(() => BookSubjectsOf([current]).FirstOrDefault(), ct);

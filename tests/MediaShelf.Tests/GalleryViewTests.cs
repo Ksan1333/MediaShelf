@@ -515,9 +515,9 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsBackup);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
-        // 2026-11-30: スマホから見るはツールのページ（前はサーバーの窓）
+        // 2026-11-30: スマホから見るはアプリの中のページ（前はサーバーの窓）。2027-01-02: お手入れの中
         shell.OpenRemotePage();
-        Assert.Equal(("ツール", false, true, false, false), (shell.SelectedNav!.Section, shell.IsGalleryPage, shell.IsRemotePage, shell.IsBackupPage, shell.IsPlaceholderPage));
+        Assert.Equal((ShellViewModel.CareLabel, false, true, false, false), (shell.SelectedNav!.Host, shell.IsGalleryPage, shell.IsRemotePage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
         // 2026-12-15: コミケモード。検索の段を自分で持つ
         shell.SelectedNav = shell.NavItems.Single(n => n.IsComike);
@@ -529,7 +529,7 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(("イベント", false, true, false, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsShootPage, shell.IsComikePage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsEventGuide); // 2026-12-23: お役立ち情報
-        Assert.Equal(("イベント", false, true, false, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsEventGuidePage, shell.IsShootPage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
+        Assert.Equal(("イベント", false, true, false, false, true), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsEventGuidePage, shell.IsShootPage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch)); // 2027-01-02: リンクだけなので、検索欄は淡色
 
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」
 

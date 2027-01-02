@@ -1128,12 +1128,6 @@ public static class SnapshotScenario
             {
                 Wait(Task.Delay(300)); // 開いたときの読み込みが済んでから
                 Wait(guidePage.ReloadAsync());
-                if (options.SettingsTab == "探す")
-                    guidePage.SearchBox.Text = "カイロ";
-                else if (options.SettingsTab is { } guideSlug)
-                    guidePage.Show(guideSlug, options.Open);
-                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
-                Wait(Task.Delay(700)); // 絵（画面に出てから裏で読む）と、検索の待ち
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {

@@ -79,8 +79,10 @@ public sealed partial class ShellViewModel
 
     private readonly CareCard _watchCare = new(WatchLabel, "\uE9D9", "変えていないのに中身が変わったファイルと、開けないファイルを探す");
 
+    private readonly CareCard _phoneCare = new(RemoteLabel, "\uE8EA", "スマホから、この PC の作品を見る・端末をつなぐ");
+
     public IReadOnlyList<CareCard> CareCards =>
-        [.. new[] { _backupCare, _duplicateCare, _cleanupCare, _watchCare, _shrinkCare }.Where(c => FeatureOf(c.Page) is not { } feature || IsFeatureOn(feature))];
+        [.. new[] { _backupCare, _duplicateCare, _cleanupCare, _watchCare, _shrinkCare, _phoneCare }.Where(c => FeatureOf(c.Page) is not { } feature || IsFeatureOn(feature))];
 
     /// <summary>カードの文を今の状態に合わせる（お手入れの画面を出しているときだけ）。</summary>
     internal void RefreshCare() => RefreshCare(DateTime.UtcNow);
@@ -120,6 +122,10 @@ public sealed partial class ShellViewModel
         _cleanupCare.Action = HasCleanup && ChosenCleanup is not null ? "見る" : "調べる";
         RefreshWatchCare(nowUtc);
         RefreshShrinkCare(nowUtc);
+        var isServing = PhoneServer?.IsRunning() == true;
+        _phoneCare.State = isServing ? "動いています" : "止まっています";
+        _phoneCare.Detail = isServing ? "スマホから、この PC の作品を見られます" : "開くと、動かす・端末をつなぐ・公開するフォルダーを選ぶができます";
+        _phoneCare.Action = "開く";
     }
 
     /// <summary>お手入れのカードに関わる値（OnPropertyChanged から呼ぶ）。</summary>
@@ -187,6 +193,10 @@ public sealed partial class ShellViewModel
                 ShowCarePage(ShrinkLabel);
             if (IsShrinkBusy || card.Action != "見る")
                 await ToggleShrinkCommand.ExecuteAsync(null);
+        }
+        else if (card == _phoneCare)
+        {
+            ShowCarePage(RemoteLabel);
         }
         RefreshCare();
     }

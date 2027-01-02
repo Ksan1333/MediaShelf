@@ -44,6 +44,7 @@ public partial class ResultDetail : UserControl
             return;
         var one = One;
         Single.Visibility = Shown(one is not null);
+        ShowPicture(one);
         Heading.Text = one?.Title ?? $"{items.Count:N0} 件を選択中";
         Facts.Text = one is null ? "" : $"{one.Width} × {one.Height}・{CreatePages.When(one.At)}" + (one.Image?.Upscaled is null ? "" : "・拡大後あり");
         Reasons.Text = (one?.Image?.Reasons ?? one?.Clip?.Reasons) is { Length: > 0 } why && one?.Image?.Adopted != true ? string.Join("・", why) : "";
@@ -62,6 +63,67 @@ public partial class ResultDetail : UserControl
         if (one is not null)
             ShowOne(one);
         ShowButtons();
+    }
+
+    // ---- 絵（2027-01-02 ユーザー「クリックしたときに出る右のサイドバーに画像を出してほしい」） ----
+
+    private const double PictureMaxHeight = 400;
+
+    private ResultItem? _pictured;
+
+    /// <summary>絵を読み終えるまで（テスト・見本の絵）。</summary>
+    internal Task PictureLoading { get; private set; } = Task.CompletedTask;
+
+    private void ShowPicture(ResultItem? item)
+    {
+        PictureHost.Visibility = Shown(item is not null);
+        if (item is null)
+        {
+            (_pictured, PictureButton.Background) = (null, null);
+            return;
+        }
+        var same = ReferenceEquals(item, _pictured);
+        _pictured = item;
+        PlayMark.Visibility = Shown(item.IsVideo);
+        SizePicture();
+        if (!same)
+            PictureLoading = LoadPictureAsync(item);
+    }
+
+    /// <summary>一覧の小さい絵をすぐ出し、画像なら、欄の大きさに合わせて読み直したものに替える。</summary>
+    private async Task LoadPictureAsync(ResultItem item)
+    {
+        void Put(ImageSource? picture)
+        {
+            if (ReferenceEquals(item, _pictured) && picture is not null)
+                PictureButton.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+        }
+
+        PictureButton.Background = null;
+        Put(item.Picture ?? await _page.PictureAsync(item));
+        if (!item.IsVideo && ReferenceEquals(item, _pictured))
+            Put(await Task.Run(() => Collect.SitePicture.Load(item.Shown, 720)));
+    }
+
+    private void OnPictureHostSize(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+            SizePicture();
+    }
+
+    /// <summary>絵の縦横の比で大きさを決める（読み終わる前に決めるので、下の項目が動かない）。</summary>
+    private void SizePicture()
+    {
+        if (_pictured is not { } item || PictureHost.ActualWidth <= 0)
+            return;
+        var width = Math.Min(PictureHost.ActualWidth, PictureMaxHeight * item.Ratio);
+        (PictureButton.Width, PictureButton.Height) = (width, width / item.Ratio);
+    }
+
+    private void OnPicture(object sender, RoutedEventArgs e)
+    {
+        if (_pictured is { } item)
+            _page.Open(item);
     }
 
     private static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;

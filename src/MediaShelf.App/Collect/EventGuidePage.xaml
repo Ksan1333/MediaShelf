@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:local="clr-namespace:MediaShelf.App.Collect">
-    <!-- お役立ち情報（イベント › お役立ち情報。2026-12-23 ユーザー決定）。左にページの目次、真ん中に本文、広いときは右にページの中の見出し。本文の 1 かたまりは GuideBlockView -->
+    <!-- お役立ち情報（イベント › お役立ち情報）。2027-01-02 ユーザー「リンクだけ載せて、外部ブラウザを開く形に変えましょうか」: 前はこの画面で本文を読んでいた -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -13,120 +13,71 @@
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
             </Style>
-            <!-- 折りたたみの見出し -->
-            <Style x:Key="GuideFoldButton" TargetType="ToggleButton">
-                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Bd" CornerRadius="6" Padding="6,3" Margin="-6,0,0,0" Background="Transparent">
-                                <ContentPresenter HorizontalAlignment="Left"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-            <Style x:Key="NavItem" TargetType="ListBoxItem">
+            <Style x:Key="LinkCard" TargetType="Button">
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
-                <Setter Property="IsEnabled" Value="{Binding CanPick}"/>
-                <Setter Property="ToolTip" Value="{Binding Hint}"/>
-                <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
                 <Setter Property="Template">
                     <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" CornerRadius="7" Padding="11,7" Margin="0,1" Background="Transparent">
-                                <DockPanel>
-                                    <TextBlock x:Name="Note" DockPanel.Dock="Right" Text="{Binding Note}" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
-                                    <TextBlock x:Name="Name" Text="{Binding Label}" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-                                </DockPanel>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="12" Padding="16,12" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                <ContentPresenter/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}"/>
                                 </Trigger>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
-                                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold"/>
-                                </Trigger>
-                                <!-- 分け方の見出し -->
-                                <DataTrigger Binding="{Binding CanPick}" Value="False">
-                                    <Setter TargetName="Bd" Property="Padding" Value="11,16,11,4"/>
-                                    <Setter TargetName="Name" Property="FontSize" Value="13"/>
-                                    <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource MutedBrush}"/>
-                                </DataTrigger>
-                                <!-- 探しているときの、言葉のないページ -->
-                                <DataTrigger Binding="{Binding IsFaint}" Value="True">
-                                    <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
-                                </DataTrigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
             </Style>
-            <DataTemplate x:Key="Row">
-                <local:GuideBlockView Block="{Binding}"/>
-            </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid x:Name="PageGrid" Margin="16,10,16,8" SizeChanged="OnGridSizeChanged">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232"/>
-            <ColumnDefinition Width="20"/>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition x:Name="HeadingColumn" Width="0"/>
-        </Grid.ColumnDefinitions>
-        <!-- 検索欄は、開いたときに画面の上の検索バーの場所へ移す -->
-        <DockPanel x:Name="NavPane">
-            <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Style="{StaticResource SearchBox}" Tag="作品・企業・人の名前、持ち物など" TextChanged="OnSearchChanged"/>
-            <TextBlock x:Name="ErrorText" DockPanel.Dock="Bottom" Margin="11,8,4,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
-            <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="OnPageChanged" views:SelectOnPress.IsEnabled="True"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="ページの目次"/>
-        </DockPanel>
-        <DockPanel x:Name="Reader" Grid.Column="2">
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
-                    <Button x:Name="OpenPageButton" Style="{StaticResource PillButton}" Content="元のページを開く" Click="OnOpenPage" VerticalAlignment="Center"/>
-                    <Button x:Name="ReadButton" Style="{StaticResource PillButton}" Margin="8,0,0,0" Content="読み直す" Click="OnRead" VerticalAlignment="Center" ToolTip="サイトをこの画面で開いて、全部のページを読み直します（1 分ほど）"/>
-                </StackPanel>
-                <StackPanel>
-                    <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                    <TextBlock x:Name="MetaText" Style="{StaticResource Sub}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="NoPicturesText" FontSize="14" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
-                </StackPanel>
-            </DockPanel>
-            <Grid>
-                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch" ItemTemplate="{StaticResource Row}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Focusable="False" MouseRightButtonUp="OnRowMenu" AutomationProperties.Name="本文">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Focusable" Value="False"/>
-                            <Setter Property="Template">
-                                <!-- 1 行が長くなりすぎない幅で、左に寄せる -->
-                                <Setter.Value><ControlTemplate TargetType="ListBoxItem"><Grid Background="Transparent" Margin="0,0,16,0"><Grid.ColumnDefinitions><ColumnDefinition MaxWidth="860"/></Grid.ColumnDefinitions><ContentPresenter/></Grid></ControlTemplate></Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                </ListBox>
-                <TextBlock x:Name="NothingText" Style="{StaticResource Sub}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" Visibility="Collapsed"/>
-            </Grid>
-        </DockPanel>
-        <DockPanel x:Name="HeadingPane" Grid.Column="3" Margin="16,0,0,0">
-            <TextBlock DockPanel.Dock="Top" Text="このページの見出し" Style="{StaticResource Sub}" Margin="11,4,0,6"/>
-            <ListBox x:Name="Headings" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="OnHeadingPicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="このページの見出し"/>
-        </DockPanel>
-        <StackPanel x:Name="EmptyPane" Grid.ColumnSpan="4" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560" Visibility="Collapsed">
-            <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock x:Name="EmptyText" FontSize="14" Margin="0,8,0,16" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
-            <Button x:Name="EmptyRead" Style="{StaticResource PillButton}" HorizontalAlignment="Center" Content="サイトを開いて読む" Click="OnRead"/>
-        </StackPanel>
+    <Grid>
+        <ScrollViewer x:Name="Reader" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16,12,16,24" MaxWidth="1080">
+                <DockPanel>
+                    <Button x:Name="ReadButton" DockPanel.Dock="Right" Style="{StaticResource PillButton}" Margin="12,0,0,0" Content="読み直す" Click="OnRead" VerticalAlignment="Top"
+                            ToolTip="サイトをこの画面で開いて、ページの一覧を新しくします。即売会の「企業ブース」と、スマホで電波がなくても読める分も、いっしょに新しくなります（1 分ほど）"/>
+                    <StackPanel>
+                        <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" TextWrapping="Wrap" Text="押すと、いつものブラウザーで開きます。"/>
+                        <TextBlock x:Name="ErrorText" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed"/>
+                    </StackPanel>
+                </DockPanel>
+                <ItemsControl x:Name="Sections" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:GuideLinkSection}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="2,18,0,8" Text="{Binding Heading}"/>
+                                <ItemsControl ItemsSource="{Binding Links}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <views:PageColumns MinColumnWidth="320" Fill="Rows"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:GuideLink}">
+                                            <Button Style="{StaticResource LinkCard}" Click="OnOpenLink" ToolTip="{Binding Url}" AutomationProperties.Name="{Binding Label}">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8A7;" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                                                    <StackPanel>
+                                                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Label}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
+                                                        <TextBlock Style="{StaticResource Sub}" Margin="0,3,0,0" Text="{Binding Note}" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
         <!-- 読んでいる間は、サイトをそのまま見せる（自動アクセスの検査が出たら、答えられるように） -->
-        <DockPanel x:Name="BrowserPane" Grid.ColumnSpan="4" Visibility="Collapsed">
+        <DockPanel x:Name="BrowserPane" Margin="16,12,16,8" Visibility="Collapsed">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <Button DockPanel.Dock="Right" Style="{StaticResource PillButton}" Content="やめる" Click="OnStopReading"/>
                 <views:LoadingIndicator Diameter="18" IsActive="True" Margin="0,0,10,0" VerticalAlignment="Center"/>
@@ -134,10 +85,5 @@
             </DockPanel>
             <Border x:Name="BrowserHost" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}"/>
         </DockPanel>
-        <!-- 絵を大きく見る。ホイールで拡大、ドラッグで動かす、押すと閉じる -->
-        <Grid x:Name="LargePane" Grid.ColumnSpan="4" Margin="-16,-10,-16,-8" ClipToBounds="True" Visibility="Collapsed" Background="Transparent" ToolTip="ホイールで拡大・ドラッグで動かす・押すと閉じる">
-            <Rectangle Fill="{DynamicResource BgBrush}" Opacity="0.95"/>
-            <Image x:Name="LargeImage" Margin="20" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
-        </Grid>
     </Grid>
 </UserControl>

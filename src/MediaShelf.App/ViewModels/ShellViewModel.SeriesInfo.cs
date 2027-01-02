@@ -79,8 +79,13 @@ public sealed partial class ShellViewModel
                     var waiting = new HashSet<string>(StringComparer.Ordinal);
                     var last = DateTime.UtcNow;
                     // 見つけた分をためて、まとめて入れる。途中で止まっても、次の回か次の走査で入る
-                    foreach (var chunk in info.Due(owned).Chunk(5))
+                    using var shown = new LookupActivity(this, "漫画の題名と作者を調べています");
+                    var due = info.Due(owned);
+                    var checkedCount = 0;
+                    foreach (var chunk in due.Chunk(5))
                     {
+                        shown.Left(due.Count - checkedCount);
+                        checkedCount += chunk.Length;
                         var found = new List<SeriesInfo>();
                         var done = await info.CheckAsync(chunk, (i, _, _) => found.Add(i), ct);
                         waiting.UnionWith(found.Where(i => i.IsUsed).Select(i => i.Key));

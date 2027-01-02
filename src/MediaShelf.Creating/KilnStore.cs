@@ -231,7 +231,7 @@ public sealed class KilnStore
             if (want.Length == 0) sql += " LIMIT " + limit.ToString(CultureInfo.InvariantCulture);
             items.AddRange(Many(sql, ReadImage, args).Where(i => Has(i.Positive, i.Tags)).Take(limit).Select(i => new OutItem(i, null)));
         }
-        if (f.Tab is OutTab.Refs or OutTab.All && f.Stars.Length == 0)
+        if (f.Tab is OutTab.Refs && f.Stars.Length == 0)
         {
             var dir = ImagesDir;
             // 保存した時刻が同じもの（投稿をまとめて保存した）は、投稿に並んだ順

@@ -72,15 +72,15 @@ public sealed class StoreTests : IAsyncLifetime
         AddImage(3, "cracked", at: 1000);
         Sql("INSERT INTO refs(id,source,source_id,page_url,file,prompt,gen,saved_at) VALUES(1,'civitai','9','https://example.com/9','refs/civitai/1/9.png','sunset, sea','{\"steps\":20}',2500)");
 
-        Assert.Equal([1, 0, 2], store.Out(new(OutTab.All), 10).Select(i => i.Image?.Id ?? 0));
+        Assert.Equal([1, 2], store.Out(new(OutTab.All), 10).Select(i => i.Image!.Id)); // 参考画像は「参考画像」だけ（2027-01-02）
         Assert.Equal([3], store.Out(new(OutTab.Rejected), 10).Select(i => i.Image!.Id));
-        Assert.Equal(2, store.Out(new(OutTab.All) { Tags = ["Sunset"] }, 10).Count);
+        Assert.Equal([1], store.Out(new(OutTab.All) { Tags = ["Sunset"] }, 10).Select(i => i.Image!.Id));
         Assert.Equal([1], store.Out(new(OutTab.All) { Stars = [6] }, 10).Select(i => i.Image!.Id));
         Assert.Equal([2], store.Out(new(OutTab.Adopted) { Text = "city ink" }, 10).Select(i => i.Image!.Id));
         Assert.Empty(store.Out(new(OutTab.Adopted) { Text = "100%" }, 10));
         var r = store.Out(new(OutTab.Refs), 10).Single().Ref!;
         Assert.Equal((Path.Combine(store.ImagesDir, "refs", "civitai", "1", "9.png"), 20), (r.File, r.Gen!.Steps));
-        Assert.Equal(("sunset", 2), store.OutTags(new(OutTab.All), 5)[0]);
+        Assert.Contains(("sunset", 1), store.OutTags(new(OutTab.All), 5));
         Assert.Equal(new OutCounts(2, 1, 0, 0, 1), store.Counts());
         Assert.Equal(ulong.MaxValue, store.Images([1])[0].Seed); // シードは 64 ビットを符号なしで使う
     }

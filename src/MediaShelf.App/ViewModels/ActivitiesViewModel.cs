@@ -20,10 +20,23 @@ public sealed class ActivitiesViewModel : ObservableObject
     public StatusActivity Begin(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null, string openText = "開く")
     {
         var activity = new StatusActivity(text) { Cancel = cancel, Open = open, OpenTip = openTip, OpenText = openText };
+        Add(activity);
+        return activity;
+    }
+
+    /// <summary>サイトでの調べものの欄を出す（<see cref="LookupActivity"/>）。</summary>
+    internal StatusActivity BeginLookup(string text, ICommand? open, string? openTip)
+    {
+        var activity = new StatusActivity(text) { IsLookup = true, Open = open, OpenTip = openTip, OpenText = "設定" };
+        Add(activity);
+        return activity;
+    }
+
+    private void Add(StatusActivity activity)
+    {
         activity.PropertyChanged += OnActivityChanged;
         Items.Add(activity);
         OnPropertyChanged(nameof(HasItems));
-        return activity;
     }
 
     public void End(StatusActivity activity)
@@ -164,6 +177,11 @@ public sealed partial class StatusActivity(string text) : ObservableObject
             OnPropertyChanged(string.Empty);
         }
     }
+
+    /// <summary>
+    /// 持っている作品・作者のことを、サイトで 1 件ずつ調べているだけ（<see cref="LookupActivity"/>）。何時間も続くので、掃除などの「ほかの作業の間は始めない」には数えない。
+    /// </summary>
+    public bool IsLookup { get; init; }
 
     public bool ShowsBar => !IsNotice;
 

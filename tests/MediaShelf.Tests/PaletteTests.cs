@@ -106,7 +106,7 @@ public sealed class PaletteTests
     public void PageAccents_KeepTheBrightness(bool light)
     {
         var palette = new Palette(light);
-        foreach (var screen in new[] { "即売会", "撮影会", "お役立ち情報", "生成", "プロンプト", "AIのサイト", "サイト", "新着の整理", "お手入れ", "バックアップ", "記録" })
+        foreach (var screen in new[] { "即売会", "撮影会", "お役立ち情報", "生成", "プロンプト・モデル", "AIのサイト", "サイト", "新着の整理", "お手入れ", "バックアップ", "記録" })
         {
             foreach (var name in new[] { "Accent", "AccentButton", "AccentDeep", "Accent2", "AccentSoft" })
             {

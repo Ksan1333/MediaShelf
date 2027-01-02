@@ -94,8 +94,8 @@ public partial class ShellViewModel
         get
         {
             var host = HostOf(SelectedNav);
-            if (host.IsCare || host.IsCreate)
-                return []; // お手入れの中はカードから、生成の中の画面はサイドバーのカードなどから入る（タブは出さない。2026-12-16）
+            if (host.IsCare || host.IsCreate && host.Label != PromptsLabel)
+                return []; // お手入れの中はカードから、生成の中の画面はサイドバーのカードなどから入る（タブは出さない。2026-12-16）。プロンプトとモデルは、タブで切り替える
             var children = _nav.Where(n => n.Host == host.Label).ToList();
             if (children.Count == 0)
                 return [];

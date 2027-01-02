@@ -200,6 +200,8 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+                        <Button x:Name="StopWaiting" Margin="0,8,0,0" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="やめる" Command="{Binding RunCleanupCancelCommand}"
+                                Visibility="{Binding IsCleanupWaiting, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

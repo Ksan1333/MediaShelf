@@ -1182,7 +1182,7 @@ public sealed class PlaybackTests : IDisposable
             var buttons = main.Children.OfType<System.Windows.Controls.Button>().ToList();
             Assert.Equal(["favorite", null, "delete", null], buttons.Select(b => b.CommandParameter as string));
             Assert.Equal(["詳細", "削除", "その他"], buttons.Skip(1).Select(System.Windows.Automation.AutomationProperties.GetName));
-            Assert.False(bar.IsEnabled); // 作品を見ていないときは、消さずに淡色で残す
+            Assert.All(buttons, b => Assert.False(b.IsEnabled)); // 作品を見ていないときは、消さずに淡色で残す
 
             var items = buttons[3].ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
             foreach (var header in new[] { "情報", "年齢区分", "入れる先" })

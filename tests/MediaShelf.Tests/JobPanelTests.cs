@@ -61,6 +61,31 @@ public sealed class JobPanelTests : IDisposable
         Assert.Equal((false, false), (shell.ShowsActivityPanel, shell.IsActivityOpen)); // 全部なくなったら、行も一覧も消す
     }
 
+    /// <summary>サイトで 1 件ずつ調べている間は、件数と割合を出す。掃除は止めない（2027-01-02）。</summary>
+    [Fact]
+    public void Lookup_ShowsHowFarItIs_AndDoesNotBlockTheCleanup()
+    {
+        var shell = CreateShell();
+        using (var shown = new LookupActivity(shell, "架空の情報を調べています"))
+        {
+            shown.Left(0);
+            Assert.False(shell.ShowsActivityPanel); // 調べるものがなければ出さない
+            shown.Left(8);
+            shown.Left(6);
+            var row = Assert.Single(shell.Running.Items);
+            Assert.Equal(("2 / 8 件", 25.0, "設定"), (row.Detail, row.Percent, row.OpenText));
+            Assert.True(shell.ShowsActivityPanel);
+            Assert.Null(shell.CleanupBlocker());
+            shown.Left(5);
+            Assert.StartsWith("3 / 8 件・残り ", row.Detail);
+            shell.OpenLookupSettingsCommand.Execute(null);
+            Assert.True(shell.IsSettingsPage);
+        }
+        Assert.False(shell.ShowsActivityPanel);
+        shell.BeginActivity("架空の展開");
+        Assert.False(shell.CleanupBlocker()!.Value.IsShort);
+    }
+
     /// <summary>行は左の一覧の中に収まり、画面には何も重ねない。左の一覧を閉じている間は、丸い進み具合だけ。</summary>
     [Fact]
     public void Row_StaysInsideTheSidebar() => UiThread.Run(() =>

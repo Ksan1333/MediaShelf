@@ -1,0 +1,8 @@
+<UserControl x:Class="MediaShelf.App.Create.TrendsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <ResourceDictionary Source="CreateParts.xaml" />
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel x:Name="Trend" Margin="18,4,12,20" />
+    </ScrollViewer>
+</UserControl>
