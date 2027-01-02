@@ -22,6 +22,9 @@ public sealed record DlsiteWork(string Id, string Title, string SiteId, string? 
     IReadOnlyList<string>? Genres = null, string? Series = null, DateOnly? Released = null, int AgeCategory = 0, string? CoverUrl = null,
     IReadOnlyList<string>? Authors = null)
 {
+    /// <summary>イラストを描いた人（書いていなければ空。null は、まだ読んでいない: 2027-01-02 より前に覚えた情報）。</summary>
+    public IReadOnlyList<string>? Illustrators { get; init; }
+
     /// <summary>保存先を分ける種類（<see cref="Dlsite.KindOf"/>）。</summary>
     public string Kind => Dlsite.KindOf(WorkType);
 }
@@ -115,7 +118,7 @@ public static partial class Dlsite
             Names(w, "genres"), Str(w, "series_name")?.Trim() is { Length: > 0 and <= 100 } series ? series : null,
             Str(w, "regist_date") is { Length: >= 10 } day && DateOnly.TryParseExact(day[..10], "yyyy-MM-dd", out var released) ? released : null,
             w.TryGetProperty("age_category", out var age) && age.ValueKind == JsonValueKind.Number && age.TryGetInt32(out var a) && a is >= 1 and <= 3 ? a : 0,
-            CoverOf(w), Creators(creators, "created_by") is { Count: > 0 } authors ? authors : Creators(creators, "illust_by"));
+            CoverOf(w), Creators(creators, "created_by") is { Count: > 0 } authors ? authors : Creators(creators, "illust_by")) { Illustrators = Creators(creators, "illust_by") };
     }
 
     static List<string> Creators(JsonElement creators, string role) => creators.ValueKind == JsonValueKind.Object && creators.TryGetProperty(role, out var all) && all.ValueKind == JsonValueKind.Array

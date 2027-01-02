@@ -175,7 +175,7 @@ public static class DemoLibrary
     public static void AddAudioAlbums(string root)
     {
         foreach (var (name, i) in new[] { "はじまりの潮騒", "灯台の夜話", "おやすみの波" }.Select((n, i) => (n, i)))
-            Media(root, $@"40_voice\架空の海辺の町でゆっくり眠る朗読\本編\{name}.mp3", hue: 0, tone: 294 + i * 40);
+            Media(root, $@"40_voice\架空の海辺の町でゆっくり眠る朗読\音声\{name}.mp3", hue: 0, tone: 294 + i * 40);
         Image(root, @"40_voice\架空の海辺の町でゆっくり眠る朗読\表紙.jpg", 480, 480, seed: 9);
         File(root, @"40_voice\架空の海辺の町でゆっくり眠る朗読\台本.txt", 900);
         Media(root, @"40_voice\架空の雪の駅\雪の朝.mp3", hue: 0, tone: 330);

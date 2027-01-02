@@ -89,7 +89,7 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
         {
             var isTrack = IsTrack(work.SourcePath, work.Unit);
             if (KeyAt(work.SourcePath, work.Unit) is { } key)
-                own.Add(new(key, NameAt(work.SourcePath, work.Unit), isTrack ? DlsiteSubjectKind.Track : DlsiteSubjectKind.Work, [work], SavedId(work),
+                own.Add(new(key, NameAt(work.SourcePath, work.Unit), isTrack ? DlsiteSubjectKind.Track : DlsiteSubjectKind.Work, [work], SavedId(work) ?? InnerId(work),
                     work.Facts.FirstOrDefault(f => f.Field == NameFields.Author && f.Pattern != LibraryService.SitePattern)?.Value));
             if (!isTrack)
                 continue;
@@ -103,6 +103,11 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
             .Select(f => new DlsiteSubject(f.Key!, Path.GetFileName(f.Folder), DlsiteSubjectKind.Folder, f.Tracks, SavedId(f.Tracks[0], f.Folder), Folder: f.Folder));
         return [.. own.Where(s => s.Kind == DlsiteSubjectKind.Work), .. albums, .. own.Where(s => s.Kind == DlsiteSubjectKind.Track)];
     }
+
+    /// <summary>「作品\RJ01234567-site\…」のように、中のフォルダーにだけ番号があれば、その番号（絵の場所から分かる）。</summary>
+    private static string? InnerId(WorkSummary work) =>
+        work is { Unit: WorkUnit.Folder, ThumbnailPath: { } picture } && picture.StartsWith(work.SourcePath + "\\", StringComparison.OrdinalIgnoreCase)
+            && picture[(work.SourcePath.Length + 1)..].Split('\\') is [var first, _, ..] && Scanning.WorkDetector.IsNumberOnly(first) ? DlsiteLookup.IdIn(first) : null;
 
     /// <summary>保存したファイルの入っているフォルダー（上のフォルダーも）と、その作品番号。いくつもの作品が入っているフォルダーは null。</summary>
     private static Dictionary<string, string?> FoldersOf(IReadOnlyList<(string Path, string Id)> saved)
@@ -129,6 +134,17 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     /// </summary>
     public async Task<DlsiteInfo?> LookUpAsync(DlsiteSubject subject, bool adult, CancellationToken ct)
     {
+        if (Get(subject.Key) is { IsUsed: true, Work: { Illustrators: null } known })
+        {
+            var (isRead, again) = await ReadWorkAsync(known.Id, ct);
+            if (!isRead)
+                return null;
+            if (Get(subject.Key) is not { } now || now.Work?.Id != known.Id)
+                return Get(subject.Key); // 読んでいる間に、持ち主が選び直した
+            var read = now with { Work = (again ?? known) with { Illustrators = again?.Illustrators ?? [] } };
+            _store.Put(read);
+            return read;
+        }
         if (await FindAsync(subject, adult, ct) is not { } found)
             return null;
         if (Get(subject.Key) is { State: DlsiteInfoState.Chosen or DlsiteInfoState.Declined } decided)
@@ -202,7 +218,7 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     {
         if (KeyAt(path, unit) is not { } key || Get(key) is not { IsUsed: true, Work: { } work } info)
             return null;
-        return NamingOf(work, CoverOf(info));
+        return NamingOf(work, CoverOf(info)) with { Tags = DlsiteLookup.AudioTagsOf(work) };
     }
 
     internal static SiteNaming NamingOf(DlsiteWork work, string? cover) =>

@@ -237,6 +237,8 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         OnPropertyChanged(nameof(Work));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(SummaryText));
+        OnPropertyChanged(nameof(Credits));
+        OnPropertyChanged(nameof(HasCredits));
         if (!picture)
             return;
         LargeJacket = null;

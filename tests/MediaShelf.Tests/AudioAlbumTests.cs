@@ -61,14 +61,14 @@ public sealed class AudioAlbumTests : IDisposable
         File.WriteAllText(path, text + relative);
     }
 
-    /// <summary>棚: 曲 3 つの「海辺の町」（本編の下。走査が番号で 1 作品にしないように、番号は付けない）、曲 2 つの「雪の駅」、曲 1 つの「ひとり」、作者のフォルダーの直下の曲 2 つ、ふつうの動画。</summary>
+    /// <summary>棚: 曲 3 つの「海辺の町」（「音声」の下。走査が 1 作品にまとめないように、番号と「本編」は付けない）、曲 2 つの「雪の駅」、曲 1 つの「ひとり」、作者のフォルダーの直下の曲 2 つ、ふつうの動画。</summary>
     private ShellViewModel Shell()
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
         _root = _temp.Combine("E", "棚");
         foreach (var name in new[] { "あ はじまり", "い 波の音", "う おわり" })
-            Put($@"音\海辺の町\本編\{name}.mp3");
+            Put($@"音\海辺の町\音声\{name}.mp3");
         Put(@"音\海辺の町\台本.txt", "架空の台本");
         Put(@"音\海辺の町\表紙.jpg");
         Put(@"音\海辺の町\え.jpg");
@@ -381,10 +381,10 @@ public sealed class AudioAlbumTests : IDisposable
         await shell.FileWork;
         Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
         Assert.True(shell.IsContentsOpen);
-        Assert.False(File.Exists(Path.Combine(_root, @"音\海辺の町\本編\あ はじまり.mp3")));
+        Assert.False(File.Exists(Path.Combine(_root, @"音\海辺の町\音声\あ はじまり.mp3")));
         await WaitUntil(() => Card(shell, "海辺の町").Count == 2, "カードの曲の数");
         await shell.UndoCommand.ExecuteAsync(null);
-        Assert.True(File.Exists(Path.Combine(_root, @"音\海辺の町\本編\あ はじまり.mp3")));
+        Assert.True(File.Exists(Path.Combine(_root, @"音\海辺の町\音声\あ はじまり.mp3")));
         // 戻した曲は、開いたままの画面にもすぐ出る
         Assert.True(shell.IsContentsOpen);
         Assert.Equal(3, shell.Contents!.AllNodes.Count(n => n.IsAudio));
@@ -405,7 +405,7 @@ public sealed class AudioAlbumTests : IDisposable
         contents.Pick(contents.AllNodes.Single(n => n.Name == "台本.txt"), toggle: true);
         Assert.Equal(2, contents.Selected.Count);
         contents.FileActionCommand.Execute("delete");
-        string[] gone = [@"音\海辺の町\本編\い 波の音.mp3", @"音\海辺の町\台本.txt"];
+        string[] gone = [@"音\海辺の町\音声\い 波の音.mp3", @"音\海辺の町\台本.txt"];
         await WaitUntil(() => gone.All(p => !File.Exists(Path.Combine(_root, p))), "ごみ箱へ移る");
         await shell.FileWork;
         Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name is "い 波の音.mp3" or "台本.txt");

@@ -91,6 +91,51 @@ public sealed class WorkDetectorTests
             @"v\棚\動画\1.mp4", @"v\棚\動画\2.mp4", @"v\棚\動画\3.mp4", @"v\棚\動画\4.mp4", @"v\棚\動画\5.mp4")), w => w.SourcePath == @"v\棚");
     }
 
+    /// <summary>
+    /// 本編・台本・画像などのフォルダーに分かれた作品は、外側のフォルダーで 1 作品（2027-01-02 ユーザー指摘「ダブルタップしてもビュワーに行かず中の階層に行く」）。
+    /// 形は実際のライブラリのフォルダーと同じで、名前は架空。
+    /// </summary>
+    [Theory]
+    [InlineData(@"本編\00 はじまり.wav", @"本編\01 まんなか.wav", @"本編\SEなし\01 まんなか SEなし.mp3", @"本編\左右逆\01 まんなか 左右逆.wav", @"台本\01.txt", @"画像\01_ジャケット.jpg", "readme.txt")]
+    [InlineData("【全編】架空の長い一曲.wav", @"台本類\台本.pdf", @"画像類\表紙.jpg", @"画像類\差分.png")]
+    [InlineData(@"本編\#10 あさの話.wav", @"本編\#11 よるの話.wav", @"おまけCG集\1.jpg", @"おまけCG集\2.jpg", @"元になった小説\PDF\1.pdf", "表紙.png")]
+    [InlineData(@"01本編\01 あ.mp3", @"01本編\02 い.mp3", @"02本編_効果音なし\01 あ.mp3", @"02本編_効果音なし\02 い.mp3", @"03おまけ_動画部分音声\01 う.mp3", @"03おまけ_動画部分音声\02 え.mp3", @"04表紙等\1.png", "案内.pdf")]
+    [InlineData(@"1_wav\1_完全版\1.あ(完全版).wav", @"1_wav\1_完全版\2.い(完全版).wav", @"1_wav\1_完全版\3.う(完全版).wav", @"1_wav\2_SEなし\1.あ(SEなし).wav", @"2_mp3\1_完全版\1.あ(完全版).mp3",
+        @"4_すぐ聴く用　合図入り\1.あ(合図入り).wav", @"4_すぐ聴く用　合図入り\2.い(合図入り).wav", @"4_すぐ聴く用　合図入り\3.う(合図入り).wav", @"３_合図の動画\1.mp4", "表紙.png")]
+    [InlineData(@"RJ01234567-example.com\01 あ.mp3", @"RJ01234567-example.com\02 い.mp3", @"RJ01234567-example.com\表紙.jpg")]
+    public void AudioWork_DividedIntoParts_IsOneWork(params string[] files)
+    {
+        const string folder = @"6_voice\架空のささやきとやさしい夜の物語【耳かき】";
+        var work = Assert.Single(WorkDetector.Detect(Tree([.. files.Select(f => folder + "\\" + f)])));
+        Assert.Equal((MediaKind.Audio, WorkUnit.Folder, folder, WorkDetector.PartsAudioWorkReason), (work.Kind, work.Unit, work.SourcePath, work.Reason));
+        Assert.Equal(files.Length, work.Assets.Count);
+    }
+
+    /// <summary>別々の作品・曲が並ぶ棚は、分け方の名前のフォルダーが混ざっていても、まとめない。</summary>
+    [Theory]
+    [InlineData(@"特典\01 あ.mp3", @"特典\02 い.mp3", @"架空の作品B\01 う.mp3", @"架空の作品B\02 え.mp3")] // ほかの作品が隣にある
+    [InlineData("あさ.mp3", "ひる.mp3", "よる.mp3", "ゆめ.mp3", @"特典\おまけ.mp3")] // 曲がじかに何曲も並ぶ
+    [InlineData("架空の作品.zip", @"特典\おまけ.mp3")]
+    [InlineData(@"音声作品\架空の作品A\01 あ.mp3", @"音声作品\架空の作品A\02 い.mp3", @"台本\1.txt")]
+    [InlineData(@"特典まとめ\あさ.mp3", @"特典まとめ\よる.mp3")]
+    [InlineData(@"本編\1.mp4", @"本編\2.mp4", @"特典\あさ.mp3")] // 動画の作品
+    [InlineData(@"架空の作品A wav\あさ.wav", @"架空の作品B mp3\よる.mp3")]
+    [InlineData(@"画像\1.png", @"音声\あさ.mp3")]
+    public void Shelves_WithAPartFolder_AreNotGathered(params string[] files) =>
+        Assert.DoesNotContain(WorkDetector.Detect(Tree([.. files.Select(f => @"voice\いろいろな音声を集めた長い名前の棚\" + f)])), w => w.SourcePath == @"voice\いろいろな音声を集めた長い名前の棚");
+
+    [Fact]
+    public void AShortFolderName_AroundANumberedFolder_IsAShelf() =>
+        Assert.Equal(@"voice\RJ01234567", Assert.Single(WorkDetector.Detect(Tree(@"voice\RJ01234567\あ.mp3", @"voice\RJ01234567\い.mp3"))).SourcePath);
+
+    /// <summary>作者・分類用のフォルダーは、中が番号だけのフォルダー 1 つでも、「特典」があっても、作品にしない。</summary>
+    [Theory]
+    [InlineData(@"voice\作者^架空のとても長い名前のサークル", @"RJ01234567\あ.mp3")]
+    [InlineData(@"6_架空のとても長い名前の音声の棚", @"RJ01234567\あ.mp3")]
+    [InlineData(@"voice\作者^架空のサークル", @"特典\あ.mp3")]
+    public void AuthorAndCategoryFolders_AreNeverOneWork(string shelf, string file) =>
+        Assert.DoesNotContain(WorkDetector.Detect(Tree(shelf + "\\" + file)), w => w.SourcePath == shelf);
+
     [Fact]
     public void MusicFolder_MakesOneWorkPerTrack_AndSkipsTheJacket()
     {

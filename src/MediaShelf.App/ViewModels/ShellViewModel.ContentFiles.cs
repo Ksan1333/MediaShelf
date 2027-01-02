@@ -116,6 +116,7 @@ public sealed partial class ShellViewModel
         }
         var play = HoldTracks(row, paths);
         var order = ++_undoOrder;
+        var twins = TwinsText(contents, paths);
         _leavingFiles.AddRange(paths);
         // 押したその場で一覧から外し、ファイルは裏で移す（2027-01-02 ユーザー指摘「削除をしてもすぐ反映されない」）。移せなければ、一覧に戻る
         var hiding = HideFromContentsAsync(row);
@@ -126,7 +127,7 @@ public sealed partial class ShellViewModel
             try
             {
                 await WaitForScanAsync(NameOf(paths));
-                gone = await RecyclePartsAsync(row, paths, order);
+                gone = await RecyclePartsAsync(row, paths, order, twins);
             }
             finally
             {
@@ -162,6 +163,16 @@ public sealed partial class ShellViewModel
         await ReplaceContentsAsync(shown, NewContents(shown.Work, left, AlbumOf(shown.Work.Work), null, shown.ResumeText, shown.PreferredVariant));
     }
 
+    /// <summary>同じフォルダーに、同じ曲の別の形式が残るときの知らせ（消した wav の所に mp3 が並び、消えていないように見えた。2027-01-02 ユーザー指摘）。</summary>
+    private static string TwinsText(WorkContentsViewModel shown, IReadOnlyList<string> paths)
+    {
+        static (string, string) KeyOf(ContentEntry e) => ((Path.GetDirectoryName(e.RelativePath) ?? "").ToUpperInvariant(), TrackVersions.NameOf(e.RelativePath));
+        var tracks = shown.Entries.Where(e => e.Category == FileCategory.Audio).ToLookup(e => IsAt(e.FullPath, paths));
+        var gone = tracks[true].Select(KeyOf).ToHashSet();
+        var left = tracks[false].Where(e => gone.Contains(KeyOf(e))).ToList();
+        return left.Count == 0 ? "" : $"。同じ曲の {string.Join("・", left.Select(e => Path.GetExtension(e.RelativePath).TrimStart('.').ToLowerInvariant()).Distinct())} が {left.Count:N0} 曲残っています";
+    }
+
     /// <summary>走査の途中で消すと、走査が書く記録と食い違うので、終わるのを待つ。</summary>
     private async Task WaitForScanAsync(string what)
     {
@@ -173,7 +184,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作品の中のファイルとフォルダーをごみ箱へ移し、移せたものを返す。</summary>
-    private async Task<List<string>> RecyclePartsAsync(WorkRow row, IReadOnlyList<string> paths, long order)
+    private async Task<List<string>> RecyclePartsAsync(WorkRow row, IReadOnlyList<string> paths, long order, string twins)
     {
         var since = DateTime.UtcNow;
         var results = await Task.Run(() => paths.Select(p => (Path: p, Error: _library.RecycleLoose(p))).ToList());
@@ -188,7 +199,7 @@ public sealed partial class ShellViewModel
                 await RefreshContentsAsync(row);
                 return error;
             }, null, [], [.. gone.Select(p => ("", p))]) { Order = order });
-            StatusText = $"{what}をごみ箱へ移しました（Ctrl+Z で元に戻せます）" + (failed.Count > 0 ? $"。{failed.Count:N0} 個は移せませんでした: {failed[0].Error}" : "");
+            StatusText = $"{what}をごみ箱へ移しました（Ctrl+Z で元に戻せます）" + (failed.Count > 0 ? $"。{failed.Count:N0} 個は移せませんでした: {failed[0].Error}" : twins);
         }
         else
         {

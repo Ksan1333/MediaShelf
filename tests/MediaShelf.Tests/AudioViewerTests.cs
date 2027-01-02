@@ -443,6 +443,54 @@ public sealed class AudioViewerTests : IDisposable
         Assert.False(File.Exists(script));
     });
 
+    /// <summary>wav を消しても、同じ曲の mp3 が残っていれば、そう知らせる（同じ名前の曲が並び、消えていないように見えた。2027-01-02 ユーザー指摘）。</summary>
+    [Fact]
+    public void Delete_SaysWhenTheSameTracksRemainInAnotherFormat() => UiThread.Run(async () =>
+    {
+        var (_, shell, _, folder) = Shell(root =>
+        {
+            var reversed = Directory.CreateDirectory(Path.Combine(root, Work, "左右逆")).FullName;
+            foreach (var name in new[] { "01 はじまり 左右逆.wav", "02 おわり 左右逆.wav", "01 はじまり 左右逆　SEなし.mp3", "02 おわり 左右逆　SEなし.mp3" })
+                File.WriteAllBytes(Path.Combine(reversed, name), [1, 2, 3]);
+        });
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        var version = contents.Versions.Single(v => v.Name == "左右逆 / wav");
+        Assert.Contains(contents.Versions, v => v.Name == "左右逆 / mp3");
+        version.DeleteCommand.Execute(null);
+        Assert.DoesNotContain(shell.Contents!.Versions, v => v.Name == "左右逆 / wav");
+        await shell.FileWork;
+        Assert.Equal("2 個のファイルをごみ箱へ移しました（Ctrl+Z で元に戻せます）。同じ曲の mp3 が 2 曲残っています", shell.StatusText);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(folder, "左右逆")).Length);
+        Assert.Contains(shell.Contents!.Versions, v => v.Name == "左右逆 / mp3");
+    });
+
+    /// <summary>ジャケットの下に、作者・声優・イラスト・公開日・ジャンルを並べる（2027-01-02 ユーザー希望）。タグを変えたら、開いたままでも変わる。</summary>
+    [Fact]
+    public void Credits_ShowTheTagsOfTheWork() => UiThread.Run(async () =>
+    {
+        var (library, shell, _, _) = Shell();
+        var work = library.ListWorks().Single(w => w.SourcePath == Work);
+        Assert.Null(library.SetWorkTags(work, ["作者:架空サークル", "声優:架空 花子", "声優:架空 月子", "イラスト:架空絵師", "ジャンル:癒し", "ジャンル:耳かき", "寝る前"]));
+        shell.Reload();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        Assert.Equal(["作者=架空サークル", "声優=架空 月子/架空 花子", "イラスト=架空絵師", "ジャンル=癒し/耳かき", "タグ=寝る前"],
+            contents.Credits.Where(l => l.Label != "公開日").Select(l => $"{l.Label}={string.Join("/", l.Items.Select(i => i.Text).Order(StringComparer.Ordinal))}"));
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1400, 860);
+        var lines = (ItemsControl)((ContentPaneView)view.AudioScreen.FindName("FirstView")).FindName("CreditLines");
+        Assert.Equal(contents.Credits.Count, lines.Items.Count);
+        Assert.True(lines.ActualHeight > 60);
+        if (Environment.GetEnvironmentVariable("ZZ_SHOT") is { Length: > 0 } shot)
+        {
+            var bitmap = new RenderTargetBitmap(1400, 860, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(view);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(shot);
+            encoder.Save(file);
+        }
+    });
+
     /// <summary>操作の結果の知らせは、音声の画面の上に出す（前は画面の裏に隠れ、消せたのか分からなかった）。</summary>
     [Fact]
     public void Results_AreShownOverTheAudioScreen() => UiThread.Run(async () =>

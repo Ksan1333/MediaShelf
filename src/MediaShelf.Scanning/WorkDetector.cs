@@ -162,7 +162,7 @@ public static partial class WorkDetector
         }
         var canBeWork = !isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name);
         if (canBeWork && (TryFolderWork(dir, context.Formats)
-            ?? (templates is null ? TryAuthorAudioWork(dir) ?? TryVersionedAudioWork(dir) : TryPostFolder(dir, templates))) is { } work)
+            ?? (templates is null ? TryAuthorAudioWork(dir) ?? TryVersionedAudioWork(dir) ?? TryPartsAudioWork(dir) : TryPostFolder(dir, templates))) is { } work)
         {
             output.Add(work);
             return;
@@ -632,6 +632,81 @@ public static partial class WorkDetector
             [.. tracks.Select(t => TrackNumberPattern().Match(t)).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture))];
     }
 
+    public const string PartsAudioWorkReason = "本編・台本・特典などのフォルダーに分かれた音声作品";
+
+    /// <summary>
+    /// 「作品\本編\…」「作品\台本\…」「作品\画像\…」のように、作品の中の分け方の名前のフォルダーを持つ音声は、外側のフォルダーで 1 作品
+    /// （2027-01-02 ユーザー指摘「ダブルタップしてもビュワーに行かず中の階層に行く」。「本編」だけが作品になり、外側は棚として出ていた）。
+    /// 番号だけのフォルダー（「作品\RJ01234567-site」）を 1 つ持つだけのフォルダーも、外側を作品にする。
+    /// 別々の作品が並ぶ棚をまとめないよう、音声の入っているフォルダーがどれも分け方の名前か、その曲の別版であることを見る。
+    /// </summary>
+    private static WorkCandidate? TryPartsAudioWork(ScannedDirectory dir)
+    {
+        if (dir.Directories.Count == 0 || IsShelfName(dir.Name) || dir.Files.Any(f => f.Category == FileCategory.Archive))
+            return null;
+        var (audio, video) = (CountRecursive(dir, FileCategory.Audio, int.MaxValue), CountRecursive(dir, FileCategory.Video, int.MaxValue));
+        if (audio == 0 || video > audio || CountRecursive(dir, FileCategory.Executable, int.MaxValue) > 0)
+            return null;
+        var direct = dir.Files.Count(f => f.Category == FileCategory.Audio);
+        var isWrapper = direct == 0 && dir.Directories.Count == 1 && IsTitledWrapper(dir.Name, dir.Directories[0].Name);
+        // 曲がじかに何曲も並ぶフォルダーは、作者の投稿などを集めた棚かもしれない（番号の付いた曲なら、先にほかの規則で 1 作品になる）
+        if (!isWrapper && (direct > MostLooseTracks || !dir.Directories.Any(HasPartName) || !HasOnlyParts(dir)))
+            return null;
+        var files = new List<ScannedFile>();
+        CollectFiles(dir, files);
+        files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
+        var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, MediaKind.Audio, dir.Name, PartsAudioWorkReason, false, assets);
+    }
+
+    /// <summary>これより短い名前の外側のフォルダーは、作品の題名ではなく棚の名前とみなす（「voice\RJ01234567」）。</summary>
+    private const int ShortestWrapperTitle = 10;
+
+    private const int MostLooseTracks = 3;
+
+    /// <summary>音声の入っている下のフォルダーが、どれも作品の中の分け方の名前か、その曲の別版か。</summary>
+    private static bool HasOnlyParts(ScannedDirectory dir)
+    {
+        var (parts, others) = (new List<HashSet<string>>(), new List<HashSet<string>>());
+        Gather(dir, true);
+        return others.TrueForAll(o => o.Count >= 3 && parts.Exists(p => HaveSameTracks(o, p)));
+
+        void Gather(ScannedDirectory at, bool inParts)
+        {
+            foreach (var sub in at.Directories)
+            {
+                var isPart = inParts && (IsPartFolder(sub.Name) || PlainPartPattern().IsMatch(PartNameOf(sub.Name)));
+                var tracks = sub.Files.Where(f => f.Category == FileCategory.Audio).Select(f => Path.GetFileNameWithoutExtension(f.Name).Normalize(NormalizationForm.FormKC)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (tracks.Count > 0)
+                    (isPart ? parts : others).Add(tracks);
+                Gather(sub, isPart);
+            }
+        }
+    }
+
+    /// <summary>「本編」「台本」などのフォルダーがあるか（版のフォルダーの中も）。版の名前だけなら、違う曲の並ぶ棚かもしれないので、<see cref="TryVersionedAudioWork"/> に任せる。</summary>
+    private static bool HasPartName(ScannedDirectory dir) =>
+        PartPattern().IsMatch(PartNameOf(dir.Name)) || IsPartFolder(dir.Name) && dir.Directories.Any(HasPartName);
+
+    /// <summary>作品の中を分けるフォルダーの名前か（「01本編」「台本類」「03おまけ_動画部分音声」「2_SEなし」「左右逆」）。</summary>
+    public static bool IsPartFolder(string name)
+    {
+        var bare = PartNameOf(name);
+        return PartPattern().IsMatch(bare) || VersionFolderPattern().Match(bare) is { Success: true, Index: 0 } && VersionFolderPattern().Replace(bare, "").Count(char.IsLetter) <= 6;
+    }
+
+    /// <summary>分類用・作者・店のフォルダーの名前か（作品の題名ではない）。</summary>
+    public static bool IsShelfName(string name) => CategoryFolderPattern().IsMatch(name) || AuthorFolders.NameOf(name) is not null || AuthorFolders.IsShopFolder(name);
+
+    /// <summary>題名のフォルダーの中に、番号だけのフォルダーがある形か。</summary>
+    public static bool IsTitledWrapper(string outer, string inner) => outer.Length >= ShortestWrapperTitle && IsNumberOnly(inner);
+
+    /// <summary>作品番号と、付いていても英数字だけのフォルダーの名前か（題名がない）。</summary>
+    public static bool IsNumberOnly(string name) => NumberOnlyPattern().IsMatch(name.Normalize(NormalizationForm.FormKC));
+
+    /// <summary>頭の番号と記号を外した名前。</summary>
+    private static string PartNameOf(string name) => PartLeadPattern().Replace(name.Normalize(NormalizationForm.FormKC), "");
+
     public const string MusicTrackReason = "音楽フォルダーの曲";
 
     private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates,
@@ -770,6 +845,20 @@ public static partial class WorkDetector
 
     [GeneratedRegex(@"^([0-9]{1,3})(?![0-9])")]
     private static partial Regex LeadingNumberPattern();
+
+    [GeneratedRegex(@"^[\W_\d]+")]
+    private static partial Regex PartLeadPattern();
+
+    // 作品の題名には使わない、中の分け方の名前。集めたものの名前（特典まとめ）は除く
+    [GeneratedRegex(@"^(?:本編|本篇|全編|台本|脚本|シナリオ|スクリプト|セリフ|台詞|おまけ|オマケ|特典|ボーナス|ジャケット|完全版|左右\s*(?:逆|反転|入)|script|scenario|bonus|omake)(?!.*(?:まとめ|一覧|コレクション))", RegexOptions.IgnoreCase)]
+    private static partial Regex PartPattern();
+
+    // 棚の名前にもなるので、これだけでは作品とみなさない
+    [GeneratedRegex(@"^(?:音声|ボイス|音源|トラック|tracks?|voices?|audio|sounds?|高音質|通常|ノーマル|体験版|サンプル|予告|動画|フリートーク|dis[ck]\s*\d*|cd\s*\d*)(?:データ|ファイル|版|類|等)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlainPartPattern();
+
+    [GeneratedRegex(@"^[\[(【]?\s*(?:RJ|VJ|BJ)\d{6,8}\s*[\])】]?(?:[-_ .]+[A-Za-z0-9.\-_]*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex NumberOnlyPattern();
 
     [GeneratedRegex(@"^(?:mp3|wav|flac|ogg|m4a|aac|opus|wma)", RegexOptions.IgnoreCase)]
     private static partial Regex FormatFolderPattern();

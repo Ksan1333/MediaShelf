@@ -26,6 +26,10 @@ public sealed class TrackVersionsTests
         // 1 つのフォルダーに両方・いちばん上と下のフォルダー
         Assert.Equal("mp3: 0+2 | wav: 1+3", Shape("01 朝.mp3", "01 朝.wav", "02 夜.mp3", "02 夜.wav"));
         Assert.Equal("wav: 0 | mp3: 1", Shape("01 朝.wav", @"mp3\01 朝.mp3"));
+        // 左右逆も版。形式が混ざる作品では形式も出すので、wav を消したあとの mp3 と見分けられる（2027-01-02）
+        Assert.Equal("wav: 0 | SEなし / mp3: 1 | 左右逆 / mp3: 2 | 左右逆 / wav: 3",
+            Shape("01 朝.wav", @"SEなし\01 朝 SEなし.mp3", @"左右逆\01 朝 左右逆　SEなし.mp3", @"左右逆\01 朝 左右逆.wav"));
+        Assert.Equal("wav: 0 | SEなし / mp3: 1 | 左右逆 / mp3: 2", Shape("01 朝.wav", @"SEなし\01 朝 SEなし.mp3", @"左右逆\01 朝 左右逆　SEなし.mp3"));
     }
 
     [Fact]

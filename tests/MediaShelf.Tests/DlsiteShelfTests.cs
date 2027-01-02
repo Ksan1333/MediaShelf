@@ -66,7 +66,7 @@ public sealed class DlsiteShelfTests : IDisposable
                 body = Items.FirstOrDefault(i => url.EndsWith(i.Id, StringComparison.Ordinal)) is { } one ? $$$"""
                     [{"workno":"{{{one.Id}}}","work_name":"{{{one.Title}}}","site_id":"home","maker_id":"RG0000{{{one.Maker.Length}}}","maker_name":"{{{one.Maker}}}","work_type":"SOU",
                       "age_category":{{{(one.Adult ? 3 : 1)}}},"regist_date":"2026-10-11 00:00:00","series_name":"架空のシリーズ","genres":[{"id":56,"name":"癒し"}],
-                      "creaters":{"voice_by":[{"name":"架空 花子"}]},"image_main":{"url":"//img.dlsite.jp/work/{{{one.Id}}}_img_main.jpg"}}]
+                      "creaters":{"voice_by":[{"name":"架空 花子"}],"illust_by":[{"name":"架空絵師"}]},"image_main":{"url":"//img.dlsite.jp/work/{{{one.Id}}}_img_main.jpg"}}]
                     """ : "[]";
             else
                 body = string.Concat(Items.Where(i => i.Adult ? url.Contains("/maniax/", StringComparison.Ordinal) : true).Select(i => $"""
@@ -196,6 +196,24 @@ public sealed class DlsiteShelfTests : IDisposable
         Assert.True(await shelf.RoundAsync());
         Assert.Equal(asked, shelf.Site.Asked.Count);
         Assert.Single(shelf.Collect.GetCreators());
+    }
+
+    /// <summary>イラストの人を読む前に覚えた情報は、番号で一度だけ読み直して、タグを足す（2027-01-02 ユーザー希望）。持ち主が選んだことは変えない。</summary>
+    [Fact]
+    public async Task RecordsWithoutTheIllustrator_AreReadOnceMore()
+    {
+        var shelf = Open();
+        await shelf.RoundAsync();
+        Assert.Contains("イラスト:架空絵師", shelf.Work(ById).Tags);
+        var info = shelf.Info.Get("RJ01000001")!;
+        shelf.Info.Put(info with { State = DlsiteInfoState.Chosen, Work = info.Work! with { Illustrators = null } });
+        shelf.Site.Asked.Clear();
+        await shelf.RoundAsync();
+        Assert.Contains("RJ01000001", Assert.Single(shelf.Site.Asked), StringComparison.Ordinal);
+        Assert.Equal((DlsiteInfoState.Chosen, "架空絵師"), (shelf.Info.Get("RJ01000001")!.State, shelf.Info.Get("RJ01000001")!.Work!.Illustrators!.Single()));
+        shelf.Site.Asked.Clear();
+        await shelf.RoundAsync();
+        Assert.Empty(shelf.Site.Asked);
     }
 
     [Fact]

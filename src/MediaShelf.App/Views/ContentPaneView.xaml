@@ -174,6 +174,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Viewbox Stretch="Uniform" MaxWidth="620" MaxHeight="620">
                         <Grid Width="520" Height="520" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}">
@@ -193,7 +194,40 @@
                             </Border>
                         </Grid>
                     </Viewbox>
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <!-- 作者・声優・イラスト・公開日・ジャンル（2027-01-02 ユーザー希望）。押すと、そのタグの作品を一覧に出す -->
+                    <Border Grid.Row="1" x:Name="CreditsCard" MaxWidth="760" Margin="0,14,0,0" Padding="16,10,10,8" CornerRadius="12" Background="{DynamicResource Veil2Brush}" HorizontalAlignment="Center"
+                            DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" Visibility="{Binding HasCredits, Converter={StaticResource BoolToVisibility}}">
+                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsControl x:Name="CreditLines" ItemsSource="{Binding Credits}" Focusable="False" AutomationProperties.Name="作品の情報">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:CreditLine}">
+                                        <DockPanel Margin="0,0,0,2">
+                                            <TextBlock DockPanel.Dock="Left" Width="66" Margin="0,4,0,0" Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" />
+                                            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type vm:CreditItem}">
+                                                        <Grid Margin="0,0,6,4">
+                                                            <Button Style="{StaticResource GhostButton}" Padding="10,3" FontSize="13" Content="{Binding Text}" Focusable="False" ToolTip="押すと、このタグの作品を一覧に出す"
+                                                                    Command="{Binding DataContext.ShowTagGalleryCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}" CommandParameter="{Binding Tag}"
+                                                                    Visibility="{Binding HasTag, Converter={StaticResource BoolToVisibility}}" />
+                                                            <TextBlock x:Name="Plain" Margin="2,4,0,3" Text="{Binding Text}" FontSize="13" Foreground="{DynamicResource TextBrush}" Visibility="Collapsed" />
+                                                        </Grid>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding HasTag}" Value="False"><Setter TargetName="Plain" Property="Visibility" Value="Visible" /></DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
                         <Button x:Name="CoverButton" Style="{StaticResource GhostButton}" Padding="16,8" FontSize="13" Content="サムネイルを変える" Click="OnCoverClick"
                                 ToolTip="この作品の一覧の絵とジャケットを、好きな画像にする（元のファイルは変えません）"
                                 Visibility="{Binding DataContext.CanChangeCover, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}, Converter={StaticResource BoolToVisibility}}">

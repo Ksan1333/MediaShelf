@@ -237,6 +237,8 @@ public class DlsiteTests
         var w = Dlsite.ParseProduct(json, "RJ01000001")!;
         Assert.Equal(["架空の声優A", "架空の声優B"], w.Voices);
         Assert.Equal("voice", w.Kind);
+        Assert.Equal(["声優:架空の声優A", "声優:架空の声優B", "イラスト:架空の絵師"], DlsiteLookup.AudioTagsOf(w));
+        Assert.DoesNotContain("イラスト:架空の絵師", DlsiteLookup.TagsOf(w)); // 本では作者と同じ人
         Assert.Empty(Dlsite.ParseProduct("""[{"workno":"RJ01000001","creaters":[]}]""", "RJ01000001")!.Voices!);
 
         var a = CreatorAccounts.Parse("https://www.dlsite.com/maniax/fsr/=/keyword_creater/%22%E6%9E%B6%E7%A9%BA%E3%81%AE%E5%A3%B0%E5%84%AAA%22/ana_flg/all")!;

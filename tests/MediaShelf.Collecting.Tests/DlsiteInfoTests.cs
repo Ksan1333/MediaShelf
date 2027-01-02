@@ -90,6 +90,7 @@ public class DlsiteInfoTests
         Assert.Equal(work.Genres!, read.Work.Genres!);
 
         Assert.False(DlsiteLookup.IsDue(read, true, now.AddYears(1)));
+        Assert.True(DlsiteLookup.IsDue(read with { Work = read.Work with { Illustrators = null } }, true, now)); // イラストの人を読む前に覚えた情報
         DlsiteInfo none = new("a", "a", now, DlsiteInfoState.NotFound);
         Assert.Equal((false, true, true), (DlsiteLookup.IsDue(none, false, now), DlsiteLookup.IsDue(none, true, now), DlsiteLookup.IsDue(none, false, now.AddDays(31))));
     }

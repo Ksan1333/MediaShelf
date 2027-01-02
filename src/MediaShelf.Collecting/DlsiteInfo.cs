@@ -137,7 +137,11 @@ public static partial class DlsiteLookup
     /// <param name="adult">R-18 の売り場も探すようになったら、見つからなかったものをもう一度探す。</param>
     public static bool IsDue(DlsiteInfo? info, bool adult, DateTimeOffset now) =>
         info is null || info.State is DlsiteInfoState.NotFound or DlsiteInfoState.Undecided && adult && !info.Adult
-        || info.State == DlsiteInfoState.NotFound && now - info.CheckedAt >= TimeSpan.FromDays(30);
+        || info.State == DlsiteInfoState.NotFound && now - info.CheckedAt >= TimeSpan.FromDays(30)
+        || info is { IsUsed: true, Work.Illustrators: null }; // イラストの人を読む前に覚えた情報は、番号で一度だけ読み直す
+
+    /// <summary>音声作品に付けるタグ（<see cref="TagsOf"/> と、イラストの人。本では作者と同じ人なので付けない）。</summary>
+    public static IReadOnlyList<string> AudioTagsOf(DlsiteWork work) => [.. TagsOf(work), .. (work.Illustrators ?? []).Select(i => "イラスト:" + TagValue(i))];
 
     /// <summary>作品に付けるタグ（声優・ジャンル・シリーズ）。タグの名前に使えない「:」は全角にする。</summary>
     public static IReadOnlyList<string> TagsOf(DlsiteWork work) =>

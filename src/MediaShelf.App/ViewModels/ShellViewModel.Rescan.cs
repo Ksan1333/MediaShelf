@@ -345,10 +345,10 @@ public sealed partial class ShellViewModel
         await RescanInboxAsync();
     }
 
-    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。2: 版のフォルダーを持つ音声作品も（2026-12-25）。3: 番号のそろった曲も（2027-01-02）。</summary>
+    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。2: 版のフォルダーを持つ音声作品も（2026-12-25）。3: 番号のそろった曲も（2027-01-02）。4: 本編・台本などに分かれた音声作品も（同じ日）。</summary>
     private int _postRulesVersion;
 
-    public const int CurrentPostRulesVersion = 3;
+    public const int CurrentPostRulesVersion = 4;
 
     /// <summary>
     /// 起動したとき: 1 枚ずつの作品になっている pixiv の作品と、版のフォルダー（SEあり・なしなど）ごとに分かれている音声作品があれば、
@@ -361,7 +361,7 @@ public sealed partial class ShellViewModel
         var works = _allWorks;
         var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
         var since = _postRulesVersion;
-        var folders = await Task.Run(() => (since < 1 ? SplitPixivPosts(works) : []).Concat(since < 2 ? SplitAudioWorks(works) : []).Concat(SplitTracks(works)).Distinct()
+        var folders = await Task.Run(() => (since < 1 ? SplitPixivPosts(works) : []).Concat(since < 2 ? SplitAudioWorks(works) : []).Concat(since < 3 ? SplitTracks(works) : []).Concat(SplitParts(works)).Distinct()
             .GroupBy(x => x.RootId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(x => x.Folder)], StringComparer.Ordinal));
         var ready = folders.Where(f => online.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
@@ -401,6 +401,28 @@ public sealed partial class ShellViewModel
             .GroupBy(w => (w.RootId, Folder: Path.GetDirectoryName(w.SourcePath) ?? ""))
             .Where(g => g.Key.Folder.Length > 0 && MediaShelf.Scanning.WorkDetector.HaveRunningNumbers(g.Select(w => Path.GetFileNameWithoutExtension(w.SourcePath))))
             .Select(g => (g.Key.RootId, g.Key.Folder));
+
+    /// <summary>「本編」「台本」などのフォルダーが、外側のフォルダーの作品ではなく、別々の作品になっているフォルダー（2027-01-02）。</summary>
+    private static IEnumerable<(string RootId, string Folder)> SplitParts(IReadOnlyList<WorkSummary> works)
+    {
+        static string FolderOf(WorkSummary w) => w.Unit == WorkUnit.File ? Path.GetDirectoryName(w.SourcePath) ?? "" : w.SourcePath;
+        static string Above(string folder)
+        {
+            while (Path.GetFileName(folder) is { Length: > 0 } name && Path.GetDirectoryName(folder) is { Length: > 0 } parent
+                && (MediaShelf.Scanning.WorkDetector.IsPartFolder(name) || MediaShelf.Scanning.WorkDetector.IsTitledWrapper(Path.GetFileName(parent), name))
+                && (MediaShelf.Scanning.WorkDetector.IsPartFolder(Path.GetFileName(parent)) // 「1_wav」は、分類用のフォルダーと同じ形の名前
+                    || !MediaShelf.Scanning.WorkDetector.IsShelfName(Path.GetFileName(parent)))) // 分類用・作者のフォルダーを丸ごと走査し直さない
+                folder = parent;
+            return folder;
+        }
+        var online = works.Where(w => w.Availability == Availability.Online && w.Unit != WorkUnit.Group).ToList();
+        var audio = online.Where(w => w.Kind == MediaKind.Audio && w.Reason != MediaShelf.Scanning.WorkDetector.MusicTrackReason).Select(w => (w.RootId, Folder: FolderOf(w))).Distinct().ToList();
+        // 曲は外側にじかにあって、台本の PDF などだけが分かれている作品
+        var loose = audio.ToHashSet();
+        var beside = online.Where(w => w.Kind != MediaKind.Audio && w.Unit == WorkUnit.File).Select(w => (w.RootId, Folder: FolderOf(w))).Distinct()
+            .Select(x => (x.RootId, x.Folder, Above: Above(x.Folder))).Where(x => x.Above.Length < x.Folder.Length && loose.Contains((x.RootId, x.Above))).Select(x => (x.RootId, x.Above));
+        return audio.Select(x => (x.RootId, x.Folder, Above: Above(x.Folder))).Where(x => x.Above.Length > 0 && x.Above.Length < x.Folder.Length).Select(x => (x.RootId, x.Above)).Concat(beside).Distinct();
+    }
 
     private static bool IsGroupedInboxFolder(WorkSummary work) => work.Unit == WorkUnit.Folder
         && work.Reason is MediaShelf.Scanning.WorkDetector.GroupedFolderReason or MediaShelf.Scanning.WorkDetector.GroupedLeafReason

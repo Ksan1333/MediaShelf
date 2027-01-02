@@ -28,10 +28,13 @@ public static partial class TrackVersions
         var folders = Folders(paths);
         var sets = Same(folders);
         var everywhere = sets.Count > 1 ? Common([.. folders.Select(f => f.Parts)]) : [];
+        // 形式が混ざる作品では、版の名前に形式も出す。消した wav の代わりに同じ名前の mp3 が並んでも、別のものと分かるように（2027-01-02）
+        var isMixed = folders.Select(f => f.Extension).Distinct().Skip(1).Any();
         var chapters = sets.ConvertAll(set =>
         {
             var common = Common([.. set.Select(f => f.Parts)]);
-            var labels = set.ConvertAll(f => set.Count == 1 ? "" : string.Join(" / ", Without(f.Parts, common)) is { Length: > 0 } rest ? rest : f.Extension);
+            var labels = set.ConvertAll(f => set.Count == 1 ? "" : string.Join(" / ", Without(f.Parts, common)) is not { Length: > 0 } rest ? f.Extension
+                : isMixed && !rest.Contains(f.Extension, StringComparison.OrdinalIgnoreCase) ? $"{rest} / {f.Extension}" : rest);
             return (Name: sets.Count > 1 ? string.Join(" / ", Without(common, everywhere)) : "", Folders: set, Labels: labels);
         }).OrderBy(c => Bonus().IsMatch(c.Name)).ToList(); // 名前の順だと「おまけ」が「本編」より先に来るので、うしろへ
         var names = chapters.SelectMany(c => c.Labels).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -103,15 +106,15 @@ public static partial class TrackVersions
 
     private static IEnumerable<string> Without(IReadOnlyList<string> parts, List<string> taken) => parts.Where(p => !taken.Contains(p, StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>比べるための曲の名前: 拡張子と、版を表す言葉（SEなし・wav など）と、記号を除く。</summary>
-    private static string NameOf(string path)
+    /// <summary>比べるための曲の名前: 拡張子と、版を表す言葉（SEなし・左右逆・wav など）と、記号を除く。</summary>
+    public static string NameOf(string path)
     {
         var name = Path.GetFileNameWithoutExtension(path).Nfkc().ToLowerInvariant();
         var bare = Marks().Replace(Words().Replace(name, ""), "");
         return bare.Length > 0 ? bare : name;
     }
 
-    [GeneratedRegex(@"(?:se|効果音|bgm|環境音|ノイズ|音楽)\s*(?:あり|有り|有|なし|無し|無|on|off)|(?<![a-z])(?:mp3|wav|flac|m4a|ogg)(?![a-z])")]
+    [GeneratedRegex(@"(?:se|効果音|bgm|環境音|ノイズ|音楽)\s*(?:あり|有り|有|なし|無し|無|on|off)|(?:左右|lr)\s*(?:逆|反転|入れ?替え?)(?:版|ver\.?)?|(?<![a-z])(?:mp3|wav|flac|m4a|ogg)(?![a-z])")]
     private static partial Regex Words();
 
     [GeneratedRegex(@"[\s\p{P}\p{S}]+")]
