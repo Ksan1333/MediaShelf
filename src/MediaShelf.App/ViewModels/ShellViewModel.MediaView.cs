@@ -72,6 +72,16 @@ public sealed partial class ShellViewModel
         return changed || _media.Count > 0;
     }
 
+    /// <summary>音声の表示を 1 回だけ、フォルダーに分けない形にそろえる（設定ファイルの版が 5 より前のとき。日時などで分けていれば、そのまま）。変えたら true。</summary>
+    private bool ApplyFlatAudioDefaults()
+    {
+        if (_media.FirstOrDefault(m => m.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Audio) is not { } audio
+            || _mediaViews.GetValueOrDefault(audio.Id) is not { GroupBy: GroupBy.Tree or GroupBy.TopFolder or GroupBy.Folder or GroupBy.Auto } view)
+            return false;
+        _mediaViews[audio.Id] = view with { GroupBy = GroupBy.None };
+        return true;
+    }
+
     /// <summary>今の表示を覚えるメディア（メディア以外の項目なら null で、共通の表示を変える）。</summary>
     private string? _viewMediaId;
 
@@ -113,7 +123,8 @@ public sealed partial class ShellViewModel
             // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
             // ファンサイトは、まだ表示を変えていなければ作者のフォルダーのカードで開き、入ると投稿の行（同日「並び順は日付順」）
             : media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false }
-            : _commonView with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
+            // 2027-01-02 ユーザー希望「作者別のフォルダにわけず、全て同じように出したい」: 音声は、どのフォルダーの作品も同じように並べる
+            : _commonView with { GroupBy = media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Audio ? GroupBy.None : GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
 
     /// <summary>
     /// 設定のメディアの画面で選んだ「一覧での分け方」を、そのメディアの表示に覚える（2026-11-12）。

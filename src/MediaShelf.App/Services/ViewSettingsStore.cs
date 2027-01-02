@@ -179,8 +179,13 @@ public sealed record ViewSettings(
     /// 2 までの設定ファイルは、ゲーム以外のメディアの表示を 1 回だけそろえる（画像はいちばん下のフォルダー）。
     /// 4: メディアのまとめ方を「フォルダーの階層」（エクスプローラーのようにフォルダーに入っていく）にした版（2026-11-22 ユーザー希望
     /// 「全てのメディア別をフォルダで分け入れるようにしてください。（エクスプローラーみたいな感じ」）。3 までの設定ファイルは、すべてのメディアの表示を 1 回だけそろえる。
+    /// 5: 音声を、作者のフォルダーに分けずに平らに並べるようにした版（2027-01-02 ユーザー希望「作者別のフォルダにわけず、全て同じように出したい」。
+    /// 作者はタグ「作者:名前」にあり、作者別の画面で分けて見られる）。4 までの設定ファイルは、フォルダーで分けていた音声の表示を 1 回だけそろえる。
     /// </summary>
-    public const int CurrentViewDefaultsVersion = 4;
+    public const int CurrentViewDefaultsVersion = 5;
+
+    /// <summary>音声を平らに並べるようにそろえた版。</summary>
+    public const int FlatAudioDefaultsVersion = 5;
 
     /// <summary>メディアのまとめ方をフォルダーごとにそろえた版。</summary>
     public const int FolderGroupingDefaultsVersion = 3;

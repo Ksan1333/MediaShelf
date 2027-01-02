@@ -309,6 +309,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var legacyLibraryItems = LoadMedia(view);
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
         groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FolderTreeDefaultsVersion && ApplyFolderTreeDefaults(); // 2026-11-22: フォルダーの階層
+        groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FlatAudioDefaultsVersion && ApplyFlatAudioDefaults(); // 2027-01-02: 音声は平らに
         RefreshAiModelState(); // v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行は読まない）
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;

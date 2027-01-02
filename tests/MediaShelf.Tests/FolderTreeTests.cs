@@ -494,11 +494,12 @@ public sealed class FolderTreeTests : IDisposable
         var shell = Shell();
         var saved = new ViewSettingsStore(SettingsPath).Load();
         Assert.Equal(ViewSettings.CurrentViewDefaultsVersion, saved.ViewDefaultsVersion);
-        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders, SortBy.Size), (saved.MediaViews![audioId].GroupBy, saved.MediaViews[audioId].GroupDisplay, saved.MediaViews[audioId].SortBy));
+        // 音声だけは、続けて平らに並べる（2027-01-02 ユーザー希望「作者別のフォルダにわけず、全て同じように出したい」）
+        Assert.Equal((GroupBy.None, GroupDisplay.Folders, SortBy.Size), (saved.MediaViews![audioId].GroupBy, saved.MediaViews[audioId].GroupDisplay, saved.MediaViews[audioId].SortBy));
         Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (saved.MediaViews[gameId].GroupBy, saved.MediaViews[gameId].GroupDisplay));
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
-        Assert.Equal(GroupBy.Tree, shell.GroupBy);
+        Assert.Equal(GroupBy.None, shell.GroupBy);
         shell.SetGroupByCommand.Execute(GroupBy.Age);
         var again = Shell(); // 2 回目からはそろえない
         again.SelectedNav = again.NavItems.Single(n => n.Label == "音声");

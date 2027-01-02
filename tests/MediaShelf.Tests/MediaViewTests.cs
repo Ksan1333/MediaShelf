@@ -64,16 +64,17 @@ public sealed class MediaViewTests : IDisposable
         Assert.Equal(CardSize.Medium, common.CardSize);
 
         // まだ変えていないメディアは共通の表示で開く。グループはフォルダーの階層（2026-11-22 ユーザー希望「全てのメディア別をフォルダで分け入れるように」）
+        // 音声は、作者のフォルダーに分けない（2027-01-02 ユーザー希望「作者別のフォルダにわけず、全て同じように出したい」）
         var mediaDefault = common with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
         shell.SelectedNav = Nav(shell, "音声");
-        Assert.Equal(mediaDefault, Current(shell));
+        Assert.Equal(mediaDefault with { GroupBy = GroupBy.None }, Current(shell));
         Assert.True(shell.UsesMediaView);
         Assert.Equal("表示は「音声」だけに覚えます", shell.MediaViewNote);
 
         shell.SetCardSizeCommand.Execute(CardSize.Large); // 右クリックの「大アイコン」
         shell.SetSortByCommand.Execute(SortBy.Size);
-        shell.SetGroupByCommand.Execute(GroupBy.None);
-        var audio = mediaDefault with { CardSize = CardSize.Large, SortBy = SortBy.Size, GroupBy = GroupBy.None };
+        shell.SetGroupByCommand.Execute(GroupBy.Age);
+        var audio = mediaDefault with { CardSize = CardSize.Large, SortBy = SortBy.Size, GroupBy = GroupBy.Age };
         Assert.Equal(audio, Current(shell));
         Assert.Equal(2, shell.Works.Count);
 
@@ -177,7 +178,7 @@ public sealed class MediaViewTests : IDisposable
             ViewDefaultsVersion = 2,
             MediaViews = new()
             {
-                [audioId] = new MediaViewSettings(SortBy: SortBy.Size, GroupBy: GroupBy.None),
+                [audioId] = new MediaViewSettings(SortBy: SortBy.Size, GroupBy: GroupBy.TopFolder),
                 ["game"] = new MediaViewSettings(GroupBy: GroupBy.None, GroupDisplay: GroupDisplay.Sections),
             },
         });
@@ -185,7 +186,7 @@ public sealed class MediaViewTests : IDisposable
         var shell = Shell();
         shell.Reload();
         shell.SelectedNav = Nav(shell, "音声");
-        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders, SortBy.Size), (shell.GroupBy, shell.GroupDisplay, shell.SortBy));
+        Assert.Equal((GroupBy.None, GroupDisplay.Folders, SortBy.Size), (shell.GroupBy, shell.GroupDisplay, shell.SortBy)); // 音声だけは、続けて平らに（2027-01-02）
         shell.SelectedNav = Nav(shell, "動画");
         Assert.Equal(GroupBy.Tree, shell.GroupBy);
         var saved = new ViewSettingsStore(SettingsPath).Load();
@@ -230,11 +231,10 @@ public sealed class MediaViewTests : IDisposable
 
         await shell.OpenItemCommand.ExecuteAsync(audio);
 
-        // 2026-11-22 からはフォルダーの階層（作者などのフォルダーのカードから入る）
-        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
-        var labels = shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList();
-        Assert.Contains("作者^架空A", labels);
-        Assert.Contains("作者^架空B", labels);
+        // 2027-01-02 からは、作者のフォルダーのカードを挟まず、どのフォルダーの作品も同じように並べる
+        Assert.Equal((GroupBy.None, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.All(shell.Items.OfType<GroupCard>(), c => Assert.True(c.IsAlbum)); // 1 曲ずつの曲が並ぶフォルダーだけは、1 枚のカード
+        Assert.Superset(new HashSet<string> { @"40_audio\作者^架空A\架空の朗読.mp3", @"40_audio\作者^架空B\架空の歌.mp3" }, shell.Items.OfType<WorkRow>().Select(r => r.Work.SourcePath).ToHashSet());
 
         shell.SetGroupByCommand.Execute(GroupBy.Kind); // 中で変えたらこのメディアに覚える（カードからは出ない）
         Assert.Equal(GroupBy.Kind, shell.GroupBy);
