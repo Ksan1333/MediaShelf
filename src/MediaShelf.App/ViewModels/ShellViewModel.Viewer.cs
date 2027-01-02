@@ -392,7 +392,7 @@ public sealed partial class ShellViewModel
         LeaveContents();
         SetViewerCurrent(row);
         EndViewedSwap();
-        SaveProgress(work, viewer.BookPage); // 最後に開いた日時も残す
+        SaveProgress(work, viewer); // 最後に開いた日時も残す
         if (isNext)
             return;
         var page = start - viewer.PageOffset; // 巻の中のページ
@@ -594,7 +594,7 @@ public sealed partial class ShellViewModel
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)
-            SaveProgress(book.Work, viewer.BookPage);
+            SaveProgressOnLeaving(book.Work, viewer);
         viewer.Dispose();
         _viewerWork = null;
         _viewerImages = [];
@@ -624,7 +624,6 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>続きからのページを裏で保存する（順番どおりに、1 つずつ）。</summary>
     /// <summary>しおりを残す（続きからの保存と同じ順に、UI を止めずに）。</summary>
     private void SaveBookmark(WorkSummary work, int page, bool on)
     {
@@ -641,13 +640,30 @@ public sealed partial class ShellViewModel
         }, TaskScheduler.Default);
     }
 
-    private void SaveProgress(WorkSummary work, int page)
+    /// <summary>開いた・ページを送った: 続きからのページを裏で保存する（順番どおりに、1 つずつ）。</summary>
+    private void SaveProgress(WorkSummary work, ViewerViewModel viewer)
+    {
+        (viewer.SyncedUtc, viewer.IsFollowing) = (DateTime.UtcNow, false);
+        SaveProgress(work, viewer.BookPage, viewer.SyncedUtc, null);
+    }
+
+    /// <summary>
+    /// 閉じる・ほかのタブへ移る: 今のページと日時を残す。開いたままの間にスマホで読み進めていたら、そちらを残す
+    /// （2027-01-02 ユーザー指摘「Pocket や Go で読んだ漫画の状況が PC 版に反映されない」。前は、開いていた古いページで書き直していた）。
+    /// </summary>
+    private void SaveProgressOnLeaving(WorkSummary work, ViewerViewModel viewer)
+    {
+        if (!viewer.IsFollowing)
+            SaveProgress(work, viewer.BookPage, DateTime.UtcNow, viewer.SyncedUtc);
+    }
+
+    private void SaveProgress(WorkSummary work, int page, DateTime at, DateTime? unlessAfter)
     {
         _progressSave = _progressSave.ContinueWith(_ =>
         {
             try
             {
-                _library.SaveProgress(work, page, null);
+                _library.SaveProgress(work, page, null, at, unlessAfter);
             }
             catch (DbException)
             {

@@ -38,6 +38,20 @@ public sealed class DevShelf : IShelf
     public HashSet<string> Both { get; } = new(StringComparer.OrdinalIgnoreCase);
     public string? Album { get; set; }
 
+    /// <summary>動画・音声の続きから（ファイルの名前ごと）と、作品の中のファイル（作品の ID/場所 → フルパス）。</summary>
+    public Dictionary<string, ShelfPlayback> Played { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> WorkFiles { get; } = new(StringComparer.Ordinal);
+
+    public string? FileOfWork(string workId, string path) => WorkFiles.GetValueOrDefault($"{workId}/{path}");
+    public ShelfPlayback? PlaybackOf(string path) => Played.GetValueOrDefault(Path.GetFileName(path));
+
+    public bool SavePlayback(string path, ShelfPlayback playback, bool finished)
+    {
+        if (path.Contains("作品ではない", StringComparison.Ordinal)) return false;
+        if (PlaybackOf(path) is not { } old || old.UpdatedAt < playback.UpdatedAt) Played[Path.GetFileName(path)] = finished ? playback with { PositionMs = 0 } : playback;
+        return true;
+    }
+
     public string? AlbumFolder(string path) => Album;
     public string WordsOf(string path) => Spoken.ContainsKey(Path.GetFileName(path)) ? ShelfWords.Rough : ShelfWords.None;
     public bool BothSides(string path) => Both.Contains(Path.GetFileName(path));

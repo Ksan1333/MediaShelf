@@ -212,6 +212,10 @@ internal static class FolderTests
         string Url(string id, string rest = "") => $"/api/shelf/works/{Env.Enc(id)}{rest}";
 
         Check.Eq(await Open("棚の本.zip"), "w1", "棚にある本は、続きからとしおりを棚と同じにする");
+        books.Volumes[e.Root.Combine("マンガ", "関係のない本.zip")] = ("w2", 40);
+        var volume = (await e.Get(dev, $"/api/book?root={root}&path={Env.Enc("マンガ/関係のない本.zip")}&volume=1")).Json();
+        Check.Eq(((string?)volume["id"], (int?)volume["page"]), ("w2", 40), "1 冊の中の巻は、その作品のそのページから");
+        Check.True((await Open("関係のない本.zip")).StartsWith("file.", StringComparison.Ordinal), "volume を付けない前の端末には、今までどおり");
         var id = await Open("灯台の記録 第1巻.zip");
         var work = (await e.Get(dev, Url(id))).Json();
         Check.Eq(((string)work["title"]!, (int)work["pages"]!, work["prev"]), ("灯台の記録 第1巻", 3, null));

@@ -58,7 +58,9 @@ iPhone はいつも `tailscale serve`（`https://…ts.net`）で開くので、
   作者が同じか同じフォルダーのものを 1 つのシリーズにする。2 冊以上のときだけ。番号がぶつかった巻は「重複」。手で直したもの（`SeriesOverride`）が先。
   シリーズの ID は「作者（なければフォルダー）＋シリーズの鍵」のハッシュなので、走査し直しても変わらない。
 - 続きから：端末は「読んだ時刻（`clientTime`）」と「送った時刻（`sentAt`）」を送り、PC は `今 −（sentAt − clientTime）` を読んだ時刻にして、
-  残っているものより新しいときだけ書く（端末の時計がずれていても、新しいほうが残る）。
+  残っているものより新しいときだけ書く（端末の時計がずれていても、新しいほうが残る）。サーバーが書いたら、開いている本体に名前付きパイプの `viewed` で伝える。
+- 動画・音声の続きから：`GET /api/playback?root|work&path` は `position`（ミリ秒）と `ago`（何ミリ秒前か。端末の時計を使わずに比べられる）、`PUT /api/playback` は
+  `root|work`・`path`・`position`・`finished`・`clientTime`・`sentAt`。曲の番号は PC が `path` から求め、本体と同じ `work_progress` に書く。
 - ページ：`w` があれば長い辺を `w` px までに縮めた JPEG（キャッシュに覚える）、なければ元のまま（HEIC など、ブラウザーが出せない形式は JPEG にする）。
 - 保存の目録（`package`）：`compact` は 1,800 px・品質 80 のページの URL と、大きさの見積もり（元の大きさと 450 KB の小さいほう）。
 
@@ -174,7 +176,7 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 - `GET /api/list` の各ファイルに `open`（`audio`・`text`・`book`）、撮影日をまだ読んでいなければ `takenUnread`、全体に `datesLeft`（まだの数）を足した。前からある項目は変えていないので、MediaShelf Pocket はそのまま動く
 - `GET /api/find?root&path&q`：下のフォルダーも名前で探す。1 行に 1 つの JSON（NDJSON）で、近いフォルダーから見つけたものを順に送る（500 件まで。端末がやめれば止まる）。全角・半角と大文字・小文字は区別しない
 - `GET /api/text?root&path`：文字のファイル（初めの 1 MB）
-- `GET /api/book?root&path`：書庫・PDF を本として開く。返す `id` は、棚にある作品ならその ID、なければ `file.…`（公開フォルダーの番号と場所を入れたもの）。どちらも `/api/shelf/works/{id}`・`pages`・`thumb` で読める
+- `GET /api/book?root&path`：書庫・PDF を本として開く。返す `id` は、棚にある作品ならその ID、なければ `file.…`（公開フォルダーの番号と場所を入れたもの）。どちらも `/api/shelf/works/{id}`・`pages`・`thumb` で読める。`volume=1` を付けると、1 冊にまとめた作品の中の巻なら、その作品の `id` と巻の始めの `page` を返す。
 
 ### 大きいフォルダーの速さ
 

@@ -89,14 +89,16 @@ internal static class ShelfApi
     {
         var w = WorkOf(ctx, s);
         var req = await Req.JsonAsync(ctx);
-        static DateTimeOffset? Time(JsonObject o, string k)
-        {
-            if (Req.Long(o, k) is long ms) return DateTimeOffset.FromUnixTimeMilliseconds(ms);
-            return Req.Str(o, k) is { } str && DateTimeOffset.TryParse(str, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
-        }
         var page = (int)(Req.Long(req, "page") ?? throw ApiError.BadRequest("page を付けてください"));
         var p = s.SaveProgress(w, page, Req.Bool(req, "finished"), Time(req, "clientTime"), Time(req, "sentAt"), DateTimeOffset.UtcNow);
         return Endpoints.Json(ShelfService.ProgressJson(p)!);
+    }
+
+    /// <summary>端末の時刻（ミリ秒の数か、ISO 8601）。</summary>
+    internal static DateTimeOffset? Time(JsonObject o, string k)
+    {
+        if (Req.Long(o, k) is long ms) return DateTimeOffset.FromUnixTimeMilliseconds(ms);
+        return Req.Str(o, k) is { } str && DateTimeOffset.TryParse(str, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
     }
 
     private static Task<IResult> Bookmark(HttpContext ctx, ShelfService s, bool on)

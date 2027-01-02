@@ -4,7 +4,7 @@
 // 探す（/api/find）・文字（/api/text）・本として開く（/api/book）は 2026-12-16 に足した。
 // 変えないこと：転送しても撮影日時・作成日時・更新日時が変わらない（送るのは元のバイト列。日時は PC が守る）。
 import './sha256.js';
-import { api, net, reconnect, request, store } from './api.js';
+import { after, api, net, playback, reconnect, request, store } from './api.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
 import { finder, scriptPane, soundTools, toolsHtml, wakeIfUsed } from './listen.js';
@@ -326,7 +326,7 @@ async function openEntry(e, list) {
   if (e.kind === 'dir') { location.hash = locHash(rootOf(e), path); return; }
   if (e.open === 'book') {
     const here = stillHere();
-    try { const id = await api.book(rootOf(e), path); if (here()) location.hash = `#/read/${encodeURIComponent(id)}`; } catch (err) { if (here()) toast(err.message); }
+    try { const { id, page } = await api.book(rootOf(e), path); if (here()) location.hash = `#/read/${encodeURIComponent(id)}${page == null ? '' : `?p=${page}`}`; } catch (err) { if (here()) toast(err.message); }
     return;
   }
   const kindOf = (x) => (isMedia(x) ? 'media' : x.open === 'audio' ? 'audio' : x);
@@ -409,7 +409,7 @@ export async function openSaved(m, path = null) {
 }
 
 // ---------- 最後に見たメディア・再生の続き ----------
-// どちらもこの端末だけが覚える（漫画の続きからは、今までどおり PC と合わせる。api.js の progress）。
+// 最後に見たメディアは、この端末だけが覚える。続きからは PC と合わせる（api.js の progress と playback）。
 /** 写真・動画・音声を開いた：下のメニューの真ん中から、もう一度開けるように */
 function remember(e) {
   if (!isMedia(e) && e.open !== 'audio') return;
@@ -440,27 +440,44 @@ function openIn(root, path) {
   if (location.hash === hash) openNext(); else location.hash = hash;
 }
 const posKey = (e) => `${(e.saved ?? e.work ?? works.get(rootOf(e))?.work)?.id ?? rootOf(e)}|${pathOf(e)}`;
-export const positionOf = (last) => { const p = new Map(store.get('pos', [])).get(`${last.id ?? last.root}|${last.path}`); return p ? Math.round(p[0] / p[1] * 100) : 0; };
-/** 動画・音声の続きから：5 秒おきに覚え、次に開いたときにそこから始める。終わりまで見たら忘れる。新しいほうから 300 件 */
-/** 覚えた所から続ける。from は、この 1 回だけ始める所（なければ null） */
+export const positionOf = (last) => { const p = playback.of(`${last.id ?? last.root}|${last.path}`); return p ? Math.round(p[0] / p[1] * 100) : 0; };
+/**
+ * 動画・音声の続きから：5 秒おきに覚え、次に開いたときにそこから始める。PC で見た所のほうが新しければ、そこから。終わりまで見たら最初から。
+ * from は、この 1 回だけ始める所（なければ null）
+ */
 function keepPosition(media, entryOf, from = () => null) {
   let wrote = 0;   // この曲で、最後に覚えた所
-  const put = (e, value) => { const k = posKey(e); store.set('pos', [...store.get('pos', []).filter(([x]) => x !== k), ...(value ? [[k, value]] : [])].slice(-300)); };
-  media.addEventListener('loadedmetadata', () => {
-    const e = entryOf(), start = from();
-    wrote = 0;
+  let asked = null, waiting = null;   // PC への問い合わせと、その答えを待っている間（前の所を、新しい記録として残さない）
+  let ours = 0;   // ここから動かした回数（人が動かしたのと見分ける）
+  const put = (finished) => playback.set(posKey(entryOf()), media.currentTime, media.duration, finished);
+  const move = (at) => { ours++; media.currentTime = wrote = at; };   // 開いただけでは、新しい記録にしない
+  media.addEventListener('seeking', () => { if (ours > 0) ours--; else waiting = null; });   // 待つ間に自分で動かしたら、後から動かさない
+  media.addEventListener('loadstart', () => { const e = entryOf(); asked = e && e.at == null ? playback.newer(posKey(e)).catch(() => null) : null; });
+  media.addEventListener('loadedmetadata', async () => {
+    const e = entryOf(), start = from(), asking = asked;
+    wrote = ours = 0;
+    waiting = null;
     if (start != null) { media.currentTime = start; return; }   // 台本で、この曲の行を押した
     if (e.at != null) { media.currentTime = e.at; return; }   // セリフで見つけたものは、その所から
-    const p = new Map(store.get('pos', [])).get(posKey(e));
-    if (p && p[0] > 10 && p[0] < media.duration - 15) media.currentTime = p[0];
+    const middle = (at) => at > 10 && at < media.duration - 15;
+    const p = playback.of(posKey(e));
+    if (p && middle(p[0])) move(p[0]);
+    if (!asking || !(media.duration > 60)) return;
+    waiting = asking;
+    const at = await Promise.race([asking, after(5000, null)]);
+    if (waiting !== asking) return;   // ほかの曲に移った
+    waiting = null;
+    if (at != null) move(middle(at) ? at : 0);
   });
-  media.addEventListener('timeupdate', () => {
+  const save = (least) => {
     const { currentTime: at, duration } = media;
-    if (Math.abs(at - wrote) < 5 || !(duration > 60)) return;   // 短いものは、いつも頭から
+    if (waiting || Math.abs(at - wrote) < least || !(duration > 60)) return;   // 短いものは、いつも頭から
     wrote = at;
-    put(entryOf(), at > duration - 15 ? null : [Math.round(at), Math.round(duration)]);
-  });
-  media.addEventListener('ended', () => put(entryOf(), null));
+    put(at > duration - 15);
+  };
+  media.addEventListener('timeupdate', () => save(5));
+  media.addEventListener('pause', () => { save(3); playback.flush(); });   // 止めたら、PC ですぐ続きを見られるように
+  media.addEventListener('ended', () => { put(true); playback.flush(); });
 }
 
 function entryMenu(e, list) {
@@ -771,6 +788,7 @@ export function closeFileViewer() {
   if (v.audio && 'mediaSession' in navigator) { navigator.mediaSession.metadata = null; for (const a of ['previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); }
   v.el.remove();
   document.removeEventListener('keydown', v.onKey);
+  playback.flush();
   window.dispatchEvent(new Event('msgo:last'));
 }
 window.addEventListener('popstate', () => closeFileViewer());

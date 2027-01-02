@@ -13,6 +13,11 @@ public sealed class DevBooks : IBookFiles
 
     public string? WorkOf(string path) => Works.GetValueOrDefault(path);
 
+    /// <summary>1 冊の作品の中の巻（絶対パス → 作品の ID と始めのページ）。</summary>
+    public Dictionary<string, (string WorkId, int Page)> Volumes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public (string WorkId, int Page)? VolumeOf(string path) => Volumes.TryGetValue(path, out var v) ? v : null;
+
     private static List<ZipArchiveEntry> Pages(ZipArchive zip) => [.. zip.Entries.Where(e => e.Name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.FullName, StringComparer.Ordinal)];
 
     public FileBook? Open(string path)

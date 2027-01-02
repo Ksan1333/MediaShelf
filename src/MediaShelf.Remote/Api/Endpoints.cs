@@ -46,6 +46,7 @@ internal static class Endpoints
         ComikeApi.Map(app, st);
         GuideApi.Map(app, st);
         AudioApi.Map(app, st);
+        PlaybackApi.Map(app, st);
         // 整理と集める（MediaShelf 本体に頼む）
         DeskApi.Map(app, st);
         PlayApi.Map(app, st);

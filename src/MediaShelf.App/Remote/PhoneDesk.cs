@@ -19,6 +19,9 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
         "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "forget", "pause", "pic",
     };
 
+    /// <summary>サーバーからの知らせ: 作品（id）の続きからを、スマホが書いた。</summary>
+    public const string ViewedOp = "viewed";
+
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CollectView? _collect;
     private long _lastAsked = Environment.TickCount64;
@@ -37,6 +40,13 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
 
     public async Task<DeskReply> HandleAsync(DeskRequest request, CancellationToken cancel)
     {
+        // スマホで続きからが変わった知らせ。頼みごとではないので、裏で起きた本体を起こしたままにしない
+        if (request.Op == ViewedOp)
+        {
+            if (_ready.Task.IsCompleted && request.Args["id"]?.GetValue<string>() is { Length: > 0 } viewed)
+                _ = dispatcher.InvokeAsync(() => Task.WhenAll((shell.Group?.Shells ?? [shell]).ToList().Select(s => s.FollowPhoneAsync(viewed)))); // 分けた窓も
+            return new DeskReply(200, []);
+        }
         Interlocked.Exchange(ref _lastAsked, Environment.TickCount64);
         if (!_ready.Task.IsCompleted)
         {

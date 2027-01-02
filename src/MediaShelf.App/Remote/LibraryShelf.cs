@@ -629,6 +629,19 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     private (string BaseKey, Dictionary<string, string> Map)? _byPath;
 
+    public (string WorkId, int Page)? VolumeOf(string path)
+    {
+        if (_library.FindWorkHolding(path, Roots()) is not { } found || Summary(found.Id) is not { } work || !LibraryService.IsVolumeFolder(work))
+            return null;
+        using var lease = Acquire(work.Id);
+        var name = Path.GetFileName(path);
+        if ((lease.Source as NestedArchivePageSource)?.Volumes.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } volume)
+            return null;
+        // その巻を読みかけていれば、続きから
+        var page = _library.GetProgress(work)?.Page ?? 0;
+        return (work.Id, page >= volume.FirstPage && page < volume.FirstPage + volume.PageCount ? page : volume.FirstPage);
+    }
+
     private Lease AcquireFile(string path, out string version)
     {
         var file = new FileInfo(path);
@@ -880,6 +893,69 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         }
         transaction.Commit();
         ReadOnPhone(workId, progress);
+        ProgressSaved?.Invoke(workId);
+    }
+
+    /// <summary>端末が続きからを書いた作品（MediaShelf 本体に知らせて、開いたままの画面を合わせる）。</summary>
+    internal Action<string>? ProgressSaved { get; set; }
+
+    // ---- 動画・音声の続きから（2027-01-02） ----
+
+    public string? FileOfWork(string workId, string path)
+    {
+        if (_library.ListWorks([workId]).FirstOrDefault() is not { Availability: Availability.Online } work
+            || HideR18() && work.EffectiveAgeRating == AgeRating.R18 || _library.LockedWorks(evenOpened: true)(work) || _library.FullPathOf(work, Roots()) is not { } place)
+            return null;
+        // 整理の作品の中身を開くとき（WorkPlaces）と同じ決まり：ファイルの束の作品は、その束のファイルだけ
+        var root = new MediaShelf.Remote.Data.RemoteRoot(0, "", work.Unit == WorkUnit.Group ? Path.GetDirectoryName(place)! : place, Writable: false)
+        {
+            Only = work.Unit == WorkUnit.Group ? _library.GetWorkFileNames(work).ToHashSet(StringComparer.OrdinalIgnoreCase) : null,
+        };
+        try
+        {
+            return root.Resolve(path);
+        }
+        catch (MediaShelf.Remote.Files.RemotePathException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>そのファイルが、どの作品の何曲目・何話目か（PC で流すときの並びでの番号。続きからはその番号で残る）。</summary>
+    private (WorkSummary Work, int Index, int Count)? TrackOf(string path)
+    {
+        var roots = Roots();
+        if (_library.FindWorkHolding(path, roots) is not { Kind: MediaKind.Video or MediaKind.Audio } work || _library.OpenPlaylist(work, roots).Items is not { } items)
+            return null;
+        var index = items.ToList().FindIndex(i => string.Equals(Path.GetFullPath(i.Path), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? null : (work, index, items.Count);
+    }
+
+    public ShelfPlayback? PlaybackOf(string path) =>
+        TrackOf(path) is { } track && _library.GetProgress(track.Work) is { } at && (at.Page ?? 0) == track.Index
+            ? new ShelfPlayback(at.PositionMs ?? 0, new DateTimeOffset(at.UpdatedAt)) : null;
+
+    public bool SavePlayback(string path, ShelfPlayback playback, bool finished)
+    {
+        if (TrackOf(path) is not { } track)
+            return false;
+        // 最後まで見たら、PC と同じく次の曲・話の頭。最後の 1 つなら、次は最初から
+        var (index, position) = !finished ? (track.Index, playback.PositionMs) : (track.Index + 1 < track.Count ? track.Index + 1 : 0, 0L);
+        using var connection = _database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO work_progress (work_id, page, position_ms, updated_at)
+            SELECT $id, $index, $position, $at WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET page = excluded.page, position_ms = excluded.position_ms, updated_at = excluded.updated_at
+                WHERE work_progress.updated_at < excluded.updated_at;
+            """;
+        command.Parameters.AddWithValue("$id", track.Work.Id);
+        command.Parameters.AddWithValue("$index", index);
+        command.Parameters.AddWithValue("$position", position);
+        command.Parameters.AddWithValue("$at", Utc(playback.UpdatedAt));
+        if (command.ExecuteNonQuery() > 0)
+            ProgressSaved?.Invoke(track.Work.Id);
+        return true;
     }
 
     // ---- 見た記録（2026-12-19。docs/design/features/stats.md）。PC から送った分だけが分かる ----
@@ -892,9 +968,19 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     /// <summary>端末で動画・音声のファイルを見ている（送るたびに来る）。</summary>
     public void Watched(string path)
     {
-        if (WorkOf(path) is { } id && Summary(id) is { Kind: MediaKind.Video or MediaKind.Audio } work)
-            Touch(id, work.Kind == MediaKind.Audio ? ViewKind.Listen : ViewKind.Watch, null, false);
+        if (!KeepsRecords())
+            return;
+        // 棚の一覧（WorkOf）は漫画だけなので、場所から引く（前は一覧から引いていて、動画・音声の記録が残らなかった）。同じファイルを少しずつ送る間は、引き直さない
+        var last = _watched;
+        if (last?.Path != path || DateTime.UtcNow - last.At > TimeSpan.FromMinutes(1))
+            _watched = last = new(path, DateTime.UtcNow, _library.FindWorkHolding(path, Roots()));
+        if (last.Work is { Kind: MediaKind.Video or MediaKind.Audio } work)
+            Touch(work.Id, work.Kind == MediaKind.Audio ? ViewKind.Listen : ViewKind.Watch, null, false);
     }
+
+    private sealed record WatchedFile(string Path, DateTime At, WorkSummary? Work);
+
+    private volatile WatchedFile? _watched;
 
     /// <summary>端末で本のページを送った。あとからまとめて届いた分（端末に保存して読んだもの）は残さない。</summary>
     private void ReadOnPhone(string workId, ShelfProgress progress)

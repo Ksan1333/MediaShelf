@@ -97,6 +97,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     /// <summary>続きからに保存する位置（最後まで再生したら先頭）。</summary>
     public (int Index, double Seconds) ResumePoint => IsFinished ? (0, 0) : (Index, Position);
 
+    /// <summary>続きからの記録と最後に合わせた時刻（<see cref="ViewerViewModel.SyncedUtc"/> と同じ）。</summary>
+    internal DateTime SyncedUtc { get; set; }
+
+    /// <summary>スマホの記録に合わせて移ったまま、まだここで再生していない（閉じるときに書き直さない）。</summary>
+    internal bool IsFollowing { get; private set; }
+
+    /// <summary>スマホで見た・聴いた所へ、止めたまま移る（見たのはここではないので、続きからは書き直さない）。</summary>
+    internal void FollowTo(int index, double seconds)
+    {
+        if (index != Index || IsFinished)
+            Play(index, seconds, paused: true, follow: true);
+        else
+            Seek(seconds);
+        IsFollowing = true;
+    }
+
     /// <summary>今の位置（index 番目の曲・話の seconds 秒）を保存してほしい。</summary>
     public event Action<int, double>? ProgressChanged;
 
@@ -296,7 +312,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     private void MoveTo(double seconds)
     {
-        IsFinished = false;
+        IsFinished = IsFollowing = false;
         _player.Seek(Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue));
     }
 
@@ -513,10 +529,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     // ---- 再生からの知らせ ----
 
-    private void Play(int index, double start, bool paused = false, bool near = false)
+    private void Play(int index, double start, bool paused = false, bool near = false, bool follow = false)
     {
         if (Items.Count == 0)
             return;
+        IsFollowing = follow;
         Index = index;
         ItemTitle = Items[index].Title;
         _stepTarget = null;
@@ -593,6 +610,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         }
         if (IsLoading || IsFinished)
             return;
+        if (!IsPaused)
+            IsFollowing = false; // ここで流し始めた
         // 一時停止したとき・再生中は一定の間隔で、続きからの位置を知らせる
         if ((IsPaused && !wasPaused) || (!IsPaused && !(Math.Abs(Position - _lastReported) < SaveInterval)))
             Report(Position);
@@ -644,7 +663,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     private void Report(double seconds, int? index = null)
     {
         _lastReported = seconds;
-        ProgressChanged?.Invoke(index ?? Index, seconds);
+        if (!IsFollowing)
+            ProgressChanged?.Invoke(index ?? Index, seconds);
     }
 
     private void UpdateTime()

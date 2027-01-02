@@ -394,7 +394,7 @@ public sealed partial class ShellViewModel
         {
             EndViewedSwap();
         }
-        SaveResume(workAt?.Invoke(items[index].Path) ?? work, resumeIndex(index), start); // 最後に開いた日時も残す
+        SaveResume(Player!, workAt?.Invoke(items[index].Path) ?? work, resumeIndex(index), start); // 最後に開いた日時も残す
         return true;
     }
 
@@ -411,7 +411,7 @@ public sealed partial class ShellViewModel
             if (AutoNextWork)
                 _ = OpenNeighborAsync(+1, auto: true);
         };
-        player.ProgressChanged += (i, seconds) => SaveResume(At(i), resumeIndex(i), seconds);
+        player.ProgressChanged += (i, seconds) => SaveResume(player, At(i), resumeIndex(i), seconds);
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>
         {
@@ -456,14 +456,20 @@ public sealed partial class ShellViewModel
     /// <summary>流している一覧の何番目かの、作品（フォルダーに並ぶ 1 曲ずつの作品なら、その曲）。</summary>
     private Func<int, WorkSummary>? _workAt;
 
-    /// <summary>続きからを保存する。既定の一覧にない曲（null）は位置を保存せず、最後に開いた日時だけを残す。</summary>
-    private void SaveResume(WorkSummary work, int? index, double seconds)
+    /// <summary>
+    /// 続きからを保存する。既定の一覧にない曲（null）は位置を保存せず、最後に開いた日時だけを残す。
+    /// isLeaving: 閉じるとき。止めたままの間にスマホで見進めていたら、そちらを残す（<see cref="SaveProgressOnLeaving"/> と同じ）。
+    /// </summary>
+    private void SaveResume(PlayerViewModel player, WorkSummary work, int? index, double seconds, bool isLeaving = false)
     {
-        if (IsLoose(work))
+        if (IsLoose(work) || isLeaving && player.IsFollowing)
             return; // ライブラリの外のファイル（v1.13.0）は残さない
+        var (now, seen) = (DateTime.UtcNow, player.SyncedUtc);
+        if (!isLeaving)
+            player.SyncedUtc = now;
         if (index is { } i)
         {
-            SavePlayback(work, i, seconds);
+            SavePlayback(work, i, seconds, now, isLeaving ? seen : null);
             return;
         }
         _progressSave = _progressSave.ContinueWith(_ =>
@@ -471,7 +477,7 @@ public sealed partial class ShellViewModel
             try
             {
                 var saved = _library.GetProgress(work);
-                _library.SaveProgress(work, saved?.Page ?? 0, saved?.PositionMs ?? 0);
+                _library.SaveProgress(work, saved?.Page ?? 0, saved?.PositionMs ?? 0, now, isLeaving ? seen : null);
             }
             catch (DbException)
             {
@@ -585,7 +591,7 @@ public sealed partial class ShellViewModel
         if (_playerWork is { } row)
         {
             var (index, seconds) = player.ResumePoint;
-            SaveResume(_workAt?.Invoke(index) ?? row.Work, _resumeIndex(index), seconds);
+            SaveResume(player, _workAt?.Invoke(index) ?? row.Work, _resumeIndex(index), seconds, isLeaving: true);
         }
         EndPlaying();
         player.Dispose();
@@ -617,14 +623,14 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>続きからの位置（何曲目・何秒）を裏で保存する。</summary>
-    private void SavePlayback(WorkSummary work, int index, double seconds)
+    private void SavePlayback(WorkSummary work, int index, double seconds, DateTime? at = null, DateTime? unlessAfter = null)
     {
         var milliseconds = (long)Math.Round(Math.Max(0, seconds) * 1000);
         _progressSave = _progressSave.ContinueWith(_ =>
         {
             try
             {
-                _library.SaveProgress(work, index, milliseconds);
+                _library.SaveProgress(work, index, milliseconds, at, unlessAfter);
             }
             catch (DbException)
             {

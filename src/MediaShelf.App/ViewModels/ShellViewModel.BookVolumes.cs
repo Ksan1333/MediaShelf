@@ -91,7 +91,7 @@ public sealed partial class ShellViewModel
         if (library)
         {
             var work = row.Work;
-            viewer.PageChanged += page => SaveProgress(work, viewer.PageOffset + page);
+            viewer.PageChanged += _ => SaveProgress(work, viewer);
             viewer.BookmarkChanged += (page, on) =>
             {
                 var bookPage = viewer.PageOffset + page;
@@ -342,9 +342,9 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 開いている書庫の別の巻へ移る（取り出し直さない。この間に開いた巻なら、最後に見ていたページから）。
-    /// まとめた書庫の巻を開いていなければ false。
+    /// まとめた書庫の巻を開いていなければ false。page は巻の中のページ（スマホで読んだ所へ移るとき。続きからは書き直さない）。
     /// </summary>
-    private bool ShowViewerVolume(int volume)
+    private bool ShowViewerVolume(int volume, int? page = null)
     {
         if (Viewer is not { Volumes: { } set } current || _viewerWork is not { } row || volume < 0 || volume >= set.Items.Count)
             return false;
@@ -352,7 +352,7 @@ public sealed partial class ShellViewModel
             return true;
         set.LastPages[set.Current] = current.CurrentPage;
         var library = !IsLoose(row.Work);
-        var viewer = CreateVolumeViewer(row, set, volume, set.LastPages.GetValueOrDefault(volume), library);
+        var viewer = CreateVolumeViewer(row, set, volume, page ?? set.LastPages.GetValueOrDefault(volume), library);
         ++_viewerOpen; // 読み込み中のほかの作品は、あとから開かない
         _viewerLoadingId = null;
         BeginViewedSwap();
@@ -361,8 +361,10 @@ public sealed partial class ShellViewModel
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
+        if (page is not null)
+            return true;
         if (library)
-            SaveProgress(row.Work, viewer.BookPage);
+            SaveProgress(row.Work, viewer);
         Note($"「{row.Title}」{VolumeText(viewer)}を開きました");
         return true;
     }

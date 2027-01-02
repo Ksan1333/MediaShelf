@@ -62,6 +62,15 @@ public interface IShelf
     IReadOnlyDictionary<string, ShelfProgress> AllProgress();
     void SaveProgress(string workId, ShelfProgress progress);
 
+    /// <summary>作品の中のファイル（path は作品の場所から。作品が 1 つのファイルなら空）のフルパス。端末に見せない作品・ないファイルなら null。</summary>
+    string? FileOfWork(string workId, string path) => null;
+
+    /// <summary>動画・音声のファイルの続きから。作品になっていない・そのファイルの記録がなければ null。</summary>
+    ShelfPlayback? PlaybackOf(string path) => null;
+
+    /// <summary>動画・音声のファイルの続きからを残す（PC の記録のほうが新しければ、そのまま）。finished は最後まで見た。作品になっていなければ false。</summary>
+    bool SavePlayback(string path, ShelfPlayback playback, bool finished) => false;
+
     IReadOnlyList<int> Bookmarks(string workId);
     void SetBookmark(string workId, int page, bool on);
 
@@ -119,6 +128,9 @@ public interface IShelf
 
 /// <summary>台本の行と、その行を読み始める時刻（ミリ秒。合わなかった行は null）。合わせられなければ Starts が null で、わけが Why（no_words: 字幕も文字起こしもない・no_match: 言葉が合わない・other_track: ほかの曲の字幕）。Covered は、曲の言葉のうち台本にあった割合（0〜1。どの台本がいちばん合うかを比べる）。</summary>
 public sealed record ShelfScript(IReadOnlyList<string> Lines, IReadOnlyList<int?>? Starts, string? Why = null, double Covered = 0);
+
+/// <summary>動画・音声の続きから（ミリ秒）と、そこまで見た時刻。</summary>
+public sealed record ShelfPlayback(long PositionMs, DateTimeOffset UpdatedAt);
 
 /// <summary>起こした文で見つかった所。</summary>
 public sealed record ShelfSpokenHit(string Path, int StartMs, string Text);

@@ -192,6 +192,8 @@ internal sealed class ServerHost(Application app)
             if (shelf is not null)
             {
                 shelf.HideR18 = () => state.Settings.ShelfHideR18;
+                // 本体が開いていれば、開いたままの本・動画とおすすめを合わせる（閉じていれば何もしない。次に開いたときに DB から読む）
+                shelf.ProgressSaved = id => _ = DeskChannel.SendAsync(new MediaShelf.Remote.Desk.DeskRequest(PhoneDesk.ViewedOp, new System.Text.Json.Nodes.JsonObject { ["id"] = id }, false), CancellationToken.None);
                 shelf.KeepsRecords = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true).IsOn(Feature.Records);
             }
             _comike.HideR18 = () => state.Settings.ShelfHideR18;

@@ -103,6 +103,7 @@ const bothSides = new Set();   // 「両方から出す」にした作品（番�
 let uploadDown = 0;      // 503 を返す残りの回数
 const ups = new Map();   // 受信の途中：id → { root, dir, name, size, sha256, modified, buf }
 const lite = new Map();
+const played = new Map();   // 動画・音声の続きから
 const raw = (req) => new Promise((ok) => { const a = []; req.on('data', (c) => a.push(c)); req.on('end', () => ok(Buffer.concat(a))); });
 const json = async (req) => { try { const b = await raw(req); return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { return {}; } };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -178,7 +179,7 @@ export async function handleFiles(req, res, p, url, send) {
     }
     if (p === '/api/file' && e.kind === 'file') return send(res, 200, `架空のファイル：${e.name}\n`, 'text/plain; charset=utf-8', extra), true;
     // 作品の動画は 20 MB（中身は番号の並び）。8 MB ずつの保存と、途中からの再生の範囲を確かめる
-    // 確かめる側が ffmpeg で作った 2 秒の本物の動画（字幕の一覧を確かめる。ffmpeg がなければ、ほかと同じ再生できない中身）
+    // 確かめる側が ffmpeg で作った 90 秒の本物の動画（字幕の一覧と続きからを確かめる。ffmpeg がなければ、ほかと同じ再生できない中身）
     const sample = p === '/api/file' && e.name === 'IMG_2117.MOV' && process.env.MSGO_SAMPLE_MP4 && fs.existsSync(process.env.MSGO_SAMPLE_MP4) ? fs.readFileSync(process.env.MSGO_SAMPLE_MP4) : null;
     if (sample || p === '/api/file' && e.kind === 'video' && workRoots.has(Number(q.get('root')))) {
       const body = sample ?? BIG;
@@ -193,6 +194,13 @@ export async function handleFiles(req, res, p, url, send) {
     return send(res, 200, photoSvg(e, w, p !== '/api/thumb'), 'image/svg+xml', extra), true;
   }
   if (p === '/api/book') return send(res, 200, { id: 'w3' }), true;
+  if (p === '/api/playback') {   // 動画・音声の続きから（本物と同じく、新しいほうを残す）
+    const b = req.method === 'PUT' ? await json(req) : Object.fromEntries(q), k = `${b.work ?? b.root}|${b.path}`, kept = played.get(k);
+    if (req.method === 'GET') return send(res, 200, { position: kept?.position ?? null, ago: kept ? Date.now() - kept.at : null }), true;
+    const at = Date.now() - (b.sentAt - b.clientTime);
+    if (!kept || kept.at < at) played.set(k, { position: b.finished ? 0 : b.position, at });
+    return send(res, 200, { known: true }), true;
+  }
   if (p === '/api/text') return send(res, 200, { name: '', text: '架空の文章です。', cut: false }), true;
   if (p === '/api/zip' && req.method === 'POST') {
     await raw(req);

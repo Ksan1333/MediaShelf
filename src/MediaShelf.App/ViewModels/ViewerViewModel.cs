@@ -460,6 +460,18 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
+    /// <summary>続きからの記録と最後に合わせた時刻（ここで送ったページを残した・スマホの記録に移った）。これより新しい記録は、ほかの端末で読んだもの。</summary>
+    internal DateTime SyncedUtc { get; set; }
+
+    /// <summary>スマホの記録に合わせて移ったまま、まだここでページを送っていない（閉じるときに書き直さない）。</summary>
+    internal bool IsFollowing { get; set; }
+
+    /// <summary>今出している組に page が入っているか（見開きなら 2 ページ）。</summary>
+    internal bool Shows(int page) => _spreads.Count > 0 && _spreads[SpreadIndex].Contains(page);
+
+    /// <summary>スマホで読んだページへ移る（読んだのはここではないので、続きからは書き直さない）。</summary>
+    internal void FollowTo(int page) => GoTo(SpreadLayout.IndexOfPage(_spreads, Math.Clamp(page, 0, Math.Max(0, PageCount - 1))), notify: false);
+
     /// <summary>page を含む組を出す（一覧で選んだ画像へ移る）。</summary>
     public void ShowPage(int page)
     {

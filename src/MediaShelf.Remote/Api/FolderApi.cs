@@ -108,13 +108,18 @@ internal static class FolderApi
         return Task.FromResult(Endpoints.Json(new JsonObject { ["name"] = name, ["text"] = text, ["cut"] = cut }));
     }
 
-    /// <summary>書庫・PDF を本として開く。返す id は、棚の作品と同じように /api/shelf/works/{id} で読める。</summary>
+    /// <summary>
+    /// 書庫・PDF を本として開く。返す id は、棚の作品と同じように /api/shelf/works/{id} で読める。
+    /// volume=1 なら、巻ごとの書庫を入れた作品の中の巻は、その作品（1 冊）として開けるように id と始めのページ（page）を返す（続きからが PC と合う）。
+    /// </summary>
     public static Task<IResult> Book(RemoteState st, HttpContext ctx)
     {
         Endpoints.Caller(st, ctx);
         var root = BrowseApi.FindRoot(st, Req.QueryLong(ctx, "root"));
         var (path, name) = TransferApi.ExistingFile(st, ctx);
         if (st.Options.Books is not { } books || !books.CanOpen(name)) throw ApiError.BadRequest("本として開けない種類のファイルです");
+        if (ctx.Request.Query["volume"] == "1" && books.VolumeOf(path) is { } volume)
+            return Task.FromResult(Endpoints.Json(new JsonObject { ["id"] = volume.WorkId, ["page"] = volume.Page }));
         var id = books.WorkOf(path) ?? FileBooks.IdOf(root.Id, Req.QueryStr(ctx, "path"), path);
         return Task.FromResult(Endpoints.Json(new JsonObject { ["id"] = id }));
     }

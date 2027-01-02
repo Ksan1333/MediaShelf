@@ -16,9 +16,9 @@ if (!edge) { console.error('Edge が見つかりません'); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 空いている番号を使う（決まった番号だと、ほかのアプリが使っているときに、そちらの画面を見てしまう）
 const PORT = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
-// 字幕の一覧を確かめる 2 秒の本物の動画（ffmpeg があるときだけ）
+// 字幕の一覧と続きからを確かめる 90 秒の本物の動画（ffmpeg があるときだけ）
 const sample = path.join(os.tmpdir(), 'msgo-check-sample.mp4');
-const ffmpeg = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x3B5BA9:s=320x240:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', sample], { stdio: 'ignore' });
+const ffmpeg = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x3B5BA9:s=320x240:d=90:r=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', sample], { stdio: 'ignore' });
 const hasSample = ffmpeg.status === 0 && fs.existsSync(sample);
 const server = spawn(process.execPath, [path.join(here, 'server.mjs'), '--port', String(PORT), '--paired'], { stdio: 'ignore', env: { ...process.env, MSGO_SAMPLE_MP4: hasSample ? sample : '' } });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'msgo-check-'));
@@ -244,8 +244,22 @@ try {
     await check('起こした文を開いても、動画に下の帯を重ねない', await js(`document.querySelector('.fview video').getBoundingClientRect().bottom <= document.querySelector('.fview .bottombar').getBoundingClientRect().top + 1`));
     await js(`document.querySelector('.fview .fv-lines [data-line="1"]').click()`);
     await check('起こした文を押すと、その所から再生する', await until(`document.querySelector('.fview video').currentTime >= 1`));
+    // 続きから：PC で見た所のほうが新しければ、そこから始める。止めたら、見た所を PC に残す
+    await js(`document.querySelector('.fview video').pause()`);
+    const place = `(() => { const u = new URL(document.querySelector('.ftile[aria-label="IMG_2117.MOV"] img').src).searchParams; return new URLSearchParams({ root: u.get('root'), path: u.get('path') }); })()`;
+    const onPc = (ok) => `(async () => { const r = await (await fetch('/api/playback?' + ${place})).json(); return ${ok}; })()`;
+    await js(`history.back()`); await until(`!document.querySelector('.fview')`);
+    await js(`(async () => { const q = ${place}, now = Date.now() + 1; await fetch('/api/playback', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ root: Number(q.get('root')), path: q.get('path'), position: 40000, clientTime: now, sentAt: now }) }); localStorage.setItem('msgo.pos', JSON.stringify([[q.get('root') + '|' + q.get('path'), [20, 90, Date.now() - 60000]]])); })()`);
+    await press('.ftile[aria-label="IMG_2117.MOV"]');
+    await check('PC で見た所のほうが新しければ、そこから再生する', await until(`document.querySelector('.fview video')?.currentTime >= 40`), () => js(`document.querySelector('.fview video')?.currentTime + ' ' + localStorage.getItem('msgo.pos')`));
+    await js(`(async () => { const v = document.querySelector('.fview video'); v.muted = true; v.currentTime = 60; await v.play(); await new Promise((r) => setTimeout(r, 600)); v.pause(); })()`);
+    await check('止めると、見た所が PC に残る', await until(onPc(`r.position >= 60000 && r.position < 65000`)), () => js(onPc(`JSON.stringify(r) + localStorage.getItem('msgo.posPending')`)));
+    await js(`history.back()`); await until(`!document.querySelector('.fview')`);
+    await js(`(async () => { const v = JSON.parse(localStorage.getItem('msgo.pos')); v[0][1] = [50, 90, Date.now() + 5000]; localStorage.setItem('msgo.pos', JSON.stringify(v)); })()`);
+    await press('.ftile[aria-label="IMG_2117.MOV"]');
+    await check('この端末で見た所のほうが新しければ、そこから', await until(`document.querySelector('.fview video')?.currentTime >= 50`) && (await sleep(500), await js(`document.querySelector('.fview video').currentTime < 58`)));
     await js(`history.back()`); await sleep(300);
-  } else console.log('  （ffmpeg がないので、動画の起こした文の一覧は確かめない）');
+  } else console.log('  （ffmpeg がないので、動画の起こした文の一覧と続きからは確かめない）');
   await go(`${top}/a/b/c`); await until(`history.state?.trail?.length === 5`);
   await check('深いフォルダーへ飛んでも、途中の親が並ぶ', (await trail()) === ['#/files', top, `${top}/a`, `${top}/a/b`, `${top}/a/b/c`].join(' > '));
   await js(`history.back()`); await at(`${top}/a/b`);

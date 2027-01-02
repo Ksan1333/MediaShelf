@@ -332,15 +332,22 @@ public sealed class ShelfService(IShelf shelf)
     /// </summary>
     public ShelfProgress SaveProgress(ShelfWork w, int page, bool? finished, DateTimeOffset? clientTime, DateTimeOffset? sentAt, DateTimeOffset now)
     {
-        page = Math.Clamp(page, 0, Math.Max(0, w.Pages - 1));
-        var at = clientTime is { } ct && sentAt is { } sa ? now - (sa - ct) : clientTime ?? now;
-        if (at > now) at = now;
-        var done = finished ?? (page >= w.Pages - 1);
+        // まだページを数えていない本（Pages が 0）は、端末の言うページのまま残す（前は 0 ページ目にしていた）
+        page = w.Pages > 0 ? Math.Clamp(page, 0, w.Pages - 1) : Math.Max(0, page);
+        var at = ReadAt(clientTime, sentAt, now);
+        var done = finished ?? (w.Pages > 0 && page >= w.Pages - 1);
         var current = shelf.AllProgress().GetValueOrDefault(w.Id);
         if (current is not null && current.UpdatedAt >= at) return current;
         var p = new ShelfProgress(page, done, at);
         shelf.SaveProgress(w.Id, p);
         return p;
+    }
+
+    /// <summary>端末で読んだ・見た時刻（PC の時計で）。</summary>
+    internal static DateTimeOffset ReadAt(DateTimeOffset? clientTime, DateTimeOffset? sentAt, DateTimeOffset now)
+    {
+        var at = clientTime is { } ct && sentAt is { } sa ? now - (sa - ct) : clientTime ?? now;
+        return at > now ? now : at;
     }
 
     /// <summary>

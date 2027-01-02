@@ -159,10 +159,10 @@ export const api = {
   pages: async (id) => (await fromSaved(id, 'pages')) ?? orSaved(id, 'pages', () => call('GET', `shelf/works/${encodeURIComponent(id)}/pages`)),
   saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
   bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
-  // PC のフォルダーの書庫・PDF を本として開くときの ID（棚にあればその作品の ID）
   // 保存したもののうち、PC で鍵付きのコレクションに入った作品（端末から消す）
   lockedOf: (ids) => call('POST', 'saved/check', { ids }),
-  book: async (root, path) => (await call('GET', `book?${new URLSearchParams({ root, path })}`)).id,
+  // PC のフォルダーの書庫・PDF を本として開くときの { id, page }（棚にあればその作品の ID。1 冊にまとめた作品の中の巻なら、その作品と始めのページ）
+  book: (root, path) => call('GET', `book?${new URLSearchParams({ root, path, volume: 1 })}`),
 };
 
 const PATIENCE = 6000;   // これだけ待って返事がなければ、つながらないとみる（PC が眠っていると、fetch は 1 分ほど返らない）
@@ -248,6 +248,49 @@ export const progress = {
     store.set('pending', [...pending]);
   },
 };
+// 動画・音声の続きから：この端末で見た所（[秒, 長さ, 見た時刻]。新しいほうから 300 件）。key は「作品の ID か公開フォルダーの番号|場所」。
+// 漫画と同じく PC にも残す（2027-01-02 ユーザー指摘「動画もそうですか？」。前はこの端末だけが覚えていた）。12 秒ごとにまとめて送り、つながらなければためておく
+const unsent = new Map(store.get('posPending', []));
+let posTimer = null;
+/** PC に言う場所。公開フォルダーから保存したもの（f:番号:場所）は、そのフォルダーの番号で言う */
+function placeOf(key) {
+  const i = key.indexOf('|'), owner = key.slice(0, i), root = /^(?:f:)?(\d+)(?::|$)/.exec(owner);
+  return { ...(root ? { root: Number(root[1]) } : { work: owner }), path: key.slice(i + 1) };
+}
+export const playback = {
+  of: (key) => new Map(store.get('pos', [])).get(key) ?? null,
+  /** at 秒まで見た（finished は終わりまで。次は最初から） */
+  set(key, at, length, finished) {
+    const now = Date.now();
+    store.set('pos', [...store.get('pos', []).filter(([x]) => x !== key), ...(finished ? [] : [[key, [Math.round(at), Math.round(length), now]]])].slice(-300));
+    unsent.delete(key);
+    unsent.set(key, { ...placeOf(key), position: finished ? 0 : Math.round(at * 1000), finished: !!finished, clientTime: now });
+    store.set('posPending', [...unsent].slice(-300));
+    posTimer ??= setTimeout(() => this.flush(), 12000);
+  },
+  /** PC かほかの端末で見た所のほうが新しければ、その秒。なければ null */
+  async newer(key) {
+    if (!net.online || unsent.has(key)) return null;
+    const { position, ago } = await call('GET', `playback?${new URLSearchParams(placeOf(key))}`);
+    if (position == null) return null;
+    const mine = this.of(key), at = position / 1000;
+    if (mine && (mine[2] ? Date.now() - ago <= mine[2] + 2000 : at <= mine[0])) return null;   // 前の版で覚えた所には時刻がないので、先まで見たほう
+    return at;
+  },
+  async flush() {
+    clearTimeout(posTimer);
+    posTimer = null;
+    if (!unsent.size) return;
+    for (const [key, v] of [...unsent]) {
+      try { await call('PUT', 'playback', { ...v, sentAt: Date.now() }); } catch (e) {
+        if (!e.status || e.status === 401 || downStatus(e.status)) break;   // つながらない：次に送る
+        if (e.status >= 500) continue;   // PC にもうないもの（404）は、捨てる
+      }
+      if (unsent.get(key) === v) unsent.delete(key);
+    }
+    store.set('posPending', [...unsent]);
+  },
+};
 /**
  * つながり直した・しばらくしてアプリに戻ったとき、つながるかと今いる場所（家・外出先）を PC に聞き直す。変わっていれば msgo:net で画面に知らせる
  * （2026-12-23。それまでは開いたときの場所のままで、家で開いて外へ出るとモバイル通信で読み続け、家に戻っても「外出先です」のままだった）
@@ -258,7 +301,7 @@ export function recheck() {
     const before = `${net.online} ${net.place}`;
     try { await reconnect(); } catch { /* ペアリングの画面に移る */ }
     if (net.place === 'home') net.wifiHere = net.filesHere = net.deskHere = net.comikeHere = false;   // 「今は Wi-Fi」などは、その外出の間だけ
-    if (net.online) progress.flush();
+    if (net.online) { progress.flush(); playback.flush(); }
     if (before !== `${net.online} ${net.place}`) window.dispatchEvent(new Event('msgo:net'));
   })().finally(() => { rechecking = null; });
 }
@@ -267,6 +310,6 @@ let hiddenAt = 0;
 window.addEventListener('online', recheck);
 window.addEventListener('offline', () => { net.online = false; });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); progress.flush(); }
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); progress.flush(); playback.flush(); }
   else if (!net.online || (hiddenAt && Date.now() - hiddenAt > AWAY)) recheck();
 });

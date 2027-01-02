@@ -18,6 +18,9 @@ public interface IBookFiles
     /// <summary>棚にある作品のファイルなら、その作品の ID（続きから・しおりを棚と同じにする）。なければ null。</summary>
     string? WorkOf(string path);
 
+    /// <summary>棚にある 1 冊（巻ごとの書庫を入れたフォルダー）の中の巻なら、その作品の ID と、読み始めるページ（作品全体での番号）。なければ null。</summary>
+    (string WorkId, int Page)? VolumeOf(string path) => null;
+
     /// <summary>読めるページがなければ null。</summary>
     FileBook? Open(string path);
 

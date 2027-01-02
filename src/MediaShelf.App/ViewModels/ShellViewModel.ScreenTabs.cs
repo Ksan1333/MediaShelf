@@ -386,7 +386,7 @@ public sealed partial class ShellViewModel
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)
-            SaveProgress(book.Work, viewer.BookPage);
+            SaveProgressOnLeaving(book.Work, viewer);
         tab.Viewer = new ParkedViewer(viewer, _viewerWork, _viewerImages, _viewerList, _viewerListLabel);
         _viewerWork = null;
         _viewerImages = [];
@@ -419,6 +419,7 @@ public sealed partial class ShellViewModel
             SetViewerCurrent(row);
         EndViewedSwap();
         UpdateTabTitle();
+        _ = FollowPhoneAsync(); // しまっている間に、スマホで読み進めた
     }
 
     /// <summary>閉じるタブにしまってあったビューアと、流したままの動画を閉じる。</summary>
@@ -430,7 +431,7 @@ public sealed partial class ShellViewModel
             return;
         tab.Viewer = null;
         if (parked.Work is { } book)
-            SaveProgress(book.Work, parked.Viewer.BookPage);
+            SaveProgressOnLeaving(book.Work, parked.Viewer);
         parked.Viewer.Dispose();
     }
 

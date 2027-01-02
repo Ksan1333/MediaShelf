@@ -269,19 +269,24 @@ public sealed partial class CatalogStore
         return opened;
     }
 
-    /// <summary>続きからの位置を保存する（作品が消えていれば何もしない）。</summary>
-    public void SaveProgress(string workId, int? page, long? positionMs)
+    /// <summary>
+    /// 続きからの位置を保存する（作品が消えていれば何もしない）。unlessAfter より後に書かれた記録があれば、そちらを残す
+    /// （開いたままだった画面の古い位置で、スマホで進めた分を消さない）。
+    /// </summary>
+    public void SaveProgress(string workId, int? page, long? positionMs, DateTime? at = null, DateTime? unlessAfter = null)
     {
         using var connection = database.Open();
         using var command = Command(connection, null, """
             INSERT INTO work_progress (work_id, page, position_ms, updated_at)
             SELECT $id, $page, $position, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
-            ON CONFLICT (work_id) DO UPDATE SET page = excluded.page, position_ms = excluded.position_ms, updated_at = excluded.updated_at;
+            ON CONFLICT (work_id) DO UPDATE SET page = excluded.page, position_ms = excluded.position_ms, updated_at = excluded.updated_at
+                WHERE $seen IS NULL OR work_progress.updated_at <= $seen;
             """);
         command.Parameters.AddWithValue("$id", workId);
         command.Parameters.AddWithValue("$page", page is { } p ? p : DBNull.Value);
         command.Parameters.AddWithValue("$position", positionMs is { } ms ? ms : DBNull.Value);
-        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.Parameters.AddWithValue("$now", Utc(at ?? DateTime.UtcNow));
+        command.Parameters.AddWithValue("$seen", unlessAfter is { } seen ? Utc(seen) : DBNull.Value);
         command.ExecuteNonQuery();
     }
 
