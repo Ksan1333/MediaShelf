@@ -23,12 +23,19 @@ public sealed partial class LibraryService
     /// <summary>作品のメモにすること（保存したページは、ライブラリでは分からないので入らない）。</summary>
     public static FileMemo MemoOf(WorkSummary work) => new()
     {
-        Authors = AuthorTags.In(work.Tags) is { Count: > 0 } tagged ? tagged : [.. work.Facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value).Distinct(StringComparer.Ordinal)],
+        Authors = AuthorTags.In(work.Tags) is { Count: > 0 } tagged ? tagged : [.. work.Facts.Where(IsKnownAuthor).Select(f => f.Value).Distinct(StringComparer.Ordinal)],
         Tags = work.Tags,
         Age = work.EffectiveAgeRating is var age and not AgeRating.Unrated ? age : null,
         Favorite = work.IsFavorite,
         Rating = work.Rating,
     };
+
+    /// <summary>
+    /// 付けた作者か、調べた作者か。ファイルの名前から読んだだけの作者は、メモに書かない（名前から読み直せるうえ、
+    /// 読み戻すと「付けた作者」になり、写真の「20240901 星空」のような名前まで作者のタグになる。ADR 0032）。
+    /// </summary>
+    private static bool IsKnownAuthor(NameFact fact) =>
+        RegisteredAuthors.IsAttached(fact) || fact is { Field: NameFields.Author, Pattern: SitePattern or SeriesPattern };
 
     /// <summary>メモを書くファイル: 1 ファイルの作品はそのファイル、フォルダーの作品はフォルダーと、中のはじめのファイル（控え。<see cref="FileMemo.ForFolder"/>）、束は中のファイル全部。</summary>
     private IReadOnlyList<string> MemoFiles(WorkSummary work, string root)

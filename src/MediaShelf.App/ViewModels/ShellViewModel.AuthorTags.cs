@@ -1,6 +1,7 @@
 using System.IO;
 using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using Microsoft.Data.Sqlite;
@@ -13,7 +14,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>作品が変わってから、作者のタグを付けるまで待つ時間（続けて変わった分をまとめる）。</summary>
-    private static readonly TimeSpan AuthorTagDelay = TimeSpan.FromSeconds(3);
+    internal TimeSpan AuthorTagDelay { get; set; } = TimeSpan.FromSeconds(3);
 
     private bool _tagsAuthors, _authorTagsWaiting, _registeredRead;
 
@@ -44,9 +45,33 @@ public sealed partial class ShellViewModel
         {
             do
                 await Task.Delay(AuthorTagDelay);
-            while (IsShowingCachedWorks || IsScanning || IsExecuting || ArtistsAvailable && !_registeredRead); // 別名義を本人にするので、登録した作者を読んでから
+            while (IsShowingCachedWorks || IsScanning || IsExecuting);
+            var ready = await ReadRegisteredAuthorsAsync(); // 別名義を本人にするので、登録した作者を読んでから
             _authorTagsWaiting = false;
-            await TagAuthorsAsync();
+            if (ready)
+                await TagAuthorsAsync();
+        }
+    }
+
+    /// <summary>
+    /// 登録した作者をまだ読んでいなければ読む。作者別や集めるの画面を開くと <see cref="OnCreatorsChanged"/> が読むが、
+    /// 開かずに使っていると、いつまでも読まれない。読めなければ false（次に作品が変わったときに、また読む）。
+    /// </summary>
+    private async Task<bool> ReadRegisteredAuthorsAsync()
+    {
+        if (_registeredRead || !ArtistsAvailable || _dataDirectory is not { } data)
+            return true;
+        try
+        {
+            var creators = await Task.Run(() => new Store(Path.Combine(data, CollectImport.FileName)).GetCreators());
+            if (!_registeredRead) // 読んでいるあいだに画面が読んでいれば、そちらを使う
+                UseRegisteredAuthors(creators);
+            return true;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            CrashLog.Write($"登録した作者を読めず、作者のタグを付けられなかった（次に作品が変わったときに、またする）: {ex.Message}");
+            return false;
         }
     }
 

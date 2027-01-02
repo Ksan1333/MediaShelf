@@ -183,6 +183,28 @@ public sealed class AuthorTagTests : IDisposable
     }
 
     [Fact]
+    public async Task Tags_AreAdded_WithoutOpeningTheAuthorsPage()
+    {
+        // 集めるを使っていて、起動してから作者別も集めるも開かない（登録した作者を、画面が読まない）
+        Put(@"5_fan\作者^架空の作者B\絵.png", @"5_fan\@tmp\sample artist\絵.png");
+        var collect = new Store(Path.Combine(_data, CollectImport.FileName));
+        collect.SaveCreator(null, new CreatorDraft("架空の作者A", null, false, [], [], Aliases: ["Sample Artist"]));
+        CollectImport.MarkOwned(collect);
+        var shell = TestShell.Unhurried(TestShell.Flat(new ShellViewModel(_library, new NullOpener(), _dialogs,
+            settings: new ViewSettingsStore(Path.Combine(_data, "settings.json")), dataDirectory: _data)));
+        shell.AuthorTagDelay = TimeSpan.FromMilliseconds(20);
+        shell.Reload();
+        Assert.True(shell.ArtistsAvailable);
+        Assert.Null(shell.Creators);
+        shell.StartAuthorTags();
+
+        for (var i = 0; i < 500 && _library.ListWorks().Any(w => w.Tags.Count == 0); i++)
+            await Task.Delay(20);
+        Assert.Equal(["作者:架空の作者B"], Tags(@"5_fan\作者^架空の作者B\絵.png"));
+        Assert.Equal(["作者:架空の作者A"], Tags(@"5_fan\@tmp\sample artist\絵.png")); // 別名義は、登録した本人に
+    }
+
+    [Fact]
     public void NamesOf_PrefersTheTag_ThenTheFolder()
     {
         Put(@"5_fan\作者^架空の作者A\絵.png");

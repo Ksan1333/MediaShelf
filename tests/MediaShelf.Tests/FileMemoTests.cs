@@ -343,6 +343,30 @@ public sealed class FileMemoTests : IDisposable
         Assert.Equal(["長い髪"], Work(again, "新しい動画.mp4").Tags);
     }
 
+    /// <summary>ファイルの名前から読んだだけの作者は、メモに書かない（書いて読み戻すと、確かな作者に変わってしまう）。</summary>
+    [Fact]
+    public async Task AuthorsGuessedFromNames_AreNotWritten_SoTheyDoNotComeBackAsRealOnes()
+    {
+        const string name = "架空の星空 - 20240901 - 写真.mp4";
+        Put(name);
+        var library = Scanned(Library("data"));
+        Assert.Equal(["架空の星空"], Authors(Work(library, name)));
+        Assert.True(LibraryService.MemoOf(Work(library, name)).IsEmpty);
+
+        library.SetWorkTags(Work(library, name), ["ジャンル:架空"]);
+        var shell = Shell(library, "data");
+        await shell.WriteAllMemosCommand.ExecuteAsync(null);
+        var memo = FileMemo.FromText(_memos.Read(Full(name)))!;
+        Assert.Empty(memo.Authors);
+        Assert.Equal(["ジャンル:架空"], memo.Tags);
+
+        var again = Scanned(Library("新しいデータ"));
+        await Shell(again, "新しいデータ").ReadAllMemosCommand.ExecuteAsync(null);
+        var restored = Work(again, name);
+        Assert.Equal(["ジャンル:架空"], restored.Tags);
+        Assert.DoesNotContain(restored.Facts, RegisteredAuthors.IsAttached);
+    }
+
     /// <summary>変えたら書き直し、全部外したら、メモも空にする（消えたあとに、外したものが戻らないように）。保存したページは残す。</summary>
     [Fact]
     public void Pending_FollowsChanges()
