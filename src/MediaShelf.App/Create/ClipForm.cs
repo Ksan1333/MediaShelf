@@ -78,39 +78,51 @@ internal sealed class ClipForm
         _tier = hub.Setting("rokuro.tier", "standard");
         _frames = Now.Default;
 
-        Left.Children.Add(_images);
-        _parts.Step(_images, 1, "動かす画像");
         _images.Children.Add(_tiles);
         var add = _parts.Row(_images, 4);
         add.Children.Add(_parts.Button("画像を選ぶ", () => Add(CreatePages.PickImages(many: true).Select(p => new ClipItem { Path = p }))));
         add.Children.Add(_parts.Button("生成結果から選ぶ", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         _parts.Text(_images, "Sub", "「生成結果」で画像を右クリックして「動画にする」を選んでも、ここに入ります。");
-        Left.Children.Add(_motion);
-
-        _parts.Step(Right, 2, "動画の設定");
-        Right.Children.Add(_setup);
-        _parts.Label(Right, "画質", 0);
-        _parts.Choices(Right, "画質", [.. Tiers.Select(t => (t.Id, t.Label))], () => _tier, v => (_tier, _frames) = (v, Tiers.First(t => t.Id == v).Default));
-        _tierNote = _parts.Text(Right, "Sub", top: 6);
+        Quality.Children.Add(_setup);
+        _parts.Label(Quality, "画質", 0);
+        _parts.Choices(Quality, "画質", [.. Tiers.Select(t => (t.Id, t.Label))], () => _tier, v => (_tier, _frames) = (v, Tiers.First(t => t.Id == v).Default));
+        _tierNote = _parts.Text(Quality, "Sub", top: 6);
         _orient = new StackPanel();
-        Right.Children.Add(_orient);
+        Length.Children.Add(_orient);
         _parts.Label(_orient, "構図");
         _parts.Choices(_orient, "構図", [("landscape", "横長"), ("square", "正方形"), ("portrait", "縦長")], () => _orientation, v => _orientation = v);
-        _parts.Label(Right, "長さ");
-        _length = _parts.Pick(Right, "長さ", () => [.. Now.Frames.Select(f => (f.ToString(CultureInfo.InvariantCulture), $"{(double)f / Now.Fps:0.0} 秒（{f} コマ）"))], () => _frames.ToString(CultureInfo.InvariantCulture), v => _frames = int.Parse(v, CultureInfo.InvariantCulture));
-        _fast = _parts.Switch(Right, "速く作る（4ステップ。少し粗くなります）", () => _useFast, v => _useFast = v);
-        _parts.Label(Right, "シード（空なら毎回新しく）");
-        _parts.Box(Right, "シード", "毎回新しく", () => _seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => _seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
-        _plan = _parts.Text(Right, "Sub", top: 14);
+        _parts.Label(Length, "長さ");
+        _length = _parts.Pick(Length, "長さ", () => [.. Now.Frames.Select(f => (f.ToString(CultureInfo.InvariantCulture), $"{(double)f / Now.Fps:0.0} 秒（{f} コマ）"))], () => _frames.ToString(CultureInfo.InvariantCulture), v => _frames = int.Parse(v, CultureInfo.InvariantCulture));
+        _fast = _parts.Switch(Quality, "速く作る（4ステップ。少し粗くなります）", () => _useFast, v => _useFast = v);
+        _parts.Label(Length, "シード（空なら毎回新しく）");
+        _parts.Box(Length, "シード", "毎回新しく", () => _seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => _seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
+        _plan = _parts.Text(Length, "Sub", top: 14);
         ShowMotion();
         Show();
     }
 
     private Tier Now => Tiers.First(t => t.Id == _tier);
 
-    public StackPanel Left { get; } = new();
+    // 点ごとの欄（2027-01-02 ノードの形）
+    public StackPanel Images => _images;
+    public StackPanel Motion => _motion;
+    public StackPanel Quality { get; } = new();
+    public StackPanel Length { get; } = new();
 
-    public StackPanel Right { get; } = new();
+    // 点の下に出す、今の値
+    internal string ImagesText => Items.Count == 0 ? "選んでください" : $"{Items.Count:N0} 枚";
+
+    internal string MotionText => (IsText ? _prompt : _current?.Motion ?? "").Trim() is { Length: > 0 } text ? Collecting.TextCut.Cut(text.ReplaceLineEndings(" "), 44) : IsText ? "まだ書いていません" : "画像を見て考えます";
+
+    internal string QualityText => Now.Label + (_useFast && _tier == "high" ? "・速く作る" : "");
+
+    internal string LengthText => $"{(double)_frames / Now.Fps:0.0} 秒" + (IsText ? _orientation switch { "portrait" => "・縦長", "square" => "・正方形", _ => "・横長" } : "");
+
+    internal bool NeedsImages => !IsText && Items.Count == 0;
+
+    internal bool NeedsWords => IsText && _prompt.Trim().Length == 0;
+
+    internal bool NeedsSetup => Needed is not null;
 
     public List<ClipItem> Items { get; } = [];
 
@@ -139,7 +151,7 @@ internal sealed class ClipForm
     public string? Blocked => Busy.Length > 0 ? Busy
         : IsText && _prompt.Trim().Length == 0 ? "どんな動画にするかを書くと作れます"
         : !IsText && Items.Count == 0 ? "動かす画像を選ぶと作れます"
-        : Needed is { } need ? $"右の「{need.Label}」のモデルを入れると作れます"
+        : Needed is { } need ? $"「画質」で「{need.Label}」のモデルを入れると作れます"
         : null;
 
     public void Add(IEnumerable<ClipItem> items)
@@ -240,9 +252,7 @@ internal sealed class ClipForm
         if (!IsText && _current is null)
             return;
         var parts = new FormParts(_owner, () => Changed?.Invoke());
-        if (IsText)
-            parts.Step(_motion, 1, "どんな動画にするか");
-        parts.Label(_motion, IsText ? "場面と動き（英語）" : "動き（英語。選んでいる画像に使います）", IsText ? 0 : 14);
+        parts.Label(_motion, IsText ? "場面と動き（英語）" : "動き（英語。選んでいる画像に使います）", 0);
         var box = parts.Box(_motion, "動き", IsText ? "A quiet beach at sunset, gentle waves, the camera slowly pushes in." : "空なら、画像を見てローカルLLMが考えます", () => IsText ? _prompt : _current!.Motion, t =>
         {
             if (IsText)

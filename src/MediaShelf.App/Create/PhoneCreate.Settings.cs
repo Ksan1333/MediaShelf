@@ -7,7 +7,7 @@ using MediaShelf.Remote.Desk;
 
 namespace MediaShelf.App.Create;
 
-// スマホの「仕上げ」のタブ（PC の「2 仕上げ」と同じもの）と、プロンプトの保存・呼び出し
+// スマホの生成の点の値（PC の「生成」と同じもの）と、プロンプトの保存・呼び出し
 internal sealed partial class PhoneCreate
 {
     /// <summary>PC の前回の設定から始める値。必ず写っていてほしいもの・動きは、前の絵のものなので入れない。</summary>
@@ -18,7 +18,7 @@ internal sealed partial class PhoneCreate
         return state;
     }
 
-    /// <summary>「仕上げ」のタブの値だけを写す（プロンプト・LoRA・ワークフローは PC のまま）。</summary>
+    /// <summary>生成の点の値だけを写す（プロンプト・LoRA・ワークフローは PC のまま）。</summary>
     internal static void Take(GenerateState to, GenerateState from)
     {
         (to.Checkpoint, to.BaseModel, to.Steps, to.Cfg, to.Sampler, to.Scheduler, to.ClipSkip) = (from.Checkpoint, from.BaseModel, from.Steps, from.Cfg, from.Sampler, from.Scheduler, from.ClipSkip);

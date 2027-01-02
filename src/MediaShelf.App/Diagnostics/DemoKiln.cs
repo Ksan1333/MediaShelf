@@ -76,11 +76,16 @@ public static class DemoKiln
                 if (tab == "予約")
                     p.ShowQueue();
                 if (tab is "仕上げの値" or "生成の値")
-                    p.Image.PoseTab(tab == "生成の値");
+                {
+                    p.Image.PoseValues(tab == "生成の値");
+                    p.OpenNode(tab == "生成の値" ? "values" : "finish");
+                }
                 if (tab is "英語にした" or "英語にできない")
                     p.Image.PoseTranslate(tab == "英語にした");
                 if (tab is "実写のモデル" or "古いComfyUI")
                     p.Image.PoseNewModel(tab == "古いComfyUI");
+                p.Board.Refresh();
+                p.Board.Pose(3);
                 await p.Pictures;
                 break;
             case ResultsPage p:
@@ -106,6 +111,11 @@ public static class DemoKiln
                 await Task.WhenAll(p.Items.Select(p.LoadPictureAsync)); // 窓がないと、タイルが「出た」ことにならない
                 if (tab == "選んだ")
                     p.Select(p.Items[1]);
+                if (tab == "仕分け")
+                {
+                    await p.OpenDeckAsync();
+                    await p.Deck!.PictureLoading;
+                }
                 if (tab == "開いた")
                     await p.OpenAsync(p.Items[1]); // ビューア（情報の欄つき）
                 break;

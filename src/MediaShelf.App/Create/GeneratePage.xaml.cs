@@ -9,13 +9,14 @@ using MediaShelf.Creating;
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成（2026-12-16）。1 何を作るか・2 仕上げ・3 生成結果 のカードを順に並べ、下の帯の「生成する」で始める（2026-12-22）。
-/// 広い窓では 3 枚を同じ大きさで横に並べ、中ほどでは 1・2 を左に重ね、狭い窓では 1 列にする。
+/// 生成（2026-12-16）。プロンプト・モデルなどの点が線で「生成結果」につながり、点を押すと、その値を変える小さな窓が開く（<see cref="FlowBoard"/>。2027-01-02）。
 /// 中身は画像（<see cref="ImageForm"/>）と動画（<see cref="ClipForm"/>）。生成エンジンがまだなければ、準備の画面（<see cref="SetupPanel"/>）を出す。
 /// </summary>
 public partial class GeneratePage : UserControl, ICreatePage
 {
     private static readonly (string Id, string Label)[] ModeList = [("txt2img", "文から画像"), ("img2img", "画像から画像"), ("img2vid", "画像から動画"), ("txt2vid", "文から動画")];
+
+    private static readonly (string Value, string Label)[] GateNames = [("strict", "厳しめ"), ("standard", "標準"), ("lenient", "ゆるめ")];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -31,7 +32,7 @@ public partial class GeneratePage : UserControl, ICreatePage
     private string _gate;
     private int _clips;
     private int _count;
-    private bool _showQueue, _modelsStale = true;
+    private bool _modelsStale = true;
 
     public GeneratePage(ShellViewModel shell, CreateHub hub)
     {
@@ -46,8 +47,12 @@ public partial class GeneratePage : UserControl, ICreatePage
         _run = new RunPanel(shell, hub);
         _queue = new QueuePanel(this, shell, hub);
         _heat = new HeatCard(shell, hub);
-        (RunHost.Content, QueueHost.Child, HeatHost.Content) = (_run, _queue, _heat);
-        _parts.Step(StageHead, 3, "生成結果", 0);
+        HeatHost.Content = _heat;
+        _ways.Children.Add(Options);
+        _wayNote = _parts.Text(_ways, "Sub", top: 10);
+        _ways.Children.Add(_image.Way);
+        MakeStage();
+        Board.Opened += node => OpenNode(node.Id);
         foreach (var (id, label) in ModeList)
         {
             var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GenerateModes", Content = label, Tag = null, Name = id, ToolTip = id };
@@ -63,9 +68,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         hub.PropertyChanged += OnHub;
         hub.SettingsChanged += OnSettings;
         shell.PresetArrived += TakePreset;
-        // 欄が増えた・減った（LoRA・足りない部品など）ときと、窓の大きさが変わったときに合わせ直す
-        FormScroll.ScrollChanged += OnRoom;
-        LeftScroll.ScrollChanged += OnRoom;
+        hub.Run.Shots.CollectionChanged += OnShots;
         Mode = hub.Ui<string>("mode") is { } last && ModeList.Any(m => m.Id == last) ? last : "txt2img";
     }
 
@@ -92,21 +95,19 @@ public partial class GeneratePage : UserControl, ICreatePage
             if (IsVideo)
             {
                 _clip.IsText = value == "txt2vid";
-                (LeftHost.Content, RightHost.Content) = (_clip.Left, _clip.Right);
                 if (!SetupPanel.IsNeeded(_hub))
                     _ = _clip.CheckSetupAsync();
             }
             else
             {
                 _image.IsImg2Img = value == "img2img";
-                (LeftHost.Content, RightHost.Content) = (_image.Left, _image.Right);
             }
-            FormScroll.ScrollToTop();
-            LeftScroll.ScrollToTop();
-            RightScroll.ScrollToTop();
+            CloseNode();
+            Board.Show(IsVideo ? ClipNodes() : ImageNodes());
+            _goalPath = null;
+            BoardScroll.ScrollToTop();
             ShowOptions();
             ShowBar();
-            ShowStage();
         }
     }
 
@@ -118,6 +119,7 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     public void OnHidden()
     {
+        CloseNode();
         _image.SaveNow();
     }
 
@@ -145,13 +147,14 @@ public partial class GeneratePage : UserControl, ICreatePage
             _modelsStale |= _image.ModelsFailed; // 読めなかったら、次に開いたときに読み直す
         }
         TakePreset();
-        ShowStage();
+        ShowBar();
     }
 
     public void Close()
     {
         _hub.Run.PropertyChanged -= OnRun;
         _hub.ModelsChanged -= OnModels;
+        _hub.Run.Shots.CollectionChanged -= OnShots;
         _hub.PropertyChanged -= OnHub;
         _hub.SettingsChanged -= OnSettings;
         _shell.PresetArrived -= TakePreset;
@@ -195,9 +198,8 @@ public partial class GeneratePage : UserControl, ICreatePage
         if (e.PropertyName != nameof(RunProgress.Phase))
             return;
         _image.ShowTranslate();
-        ShowStage();
         if (_hub.Run.IsActive)
-            BringStage();
+            CloseNode(); // 盤の「生成結果」で進み具合を見せる
     }
 
     private void OnHub(object? sender, PropertyChangedEventArgs e)
@@ -232,7 +234,7 @@ public partial class GeneratePage : UserControl, ICreatePage
             _hub.SaveUi("count", v);
         });
         Word("品質");
-        var gate = _parts.Pick(Options, "品質チェック", () => [("strict", "厳しめ"), ("standard", "標準"), ("lenient", "ゆるめ")], () => _gate, v =>
+        var gate = _parts.Pick(Options, "品質チェック", () => GateNames, () => _gate, v =>
         {
             _gate = v;
             _hub.SaveUi("gate", v);
@@ -276,9 +278,10 @@ public partial class GeneratePage : UserControl, ICreatePage
     private void ShowBar()
     {
         var run = _hub.Run;
-        RunHost.Visibility = run.IsShown ? Visibility.Visible : Visibility.Collapsed;
+        _run.Visibility = run.IsShown ? Visibility.Visible : Visibility.Collapsed;
         (QueueButton.Content, QueueButton.Visibility) = ($"予約 {_queue.Count}件", _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed);
-        QueueHost.Visibility = _showQueue && _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _queueCard.Visibility = _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _stageEmpty.Visibility = run.IsShown || _queue.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (run.IsActive != (StopButton.Visibility == Visibility.Visible))
             _swappedAt = Environment.TickCount64;
         StopButton.Visibility = run.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -291,108 +294,157 @@ public partial class GeneratePage : UserControl, ICreatePage
         Note.Text = blocked ?? (run.IsActive ? $"{run.Fraction:0}%" : IsVideo ? "できた動画は「生成結果」の「動画」に入ります。"
             : explore ? $"{_image.Explore.State.Cap:N0}枚" + (_image.Explore.State.UseUntil ? $"か{_image.Explore.State.Until}" : "") + "まで、組み合わせを変えながら生成します。"
             : $"採用が{_count}枚そろうまで生成します（試すのは{MaxAttempts}回まで）。");
+        if (Board.Buttons.Count == 0) // まだ並べていない
+            return;
+        Board.Refresh();
+        ShowGoal();
     }
 
     private void OnSize(object sender, SizeChangedEventArgs e)
     {
-        GuideButton.Content = e.NewSize.Width < 620 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
-        ArrangeFor(e.NewSize.Width);
+        var width = e.NewSize.Width;
+        GuideButton.Content = width < 620 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
+        var below = width < 860; // ボタンを、温度の下の段に置くか
+        Grid.SetRow(Buttons, below ? 1 : 0);
+        Grid.SetColumn(Buttons, below ? 0 : 1);
+        Grid.SetColumnSpan(Buttons, below ? 2 : 1);
+        Buttons.Margin = below ? new Thickness(0, 10, 0, 0) : new Thickness(16, 0, 0, 0);
+        _heat.IsCompact = (below ? width : width - 440) < 600;
     }
 
-    private bool _stageWide = true;
-
-    /// <summary>幅に合わせて並べる。1300px からは 3 枚を同じ大きさで横に、820px 未満では 1 列に重ねる。</summary>
-    private void ArrangeFor(double width)
+    /// <summary>盤は、見えている所いっぱいに広げる（入りきらなければ、下へ送る）。</summary>
+    private void OnBoardRoom(object sender, SizeChangedEventArgs e)
     {
-        var (two, stage) = (width >= 1300, width >= 820);
-        var inner = Math.Max(0, width - 36); // 左右の余白を除いた幅
-        var form = two ? Math.Floor((inner - 24) / 3) * 2 + 12 : Math.Clamp(width * 0.44, 430, 500);
-        FormColumn.Width = BarColumn.Width = stage ? new GridLength(form) : new GridLength(1, GridUnitType.Star);
-        StageColumn.Width = BarRest.Width = stage ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Board.Room = BoardScroll.ActualHeight;
+        Board.InvalidateMeasure();
+    }
 
-        (LeftColumn.Width, RightColumn.Width) = (new GridLength(1, GridUnitType.Star), two ? new GridLength((form - 12) / 2 + 12) : new GridLength(0));
-        FirstRow.Height = two ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        Grid.SetColumn(RightCard, two ? 1 : 0);
-        Grid.SetRow(RightCard, two ? 0 : 1);
-        RightCard.Margin = two ? new Thickness(12, 0, 0, 0) : new Thickness(0, 12, 0, 0);
-        // 3 枚のときは高さをそろえ、入りきらない分はカードの中で送る。重ねるときは、欄の全体で送る
-        FormScroll.VerticalScrollBarVisibility = two ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        LeftScroll.VerticalScrollBarVisibility = RightScroll.VerticalScrollBarVisibility = two ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        StageScroll.VerticalScrollBarVisibility = stage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+    // ---- 点 ----
 
-        var inline = form >= 800 && two; // 枚数などの右にボタンも入る幅か
-        Grid.SetRow(Buttons, inline ? 0 : 1);
-        Grid.SetColumn(Buttons, inline ? 1 : 0);
-        Grid.SetColumnSpan(Buttons, inline ? 1 : 2);
-        Buttons.Margin = inline ? new Thickness(16, 0, 0, 0) : new Thickness(0, 10, 0, 0);
+    private const string Goal = "goal";
 
-        _twoColumns = two;
-        FitPrompt();
-        _heat.IsCompact = (stage ? inner - form : width) < 600;
-        if (stage == _stageWide)
-            return;
-        _stageWide = stage;
-        Move(StageCard, stage ? StageSlot : NarrowSlot);
-        Move(HeatHost, stage ? StageHeat : BarHeat);
-        BarHeat.Margin = new Thickness(0, stage ? 0 : 10, 0, 0);
-        NarrowSlot.Margin = new Thickness(0, stage ? 0 : 12, 0, 0);
-        ShowStage();
+    private FlowNode GoalNode() => new(Goal, "生成結果", "\uE91B", 2, () => "", _stage);
 
-        static void Move(FrameworkElement part, Grid to)
+    private FlowNode WayNode() => new("way", IsVideo ? "本数" : "枚数と品質", "\uE8EF", 1,
+        () => IsVideo ? $"{_clips} 本" : _way == "explore" ? "組み合わせ探索" : $"{_count} 枚・{GateNames.First(g => g.Value == _gate).Label}", _ways) { To = [Goal] };
+
+    private IReadOnlyList<FlowNode> ImageNodes() =>
+    [
+        new("init", "もとの画像", "\uE8B9", 0, () => _image.InitText, _image.Init) { To = ["shape"], IsShown = () => _image.IsImg2Img, NeedsCare = () => _image.State.InitImage.Length == 0 },
+        new("prompt", "プロンプト", "\uE70F", 0, () => _image.PromptValue, _image.Prompt) { To = ["shape", "finish"], NeedsCare = () => _image.State.Body.Trim().Length == 0 },
+        new("model", "モデル", "\uE7B8", 0, () => _image.ModelText, _image.Model) { To = ["finish", "values"], NeedsCare = () => _image.NeedsModel },
+        new("lora", "LoRA", "\uE790", 0, () => _image.LoraText, _image.Lora) { To = ["values"], IsOn = () => _image.ActiveLoras.Any(), NeedsCare = () => _image.HasMissingLora },
+        new("negative", "ネガティブ", "\uE733", 0, () => _image.NegativeText, _image.Negative) { To = ["values", "way"] },
+        new("shape", "構図と大きさ", "\uE799", 1, () => _image.ShapeText, _image.Shape) { To = [Goal] },
+        new("finish", "仕上げ", "\uE771", 1, () => _image.FinishText, _image.Finish) { To = [Goal], IsOn = () => _image.State.Hires is not null || _image.State.Upscale || _image.State.ThenClip },
+        new("values", "生成の値", "\uE9E9", 1, () => _image.ValuesText, _image.Values) { To = [Goal] },
+        WayNode(), GoalNode(),
+    ];
+
+    private IReadOnlyList<FlowNode> ClipNodes() =>
+    [
+        new("images", "動かす画像", "\uE8B9", 0, () => _clip.ImagesText, _clip.Images) { To = ["quality", "length"], IsShown = () => !_clip.IsText, NeedsCare = () => _clip.NeedsImages },
+        new("motion", _clip.IsText ? "どんな動画か" : "動き", "\uE70F", 0, () => _clip.MotionText, _clip.Motion) { To = ["length", "way"], IsShown = () => _clip.IsText || _clip.Items.Count > 0, NeedsCare = () => _clip.NeedsWords },
+        new("quality", "画質", "\uE7F4", 1, () => _clip.QualityText, _clip.Quality) { To = [Goal], NeedsCare = () => _clip.NeedsSetup },
+        new("length", _clip.IsText ? "長さと構図" : "長さ", "\uE916", 1, () => _clip.LengthText, _clip.Length) { To = [Goal] },
+        WayNode(), GoalNode(),
+    ];
+
+    /// <summary>開いている点（なければ null）。</summary>
+    internal string? OpenedNode { get; private set; }
+
+    /// <summary>点の値を変える窓を開く。</summary>
+    internal void OpenNode(string id)
+    {
+        var tile = Board.TileOf(id);
+        OpenedNode = id;
+        (SheetGlyph.Text, SheetTitle.Text, SheetHost.Content) = (tile.Glyph, tile.Title, tile.Node.Editor);
+        SheetScroll.ScrollToTop();
+        Sheet.Visibility = Visibility.Visible;
+        Board.IsPaused = true;
+        Dispatcher.BeginInvoke(() =>
         {
-            ((Panel)part.Parent).Children.Remove(part);
-            to.Children.Add(part);
-        }
+            if (OpenedNode == id && !SheetHost.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
+                SheetClose.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
-    private bool _twoColumns;
-
-    private void OnRoom(object sender, ScrollChangedEventArgs e)
+    internal void CloseNode()
     {
-        if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)
-            FitPrompt();
+        if (OpenedNode is not { } id)
+            return;
+        OpenedNode = null;
+        var inside = Sheet.IsKeyboardFocusWithin;
+        SheetClose.Focus(); // 書きかけの数の欄を確かめてから閉じる
+        SheetHost.Content = null;
+        Sheet.Visibility = Visibility.Collapsed;
+        Board.IsPaused = false;
+        Board.Refresh();
+        if (inside)
+            Board.ButtonOf(id).Focus();
     }
 
-    /// <summary>「1 何を作るか」を送らずに見られるように、プロンプトの欄の高さを合わせる。3 枚が並ぶときは、余った高さも使う。</summary>
-    private void FitPrompt() => _image.FitPrompt(_twoColumns ? LeftScroll.ViewportHeight : FormScroll.ViewportHeight - LeftScroll.Padding.Top - LeftScroll.Padding.Bottom - 2, _twoColumns);
+    private void OnSheetClose(object sender, RoutedEventArgs e) => CloseNode();
+
+    private void OnShade(object sender, MouseButtonEventArgs e)
+    {
+        CloseNode();
+        e.Handled = true;
+    }
 
     // ---- 生成結果 ----
 
+    private readonly StackPanel _stage = new(), _ways = new();
+    private readonly WrapPanel Options = new();
+    private readonly Border _queueCard = new() { Margin = new Thickness(0, 18, 0, 0) };
+    private TextBlock _stageEmpty = null!, _wayNote = null!;
+
+    /// <summary>「生成結果」の点の窓: 進み具合・できた絵・予約。</summary>
+    private void MakeStage()
+    {
+        _queueCard.Child = _queue;
+        _stageEmpty = _parts.Text(_stage, "Sub", "生成すると、進み具合とできたものがここに並びます。");
+        _stage.Children.Add(_run);
+        _stage.Children.Add(_queueCard);
+        var all = _parts.Button("「生成結果」の画面で全部見る", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel));
+        (all.HorizontalAlignment, all.Margin) = (HorizontalAlignment.Left, new Thickness(0, 16, 0, 0));
+        _stage.Children.Add(all);
+    }
+
     /// <summary>絵の読み込み（見本の画面）。</summary>
-    internal Task Pictures => _run.Loading;
+    internal Task Pictures => Task.WhenAll(_run.Loading, _goalPicture);
 
-    private void ShowStage()
+    private Task _goalPicture = Task.CompletedTask;
+
+    private void OnShots(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => ShowBar();
+
+    /// <summary>「生成結果」の点: 今の生成の進み具合と、いちばん新しい絵（前の生成の絵は出さない）。</summary>
+    private void ShowGoal()
     {
-        StageHint.Text = (_stageWide ? "左で" : "上で") + (IsVideo ? "動画の中身を決めて「動画を作る」を押してください。" : "作りたいものを書いて「生成する」を押してください。");
-        StageEmpty.Visibility = _hub.Run.IsShown || _showQueue && _queue.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        var (run, tile) = (_hub.Run, Board.TileOf(Goal));
+        tile.Title = run.IsShown ? run.Title : "生成結果";
+        tile.Value = run.IsActive ? run.CountText.Length > 0 && run.Phase != RunPhase.Preparing ? run.CountText : run.StepText
+            : run.IsShown ? run.Message.Length > 0 ? run.Message : run.CountText : _queue.Count > 0 ? $"予約 {_queue.Count} 件" : "できたものがここに出ます";
+        Board.Progress = run.IsActive ? run.Fraction / 100.0 : null;
+        var path = run.IsShown && run.Shots.Count > 0 ? run.Shots[0].Path : null;
+        if (path == _goalPath)
+            return;
+        _goalPath = path;
+        _goalPicture = LoadAsync();
+
+        async Task LoadAsync()
+        {
+            var picture = path is null ? null : await Task.Run(() => Collect.SitePicture.Load(path, 400));
+            if (_goalPath == path)
+                Board.TileOf(Goal).Picture = picture;
+        }
     }
 
-    /// <summary>進み具合・予約が見えるところまで送る。</summary>
-    private void BringStage()
-    {
-        if (_stageWide)
-            StageScroll.ScrollToTop();
-        else
-            Dispatcher.BeginInvoke(() => FormScroll.ScrollToVerticalOffset(NarrowSlot.TranslatePoint(default, (UIElement)FormScroll.Content).Y), System.Windows.Threading.DispatcherPriority.Loaded);
-    }
+    private string? _goalPath;
 
-    private void OnResults(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.ResultsLabel);
+    internal void ShowQueue() => OpenNode(Goal);
 
-    internal void ShowQueue()
-    {
-        _showQueue = true;
-        ShowBar();
-        ShowStage();
-    }
-
-    private void OnQueueList(object sender, RoutedEventArgs e)
-    {
-        _showQueue = !_showQueue;
-        ShowBar();
-        ShowStage();
-        if (_showQueue)
-            BringStage();
-    }
+    private void OnQueueList(object sender, RoutedEventArgs e) => OpenNode(Goal);
 
     private void OnGuide(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.GuideLabel);
 
@@ -465,12 +517,19 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private async void OnKey(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && OpenedNode is not null)
+        {
+            CloseNode();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control || Work.Visibility != Visibility.Visible)
             return;
         e.Handled = true;
         if (e.IsRepeat)
             return; // 押しっぱなしで、終わったあとに続けて始めない
         (Keyboard.FocusedElement as UIElement)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); // 数の欄を確かめてから始める
+        CloseNode();
         await StartAsync();
     }
 
@@ -498,15 +557,5 @@ public partial class GeneratePage : UserControl, ICreatePage
         }
         Mode = "img2vid";
         _clip.Add(files.Select(f => new ClipItem { Path = f }));
-    }
-}
-
-/// <summary>カードの中を送る欄。送らないとき（Disabled）は、ホイールを外の欄に渡す（ふつうの ScrollViewer は、送らなくても受け取ってしまう）。</summary>
-public sealed class CardScroll : ScrollViewer
-{
-    protected override void OnMouseWheel(MouseWheelEventArgs e)
-    {
-        if (VerticalScrollBarVisibility != ScrollBarVisibility.Disabled)
-            base.OnMouseWheel(e);
     }
 }

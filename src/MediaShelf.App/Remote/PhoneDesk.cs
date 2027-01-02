@@ -60,7 +60,7 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
             if (request.Op == "thumb")
             {
                 var id = request.Args["id"]?.GetValue<string>() ?? "";
-                return (PhoneCreate.IsMade(id) ? create?.Thumbnail(id, request.HideR18) : shell.PhoneThumbnail(id, request.HideR18)) is { } picture ? new DeskReply(200, [], picture) : DeskChannel.Refuse("絵がありません", 404);
+                return (PhoneCreate.IsMade(id) ? create?.Thumbnail(id, request.HideR18, request.Args.ContainsKey("big")) : shell.PhoneThumbnail(id, request.HideR18)) is { } picture ? new DeskReply(200, [], picture) : DeskChannel.Refuse("絵がありません", 404);
             }
             var answer = await dispatcher.InvokeAsync(async () =>
             {

@@ -169,7 +169,49 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
             ShowCount();
     }
 
-    public void OnHidden() => _shown = false;
+    public void OnHidden()
+    {
+        _shown = false;
+        CloseDeck();
+    }
+
+    // ---- 未評価の仕分け（2027-01-02） ----
+
+    internal ResultDeck? Deck => DeckHost.Content as ResultDeck;
+
+    private async void OnJudge(object sender, RoutedEventArgs e) => await OpenDeckAsync();
+
+    internal async Task OpenDeckAsync()
+    {
+        if (Deck is not null || !_hub.IsReady)
+            return;
+        List<KilnImage> waiting;
+        try { waiting = await Task.Run(() => ResultJudge.Waiting(_hub.Store, _shell.IsInCreatedLibrary)); }
+        catch (SqliteException e)
+        {
+            _shell.StatusText = "生成の記録を読めませんでした: " + e.Message;
+            return;
+        }
+        if (Deck is not null || !_shown && IsLoaded)
+            return;
+        var deck = new ResultDeck(_shell, _hub, waiting);
+        deck.Closed += CloseDeck;
+        DeckHost.Content = deck;
+        (DeckHost.Visibility, Gallery.Visibility) = (Visibility.Visible, Visibility.Collapsed);
+        _ = Dispatcher.BeginInvoke(() => deck.Focus(), DispatcherPriority.Input);
+    }
+
+    /// <summary>一覧に戻る。付けたものがあれば、ここで 1 回だけ読み直す。</summary>
+    internal void CloseDeck()
+    {
+        if (Deck is not { } deck)
+            return;
+        DeckHost.Content = null;
+        (DeckHost.Visibility, Gallery.Visibility) = (Visibility.Collapsed, Visibility.Visible);
+        if (deck.HasJudged)
+            _hub.RaiseResults();
+        Wall.Focus();
+    }
 
     public void Close()
     {
@@ -227,11 +269,11 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
                 ShowAll(toTop);
                 return;
             }
-            var (sort, down, group) = (Sort, Down, Group);
-            var (items, shown, counts) = await Task.Run(() =>
+            var (sort, down, group, library) = (Sort, Down, Group, _shell.CreatedLibraryFolder);
+            var (items, shown, counts, unrated) = await Task.Run(() =>
             {
                 var read = Read(filter, sort, down, group);
-                return (read, read.ConvertAll(i => i.Shown), _hub.Store.Counts()); // Shown はファイルを確かめるので、裏で
+                return (read, read.ConvertAll(i => i.Shown), _hub.Store.Counts(), _hub.Store.CountUnrated(library)); // Shown はファイルを確かめるので、裏で
             });
             if (ask != _asked)
                 return;
@@ -258,6 +300,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
             int[] numbers = [counts.Adopted, counts.Refs, counts.Explore, counts.Clips, counts.Rejected];
             for (var i = 0; i < numbers.Length; i++)
                 ((RadioButton)Tabs.Children[i]).Tag = numbers[i].ToString("N0");
+            (JudgeButton.Content, JudgeButton.Visibility) = ($"未評価 {unrated:N0} 枚を仕分ける", unrated > 0 ? Visibility.Visible : Visibility.Collapsed);
             ShowAll(toTop);
         }
         catch (SqliteException e)

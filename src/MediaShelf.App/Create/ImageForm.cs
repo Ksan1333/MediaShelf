@@ -48,12 +48,10 @@ internal sealed partial class ImageForm
             _ = CheckAsync();
         };
 
-        // 2026-12-22 ユーザーと決めた案 A：上から「モデルとLoRA → プロンプト → 構図」の 1 本の流れ。仕上げと詳しい設定は右（狭ければ下）の欄
-        // ---- 左：何を作るか ----
-        _parts.Step(Left, 1, "何を作るか");
+        // 点ごとの欄（2027-01-02 ノードの形。GeneratePage が、点を押したときに小さな窓で開く）
         var init = new StackPanel();
         _initCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = init };
-        Left.Children.Add(_initCard);
+        Init.Children.Add(_initCard);
         _parts.Label(init, "もとの画像", 0);
         init.Children.Add(_initPicture);
         _initText = _parts.Text(init, "Sub", bottom: 8);
@@ -67,13 +65,13 @@ internal sealed partial class ImageForm
         _parts.Number(_parts.Cell(_parts.Row(init), "描き直す強さ（0.05〜1。小さいほどもとの画像に近い）"), "描き直す強さ", 0.05, 1, () => State.InitDenoise, v => State.InitDenoise = v!.Value);
 
         // モデルとLoRA（ユーザー「モデルとLoRAって一緒に出来るのではないか」。LoRA は合うモデルでだけ効くので、並べて選ぶ）
-        _parts.Label(Left, $"モデル（{CreateHelp.Of("model")}）", 0);
-        _parts.Pick(Left, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
-        _alignText = _parts.Text(Left, "Sub", top: 6);
+        _parts.Label(Model, $"モデル（{CreateHelp.Of("model")}）", 0);
+        _parts.Pick(Model, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
+        _alignText = _parts.Text(Model, "Sub", top: 6);
         _undo = _parts.Button("元に戻す", Undo);
         (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
-        Left.Children.Add(_undo);
-        Left.Children.Add(_partsPanel);
+        Model.Children.Add(_undo);
+        Model.Children.Add(_partsPanel);
         // 足すボタンは見出しの右に置いて、1 行にまとめる（2026-12-22 ユーザー「何を作るかのセクションがスクロール必要になっちゃってる」）
         var loraHead = new DockPanel { Margin = new Thickness(0, 12, 0, 8) };
         var loraRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -83,10 +81,10 @@ internal sealed partial class ImageForm
         loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
         var loraLabel = _parts.Label(loraHead, "LoRA（絵柄などを足すもの）", 0);
         (loraLabel.Margin, loraLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
-        Left.Children.Add(loraHead);
-        Left.Children.Add(_loras);
-        _parts.Help(Left, () => State.Loras.Count > 0 ? CreateHelp.Of("lora") : "", 0).Margin = new Thickness(0, 0, 0, 8);
-        _loraNote = _parts.Text(Left, "Sub");
+        Lora.Children.Add(loraHead);
+        Lora.Children.Add(_loras);
+        _parts.Help(Lora, () => State.Loras.Count > 0 ? CreateHelp.Of("lora") : "", 0).Margin = new Thickness(0, 0, 0, 8);
+        _loraNote = _parts.Text(Lora, "Sub");
 
         Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), UsableLoras, Fits, () =>
         {
@@ -94,7 +92,7 @@ internal sealed partial class ImageForm
             Changed?.Invoke();
         });
         _exploreCard = new Border { Margin = new Thickness(0, 14, 0, 0), Child = Explore, Visibility = Visibility.Collapsed };
-        Left.Children.Add(_exploreCard);
+        Way.Children.Add(_exploreCard);
 
         // プロンプト。見出しの右に、入れるもとを置く
         var head = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
@@ -108,30 +106,30 @@ internal sealed partial class ImageForm
         from.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         var promptLabel = _parts.Label(head, "プロンプト", 0);
         (promptLabel.Margin, promptLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
-        Left.Children.Add(head);
-        _draftNote = _parts.Text(Left, "Sub");
-        _prompt = _parts.Box(Left, "プロンプト", "英語で書きます。日本語で書いて、下の「日本語を英語にする」で直すこともできます", () => State.Body, t => State.Body = t, 130);
-        var words = _parts.Row(Left, 8);
+        Prompt.Children.Add(head);
+        _draftNote = _parts.Text(Prompt, "Sub");
+        _prompt = _parts.Box(Prompt, "プロンプト", "英語で書きます。日本語で書いて、下の「日本語を英語にする」で直すこともできます", () => State.Body, t => State.Body = t, 150);
+        _prompt.MaxHeight = 320;
+        var words = _parts.Row(Prompt, 8);
         words.Children.Add(_translate = _parts.Button("日本語を英語にする", () => _ = TranslateAsync()));
         words.Children.Add(_untranslate = _parts.Button("元に戻す", Untranslate));
         _untranslate.ToolTip = "英語にする前の文に戻します";
         words.Children.Add(_translateNote = new TextBlock { Style = _parts.Style("Sub"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-        _bodyNote = _parts.Text(Left, "Sub", top: 6);
-        Left.Children.Add(_variables);
-        _warnings = _parts.Text(Left, "Warn", top: 8);
+        _bodyNote = _parts.Text(Prompt, "Sub", top: 6);
+        Prompt.Children.Add(_variables);
+        _warnings = _parts.Text(Prompt, "Warn", top: 8);
 
-        var sizeRow = _parts.Row(Left, 6);
+        var sizeRow = _parts.Row(Shape, 6);
         _parts.Choices(_parts.Cell(sizeRow, "構図"), "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
         var size = new StackPanel { Orientation = Orientation.Horizontal }; // 幅と高さは、折り返しても並べておく
         sizeRow.Children.Add(size);
         _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
         _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
-        _parts.Help(Left, "size");
+        _parts.Help(Shape, "size");
 
-        // ---- 右：仕上げ。前は下にたたんでいた「詳しい設定」も、同じ段のタブで選ぶ（2026-12-22 ユーザー「２の中でタブで選べるようにしたい」） ----
-        _parts.Step(Right, 2, "仕上げ", 6);
-        var (finish, tools, negative, running) = (new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel());
-        _parts.Tabs(Right, "仕上げの種類", [("finish", "仕上げ", finish), ("tools", "プロンプトの道具", tools), ("negative", "ネガティブ", negative), ("run", "生成", running)], () => _detailTab, v => _detailTab = v);
+        // プロンプトの道具は、プロンプトの下に置く
+        var (finish, tools, negative, running) = (Finish, new StackPanel(), Negative, Values);
+        Prompt.Children.Add(tools);
         _parts.Switch(finish, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
         _parts.Help(finish, "hires", 0, SwitchText);
         finish.Children.Add(_hires);
@@ -211,8 +209,6 @@ internal sealed partial class ImageForm
     /// <summary>スイッチの下の説明を、スイッチの文にそろえる幅。</summary>
     private const double SwitchText = 46;
 
-    /// <summary>「2 仕上げ」で開いているタブ（画面を閉じるまで覚える）。</summary>
-    private string _detailTab = "finish";
 
     private IEnumerable<(string, string)> Workflows()
     {
@@ -228,25 +224,45 @@ internal sealed partial class ImageForm
             State.Hires = change(h);
     }
 
-    private const double PromptLeast = 72, PromptUsual = 130;
+    // 点ごとの欄
+    public StackPanel Init { get; } = new();
+    public StackPanel Model { get; } = new();
+    public StackPanel Lora { get; } = new();
+    public StackPanel Prompt { get; } = new();
+    public StackPanel Negative { get; } = new();
+    public StackPanel Shape { get; } = new();
+    public StackPanel Finish { get; } = new();
+    public StackPanel Values { get; } = new();
+    /// <summary>組み合わせ探索の欄（「枚数と品質」の中。探索のときだけ）。</summary>
+    public StackPanel Way { get; } = new();
 
-    /// <summary>
-    /// 「1 何を作るか」が <paramref name="room"/> の高さに収まるように、プロンプトの欄を伸び縮みさせる（LoRA などが増えたら縮め、余ったら広げる）。
-    /// <paramref name="fill"/> なら余りを全部使い、長い文は欄の中で送る。そうでなければふつうの高さまでで、長く書くと欄が広がる。
-    /// </summary>
-    public void FitPrompt(double room, bool fill)
+    // 点の下に出す、今の値
+    internal string InitText => State.InitImage.Length == 0 ? "選んでください" : $"{State.InitWidth} × {State.InitHeight}・強さ {State.InitDenoise:0.##}";
+
+    internal string ModelText => State.Checkpoint.Length == 0 ? "選んでください" : Find("Checkpoint", State.Checkpoint)?.Title ?? CreatePages.Short(State.Checkpoint);
+
+    internal string LoraText => ActiveLoras.ToList() switch
     {
-        var margin = _prompt.Margin.Top + _prompt.Margin.Bottom;
-        var others = Left.DesiredSize.Height - _prompt.DesiredSize.Height;
-        var height = Math.Clamp(Math.Floor(room - others - margin), PromptLeast, fill ? 360 : PromptUsual);
-        var most = fill ? height : 286;
-        if (_prompt.MinHeight != height || _prompt.MaxHeight != most)
-            (_prompt.MinHeight, _prompt.MaxHeight) = (height, most);
-    }
+        [] => "なし",
+        [var one] => $"{NameOfLora(one.Name)} {one.Strength:0.##}",
+        var all => $"{NameOfLora(all[0].Name)} ほか {all.Count - 1}",
+    };
 
-    public StackPanel Left { get; } = new();
+    private string NameOfLora(string name) => Find("LORA", name)?.Title ?? CreatePages.Short(name);
 
-    public StackPanel Right { get; } = new();
+    internal string PromptValue => State.Body.Trim() is { Length: > 0 } body ? Collecting.TextCut.Cut(body.ReplaceLineEndings(" "), 44) : "まだ書いていません";
+
+    internal string NegativeText => State.OwnNegative.Trim().Length > 0 ? "自分で書いたもの" : State.NegativePresets.Count + (State.ExtraNegative.Trim().Length > 0 ? 1 : 0) is > 0 and var n ? $"自動＋{n}" : "自動";
+
+    internal string ShapeText => State.SizeFor(IsImg2Img) is var (w, h) ? $"{(w == h ? "正方形" : w > h ? "横長" : "縦長")} {w} × {h}" : "";
+
+    internal string FinishText => string.Join("・", new[] { State.Hires is { } hires ? $"高解像度化 ×{hires.Scale:0.##}" : "", State.Upscale ? "アップスケール" : "", State.ThenClip ? "動画にも" : "" }.Where(t => t.Length > 0)) is { Length: > 0 } text ? text : "なし";
+
+    internal string ValuesText => $"{State.Steps} ステップ・CFG {State.Cfg:0.##}" + (State.Seed is null ? "" : "・シード固定");
+
+    internal bool HasMissingLora => MissingLoras().Count > 0;
+
+    internal bool NeedsModel => State.Checkpoint.Length == 0 || IsCheckpointMissing;
 
     public GenerateState State { get; }
 
@@ -379,20 +395,19 @@ internal sealed partial class ImageForm
     internal void PoseNewModel(bool old)
     {
         (State.BaseModel, State.Steps, State.Cfg) = old ? ("qwen_image", 25, 1) : ("z_image", 8, 1);
-        _detailTab = "negative";
         ShowParts(old ? new PartsInfo(true, false, false, "qwen_image", "qwen_image", [], [], null, null, [], "qwen_image", "0.37.0", "0.34.0", "update") : null);
         ShowAll();
     }
 
-    /// <summary>画面の見本: 「2 仕上げ」の「仕上げ」（高解像度化と動画を入れたところ）・「生成」のタブ（別に読み込むものと LoRA のあるモデル）。</summary>
-    internal void PoseTab(bool run)
+    /// <summary>画面の見本: 仕上げ（高解像度化と動画を入れたところ）・生成の値（別に読み込むものと LoRA のあるモデル）。</summary>
+    internal void PoseValues(bool run)
     {
         if (run)
         {
             State.Loras = [.. _models.Where(m => m.Kind == "LORA" && Fits(m.Name)).Take(2).Select(m => new LoraSpec(m.Name, 0.8))];
             ShowParts(new PartsInfo(true, true, true, "qwen_image", "qwen_image", ["架空の読み取り.safetensors"], ["架空のVAE.safetensors"], "架空の読み取り.safetensors", "架空のVAE.safetensors", []));
         }
-        (_detailTab, State.ThenClip) = (run ? "run" : "finish", !run);
+        State.ThenClip = !run;
         State.Hires = run ? null : new HiresSpec(1.5, 0, 0.35, null, "lanczos");
         ShowAll();
     }

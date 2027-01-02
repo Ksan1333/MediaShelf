@@ -456,42 +456,82 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
-    /// <summary>2026-12-22 ユーザー希望: 1 何を作るか・2 仕上げ・3 生成結果 を番号の順に並べる。広い窓では 3 枚が同じ大きさ。狭い窓では 1 列に重ね、3 をいちばん下に置く。</summary>
+    /// <summary>生成の画面は、点が線で「生成結果」につながる（2027-01-02 ユーザー希望）。どの大きさの窓でも、点は重ならず、幅からはみ出さない。</summary>
     [Fact]
-    public void Generate_LinesUpThreeCardsOfTheSameSize() => Run((shell, hub) =>
+    public void Generate_IsABoardOfNodes() => Run((shell, hub) =>
     {
         var page = new GeneratePage(shell, hub);
         UiThread.Layout(page, 1600, 900);
         page.OnShown();
         Wait(page.Loading);
-        FrameworkElement Part(string name) => (FrameworkElement)page.FindName(name);
-        FrameworkElement[] cards = [Part("LeftCard"), Part("RightCard"), Part("StageCard")];
-        Point At(FrameworkElement part) => part.TranslatePoint(default, page);
-        foreach (var width in new[] { 1300, 1600, 2400 })
+        var board = (FlowBoard)page.FindName("Board");
+        var scroll = (ScrollViewer)page.FindName("BoardScroll");
+        foreach (var mode in new[] { "txt2img", "img2img", "img2vid", "txt2vid" }) // 「画像から動画」を開く前でも、落ちずに開く
         {
-            UiThread.Layout(page, width, 900);
-            Assert.True(At(cards[0]).X < At(cards[1]).X && At(cards[1]).X < At(cards[2]).X);
-            foreach (var card in cards)
+            page.Mode = mode;
+            foreach (var (width, height) in new[] { (2400.0, 1200.0), (1450, 700), (1100, 760), (700, 800), (420, 700) })
             {
-                Assert.Equal(At(cards[0]).Y, At(card).Y, 0.5);
-                Assert.Equal(cards[0].ActualHeight, card.ActualHeight, 0.5);
-                Assert.Equal(cards[0].ActualWidth, card.ActualWidth, 3.0);
+                UiThread.Layout(page, width, height);
+                UiThread.Layout(page, width, height);
+                var spots = board.Buttons.Where(x => x.Visibility == Visibility.Visible)
+                    .Select(x => (Id: ((FlowTile)x.DataContext).Node.Id, At: new Rect(x.TranslatePoint(default, board), x.RenderSize))).ToList();
+                Assert.All(spots, p => Assert.True(p.At.Width > 0 && p.At.Left >= 0 && p.At.Right <= board.ActualWidth + 0.5, $"{mode} {width} {p}"));
+                for (var i = 0; i < spots.Count; i++)
+                    for (var j = i + 1; j < spots.Count; j++)
+                        Assert.False(Rect.Intersect(spots[i].At, spots[j].At) is { IsEmpty: false, Width: > 1, Height: > 1 }, $"{mode} {width}×{height} {spots[i]} {spots[j]}");
+                // どの点からも、たどると生成結果に着く
+                foreach (var (id, _) in spots)
+                {
+                    var at = id;
+                    for (var n = 0; at != "goal" && n < 12; n++)
+                        at = board.Links.First(l => l.From == at).To;
+                    Assert.Equal("goal", at);
+                }
+                if (width >= 1450)
+                    Assert.Equal((true, 0), (board.IsWide, scroll.ScrollableHeight)); // 広い窓では、送らずに全部見える
             }
+            Assert.False(board.IsWide);
         }
-        Assert.Equal(Visibility.Visible, Part("StageEmpty").Visibility); // 生成するまでは、前の絵を並べない
+        page.Close();
+    });
 
-        DemoKiln.PoseRun(hub);
-        UiThread.Layout(page, 1000, 800);
-        Assert.Equal(Visibility.Collapsed, Part("StageEmpty").Visibility);
-        Assert.Equal(At(cards[0]).X, At(cards[1]).X); // 入力は 1 列に重ねる
-        Assert.True(At(cards[0]).X < At(cards[2]).X);
-        UiThread.Layout(page, 700, 800);
-        Assert.Same(Part("BarHeat"), Part("HeatHost").Parent);
-        Assert.True(At(cards[0]).Y < At(cards[1]).Y && At(cards[1]).Y < At(cards[2]).Y);
-        Assert.True(Part("RunHost").ActualHeight > 0);
-        UiThread.Layout(page, 1600, 900);
-        Assert.Same(Part("StageHeat"), Part("HeatHost").Parent);
-        page.Mode = "txt2vid"; // 「画像から動画」を開く前でも、落ちずに開く
+    /// <summary>点を押すと、その値だけを変える小さな窓が開く。変えた値は点の下に出て、Esc・外を押すと閉じる。</summary>
+    [Fact]
+    public void ANode_OpensItsValues_AndShowsThem() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        UiThread.Layout(page, 1300, 800);
+        page.OnShown();
+        Wait(page.Loading);
+        var board = (FlowBoard)page.FindName("Board");
+        var sheet = (FrameworkElement)page.FindName("Sheet");
+        void Press(string id) => board.ButtonOf(id).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        page.Image.Load(new GeneratePreset { Body = "" });
+        page.CloseNode();
+        Assert.True(board.TileOf("prompt").NeedsCare);
+
+        Press("prompt");
+        Assert.Equal(("prompt", Visibility.Visible, true), (page.OpenedNode, sheet.Visibility, board.IsPaused));
+        UiThread.Layout(page, 1300, 800);
+        Descendants<TextBox>(page.Image.Prompt).First(t => t.IsVisible || t.AcceptsReturn).Text = "a quiet harbor at dawn";
+        page.CloseNode();
+        Assert.Equal((null, Visibility.Collapsed, false), (page.OpenedNode, sheet.Visibility, board.IsPaused));
+        Assert.Equal(("a quiet harbor at dawn", false), (board.TileOf("prompt").Value, board.TileOf("prompt").NeedsCare));
+
+        // どの点の窓も、幅 420 の画面に収まる
+        foreach (var id in board.Buttons.Where(x => x.Visibility == Visibility.Visible).Select(x => ((FlowTile)x.DataContext).Node.Id).ToList())
+        {
+            Press(id);
+            UiThread.Layout(page, 420, 700);
+            var card = (FrameworkElement)page.FindName("SheetCard");
+            Assert.True(card.ActualWidth is > 200 and <= 420 && card.ActualHeight <= 700, $"{id} {card.RenderSize}");
+            page.CloseNode();
+        }
+
+        DemoKiln.PoseRun(hub); // 生成中は、進み具合の輪と今の絵
+        Wait(page.Pictures);
+        Assert.NotNull(board.Progress);
+        Assert.True(board.TileOf("goal").HasPicture);
         page.Close();
     });
 
@@ -652,62 +692,29 @@ public sealed class CreatePageTests : IDisposable
         page.OnShown();
         Wait(page.Loading);
         before = hub.Store.Recipes().Select(r => r.Id).ToHashSet();
-        Descendants<Button>(page.Image.Left).Single(b => b.Content as string == "保存").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Descendants<Button>(page.Image.Prompt).Single(b => b.Content as string == "保存").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         saved = Assert.Single(hub.Store.Recipes(), r => !before.Contains(r.Id));
         Assert.Equal(("a quiet harbor at dawn", "z_image"), (saved.Body, saved.BaseModel));
         page.Close();
     });
 
-    /// <summary>「2 仕上げ」は、たたまずにタブで選ぶ。選んだものの中身だけが出る（2026-12-22 ユーザー指定）。</summary>
+    /// <summary>「生成の値」の窓には、それぞれの値の意味を小さく出す。たたんだ欄は作らない（2026-12-22 ユーザー指定）。</summary>
     [Fact]
-    public void TheFinishingCard_HasTabs() => Run((shell, hub) =>
+    public void TheValuesNode_ExplainsEachValue() => Run((shell, hub) =>
     {
         var page = new GeneratePage(shell, hub);
         page.OnShown();
         Wait(page.Loading);
-        var right = page.Image.Right;
-        Assert.Empty(Descendants<Expander>(right));
-        var tabs = right.Children.OfType<StackPanel>().Single(p => System.Windows.Automation.AutomationProperties.GetName(p) == "仕上げの種類").Children.OfType<RadioButton>().ToList();
-        Assert.Equal(["仕上げ", "プロンプトの道具", "ネガティブ", "生成"], tabs.Select(t => (string)t.Content));
-        Assert.All(tabs, t => Assert.Null(t.Tag)); // Tag は、タブの横に出す件数
-        var bodies = right.Children.OfType<StackPanel>().TakeLast(4).ToList();
-        for (var i = 0; i < 4; i++)
-        {
-            tabs[i].IsChecked = true;
-            Assert.Equal(i, bodies.FindIndex(b => b.Visibility == Visibility.Visible));
-            Assert.Single(bodies, b => b.Visibility == Visibility.Visible);
-        }
-        Assert.Contains(Descendants<TextBox>(bodies[3]), t => System.Windows.Automation.AutomationProperties.GetName(t) == "CFG");
+        var values = page.Image.Values;
+        Assert.All([page.Image.Prompt, page.Image.Negative, page.Image.Finish, values], p => Assert.Empty(Descendants<Expander>(p)));
+        Assert.Contains(Descendants<TextBox>(values), t => System.Windows.Automation.AutomationProperties.GetName(t) == "CFG");
         // それぞれの値の意味を、欄のそばに小さく出す（2026-12-22 ユーザー指定）。サンプラーは、選んだもののひとことに替わる
-        var texts = Descendants<TextBlock>(bodies[3]).ToList();
+        var texts = Descendants<TextBlock>(values).ToList();
         Assert.All(["base", "steps", "cfg", "clipSkip", "seed"], k => Assert.Contains(texts, t => t.Text == CreateHelp.Of(k)));
         page.Image.State.Sampler = "er_sde";
-        tabs[0].IsChecked = tabs[3].IsChecked = true;
+        page.Image.PoseValues(run: true);
+        texts = Descendants<TextBlock>(values).ToList();
         Assert.Contains(texts, t => t.Text.StartsWith(CreateHelp.Of("sampler") + "er_sde：", StringComparison.Ordinal));
-        page.Close();
-    });
-
-    /// <summary>広い窓では、LoRA があっても長い文を書いても、「1 何を作るか」を送らずに見られる（2026-12-22 ユーザー指定）。</summary>
-    [Theory]
-    [InlineData(1450, 700)]
-    [InlineData(2300, 1250)]
-    public void TheFirstCard_FitsWithoutScrolling(double width, double height) => Run((shell, hub) =>
-    {
-        var page = new GeneratePage(shell, hub);
-        page.OnShown();
-        Wait(page.Loading);
-        page.Image.PoseTab(run: true);
-        Assert.Equal(2, page.Image.State.Loras.Count);
-        page.Image.Load(new GeneratePreset { Body = string.Join(", ", Enumerable.Repeat("lighthouse on a cliff", 80)) });
-        var scroll = (ScrollViewer)page.FindName("LeftScroll");
-        for (var i = 0; i < 4; i++) // 欄の高さは、並べたあとに合わせ直す
-        {
-            page.Measure(new Size(width, height));
-            page.Arrange(new Rect(0, 0, width, height));
-            page.UpdateLayout();
-        }
-        Assert.True(scroll.ViewportHeight > 300);
-        Assert.Equal(0, scroll.ScrollableHeight, 1.0);
         page.Close();
     });
 
@@ -820,7 +827,7 @@ public sealed class CreatePageTests : IDisposable
         page.OnShown();
         Wait(page.Loading);
         var form = page.Image;
-        var button = Descendants<Button>(form.Left).Single(b => b.Content as string == "日本語を英語にする");
+        var button = Descendants<Button>(form.Prompt).Single(b => b.Content as string == "日本語を英語にする");
         form.SetBody("red umbrella, __天気__, {場所}, <lora:架空:0.8>");
         Assert.False(button.IsEnabled);
         form.SetBody("赤い傘, __天気__");
@@ -1107,6 +1114,49 @@ public sealed class CreatePageTests : IDisposable
         Wait(shell.ToggleViewedAdoptedCommand.ExecuteAsync(null));
         Assert.True(hub.Store.Image(item.Image.Id)!.Adopted);
         shell.CloseViewerCommand.Execute(null);
+        page.Close();
+    });
+
+    /// <summary>未評価の仕分け（2027-01-02）: 左右に払う・矢印キーで 4 段に分け、Z で戻す。終わると一覧を 1 回読み直す。</summary>
+    [Fact]
+    public void Results_JudgeTheUnrated_OneByOne() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        var waiting = ResultJudge.Waiting(hub.Store, _ => false);
+        Assert.True(waiting.Count >= 5);
+        var button = (Button)page.FindName("JudgeButton");
+        Assert.Equal((Visibility.Visible, $"未評価 {waiting.Count:N0} 枚を仕分ける"), (button.Visibility, button.Content));
+
+        Wait(page.OpenDeckAsync());
+        var deck = page.Deck!;
+        UiThread.Layout(page, 1200, 800);
+        Wait(deck.PictureLoading);
+        Assert.Equal((Visibility.Collapsed, waiting.Count, waiting[0].Id), (((FrameworkElement)page.FindName("Gallery")).Visibility, deck.Left, deck.Current!.Id));
+        Assert.NotNull(((Border)deck.FindName("Pic")).Background);
+
+        void Press(Key key, int left)
+        {
+            Assert.True(deck.HandleKey(key));
+            Wait(deck.Writing);
+            Assert.Equal(left, deck.Left);
+        }
+        deck.Release(-40); // 少し動かしただけなら付けない
+        Assert.Equal(waiting.Count, deck.Left);
+        deck.Release(-300);
+        Wait(deck.Writing);
+        Assert.Equal(waiting.Count - 1, deck.Left);
+        Press(Key.Right, waiting.Count - 2);
+        Press(Key.Up, waiting.Count - 3);
+        Press(Key.Down, waiting.Count - 4);
+        Assert.Equal([(true, 2), (true, 4), (true, 5), (false, 0)], waiting.Take(4).Select(w => hub.Store.Image(w.Id)!).Select(i => (i.Adopted, i.Rating)));
+        Press(Key.Z, waiting.Count - 3);
+        Assert.Equal((waiting[3].Id, true, 0), (deck.Current!.Id, hub.Store.Image(waiting[3].Id)!.Adopted, hub.Store.Image(waiting[3].Id)!.Rating));
+        Assert.False(deck.HandleKey(Key.A));
+
+        Assert.True(deck.HandleKey(Key.Escape));
+        Assert.Null(page.Deck);
+        Assert.Equal(Visibility.Visible, ((FrameworkElement)page.FindName("Gallery")).Visibility);
         page.Close();
     });
 

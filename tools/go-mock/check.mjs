@@ -532,38 +532,67 @@ try {
   // ---------- 作る・できたものを端末へ ----------
   await js(`navigator.serviceWorker.ready.then(() => true)`);
   await go('#/create'); await until(`document.querySelector('.cform')`); await until(`document.querySelector('[data-made] .dwork')`);
-  await check('作るの画面', (await js(`document.querySelector('.cform [type="submit"]').disabled`)) === true);
-  const tabTo = (k) => js(`(() => { document.querySelector('.ctabs [data-tab="${k}"]').click(); document.querySelector('.cset').scrollIntoView(); })()`);
-  await tabTo('finish');
-  const setText = () => text('.cset .in');
-  const put = (k, v) => js(`(() => { const x = document.querySelector('.cset [data-k="${k}"]'); x.value = '${v}'; x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  const fits = () => js(`document.querySelector('.screen').scrollWidth <= document.querySelector('.screen').clientWidth`);
-  await check('仕上げのタブと、値の説明', (await setText()).includes('時間は長くなります') && await fits());
+  await check('作るの画面：プロンプトを書くまで、生成できない', (await js(`document.querySelector('[data-go]').disabled && document.querySelector('[data-node="prompt"]').classList.contains('care')`)) === true);
+  await check('点は重ならず、幅からはみ出さない', await js(`(() => { const box = document.querySelector('.flow').getBoundingClientRect(), all = [...document.querySelectorAll('.fnode')].map((b) => b.getBoundingClientRect());
+    return all.length === 9 && all.every((r, i) => r.left >= box.left - 4 && r.right <= box.right + 4 && all.every((q, j) => i === j || r.right <= q.left + 8 || q.right <= r.left + 8 || r.bottom <= q.top + 9 || q.bottom <= r.top + 9)); })()`));
+  /** 点の窓を開く（開いているものは閉じる） */
+  const openNode = async (id) => { await shutNode(); await js(`document.querySelector('[data-node="${id}"]').click()`); await until(`document.querySelector('.ask [data-part="${id}"]:not([hidden])')`); };
+  const shutNode = async () => { await js(`document.querySelector('.ask [data-close]')?.click()`); await until(`!document.querySelector('.ask')`); };
+  await openNode('finish');
+  const setText = () => text('.ask [data-part]:not([hidden])');
+  const put = (k, v) => js(`(() => { const x = document.querySelector('.cform [data-k="${k}"]'); x.value = '${v}'; x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const fits = () => js(`['.screen', '.ask .sheet'].every((x) => { const b = document.querySelector(x); return !b || b.scrollWidth <= b.clientWidth; })`);
+  await check('点を押すと窓が開き、値と説明が出る', (await setText()).includes('時間は長くなります') && await fits());
   await js(`document.querySelector('[data-sw="hires"]').click()`);
   await check('高解像度化をオンにすると、倍率などが出る', (await setText()).includes('1.5 が目安') && await fits());
-  await tabTo('run');
+  await openNode('values');
   await check('ステップ数・CFG・サンプラーの説明', await (async () => { const now = await setText(); return ['描き込む回数', '肌がてかります', 'euler_ancestral：'].every((w) => now.includes(w)); })() && await fits());
   await put('cfg', '99'); await put('seed', '1001'); await put('sampler', 'er_sde');
-  await check('範囲の外は直す・選んだサンプラーの説明に替わる', (await js(`document.querySelector('.cset [data-k="cfg"]').value`)) === '30' && (await setText()).includes('er_sde：'));
+  await check('範囲の外は直す・選んだサンプラーの説明に替わる', (await js(`document.querySelector('.cform [data-k="cfg"]').value`)) === '30' && (await setText()).includes('er_sde：'));
   await js(`(() => { const x = document.querySelector('[data-model]'); x.value = 'b.safetensors'; x.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  await check('モデルを選ぶと、値が合う', await until(`document.querySelector('.cset [data-k="steps"]').value === '8' && document.querySelector('.cset [data-k="base"]').value === 'z_image'`));
-  await tabTo('negative');
-  await check('効かないネガティブは、理由を出して押せなくする', (await setText()).includes('このモデルでは効きません') && (await js(`document.querySelector('.cset [data-k="negative"]').disabled`)) === true && await fits());
+  await check('モデルを選ぶと、値が合う', await until(`document.querySelector('.cform [data-k="steps"]').value === '8' && document.querySelector('.cform [data-k="base"]').value === 'z_image'`));
+  await openNode('negative');
+  await check('効かないネガティブは、理由を出して押せなくする', (await setText()).includes('このモデルでは効きません') && (await js(`document.querySelector('.cform [data-k="negative"]').disabled`)) === true && await fits());
+  await shutNode();
+  await check('変えた値が、点の下に出る', (await text('[data-node="finish"]')).includes('高解像度化 ×1.5') && (await text('[data-node="values"]')).includes('8 回') && (await js(`document.querySelector('[data-node="negative"]').classList.contains('off')`)) === true);
+  await openNode('prompt');
   const keepShown = await js(`getComputedStyle(document.querySelector('.cform [data-act="keep"]')).display`);
   await js(`document.querySelector('.cform [data-act="recipes"]').click()`); await until(`document.querySelector('.ask [data-i]')`);
   await js(`document.querySelector('.ask [data-i]').click()`);
   await check('文で書いている間は「保存」を出さず、プロンプトを入れると出す', keepShown === 'none' && (await js(`getComputedStyle(document.querySelector('.cform [data-act="keep"]')).display`)) !== 'none');
   await check('保存したプロンプトを入れる', (await js(`document.querySelector('.cform textarea').value`)) === 'lighthouse, night sky, beach');
+  await check('選んだあとは、プロンプトの窓へ戻る', await until(`document.querySelector('.ask [data-part="prompt"]:not([hidden])')`));
   await js(`document.querySelector('.cform [data-act="keep"]').click()`); await until(`document.querySelector('.ask form input')`);
   await js(`(() => { document.querySelector('.ask form input').value = '架空の保存'; document.querySelector('.ask form button').click(); })()`);
   await check('プロンプトを保存する', await until(`document.querySelector('.note-toast')?.textContent.includes('「架空の保存」を PC に保存しました')`));
   await js(`(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('create-start')) window.sentStart = JSON.parse(o.body); return f(u, o); }; })()`);
-  await js(`(() => { const t = document.querySelector('.cform textarea'); t.value = '灯台'; t.dispatchEvent(new Event('input')); document.querySelector('.cform [type="submit"]').click(); })()`);
-  await check('生成の進み具合', await until(`!!document.querySelector('.runbox')`));
+  await js(`(() => { const t = document.querySelector('.cform textarea'); t.value = '灯台'; t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-go]').click(); })()`);
+  await check('生成の進み具合', await until(`!!document.querySelector('.runbox') && document.querySelector('[data-node="goal"]').textContent.includes('生成しています')`));
   await check('決めた値が PC に届く', await js(`(({ set, checkpoint }) => set.for === checkpoint && set.steps === 8 && set.hires === true && set.seed === '1001')(window.sentStart)`));
   await check('できた絵が端末に届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).some((k) => k.startsWith('gen:'))`, 60000));
   await go('#/create/results'); await until(`document.querySelector('.dwork')`);
   await check('生成結果の一覧', (await js(`document.querySelectorAll('.dwork').length`)) === 15);
+  // 仕分け（2027-01-02）：左右に払う・ボタンで付けて、次の絵へ。1 つ戻せる。右へ払っても、前の画面に戻らない
+  {
+    await js(`(() => { const f = window.fetch; window.judged = []; window.fetch = (u, o) => { if (String(u).includes('create-judge')) window.judged.push(JSON.parse(o.body).level); return f(u, o); }; })()`);
+    await js(`document.querySelector('.jgo').click()`); await at('#/create/judge'); await until(`document.querySelector('.top-card img')?.naturalWidth > 0`);
+    const box = await js(`(({ left, right, top, bottom }) => ({ left, right, top, bottom, w: innerWidth, nav: document.querySelector('.nav').getBoundingClientRect().top, btn: document.querySelector('.jbtns').getBoundingClientRect().bottom }))(document.querySelector('.top-card img').getBoundingClientRect())`);
+    await check('仕分けの絵とボタンが、画面に収まる', box.left >= 0 && box.right <= box.w && box.btn <= box.nav && box.bottom < box.btn);
+    const left = () => js(`Number(document.querySelector('[data-left]').textContent.replace(/\\D/g, ''))`), all = await left();
+    const topId = () => js(`document.querySelector('.top-card:not(.leaving)')?.dataset.id`);
+    const fling = async (dx) => { const from = await topId(); await js(`(async () => { const x = document.querySelector('.top-card:not(.leaving)'), r = x.getBoundingClientRect(), y = r.top + r.height / 2, at = innerWidth / 2;
+      const fire = (type, cx) => x.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'touch', clientX: cx, clientY: y, button: type === 'pointermove' ? -1 : 0 }));
+      fire('pointerdown', at); for (let i = 1; i <= 6; i++) { fire('pointermove', at + ${dx} * i / 6); await new Promise((r) => setTimeout(r, 30)); } fire('pointerup', at + ${dx}); })()`); return from; };
+    const first = await fling(-40);
+    await check('少し動かしただけでは、付けない', (await topId()) === first && (await js(`window.judged.length`)) === 0);
+    await fling(-180); await until(`window.judged.length === 1`); const second = await topId();
+    await fling(180); await until(`window.judged.length === 2`);
+    await check('左へ払うと「いまいち」、右へ払うと「いいね」', (await js(`window.judged.join()`)) === 'soso,good' && second !== first && (await js(`location.hash`)) === '#/create/judge');
+    await press('.jbtns [data-level="great"]'); await press('.jbtns [data-level="out"]'); await until(`window.judged.length === 4`);
+    const fifth = await topId();
+    await press('[data-undo]'); await until(`window.judged.length === 5`);
+    await check('ボタンで「よい！」「除外」、1 つ戻す', (await js(`window.judged.slice(2).join()`)) === 'great,out,undo' && (await topId()) !== fifth && (await left()) === all - 3);
+  }
 
   // ---------- 保存済み ----------
   await go('#/gallery?m=m3'); await until(`document.querySelector('.dwork')`);

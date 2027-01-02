@@ -392,11 +392,11 @@ function choose(title, works, list, cur, pick, lead = () => '') {
 }
 
 /** 下から出るシートの枠 */
-export function sheet(title, html) {
+export function sheet(title, html, onClose = null) {
   dropSheet();
   const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet"><div class="grab"></div><h2 class="ask-title">${esc(title)}</h2>${html}</div></div>`);
   const onKey = (e) => { if (e.key === 'Escape') close(); };
-  const close = () => { el.remove(); calm(); document.removeEventListener('keydown', onKey); };
+  const close = () => { onClose?.(); el.remove(); calm(); document.removeEventListener('keydown', onKey); };
   const calm = calmSheet(el, close);
   el.addEventListener('click', (e) => { if (e.target === el) close(); });
   el.querySelector('[data-close]').addEventListener('click', close);

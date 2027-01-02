@@ -307,7 +307,7 @@ internal sealed partial class ImageForm
             _hub.SaveUi("parts", all);
         }
         var parts = new FormParts(_owner, () => { });
-        // そろっていれば、ふだんは触らないので「2 仕上げ」の「生成」のタブに出す。足りないときだけ、モデルのすぐ下に出す
+        // そろっていれば、ふだんは触らないので「生成の値」に出す。足りないときだけ、モデルのすぐ下に出す
         var ready = (!info.NeedsTextEncoder || pick.Te.Length > 0) && (!info.NeedsVae || pick.Vae.Length > 0);
         var to = ready ? _partsReady : _partsPanel;
         if (!ready)

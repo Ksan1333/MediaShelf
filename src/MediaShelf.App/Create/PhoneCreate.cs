@@ -21,13 +21,13 @@ internal sealed class PhoneForm
     public string Gate { get; set; } = "standard";
     /// <summary>PC の生成の画面で選んでいる LoRA も使う。</summary>
     public bool Loras { get; set; } = true;
-    /// <summary>「仕上げ」のタブで決めたもの（null なら PC の生成の画面の前回の設定。Checkpoint は、ステップ数などの値がどのモデルのものか）。</summary>
+    /// <summary>生成の点で決めたもの（null なら PC の生成の画面の前回の設定。Checkpoint は、ステップ数などの値がどのモデルのものか）。</summary>
     public GenerateState? Set { get; set; }
 }
 
 /// <summary>
 /// スマホ（MediaShelf Go）からの「作る」（2026-12-17 ユーザー希望「集めるや作るは PC の中で実行する形式で、その結果をスマホに送る」）。
-/// スマホで決めるのは、作りたい絵・モデル・向き・枚数・品質と、「仕上げ」のタブの値（2026-12-22 ユーザー「GOからも同じ操作ができるようにしてほしい」）。
+/// スマホで決めるのは、作りたい絵・モデル・向き・枚数・品質と、生成の点の値（2026-12-22 ユーザー「GOからも同じ操作ができるようにしてほしい」）。
 /// 値の初めは PC の生成の画面の前回の設定で、PC の欄は変えない。PC に確認の窓は出さない。
 /// 準備（プロンプトを考える・ComfyUI の起動）は長いので、返事は先に返し、進み具合はスマホが聞きに来る。画面のスレッドで使う。
 /// </summary>
@@ -44,6 +44,9 @@ internal sealed partial class PhoneCreate(CreateHub hub)
     /// <summary>頼まれた生成の準備をしている。</summary>
     public bool IsWorking => _step.Length > 0;
 
+    /// <summary>「生成作品」としてライブラリに入れたファイルか（仕分けに出さない）。</summary>
+    public Func<string, bool> IsInLibrary { get; init; } = _ => false;
+
     public static bool IsMade(string id) => id.StartsWith(ImagePrefix, StringComparison.Ordinal) || id.StartsWith(ClipPrefix, StringComparison.Ordinal);
 
     public async Task<DeskReply?> AnswerAsync(DeskRequest request) => request.Op switch
@@ -52,6 +55,7 @@ internal sealed partial class PhoneCreate(CreateHub hub)
         "create-start" => Start(request.Args),
         "create-stop" => await StopAsync(),
         "create-results" => Answer(await ResultsAsync(request.Args, request.HideR18)),
+        "create-judge" => await JudgeAsync(request.Args, request.HideR18),
         "create-fit" => await FitAsync(request.Args),
         "create-recipes" => Recipes(request.Args, request.HideR18),
         "create-keep" => await KeepAsync(request.Args, request.HideR18),
@@ -254,6 +258,8 @@ internal sealed partial class PhoneCreate(CreateHub hub)
             List<Func<JsonObject?>> found = []; // ファイルを調べるのは、返す分だけ
             if (ids.Count > 0)
                 found.AddRange(ids.Select<string, Func<JsonObject?>>(id => () => Find(id)));
+            else if (Flag(args, "unrated") == true)
+                found.AddRange(ResultJudge.Waiting(hub.Store, IsInLibrary).Select<KilnImage, Func<JsonObject?>>(i => () => Item(i)));
             else
             {
                 if (!clips)
@@ -262,8 +268,24 @@ internal sealed partial class PhoneCreate(CreateHub hub)
                     found.AddRange(hub.Store.Clips().Where(c => c.CreatedAt >= since).Select<KilnClip, Func<JsonObject?>>(c => () => Item(c)));
             }
             List<JsonObject> page = [.. found.Skip(offset).Take(ids.Count > 0 ? 200 : PageSize).Select(make => make()).OfType<JsonObject>()];
-            return new JsonObject { ["total"] = ids.Count > 0 ? page.Count : found.Count, ["offset"] = offset, ["items"] = new JsonArray([.. page]) };
+            var json = new JsonObject { ["total"] = ids.Count > 0 ? page.Count : found.Count, ["offset"] = offset, ["items"] = new JsonArray([.. page]) };
+            if (ids.Count == 0 && !clips && since == 0)
+                json["unrated"] = ResultJudge.Waiting(hub.Store, IsInLibrary).Count; // 一覧の上の「仕分ける」に出す
+            return json;
         });
+    }
+
+    /// <summary>1 枚に評価を付ける（仕分け。level は <see cref="ResultJudge.Levels"/> の Id か undo）。</summary>
+    private async Task<DeskReply> JudgeAsync(JsonObject args, bool hideR18)
+    {
+        var id = Text(args, "id");
+        if (hideR18 || !hub.IsReady || !id.StartsWith(ImagePrefix, StringComparison.Ordinal) || !long.TryParse(id[ImagePrefix.Length..], out var number))
+            return DeskChannel.Refuse("この絵には付けられません");
+        var level = Text(args, "level");
+        if (!await Task.Run(() => hub.Store.Image(number) is not null && ResultJudge.Apply(hub.Store, number, level)))
+            return DeskChannel.Refuse("この絵の記録が見つかりません");
+        hub.RaiseResults();
+        return Answer([]);
     }
 
     private JsonObject? Find(string id) =>
@@ -284,8 +306,8 @@ internal sealed partial class PhoneCreate(CreateHub hub)
         ["prompt"] = prompt, ["v"] = at.ToString("x"),
     };
 
-    /// <summary>できたものの小さな絵（裏で呼ぶ）。なければ null。</summary>
-    public byte[]? Thumbnail(string id, bool hideR18)
+    /// <summary>できたものの小さな絵（裏で呼ぶ。large なら、仕分けで画面いっぱいに出す大きさ）。なければ null。</summary>
+    public byte[]? Thumbnail(string id, bool hideR18, bool large = false)
     {
         if (hideR18 || !hub.IsReady || !long.TryParse(id[(id.IndexOf(':') + 1)..], out var number))
             return null;
@@ -297,7 +319,7 @@ internal sealed partial class PhoneCreate(CreateHub hub)
                 return null;
             var picture = new BitmapImage();
             picture.BeginInit();
-            (picture.UriSource, picture.DecodePixelWidth, picture.CacheOption) = (new Uri(path), 400, BitmapCacheOption.OnLoad);
+            (picture.UriSource, picture.DecodePixelWidth, picture.CacheOption) = (new Uri(path), large ? 1080 : 400, BitmapCacheOption.OnLoad);
             picture.EndInit();
             var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
             encoder.Frames.Add(BitmapFrame.Create(picture));

@@ -67,7 +67,7 @@ export function closeDrawer() {
 /** 横に動かせる部品（チップの列・スライダーなど）の上では、その部品に任せる */
 function ownsSideways(x, root) {
   for (; x && x !== root; x = x.parentElement) {
-    if (x.matches('input, textarea, select, audio, video, .selbar')) return true;
+    if (x.matches('input, textarea, select, audio, video, .selbar, .jstage')) return true;
     if (x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(x).overflowX)) return true;
   }
   return false;

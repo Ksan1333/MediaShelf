@@ -11,103 +11,50 @@
                 <Button x:Name="GuideButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="生成のコツ" ToolTip="上手に生成するコツ" Click="OnGuide" VerticalAlignment="Center" />
                 <StackPanel x:Name="Modes" Orientation="Horizontal" />
             </DockPanel>
-            <!-- 1 何を作るか・2 仕上げ・3 生成結果 のカードを、番号の順に並べる（2026-12-22 ユーザー希望）。広い窓では 3 枚を同じ大きさに。幅で並べ方を変える（ArrangeFor） -->
-            <Grid Margin="18,0,18,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="FormColumn" Width="460" />
-                    <ColumnDefinition x:Name="StageColumn" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid x:Name="FormGrid">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="LeftColumn" />
-                                <ColumnDefinition x:Name="RightColumn" Width="0" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition x:Name="FirstRow" Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Border x:Name="LeftCard" Style="{StaticResource Card}" Padding="0">
-                                <local:CardScroll x:Name="LeftScroll" Padding="18,16" Focusable="False">
-                                    <ContentControl x:Name="LeftHost" Focusable="False" />
-                                </local:CardScroll>
-                            </Border>
-                            <Border x:Name="RightCard" Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource Card}" Padding="0">
-                                <local:CardScroll x:Name="RightScroll" Padding="18,16" Focusable="False">
-                                    <ContentControl x:Name="RightHost" Focusable="False" />
-                                </local:CardScroll>
-                            </Border>
-                        </Grid>
-                        <Grid x:Name="NarrowSlot" Grid.Row="1" />
-                    </Grid>
-                </ScrollViewer>
-                <Grid x:Name="StageSlot" Grid.Column="1" Margin="12,0,0,0">
-                    <Border x:Name="StageCard" Style="{StaticResource Card}" Padding="0">
+            <!-- 点（材料 → 決め方 → 生成結果）を線でつなぎ、押した点の値を小さな窓で変える（2027-01-02）。置き場所は幅と高さから決まる（FlowLayout） -->
+            <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="18,0,18,10" Padding="16,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="Note" Style="{StaticResource Sub}" />
+                        <ContentControl x:Name="HeatHost" Focusable="False" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <DockPanel x:Name="Buttons" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <Button x:Name="QueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Click="OnQueueList" ToolTip="予約の一覧を出す・しまう" />
+                        <Button x:Name="EnqueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Content="予約に入れる　▾" Click="OnEnqueue" ToolTip="今すぐではなく、順番か時刻を決めて生成します" />
                         <Grid>
-                            <local:CardScroll x:Name="StageScroll" Padding="18,16" Focusable="False">
-                                <StackPanel>
-                                    <DockPanel Margin="0,0,0,12">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" VerticalAlignment="Center" Content="全部見る" ToolTip="「生成結果」の画面を開く" Click="OnResults" />
-                                        <StackPanel x:Name="StageHead" />
-                                    </DockPanel>
-                                    <ContentControl x:Name="RunHost" Focusable="False" />
-                                    <Border x:Name="QueueHost" Visibility="Collapsed" Margin="0,18,0,0" />
-                                </StackPanel>
-                            </local:CardScroll>
-                            <StackPanel x:Name="StageEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360" Margin="18,60,18,18" IsHitTestVisible="False" Visibility="Collapsed">
-                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-                                <TextBlock Margin="0,14,0,6" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" Text="できたものがここに並びます" />
-                                <TextBlock x:Name="StageHint" Style="{StaticResource Sub}" TextAlignment="Center" />
-                            </StackPanel>
+                            <Button x:Name="StopButton" Style="{StaticResource DangerButton}" Height="38" MinWidth="150" Content="止める" Click="OnStop" />
+                            <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Height="38" MinWidth="150" ToolTip="Ctrl+Enter" Click="OnStart" ToolTipService.ShowOnDisabled="True" />
                         </Grid>
-                    </Border>
+                    </DockPanel>
                 </Grid>
-                <!-- 下の帯は端まで通す。ボタンは、入力のカードの右端にそろえたまま動かさない -->
-                <Border Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="0,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition x:Name="BarColumn" Width="460" />
-                            <ColumnDefinition x:Name="BarRest" />
-                        </Grid.ColumnDefinitions>
-                        <Grid Margin="16,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <WrapPanel x:Name="Options" />
-                                <TextBlock x:Name="Note" Style="{StaticResource Sub}" Margin="0,6,0,0" />
-                            </StackPanel>
-                            <DockPanel x:Name="Buttons" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" VerticalAlignment="Center">
-                                <Button x:Name="QueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Click="OnQueueList" ToolTip="予約の一覧を出す・しまう" />
-                                <Button x:Name="EnqueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Content="予約に入れる　▾" Click="OnEnqueue" ToolTip="今すぐではなく、順番か時刻を決めて生成します" />
-                                <Grid>
-                                    <Button x:Name="StopButton" Style="{StaticResource DangerButton}" Height="38" MinWidth="150" Content="止める" Click="OnStop" />
-                                    <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Height="38" MinWidth="150" ToolTip="Ctrl+Enter" Click="OnStart" ToolTipService.ShowOnDisabled="True" />
-                                </Grid>
-                            </DockPanel>
-                            <Grid x:Name="BarHeat" Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Left" />
-                        </Grid>
-                        <Grid x:Name="StageHeat" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0">
-                            <ContentControl x:Name="HeatHost" Focusable="False" />
-                        </Grid>
-                    </Grid>
-                </Border>
-            </Grid>
+            </Border>
+            <ScrollViewer x:Name="BoardScroll" Margin="6,0,6,8" VerticalScrollBarVisibility="Auto" Focusable="False" SizeChanged="OnBoardRoom">
+                <local:FlowBoard x:Name="Board" AutomationProperties.Name="生成の流れ" />
+            </ScrollViewer>
         </DockPanel>
+        <!-- 点を押すと開く、値を変える窓（同じ窓の中に重ねる）。外を押すか Esc で閉じる -->
+        <Grid x:Name="Sheet" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+            <Border x:Name="Shade" Margin="0,-12,0,-32" Background="#99000000" MouseLeftButtonDown="OnShade" />
+            <Border x:Name="SheetCard" Style="{StaticResource Card}" Padding="0" MaxWidth="640" Margin="18" VerticalAlignment="Center">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="20,16,12,8">
+                        <Button x:Name="SheetClose" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE711;" ToolTip="閉じる（Esc）" AutomationProperties.Name="閉じる" Click="OnSheetClose" />
+                        <TextBlock x:Name="SheetGlyph" Style="{StaticResource Glyph}" FontSize="18" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                        <TextBlock x:Name="SheetTitle" Style="{StaticResource Section}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ScrollViewer x:Name="SheetScroll" VerticalScrollBarVisibility="Auto" Padding="20,4,20,20" Focusable="False">
+                        <ContentControl x:Name="SheetHost" Focusable="False" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

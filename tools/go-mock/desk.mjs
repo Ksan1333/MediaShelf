@@ -39,6 +39,7 @@ let collections = [{ id: 'c1', name: '架空の海辺の旅', rule: false, works
 let undo = null, page = 0, wakes = 0;
 // 作る（本物は PhoneCreate）。頼むと、聞くたびに進み、4 回目でできあがる
 const made = Array.from({ length: 14 }, (_, i) => madeWork(i, Date.parse('2026-12-16T20:00:00+09:00') - i * 6e5));
+const judged = new Map();   // 仕分けで付けたもの
 function madeWork(i, at) {
   return { id: `gen:${i + 1}`, kind: 'image', single: true, title: new Date(at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), author: '架空のモデル', name: `架空の絵 ${i + 1}`, ext: '.png', size: 3e5, added: new Date(at).toISOString(), at: at / 1000,
     prompt: 'lighthouse, night sky, beach', v: '1', file: { root: addWorkRoot(`架空の絵 ${i + 1}.png`, 'image'), name: `架空の絵 ${i + 1}.png`, kind: 'image', open: null, mime: 'image/png' } };
@@ -152,10 +153,12 @@ function answer(op, a) {
     case 'create-keep': recipes.unshift({ id: recipes.length + 1, name: a.name, body: a.text ?? 'lighthouse, night sky', base: a.base ?? 'illustrious' }); return say(`「${a.name}」を PC に保存しました`);
     case 'create-stop': making = null; return say('生成を止めました');
     case 'create-results': {
-      let list = a.kind === 'clip' ? [] : a.ids ? made.filter((x) => a.ids.includes(x.id)) : made.filter((x) => !a.since || x.at >= a.since);
+      const waiting = made.filter((x) => !judged.has(x.id));
+      let list = a.unrated ? waiting : a.kind === 'clip' ? [] : a.ids ? made.filter((x) => a.ids.includes(x.id)) : made.filter((x) => !a.since || x.at >= a.since);
       const off = a.offset ?? 0;
-      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), hidden: false }];
+      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), hidden: false, unrated: a.kind === 'clip' ? 0 : waiting.length }];
     }
+    case 'create-judge': if (a.level === 'undo') judged.delete(a.id); else judged.set(a.id, a.level); return [200, {}];
     case 'places':
       if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
       if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];

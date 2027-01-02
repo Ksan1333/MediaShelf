@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using MediaShelf.App.Create;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Remote;
+using MediaShelf.Creating;
 using MediaShelf.Remote.Desk;
 
 namespace MediaShelf.Tests;
@@ -44,6 +45,39 @@ public sealed class PhoneCreateTests : IDisposable
         Assert.Equal(first, Assert.Single(one)!["id"]!.GetValue<string>());
         var late = (await AskAsync(create, "create-results", new JsonObject { ["since"] = times[0] + 1 })).Json;
         Assert.Equal(0, late["total"]!.GetValue<int>());
+    });
+
+    /// <summary>仕分け（2027-01-02）: まだ★のない絵だけを出し、付けた段は PC の★と除外になる。戻すと、また出る。</summary>
+    [Fact]
+    public void Judging_SetsTheStars_AndCanBeUndone() => Run(async (create, hub) =>
+    {
+        async Task<List<string>> Waiting() => [.. ((JsonArray)(await AskAsync(create, "create-results", new JsonObject { ["unrated"] = true })).Json["items"]!).Select(i => i!["id"]!.GetValue<string>())];
+        Task<DeskReply> Judge(string id, string level, bool hideR18 = false) => AskAsync(create, "create-judge", new JsonObject { ["id"] = id, ["level"] = level }, hideR18);
+        KilnImage Made(string id) => hub.Store.Image(long.Parse(id[4..]))!;
+
+        var waiting = await Waiting();
+        Assert.True(waiting.Count >= 4);
+        Assert.All(waiting, id => Assert.Equal((true, 0), (Made(id).Adopted, Made(id).Rating)));
+        Assert.Equal(waiting.Count, (await AskAsync(create, "create-results")).Json["unrated"]!.GetValue<int>());
+
+        foreach (var (id, level) in waiting.Zip(["out", "soso", "good", "great"]))
+            Assert.Equal(200, (await Judge(id, level)).Status);
+        Assert.Equal([(false, 0), (true, 2), (true, 4), (true, 5)], waiting.Take(4).Select(id => (Made(id).Adopted, Made(id).Rating)));
+        Assert.Equal(waiting.Skip(4), await Waiting());
+
+        Assert.Equal(200, (await Judge(waiting[0], "undo")).Status);
+        Assert.Equal(200, (await Judge(waiting[3], "undo")).Status);
+        Assert.Equal([waiting[0], waiting[3], .. waiting.Skip(4)], await Waiting());
+
+        Assert.Equal(409, (await Judge(waiting[1], "架空")).Status);
+        Assert.Equal(409, (await Judge("gen:999999", "good")).Status);
+        Assert.Equal(409, (await Judge("clip:1", "good")).Status);
+        Assert.Equal(409, (await Judge(waiting[0], "good", hideR18: true)).Status);
+        Assert.NotEmpty(create.Thumbnail(waiting[0], hideR18: false, large: true)!);
+
+        // ライブラリに入れたものは、もう選んだものなので出さない
+        var kept = new PhoneCreate(hub) { IsInLibrary = path => path == Made(waiting[0]).Path };
+        Assert.DoesNotContain(waiting[0], ((JsonArray)(await AskAsync(kept, "create-results", new JsonObject { ["unrated"] = true })).Json["items"]!).Select(i => i!["id"]!.GetValue<string>()));
     });
 
     /// <summary>生成した絵には年齢区分がないので、「R18 の作品を出さない」の間は、一覧にも小さな絵にも出さない。</summary>

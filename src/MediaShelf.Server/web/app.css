@@ -818,13 +818,25 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .cform .phead span { flex: 1; min-width: 0; }
 .cform .phead [hidden] { display: none; }
 .cform .phead .btn { min-height: 44px; padding: 0 12px; font-size: 14px; flex: none; }
-/* 「仕上げ」のタブ（PC の「2 仕上げ」と同じ下線の形） */
-.cset { border-top: 1px solid var(--line); padding-top: 8px; }
-.ctabs { display: flex; gap: 18px; overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
-.ctabs::-webkit-scrollbar { display: none; }
-.ctabs button { flex: none; min-height: 44px; padding: 0 1px; font-size: 14px; color: var(--ink2); border-bottom: 2px solid transparent; white-space: nowrap; }
-.ctabs button[aria-selected="true"] { color: var(--ink); font-weight: 700; border-bottom-color: var(--violet); }
-.cset .in { display: flex; flex-direction: column; gap: 18px; }
+/* 点ごとの欄（下の窓に入れて出す） */
+.cform { margin-bottom: 0; }
+.cform section, .cform [data-set] { display: flex; flex-direction: column; gap: 18px; }
+.cform section[hidden] { display: none; }
+/* 生成の流れ（js/flow.js。丸の大きさは flow.js の SPOT・GOAL と合わせる） */
+.flow { position: relative; margin: 0 -4px 14px; }
+.flow canvas { position: absolute; inset: 0; pointer-events: none; }
+.fnode { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0 0; text-align: center; color: var(--ink); }
+.fdot { position: relative; flex: none; width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--white); border: 1.5px solid var(--line); color: var(--violet-text); }
+.fwords { max-width: 100%; padding: 1px 2px; border-radius: 8px; background: var(--paper); }
+.fwords b { display: block; font-size: 13px; line-height: 1.35; white-space: nowrap; }
+.fwords span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.3; color: var(--ink2); overflow-wrap: anywhere; }
+.fnode:active .fdot { border-color: var(--violet); }
+.fnode.off .fdot { color: var(--ink3); }
+.fnode.care .fdot { border-color: var(--dup); }
+.fnode.care .fdot::after { content: ''; position: absolute; right: 0; top: 0; width: 13px; height: 13px; border-radius: 50%; background: var(--dup); }
+.fnode.goal .fdot { width: 120px; height: 120px; color: var(--ink3); margin-bottom: 8px; }
+.fnode.goal .fdot img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: top; }
+.fnode.goal .fwords b { font-size: 16px; }
 .cform .nline { display: grid; grid-template-columns: 92px 1fr; gap: 6px 12px; align-items: center; }
 .cform .nline span { grid-column: 1 / -1; }
 .cform .nline input { width: 100%; height: 48px; padding: 0 10px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); color: var(--ink); font-size: 16px; text-align: right; outline: none; }
@@ -982,3 +994,23 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .g-nopic { padding: 18px 14px; border-radius: var(--r-btn); background: var(--wash); text-align: center; }
 .g-map { display: flex; width: 100%; min-height: 48px; margin: 12px 0; padding: 8px 14px; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .g-fold summary svg { transition: none; } }
+
+/* ---------- 仕分け（未評価の絵を 1 枚ずつ。2027-01-02） ---------- */
+.judge { display: flex; flex-direction: column; height: calc(100dvh - var(--safe-t) - var(--safe-b) - var(--nav-h) - 48px); min-height: 360px; }
+.judge .top { margin-bottom: 8px; }
+.judge .top .note { white-space: nowrap; }
+.jstage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: none; }
+.jcard { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; will-change: transform; transform-origin: 50% 100%; cursor: grab; }
+.jcard:not(.top-card) { transform: scale(0.96); opacity: 0.45; }
+.jcard img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: var(--r-list); box-shadow: var(--shadow-book); -webkit-user-drag: none; }
+.jcard.leaving { pointer-events: none; z-index: 2; }
+.jstamp { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); padding: 6px 18px; border-radius: var(--r-btn); background: rgba(21, 24, 31, 0.78); color: #FFFFFF; font-size: 20px; opacity: 0; pointer-events: none; white-space: nowrap; }
+.jhint { display: flex; justify-content: space-between; margin: 8px 0 4px; }
+.jhint[hidden], .jbtns[hidden] { display: none; }
+.jhint button { min-height: 44px; padding: 0 12px; font-size: 14px; color: var(--ink2); border-radius: var(--r-btn); }
+.jhint button:active { background: var(--wash); }
+.jbtns { display: grid; grid-template-columns: 1fr 56px 1fr; gap: 10px; }
+.jbtns .btn { min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0; font-size: 16px; }
+.judge button:disabled { opacity: 0.4; }
+.jgo { width: 100%; min-height: 52px; margin: 0 0 14px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+@media (min-width: 761px) { .judge { max-width: 640px; margin: 0 auto; } }

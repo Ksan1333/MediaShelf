@@ -61,21 +61,6 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         return box;
     }
 
-    /// <summary>順番の番号を付けた、カードの見出し（生成の画面の 1 何を作るか・2 仕上げ・3 生成結果）。</summary>
-    public void Step(Panel to, int number, string text, double bottom = 12)
-    {
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, bottom) };
-        var mark = new Border
-        {
-            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0),
-            Child = new TextBlock { Text = number.ToString(CultureInfo.InvariantCulture), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-        };
-        mark.SetResourceReference(Border.BackgroundProperty, "AccentBrush"); // 画面のさし色（置いたあとに決まる）
-        line.Children.Add(mark);
-        Text(line, "Section", text);
-        to.Children.Add(line);
-    }
-
     public TextBlock Label(Panel to, string text, double top = 14)
     {
         var label = Text(to, "FieldLabel", "", top, 6);
@@ -207,19 +192,6 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         };
         to.Children.Add(row);
         return row;
-    }
-
-    /// <summary>カードの中のタブ（見た目は画面の上のタブと同じ）。選んだものの中身だけを出す。</summary>
-    public void Tabs(Panel to, string name, IReadOnlyList<(string Value, string Label, StackPanel Body)> tabs, Func<string> get, Action<string> set)
-    {
-        Choices(to, name, [.. tabs.Select(t => (t.Value, t.Label))], get, set, "PageTab").Margin = new Thickness(0, 0, 0, 8);
-        foreach (var (value, _, body) in tabs)
-        {
-            to.Children.Add(body);
-            void Show() => body.Visibility = get() == value ? Visibility.Visible : Visibility.Collapsed;
-            Show();
-            Refresh += Show;
-        }
     }
 
     public ComboBox Pick(Panel to, string name, Func<IReadOnlyList<(string Value, string Label)>> options, Func<string> get, Action<string> set, string hint = "選んでください")

@@ -230,7 +230,7 @@ public partial class App : Application
                 shell.OpenFromWindows(asked, inPlace: true);
         }
 
-        var phone = new Create.PhoneCreate(create);
+        var phone = new Create.PhoneCreate(create) { IsInLibrary = shell.IsInCreatedLibrary };
         var desk = new Remote.PhoneDesk(Dispatcher, shell, () => (MainWindow as MainWindow)?.Shell.CollectForPhone(shell), phone, new Create.AppRequests(create, phone)); // 2026-12-17: スマホからの整理と集める
         Task? reload = null;
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、再走査・自動のタグ

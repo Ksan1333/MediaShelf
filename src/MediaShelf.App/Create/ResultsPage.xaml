@@ -104,8 +104,9 @@
                 </StackPanel>
             </Button>
         </StackPanel>
-        <DockPanel>
+        <DockPanel x:Name="Gallery">
             <DockPanel DockPanel.Dock="Top" Margin="18,4,18,8">
+                <Button x:Name="JudgeButton" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" Click="OnJudge" ToolTip="★を付けていない画像を 1 枚ずつ大きく出し、左右に払うか矢印キーで分けます" />
                 <StackPanel x:Name="FilterChips" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
                 <StackPanel x:Name="Tabs" Orientation="Horizontal" />
             </DockPanel>
@@ -176,5 +177,6 @@
                 </StackPanel>
             </Grid>
         </DockPanel>
+        <ContentControl x:Name="DeckHost" Focusable="False" Visibility="Collapsed" />
     </Grid>
 </UserControl>

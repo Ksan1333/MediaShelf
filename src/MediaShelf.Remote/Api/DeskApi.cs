@@ -19,7 +19,7 @@ internal static class DeskApi
         "status", "works", "places", "authors",
         "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo", "collections", "collect", "uncollect", "play", "play-state", "play-setup", "play-keys", "play-stop", "play-restart",
         "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
-        "create", "create-start", "create-stop", "create-results", "create-fit", "create-recipes", "create-keep",
+        "create", "create-start", "create-stop", "create-results", "create-judge", "create-fit", "create-recipes", "create-keep",
     };
 
     /// <summary>作品を変える操作（漫画の棚にも関わるもの）。</summary>
@@ -48,7 +48,7 @@ internal static class DeskApi
             Endpoints.Caller(st, ctx);
             if (!Pictures.Contains(op)) throw ApiError.NotFound("その絵はありません");
             var args = new JsonObject();
-            foreach (var key in new[] { "id", "source" })
+            foreach (var key in new[] { "id", "source", "big" })
                 if (Req.QueryStr(ctx, key) is { Length: > 0 } v) args[key] = v;
             var reply = await AskAsync(st, op, args, ctx.RequestAborted);
             if (reply.Data is not { Length: > 0 } data) throw ApiError.NotFound("絵がありません");
