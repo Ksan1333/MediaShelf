@@ -80,6 +80,16 @@ public static class DemoKiln
                     p.Image.PoseValues(tab == "生成の値");
                     p.OpenNode(tab == "生成の値" ? "values" : "finish");
                 }
+                if (tab == "Venice")
+                {
+                    new VeniceSettings { IsOn = true, Model = "fake", ModelName = "架空のモデル" }.Save(hub);
+                    p.Image.Assist.Show();
+                    p.Image.Assist.Pose("夜の海辺で、灯台を見上げる大人の後ろ姿", [
+                        new PromptIdea("灯台を見上げて", "1 adult woman, from behind, looking up, lighthouse, night sky, stars, beach, long coat, wind", "星空を広く入れ、灯台の光を主役にしました", "portrait"),
+                        new PromptIdea("波打ちぎわの光", "1 adult man, from behind, shore, lighthouse beam, wet sand, reflection, dark blue sky", "濡れた砂に光を映しました", "landscape"),
+                        new PromptIdea("嵐の前", "1 adult woman, from behind, lighthouse, storm clouds, rough sea, umbrella", "暗い雲で、静かさより緊張を出しました", "landscape")]);
+                    p.OpenNode("prompt");
+                }
                 if (tab is "英語にした" or "英語にできない")
                     p.Image.PoseTranslate(tab == "英語にした");
                 if (tab is "実写のモデル" or "古いComfyUI")

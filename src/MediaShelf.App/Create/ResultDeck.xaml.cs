@@ -129,7 +129,10 @@ public partial class ResultDeck : UserControl
         try
         {
             if (await Task.Run(() => ResultJudge.Apply(_hub.Store, image.Id, level)))
+            {
+                GoodPrompts.Rated(_hub, [image.Id], ResultJudge.RatingOf(level));
                 return true;
+            }
             _shell.StatusText = "この画像の記録が見つかりません";
         }
         catch (DbException e) { _shell.StatusText = "評価を保存できませんでした: " + e.Message; }

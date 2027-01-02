@@ -285,6 +285,7 @@ internal sealed partial class PhoneCreate(CreateHub hub)
         if (!await Task.Run(() => hub.Store.Image(number) is not null && ResultJudge.Apply(hub.Store, number, level)))
             return DeskChannel.Refuse("この絵の記録が見つかりません");
         hub.RaiseResults();
+        GoodPrompts.Rated(hub, [number], ResultJudge.RatingOf(level));
         return Answer([]);
     }
 

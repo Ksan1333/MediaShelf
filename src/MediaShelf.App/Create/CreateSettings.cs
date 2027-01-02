@@ -15,7 +15,7 @@ namespace MediaShelf.App.Create;
 /// 設定の「作る」の節（2026-12-16。Kiln の設定を移したもの）。値は生成の記録（kiln.db）の設定にあり、生成エンジンも同じものを読む。
 /// 変えたらすぐに書く。生成エンジンに頼むもの（動作の確認・モデルの一覧・バックアップなど）は、押したときだけ起動する。
 /// </summary>
-internal sealed class CreateSettings
+internal sealed partial class CreateSettings
 {
     private sealed record BackupManifest(string? CreatedAt);
 
@@ -42,6 +42,7 @@ internal sealed class CreateSettings
         Engine();
         Comfy();
         Llm();
+        Venice();
         Quality();
         Finish();
         Video();

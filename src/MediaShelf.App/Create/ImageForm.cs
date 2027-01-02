@@ -94,6 +94,16 @@ internal sealed partial class ImageForm
         _exploreCard = new Border { Margin = new Thickness(0, 14, 0, 0), Child = Explore, Visibility = Visibility.Collapsed };
         Way.Children.Add(_exploreCard);
 
+        Assist = new AssistPanel(owner, shell, hub, () => State.Body, Setting, idea =>
+        {
+            State.Body = idea.Body;
+            foreach (var l in ActiveLoras)
+                State.Body = PromptText.Add(State.Body, HeadsOf(l.Name));
+            if (idea.Orientation.Length > 0 && !State.OrientationPicked && State.Size is null && !IsImg2Img)
+                State.Orientation = idea.Orientation;
+            OnChanged();
+        });
+        Prompt.Children.Add(Assist);
         // プロンプト。見出しの右に、入れるもとを置く
         var head = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
         var from = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -235,6 +245,14 @@ internal sealed partial class ImageForm
     public StackPanel Values { get; } = new();
     /// <summary>組み合わせ探索の欄（「枚数と品質」の中。探索のときだけ）。</summary>
     public StackPanel Way { get; } = new();
+
+    /// <summary>「Veniceに考えてもらう」の欄。</summary>
+    public AssistPanel Assist { get; }
+
+    /// <summary>Venice に、プロンプトといっしょに送るもの（モデルと LoRA の名前・トリガー語・生成の値）。</summary>
+    private PromptSetting Setting() => new(State.BaseModel, State.Checkpoint.Length > 0 ? ModelText : "",
+        [.. ActiveLoras.Select(l => NameOfLora(l.Name) + (HeadsOf(l.Name) is { Count: > 0 } words ? $"（使うときの語: {string.Join(", ", words)}）" : ""))],
+        $"{State.Steps} ステップ・CFG {State.Cfg:0.##}・{State.Sampler}");
 
     // 点の下に出す、今の値
     internal string InitText => State.InitImage.Length == 0 ? "選んでください" : $"{State.InitWidth} × {State.InitHeight}・強さ {State.InitDenoise:0.##}";
@@ -476,6 +494,7 @@ internal sealed partial class ImageForm
 
     private void ShowBody()
     {
+        Assist.ShowButtons();
         ShowTranslate();
         var wild = PromptTags.Wildcards(State.Body);
         _bodyNote.Text = wild.Count > 0 ? string.Join("・", wild.Select(w => $"__{w}__")) + " は、生成するたびに1つの語に変わります。"

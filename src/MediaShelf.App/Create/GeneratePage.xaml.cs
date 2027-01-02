@@ -114,12 +114,14 @@ public partial class GeneratePage : UserControl, ICreatePage
     public void OnShown()
     {
         _shell.CreateCountText = "";
+        _image.Assist.Show(); // 設定で Venice を入れた・切ったあと
         Loading = ShowAsync();
     }
 
     public void OnHidden()
     {
         CloseNode();
+        _image.Assist.Stop();
         _image.SaveNow();
     }
 

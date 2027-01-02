@@ -23,6 +23,8 @@ internal static class ResultJudge
     public static List<KilnImage> Waiting(KilnStore store, Func<string, bool> isInLibrary) =>
         [.. store.Out(new OutFilter(OutTab.All) { Stars = [0] }, 4000).Select(o => o.Image).OfType<KilnImage>().Where(i => !isInLibrary(i.Path))];
 
+    public static int RatingOf(string level) => Levels.FirstOrDefault(l => l.Id == level)?.Rating ?? 0;
+
     /// <summary>1 枚に付ける（<see cref="Undo"/> なら、まだ付けていない状態に戻す）。知らない段・ない画像なら false。</summary>
     public static bool Apply(KilnStore store, long id, string level)
     {

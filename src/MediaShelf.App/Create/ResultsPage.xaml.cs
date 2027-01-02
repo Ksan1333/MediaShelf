@@ -688,6 +688,7 @@ public partial class ResultsPage : UserControl, ICreatePage, IGalleryPage
         }
         if (RefIds(items) is { Count: > 0 } refs)
             _hub.Store.SetRefFavorite(refs, rating > 0);
+        GoodPrompts.Rated(_hub, [.. items.Select(i => i.Image).OfType<KilnImage>().Select(i => i.Id)], rating);
     });
 
     internal void SetAdopted(IReadOnlyList<ResultItem> items, bool adopted) => Do(() =>

@@ -204,6 +204,8 @@ public sealed partial class ShellViewModel
                 hub!.RaiseResults();
             if (place.Work is not null)
                 await RefreshWorksAsync([id]);
+            if (place.Image is { } rated && hub is not null)
+                GoodPrompts.Rated(hub, [rated.Id], rating);
         }
         catch (DbException e)
         {

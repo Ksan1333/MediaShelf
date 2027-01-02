@@ -745,6 +745,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         var name = Field("名前（プロンプトには __名前__ と書きます）", wildcard.Name, "hairstyle", top: 0);
         var items = Field("語（1行に1つ）", string.Join(Environment.NewLine, wildcard.Items), "ponytail", 320);
         items.TextWrapping = TextWrapping.NoWrap;
+        WildcardAssist(name, items);
         _save = () =>
         {
             if (!Named(name, items.Text))

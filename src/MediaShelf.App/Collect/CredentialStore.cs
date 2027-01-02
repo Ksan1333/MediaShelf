@@ -4,17 +4,17 @@ using FILETIME = System.Runtime.InteropServices.ComTypes.FILETIME;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>Windows 資格情報マネージャー（汎用資格情報）に YouTube API キーを保存する（設計書§4）。</summary>
+/// <summary>Windows 資格情報マネージャー（汎用資格情報）に API キーを保存する（設計書§4）。名前を書かなければ YouTube のもの。</summary>
 static class CredentialStore
 {
-    const string Target = "MediaDesk/YouTubeDataApiKey";
+    const string YouTube = "MediaDesk/YouTubeDataApiKey";
     const int CredTypeGeneric = 1;
     const int CredPersistLocalMachine = 2;
     const int ErrorNotFound = 1168;
 
-    public static string? Read()
+    public static string? Read(string target = YouTube)
     {
-        if (!CredRead(Target, CredTypeGeneric, 0, out var ptr)) return null;
+        if (!CredRead(target, CredTypeGeneric, 0, out var ptr)) return null;
         try
         {
             var cred = Marshal.PtrToStructure<CREDENTIAL>(ptr);
@@ -26,7 +26,7 @@ static class CredentialStore
         }
     }
 
-    public static void Write(string secret)
+    public static void Write(string secret, string target = YouTube)
     {
         var blob = Marshal.StringToCoTaskMemUni(secret);
         try
@@ -34,7 +34,7 @@ static class CredentialStore
             var cred = new CREDENTIAL
             {
                 Type = CredTypeGeneric,
-                TargetName = Target,
+                TargetName = target,
                 CredentialBlob = blob,
                 CredentialBlobSize = secret.Length * 2,
                 Persist = CredPersistLocalMachine,
@@ -48,9 +48,9 @@ static class CredentialStore
         }
     }
 
-    public static void Delete()
+    public static void Delete(string target = YouTube)
     {
-        if (!CredDelete(Target, CredTypeGeneric, 0) && Marshal.GetLastWin32Error() is var err && err != ErrorNotFound)
+        if (!CredDelete(target, CredTypeGeneric, 0) && Marshal.GetLastWin32Error() is var err && err != ErrorNotFound)
             throw new Win32Exception(err);
     }
 

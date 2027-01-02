@@ -535,6 +535,97 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    private sealed class Venice(string content) : System.Net.Http.HttpMessageHandler
+    {
+        public int Asked { get; private set; }
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken cancel)
+        {
+            Asked++;
+            var body = new System.Text.Json.Nodes.JsonObject { ["choices"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["message"] = new System.Text.Json.Nodes.JsonObject { ["content"] = content } }) };
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body.ToJsonString()) });
+        }
+    }
+
+    /// <summary>Venice の案を使って作った絵に「よい！」を付けると、案の題名でプロンプトが残る（2027-01-02）。ほかの絵は、題名を付けてもらう。</summary>
+    [Fact]
+    public void Venice_ThinksUpPrompts_AndKeepsTheGoodOnes() => Run((shell, hub) =>
+    {
+        foreach (var r in hub.Store.Recipes())
+            hub.Store.DeleteRecipe(r.Id);
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Empty(Descendants<TextBox>(page.Image.Assist)); // 使わない設定では、欄を出さない
+        new VeniceSettings { IsOn = true, Model = "fake", ModelName = "架空のモデル" }.Save(hub);
+        page.OnShown(); // 設定から戻ると、欄が出る
+        Wait(page.Loading);
+        page.Image.Load(new GeneratePreset { Body = "" });
+        (page.Image.State.OrientationPicked, page.Image.State.Size) = (false, null);
+
+        var image = hub.Store.Out(new OutFilter(OutTab.All), 50).Select(o => o.Image).OfType<KilnImage>().First(i => i.Adopted && PromptTags.OfImage(i.Positive).Count > 1);
+        var body = string.Join(", ", PromptTags.OfImage(image.Positive).Take(2));
+        var web = new Venice($$"""{"ideas":[{"title":"架空の題名","body":"{{body}}","note":"","orientation":"landscape"}]}""");
+        page.Image.Assist.Client = () => new VeniceClient(() => "test-key", web);
+        Descendants<TextBox>(page.Image.Assist).Single().Text = "夜の海";
+        Wait(page.Image.Assist.AskAsync(change: false));
+        var idea = Assert.Single(page.Image.Assist.Ideas);
+        page.Image.Assist.Use(idea);
+        Assert.StartsWith(body, page.Image.State.Body);
+        Assert.Equal("landscape", page.Image.State.Orientation);
+        page.Close();
+
+        var client = new VeniceClient(() => "test-key", web);
+        string? Rated(long id)
+        {
+            var work = GoodPrompts.RatedAsync(hub, id, client);
+            Wait(work);
+            return work.Result;
+        }
+        hub.Store.SetRating(image.Id, 4);
+        Assert.Null(Rated(image.Id)); // 「いいね」では保存しない
+        hub.Store.SetRating(image.Id, 5);
+        Assert.Equal(("架空の題名", 1), (Rated(image.Id), web.Asked)); // 案の題名を使い、もう一度は送らない
+        Assert.Contains(hub.Store.Recipes(), r => r.Name == "架空の題名" && r.Body == body);
+        Assert.Null(Rated(image.Id)); // 2 回は保存しない
+
+        hub.SaveUi("venice_ideas", Array.Empty<PromptIdea>());
+        hub.Store.DeleteRecipe(hub.Store.Recipes().Single(r => r.Name == "架空の題名").Id);
+        web = new Venice("""{"title":"付けてもらった題名"}""");
+        client = new VeniceClient(() => "test-key", web);
+        Assert.Equal("付けてもらった題名", Rated(image.Id));
+        new VeniceSettings { IsOn = true, Model = "fake", KeepsGood = false }.Save(hub);
+        hub.Store.DeleteRecipe(hub.Store.Recipes().Single(r => r.Name == "付けてもらった題名").Id);
+        Assert.Null(Rated(image.Id));
+    });
+
+    /// <summary>ワイルドカードの案は、押すまで欄に入らず、「保存」を押すまで書かない。</summary>
+    [Fact]
+    public void Venice_ChangesWildcards_OnlyWhenAsked() => Run((shell, hub) =>
+    {
+        new VeniceSettings { IsOn = true, Model = "fake" }.Save(hub);
+        hub.Store.SaveWildcard("架空の服", ["coat", "hat"]);
+        var page = new PromptsPage(shell, hub) { Venice = () => new VeniceClient(() => "test-key", new Venice("""{"add":["scarf"],"remove":["hat"],"note":"冬らしく"}""")) };
+        page.OnShown();
+        Wait(page.Loading);
+        page.Open(PromptsPage.Tab.Wildcards);
+        Wait(page.Loading);
+        var list = (ListBox)page.FindName("List");
+        list.SelectedItem = list.Items.Cast<object>().Single(r => ((PromptRow)r).Title == "架空の服");
+        Wait(page.Loading);
+        var form = (Panel)page.FindName("Form");
+        TextBox Box(string name) => Descendants<TextBox>(form).Single(t => System.Windows.Automation.AutomationProperties.GetName(t).StartsWith(name, StringComparison.Ordinal));
+        void Press(string text) => Descendants<Button>(form).Single(b => b.Content as string == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Box("Veniceに頼むこと").Text = "冬の服に";
+        Press("案を出す");
+        Wait(page.Assisting);
+        var words = Descendants<TextBox>(form).Single(t => t.Text.Contains("coat"));
+        Assert.Contains("hat", words.Text);
+        Press("この案を欄に入れる");
+        Assert.Equal(["coat", "scarf"], words.Text.Split('\n', StringSplitOptions.TrimEntries));
+        Assert.Equal(["coat", "hat"], hub.Store.Wildcards().Single(w => w.Name == "架空の服").Items);
+    });
+
     /// <summary>キャラクターのタブは、作ったものがある間だけ出る。なければ「生成」の「キャラクターを作る…」から開ける。</summary>
     [Fact]
     public void Prompts_HideTheCharactersTab_UntilThereIsOne() => Run((shell, hub) =>
