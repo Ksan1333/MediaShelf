@@ -267,7 +267,7 @@ public sealed class MediaViewTests : IDisposable
     public void Settings_HaveSections_AndUnknownSectionsFallBackToTheFirst()
     {
         // v0.65.0 はタブ。v1.0.2 は 1 ページ。2026-12-16（ユーザー「設定は直して」）: 9 つを 6 つにまとめ、選んだものだけを出す
-        Assert.Equal(["機能", "メディア", "表示", "キーボード", "集める", "作る", "Windows との連携", "データと削除"], ShellViewModel.SettingsSections);
+        Assert.Equal(["機能", "ライブラリ", "表示", "キーボード", "集める", "作る", "Windows との連携", "データと削除"], ShellViewModel.SettingsSections);
         Assert.All(ShellViewModel.SettingsPlaces.Values, section => Assert.Contains(section, ShellViewModel.SettingsSections));
         var shell = Shell();
         Assert.Equal("機能", shell.SettingsSection);

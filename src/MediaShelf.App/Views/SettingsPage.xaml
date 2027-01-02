@@ -22,27 +22,6 @@
                     <TextBlock VerticalAlignment="Center" FontSize="13" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
                 </DockPanel>
             </DataTemplate>
-            <ContextMenu x:Key="TileColorMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}"
-                         ItemsSource="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
-                <ContextMenu.ItemContainerStyle>
-                    <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                        <!-- 色の見本は項目ごとに作る（Icon の Setter に Border を置くと 1 つを使い回し、最後の「灰」にしか出なかった。2026-11-10 ユーザー指摘） -->
-                        <Setter Property="Header" Value="{Binding}" />
-                        <Setter Property="HeaderTemplate">
-                            <Setter.Value>
-                                <DataTemplate DataType="{x:Type vm:TileColorChoice}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="16" Height="16" CornerRadius="5" VerticalAlignment="Center" Background="{Binding SwatchHex}" />
-                                        <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Text}" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </Setter.Value>
-                        </Setter>
-                        <Setter Property="CommandParameter" Value="{Binding}" />
-                        <Setter Property="Command" Value="{Binding Data.SetTileColorCommand, Source={StaticResource Shell}}" />
-                    </Style>
-                </ContextMenu.ItemContainerStyle>
-            </ContextMenu>
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <DockPanel>
@@ -95,7 +74,7 @@
 
             <StackPanel x:Name="SettingsSectionFeatures" Margin="0,0,0,20">
                 <Label Content="機能" Tag="&#xE71D;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
-                <TextBlock Style="{StaticResource SettingsNote}" Margin="2,0,0,12" Text="切った機能は、サイドバーと右クリックに出さず、裏の作業も動かしません。データは消えないので、入れ直せばすぐ使えます。" />
+                <TextBlock Style="{StaticResource SettingsNote}" Margin="2,0,0,12" Text="使うものだけをオンにします。切ってもデータは消えないので、入れ直せばすぐ使えます。" />
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                     <!-- 並びは、サイドバーの見出しと項目の順にそろえる（2026-12-23 ユーザー指摘「機能の並びがサイドバーの並びとかと一致してない」）。
                          お手入れの中の機能は、そうと分かるように分ける（同日「お手入れの中にあると分かるようにしてほしい」） -->
@@ -103,22 +82,25 @@
                         <views:SettingsRows>
                             <views:SettingsSwitch Content="おすすめ" Note="続きを読む・新刊と、メディアごとのおすすめを並べる" IsChecked="{Binding Features[recommend].IsOn}" />
                             <views:SettingsSwitch Content="コレクション" Note="目的ごとに作品をまとめる。PIN で隠すこともできる" IsChecked="{Binding Features[collections].IsOn}" />
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Header="鍵付きのコレクションを閉じるとき" Note="{Binding LockMinutesText}">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Header="鍵付きのコレクションを閉じるとき" Note="{Binding LockMinutesText}">
                                 <Button Style="{StaticResource GhostButton}" Content="切り替える" Command="{Binding NextLockMinutesCommand}" />
                             </views:SettingsRow>
-                            <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Content="鍵付きのコレクションの名前を伏せる" Note="鍵がかかっている間、一覧に「鍵付きのコレクション」とだけ出す" IsChecked="{Binding HideLockedNames}" />
-                            <views:SettingsSwitch Content="AI のタグ" Note="AI のタグと年齢区分" IsChecked="{Binding Features[ai-tags].IsOn}" />
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Content="鍵付きのコレクションの名前を伏せる" Note="鍵がかかっている間、一覧に「鍵付きのコレクション」とだけ出す" IsChecked="{Binding HideLockedNames}" />
+                            <views:SettingsSwitch Content="AI のタグ" Note="絵の中身のタグと年齢区分を、AI で付ける" IsChecked="{Binding Features[ai-tags].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="集める・作る" Words="機能 入れる 切る 隠す サイドバー">
+                    <!-- 2027-01-02 ユーザー「イベント、作る、集めるを標準でオフにしてオンにすればすべて使える形が良い」: 大きな 3 つは 1 つずつのスイッチにまとめる -->
+                    <views:SettingsGroup Header="イベント・作る・集める" Note="オンにすると、その中の画面がすべて使えます" Words="機能 入れる 切る 隠す サイドバー コミケ コミティア 例大祭 即売会 撮影会 コスプレ 関西コミティア サンクリ こみトレ COMIC1 M3 作者 サークル 一覧 自動 調べる">
                         <views:SettingsRows>
-                            <views:SettingsSwitch Content="集める" Note="サイト・ダウンロード" IsChecked="{Binding Features[collect].IsOn}" />
-                            <views:SettingsSwitch Content="作る" Note="生成・生成結果（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
-                        </views:SettingsRows>
-                    </views:SettingsGroup>
-                    <views:SettingsGroup Header="イベント" Words="機能 入れる 切る 隠す サイドバー コミケ コミティア 例大祭 即売会">
-                        <views:SettingsRows>
-                            <views:SettingsSwitch Content="即売会" Note="コミケ・コミティア・例大祭などのサークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
+                            <views:SettingsSwitch Content="イベント" Note="即売会のサークルの一覧と地図・撮影会・お役立ち情報" IsChecked="{Binding Features[comike].IsOn}" />
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[comike].IsOff}" x:Name="CheckEventsCheck" Content="即売会の新しい回を調べる" IsChecked="{Binding CheckEvents}"
+                                                  Note="コミケ・コミティア・関西コミティア・例大祭・サンクリ・こみトレ・COMIC1・M3 の次の回を足し、サークルの一覧が公開されたら、登録した作者と結び付けます"
+                                                  Help="主催者のページを、1 日に 1 回読みます。ほかのイベントは、即売会の画面の左上の名前を押して「イベントを足す」で入れられます" />
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[comike].IsOff}" x:Name="CheckShootsCheck" Content="撮影会・コスプレイベントの日程を読む" IsChecked="{Binding CheckShoots}"
+                                                  Note="登録した主催者のページと、コスプレイベントの一覧（コスナビ）を、1 日に 1 回読みます"
+                                                  Help="撮影会は「イベント › 撮影会」で主催者を登録したとき、コスプレイベントはその画面で一度開いたときから読みます。名前やメモなど、この PC のデータは送りません。" />
+                            <views:SettingsSwitch Content="作る" Note="画像と動画の生成（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
+                            <views:SettingsSwitch Content="集める" Note="サイトからの保存・ダウンロード・登録した作者の新作" IsChecked="{Binding Features[collect].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="ツール › お手入れの中" Note="サイドバーの「お手入れ」を開くと出ます。バックアップ・重複・掃除は、いつも使えます" Words="機能 入れる 切る 隠す サイドバー 似ている動画">
@@ -134,7 +116,7 @@
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
                             <views:SettingsSwitch Content="記録" Note="見た・読んだ・聴いた・遊んだ時間を残す（この PC の中だけ）" IsChecked="{Binding Features[records].IsOn}"
                                                   Help="ビューア・動画と音声・ゲームと、スマホから見た分を残します。5 分以上操作のない間は数えません。スマホに保存して見た分は残りません。集計は、サイドバーの「記録」に出ます。" />
-                            <views:SettingsRow Header="残した記録" Note="{Binding RecordsText}">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" Header="残した記録" Note="{Binding RecordsText}">
                                 <Button Style="{StaticResource GhostButton}" Content="消す…" Command="{Binding ClearRecordsCommand}" AutomationProperties.Name="見た記録を消す" />
                             </views:SettingsRow>
                             <views:SettingsSwitch Content="はじめの準備（試し）" Note="作品をまとまりに分けた形を試す（ファイルとライブラリは変えない）" IsChecked="{Binding Features[library-setup].IsOn}" />
@@ -144,12 +126,12 @@
                         <views:SettingsRows>
                             <views:SettingsSwitch Content="中身の文字で探す" Note="PDF・Word・Excel・PowerPoint・テキストの中も、いつもの検索欄で探す" IsChecked="{Binding Features[content-search].IsOn}"
                                                   Help="「ドキュメント」のメディアのフォルダーにある書類を、裏で少しずつ読んでおきます。紙を読み取った PDF の字も読みます。ファイルは変えません。" />
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[content-search].IsOff}" Header="ほかに読むフォルダー" Note="ここに足したフォルダーは、画像の中の字も読みます">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[content-search].IsOff}" Header="ほかに読むフォルダー" Note="ここに足したフォルダーは、画像の中の字も読みます">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddContentFolderCommand}" AutomationProperties.Name="中身を読むフォルダーを足す" />
                             </views:SettingsRow>
-                            <ItemsControl ItemsSource="{Binding ContentFolders}" Tag="{Binding RemoveContentFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
+                            <ItemsControl views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[content-search].IsOff}" ItemsSource="{Binding ContentFolders}" Tag="{Binding RemoveContentFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
                             <views:SettingsSwitch Content="意味で探す" Note="「海と夕日」のような言葉で、近い画像を探す" IsChecked="{Binding Features[semantic-search].IsOn}" />
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[semantic-search].IsOff}" Header="意味で探すモデル" Note="{Binding SemanticModelStatus}"
+                            <views:SettingsRow views:SettingsSearch.Detail="{Binding IsSemanticModelInstalled}" views:SettingsSearch.SwitchedOff="{Binding Features[semantic-search].IsOff}" Header="意味で探すモデル" Note="{Binding SemanticModelStatus}"
                                                Help="Hugging Face の line-corporation/clip-japanese-base-v2（Apache-2.0）を、押したときだけ取ってきます。画像も言葉も、外へは送りません。はじめは裏で画像を順に調べるので、20 万枚で半日ほどかかります（調べた分から探せます）。">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource GhostButton}" Content="{Binding SemanticModelInstallText}" Command="{Binding InstallSemanticModelCommand}" Visibility="{Binding CanInstallSemanticModel, Converter={StaticResource BoolToVisibility}}" />
@@ -158,54 +140,116 @@
                             </views:SettingsRow>
                             <views:SettingsSwitch Content="動画と音声を文字に起こす" Note="話している言葉を文字にして、言葉で動画の場面を探す" IsChecked="{Binding Features[transcripts].IsOn}"
                                                   Help="動画・音声を右クリックして「文字に起こす」を選ぶと、裏で順に起こします。動画の右の「情報」の欄の「文字」に出て、押した所から再生できます。ファイルは変えません。「作る」の生成が動いている間は待ちます。" />
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[transcripts].IsOff}" Header="文字起こしのプログラム" Note="{Binding WhisperStatus}"
+                            <views:SettingsRow views:SettingsSearch.Detail="{Binding IsWhisperInstalled}" views:SettingsSearch.SwitchedOff="{Binding Features[transcripts].IsOff}" Header="文字起こしのプログラム" Note="{Binding WhisperStatus}"
                                                Help="公式の whisper.cpp（MIT）と、OpenAI の Whisper のモデル（MIT）を、押したときだけ取ってきます。音声も文字も、外へは送りません。">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource GhostButton}" Content="{Binding WhisperInstallText}" Command="{Binding InstallWhisperCommand}" Visibility="{Binding CanInstallWhisper, Converter={StaticResource BoolToVisibility}}" />
                                     <Button Style="{StaticResource GhostButton}" Content="止める" Command="{Binding CancelWhisperInstallCommand}" Visibility="{Binding IsInstallingWhisper, Converter={StaticResource BoolToVisibility}}" />
                                 </StackPanel>
                             </views:SettingsRow>
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[transcripts].IsOff}" Header="自動で起こすフォルダー" Note="ここに足したフォルダーの動画と音声を、裏で順に起こします">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[transcripts].IsOff}" Header="自動で起こすフォルダー" Note="ここに足したフォルダーの動画と音声を、裏で順に起こします">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddSpeechFolderCommand}" AutomationProperties.Name="文字に起こすフォルダーを足す" />
                             </views:SettingsRow>
-                            <ItemsControl ItemsSource="{Binding SpeechFolders}" Tag="{Binding RemoveSpeechFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
-                            <views:SettingsRow Header="今、探せるもの" Note="{Binding ContentIndexText}" />
+                            <ItemsControl views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding Features[transcripts].IsOff}" ItemsSource="{Binding SpeechFolders}" Tag="{Binding RemoveSpeechFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
+                            <views:SettingsRow views:SettingsSearch.Detail="True" Header="今、探せるもの" Note="{Binding ContentIndexText}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                 </views:PageColumns>
             </StackPanel>
 
-            <StackPanel x:Name="SettingsSectionMedia" Margin="0,0,0,20">
-                <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
+            <StackPanel x:Name="SettingsSectionLibrary" Margin="0,0,0,20">
+                <Label Content="ライブラリ" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
-                    <views:SettingsGroup Header="メディアの一覧" Note="ここの操作は、メディア別の画面の右クリックでもできます" Words="色 アイコン 隠す 出す 対象フォルダー 開き方 ファイルの種類 ライブラリ 登録 再走査" Help="「メディア別」に並ぶ分類です。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。">
+                    <views:SettingsGroup Header="フォルダー" Words="保存先 ライブラリ ルート 登録 走査 再走査 取り込む 足す メディア">
+                        <views:SettingsRows>
+                            <views:SettingsRow Header="作品のフォルダーを足す" Note="中身を見て、動画・画像などに自動で分けます">
+                                <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddFoldersCommand}" AutomationProperties.Name="作品のフォルダーを足す" />
+                            </views:SettingsRow>
+                            <views:SettingsRow Header="フォルダーを全部読み直す" Note="増えた・消えた作品は、ふだんは自動で直ります">
+                                <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Command="{Binding ScanAllCommand}" />
+                            </views:SettingsRow>
+                            <views:SettingsRow Header="置き場所" Note="{Binding LibraryHomePath}" Help="メディアを足すと、この中にメディアの名前のフォルダーを作ります。変えても、今あるフォルダーは動かしません。決めていなければ、今のメディアのフォルダーがいちばん多く並んでいる場所にします。">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource GhostButton}" Content="おまかせに戻す" Command="{Binding ResetLibraryHomeCommand}" Margin="0,0,8,0" Visibility="{Binding IsLibraryHomeChosen, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource GhostButton}" Content="変える…" Command="{Binding PickLibraryHomeCommand}" AutomationProperties.Name="置き場所を変える" />
+                                </StackPanel>
+                            </views:SettingsRow>
+                            <views:SettingsRow views:SettingsSearch.Detail="True" Header="今あるフォルダーを集める" Note="移す前に一覧を出して確かめます" Help="置き場所の外にあるメディアのフォルダーを、置き場所の中へ丸ごと移します（同じドライブの中だけ）。タグ・お気に入り・続きからはそのまま残ります。見つからないフォルダーの場所も、ここで選び直せます。">
+                                <Button Style="{StaticResource GhostButton}" Content="一覧を見る…" Command="{Binding GatherMediaFoldersCommand}" AutomationProperties.Name="今あるフォルダーを集める" />
+                            </views:SettingsRow>
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <!-- 2027-01-02: 持っている作品を調べるものは、「集める」を切っていても使うので、ここへ移した（前は「集める」の節） -->
+                    <views:SettingsGroup Header="作品の情報を自動で調べる" Note="題名などを、調べるサイトに送ります。ファイルの名前は変えません" Words="新刊 新しい巻 発売 国立国会図書館 Wikipedia 漫画 シリーズ 音声 同人誌 CG 本 hitomi.la 作者 原作 キャラクター タグ ASMR DLsite 声優 ジャンル サークル 題名 タイトル 表紙 ジャケット 発売日 年齢 店 BOOTH メロンブックス とらのあな R-18">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch x:Name="CheckNewReleasesCheck" Content="持っている漫画の新刊を調べる" IsChecked="{Binding CheckNewReleases}"
+                                                  Note="新しい巻が出たら（出る予定も）、ホームにカードを出します"
+                                                  Help="漫画のシリーズの名前を国立国会図書館サーチ（読みで当たらなければ Wikipedia）に送り、持っている最後の巻より新しい巻を探します。1 シリーズ 7 日に 1 回、20 秒に 1 件ずつ調べます。R18 の作品と、自分で足したメディアの作品は調べません。" />
+                            <views:SettingsSwitch x:Name="LookUpSeriesNamesCheck" Content="漫画の題名と作者を調べて入れる" IsChecked="{Binding LookUpSeriesNames}"
+                                                  Note="題名か読みが完全に同じものだけを入れます。迷うものは、ホームの「題名の候補」で選べます"
+                                                  Help="漫画のシリーズの名前を Wikipedia と国立国会図書館サーチに送り、日本語の題名と作者を探します。ファイルの名前は変えません。R18 の作品と、自分で足したメディアの作品は調べません。オフにしても、入れた題名と作者は残ります。" />
+                            <views:SettingsSwitch x:Name="LookUpDlsiteInfoCheck" Content="音声作品の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpDlsiteInfo}"
+                                                  Note="作品番号か題名が完全に同じものだけに、サークル・声優・ジャンル・題名・表紙などを入れます。迷うものは、ホームの「作品の候補」で選べます"
+                                                  Help="音声作品のフォルダーかファイルの名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。成人向けの売り場は、下の「R-18 の店・品も見る」をオンにしているときだけ、題名で探します。名前に作品番号（RJ…）があれば、オフのままでも調べます。" />
+                            <views:SettingsSwitch x:Name="LookUpBookInfoCheck" Content="同人誌・CG 集の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpBookInfo}"
+                                                  Note="作品番号か、題名とサークルが同じものだけに、サークル・作者・ジャンル・題名などを入れます。迷うものは、ホームの「作品の候補」で選べます"
+                                                  Help="選んだメディアの本の名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。R18 の本の名前は、「R-18 の店・品も見る」もオンにしているときだけ送ります。鍵付きのコレクションの作品は送りません。オフにしても、入れた情報は残ります。" />
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding LookUpBookInfo, Converter={x:Static views:NotConverter.Instance}}" Header="調べるメディア" Note="{Binding BookInfoProgress}">
+                                <ItemsControl x:Name="BookMediaList" ItemsSource="{Binding BookMedia}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel MaxWidth="420" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Margin="0,4,20,4" IsChecked="{Binding IsPicked}" Content="{Binding Text}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </views:SettingsRow>
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding LookUpBookInfo, Converter={x:Static views:NotConverter.Instance}}" x:Name="LookUpBooksOnHitomiCheck" Content="DLsite にない本は hitomi.la で調べる" IsChecked="{Binding LookUpBooksOnHitomi}"
+                                                  Note="同じ題名の作品が 1 人の作者のものなら、作者・原作・キャラクター・タグを入れます。絵は取りません"
+                                                  Help="本の名前は hitomi.la に送りません。題名の索引の要る所だけを読み、この PC の中で比べます。作者と登録済みの hitomi.la のアカウントが同じなら、その作者の作品としてつなぎます。" />
+                            <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}"
+                                                  Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <views:SettingsGroup Header="タグ" x:Name="SettingsGroupTag">
+                        <views:SettingsRows>
+                            <views:SettingsRow Header="タグの一覧" Note="名前の変更・統合・削除">
+                                <Button x:Name="OpenTagListButton" Style="{StaticResource GhostButton}" Content="開く" Command="{Binding OpenTagListCommand}" AutomationProperties.Name="タグの一覧を開く" />
+                            </views:SettingsRow>
+                            <views:SettingsRow views:SettingsSearch.Detail="True" Header="一覧で隠す、多すぎるタグ" Note="作品からは外しません"
+                                               Help="この件数以上の作品に付いている一般的すぎるタグは、タグの一覧の「すべて」「AI タグ」「自分で付けたタグ」とランダムのタグに出さず、「多すぎるタグ」にまとめます。作品のタグ・絞り込みには今までどおり使えます。">
+                                <ComboBox Width="150" ItemsSource="{x:Static vm:ShellViewModel.TagLimitOptions}" SelectedItem="{Binding TagCommonLimit}" DisplayMemberPath="Label" AutomationProperties.Name="一覧で隠すタグの件数" />
+                            </views:SettingsRow>
+                            <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Content="登録したときに、AI でタグを付ける" Note="画像・ドキュメントの年齢区分も決めます" IsChecked="{Binding AiTagWhenRegistered}"
+                                                  Help="走査で新しく見つけた画像・ドキュメントに、裏で 1 件ずつ付けます（モデルを入れたときだけ）。手で付けるときは、右クリック →「AI でタグを付ける」。年齢区分は、手で決めた区分がいちばん先で、フォルダーの既定より AI が先です。読み取りはこの PC の中だけで、画像は外へ送りません。" />
+                            <views:SettingsRow views:SettingsSearch.Detail="{Binding IsAiModelInstalled}" views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Header="AI のモデル" Note="{Binding AiModelStatus}"
+                                               Help="Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0）を、押したときだけ取ってきます。">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource GhostButton}" Command="{Binding InstallAiModelCommand}" Visibility="{Binding IsAiModelMissing, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock><Run Text="入れる（" /><Run Text="{Binding AiModelSizeText, Mode=OneTime}" /><Run Text="）" /></TextBlock>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="止める" Command="{Binding CancelAiModelInstallCommand}" Visibility="{Binding IsInstallingAiModel, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource GhostButton}" Content="場所を開く" Command="{Binding OpenAiModelFolderCommand}" Visibility="{Binding IsAiModelInstalled, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </views:SettingsRow>
+                            <views:SettingsRow views:SettingsSearch.Detail="True" Header="AI が付けたタグと年齢区分">
+                                <Button Style="{StaticResource GhostButton}" Content="すべて外す" Command="{Binding RemoveAllAiTagsCommand}" AutomationProperties.Name="AI のタグと年齢区分をすべて外す" />
+                            </views:SettingsRow>
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <!-- 2027-01-02 ユーザー「メディアの一覧はもう設定しなくていいというか、消してもいいくらいにしたいが、残そう」: ふだんは畳んでおき、行も短くする -->
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="メディアの一覧" Note="ふだんは触らなくて大丈夫です。メディア別の画面の右クリックでも変えられます" Words="アイコン 隠す 出す 対象フォルダー 開き方 ファイルの種類 ライブラリ 登録"
+                                         Help="「メディア別」に並ぶ分類です。「設定」を押すと、その下で対象フォルダー・ファイルの種類・開き方を変えられます。左の印をドラッグすると並べ替えます。">
                         <views:SettingsGroup.Actions>
                             <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Command="{Binding ScanAllCommand}" />
-                                <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Margin="8,0,0,0" Command="{Binding AddFoldersCommand}" ToolTip="中身を見て、合うメディアに自動で入れます" />
-                                <Button Style="{StaticResource GhostButton}" Content="＋ メディア…" Margin="8,0,0,0" Command="{Binding AddMediaCommand}" ToolTip="メディアを足す" />
+                                <Button Style="{StaticResource GhostButton}" Content="＋ メディア…" Command="{Binding AddMediaCommand}" ToolTip="メディアを足す" />
                             </StackPanel>
                         </views:SettingsGroup.Actions>
                         <StackPanel Margin="0,10">
-                    <TextBlock FontSize="13" Foreground="{DynamicResource WarningBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                               Text="まだフォルダーがありません。「＋ フォルダー…」で選ぶと、中身に合うメディアに入れて読み込みます。"
-                               Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
-                    <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
-                    <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
-                        <Button DockPanel.Dock="Right" Margin="0,0,182,0" VerticalAlignment="Center" Style="{StaticResource RowTextButton}" ToolTip="アイコンの色を選ぶ"
-                                Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding AllColorChoices}">
-                            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
-                        </Button>
-                        <Border DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="2,0,10,0" Background="{Binding AllNavItem, Converter={x:Static views:NavTiles.Brush}}">
-                            <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding AllNavItem.Glyph}" />
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="メディア別" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-                            <!-- 2026-11-13: 窓が狭いと「色」ボタンの下で切れていた。短くして、はみ出す分は … にする -->
-                            <TextBlock Text="すべてのメディアの作品" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                                       ToolTip="すべてのメディアの作品が並びます（名前・対象は変えられません）" />
-                        </StackPanel>
-                    </DockPanel>
                     <Grid>
                         <ItemsControl x:Name="MediaList" ItemsSource="{Binding MediaRows}" AllowDrop="True" Background="Transparent"
                                       DragOver="OnMediaDragOver" DragLeave="OnMediaDragLeave" Drop="OnMediaDrop">
@@ -223,11 +267,6 @@
                                             <!-- v0.65.1: どの行もボタンは 2 つ（歯車＋［目（基本のメディア）か ごみ箱（自分のメディア）］）にして、歯車の位置をそろえる。
                                                  チェックは見えにくかったので目のボタンにした（2026-11-04 ユーザー指摘） -->
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <!-- v1.12.0: アイコンの色（押すと色のメニュー） -->
-                                                <Button x:Name="MediaColorButton" Style="{StaticResource RowTextButton}" Margin="0,0,6,0" ToolTip="アイコンの色を選ぶ"
-                                                        Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding ColorChoices}">
-                                                    <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
-                                                </Button>
                                                 <Button Style="{StaticResource RowTextButton}" ToolTip="名前・アイコン・開き方・対象フォルダー・ファイルの種類（この下に開きます）"
                                                         Command="{Binding DataContext.ToggleMediaEditorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                                     <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" Margin="0,1,6,0" /><TextBlock Text="設定" /></StackPanel>
@@ -271,7 +310,7 @@
                                                 </Grid>
                                             </StackPanel>
                                             <!-- v1.7.0: 札＋名前の 1 行目と、説明の 2 行目。隠したメディアは札を薄くして「隠しています」（前は行全体を薄くして読めなかった。狭いと 1 行目が切れていた） -->
-                                            <Border x:Name="MediaTile" DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="0,0,10,0" Background="{Binding Media, Converter={x:Static views:NavTiles.Brush}}">
+                                            <Border x:Name="MediaTile" DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="0,0,10,0" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
                                                 <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding Glyph}" />
                                             </Border>
                                             <StackPanel VerticalAlignment="Center">
@@ -279,12 +318,8 @@
                                                     <TextBlock x:Name="MediaName" Text="{Binding Name}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
                                                     <TextBlock x:Name="MediaHiddenMark" Margin="10,0,0,0" FontSize="13" Text="隠しています" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed" />
                                                 </StackPanel>
-                                                <!-- 2026-11-12: 説明を 2 行に（どこにあるか / どう並べるか） -->
                                                 <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderText}">
-                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
-                                                </TextBlock>
-                                                <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="一覧: " /><Run Text="{Binding ListText, Mode=OneWay}" /><Run Text="  ·  1 作品: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                    <Run Text="{Binding FolderText, Mode=OneWay}" />
                                                 </TextBlock>
                                             </StackPanel>
                                         </DockPanel>
@@ -313,20 +348,7 @@
                     </Grid>
                         </StackPanel>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="フォルダーの置き場所" Note="メディアのフォルダーは、ここに MediaShelf が作ります" Words="保存先 ライブラリ ルート">
-                        <views:SettingsRows>
-                            <views:SettingsRow Header="置き場所" Note="{Binding LibraryHomePath}" Help="メディアを足すと、この中にメディアの名前のフォルダーを作ります。変えても、今あるフォルダーは動かしません。決めていなければ、今のメディアのフォルダーがいちばん多く並んでいる場所にします。">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource GhostButton}" Content="おまかせに戻す" Command="{Binding ResetLibraryHomeCommand}" Margin="0,0,8,0" Visibility="{Binding IsLibraryHomeChosen, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource GhostButton}" Content="変える…" Command="{Binding PickLibraryHomeCommand}" AutomationProperties.Name="置き場所を変える" />
-                                </StackPanel>
-                            </views:SettingsRow>
-                            <views:SettingsRow Header="今あるフォルダーを集める" Note="移す前に一覧を出して確かめます" Help="置き場所の外にあるメディアのフォルダーを、置き場所の中へ丸ごと移します（同じドライブの中だけ）。タグ・お気に入り・続きからはそのまま残ります。見つからないフォルダーの場所も、ここで選び直せます。">
-                                <Button Style="{StaticResource GhostButton}" Content="一覧を見る…" Command="{Binding GatherMediaFoldersCommand}" AutomationProperties.Name="今あるフォルダーを集める" />
-                            </views:SettingsRow>
-                        </views:SettingsRows>
-                    </views:SettingsGroup>
-                    <views:SettingsGroup Header="新着の整理にするフォルダー" x:Name="SettingsGroupInbox" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoManualInboxFolders}" Note="ここの作品が「新着の整理」に並びます" Words="受信箱 @tmp" Help="「新着の整理」から、メディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="新着の整理にするフォルダー" x:Name="SettingsGroupInbox" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoManualInboxFolders}" Note="ここの作品が「新着の整理」に並びます" Words="受信箱 @tmp" Help="「新着の整理」から、メディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。">
                         <views:SettingsGroup.Actions>
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddInboxFolderCommand}" ToolTip="新着の整理にするフォルダーを足す" />
@@ -363,33 +385,7 @@
                                        Visibility="{Binding HasNoInboxFolderRows, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="タグ" x:Name="SettingsGroupTag">
-                        <views:SettingsRows>
-                            <views:SettingsRow Header="タグの一覧" Note="名前の変更・統合・削除">
-                                <Button x:Name="OpenTagListButton" Style="{StaticResource GhostButton}" Content="開く" Command="{Binding OpenTagListCommand}" AutomationProperties.Name="タグの一覧を開く" />
-                            </views:SettingsRow>
-                            <views:SettingsRow Header="一覧で隠す、多すぎるタグ" Note="作品からは外しません"
-                                               Help="この件数以上の作品に付いている一般的すぎるタグは、タグの一覧の「すべて」「AI タグ」「自分で付けたタグ」とランダムのタグに出さず、「多すぎるタグ」にまとめます。作品のタグ・絞り込みには今までどおり使えます。">
-                                <ComboBox Width="150" ItemsSource="{x:Static vm:ShellViewModel.TagLimitOptions}" SelectedItem="{Binding TagCommonLimit}" DisplayMemberPath="Label" AutomationProperties.Name="一覧で隠すタグの件数" />
-                            </views:SettingsRow>
-                            <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Content="登録したときに、AI でタグを付ける" Note="画像・ドキュメントの年齢区分も決めます" IsChecked="{Binding AiTagWhenRegistered}"
-                                                  Help="走査で新しく見つけた画像・ドキュメントに、裏で 1 件ずつ付けます（モデルを入れたときだけ）。手で付けるときは、右クリック →「AI でタグを付ける」。年齢区分は、手で決めた区分がいちばん先で、フォルダーの既定より AI が先です。読み取りはこの PC の中だけで、画像は外へ送りません。" />
-                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Header="AI のモデル" Note="{Binding AiModelStatus}"
-                                               Help="Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0）を、押したときだけ取ってきます。">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource GhostButton}" Command="{Binding InstallAiModelCommand}" Visibility="{Binding IsAiModelMissing, Converter={StaticResource BoolToVisibility}}">
-                                        <TextBlock><Run Text="入れる（" /><Run Text="{Binding AiModelSizeText, Mode=OneTime}" /><Run Text="）" /></TextBlock>
-                                    </Button>
-                                    <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="止める" Command="{Binding CancelAiModelInstallCommand}" Visibility="{Binding IsInstallingAiModel, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource GhostButton}" Content="場所を開く" Command="{Binding OpenAiModelFolderCommand}" Visibility="{Binding IsAiModelInstalled, Converter={StaticResource BoolToVisibility}}" />
-                                </StackPanel>
-                            </views:SettingsRow>
-                            <views:SettingsRow Header="AI が付けたタグと年齢区分">
-                                <Button Style="{StaticResource GhostButton}" Content="すべて外す" Command="{Binding RemoveAllAiTagsCommand}" AutomationProperties.Name="AI のタグと年齢区分をすべて外す" />
-                            </views:SettingsRow>
-                        </views:SettingsRows>
-                    </views:SettingsGroup>
-                    <views:SettingsGroup Header="ファイル名で 1 作品にまとめる型" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoOwnFormats}" Note="フォルダーの右クリック →「形式」で使います" Words="フォルダーの形式" Help="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。ふだんは触らなくて大丈夫です。">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="ファイル名で 1 作品にまとめる型" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoOwnFormats}" Note="フォルダーの右クリック →「形式」で使います" Words="フォルダーの形式" Help="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。ふだんは触らなくて大丈夫です。">
                         <views:SettingsGroup.Actions>
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ 形式…" Command="{Binding CreateFolderFormatCommand}" ToolTip="形式を作る" />
@@ -424,8 +420,8 @@
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                     <views:SettingsGroup Header="一覧とビューア" Note="大きさ・並べ替え・グループは、一覧の右クリックで変えます">
                         <views:SettingsRows>
-                            <views:SettingsSwitch Content="要確認で、マウスを乗せると小さく見る" Note="どの一覧でも、選んで Space を押すと、開かずに大きく見られます" IsChecked="{Binding HoverToPreview}" />
-                            <views:SettingsSwitch Content="開いたら、右に情報の欄を出す" Note="開いている間は I で出し入れできます" IsChecked="{Binding ShowWorkInfoOnOpen}"
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" Content="要確認で、マウスを乗せると小さく見る" Note="どの一覧でも、選んで Space を押すと、開かずに大きく見られます" IsChecked="{Binding HoverToPreview}" />
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" Content="開いたら、右に情報の欄を出す" Note="開いている間は I で出し入れできます" IsChecked="{Binding ShowWorkInfoOnOpen}"
                                                   Help="ビューア・動画を開いたときの、初めの状態です。開いている間に「情報」・I で出し入れすると、その状態を覚えます。" />
                             <views:SettingsSwitch Content="しおりを使う" Note="漫画の画面に、しおりのボタンを出します（スマホにも）" IsChecked="{Binding ShowBookmarks}"
                                                   Help="PC では B キーでも、出しているページに付け外しできます。切にしても、付けたしおりは消えません。" />
@@ -435,23 +431,23 @@
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="年齢区分とぼかし" Note="未分類の作品はぼかしません" Words="R18 R15 一般" Help="年齢区分は、フォルダー・作品の右クリック →「年齢区分」でも付けられます。">
                         <views:SettingsRows>
-                            <views:SettingsSwitch Content="カードに年齢区分の札を出す" Note="一般・R15・R18（未分類には出しません）" IsChecked="{Binding ShowAgeBadges}"
+                            <views:SettingsSwitch Content="カードに年齢区分の札を出す" Note="全年齢は緑、R15 は黄色、R18 はピンク（未分類には出しません）" IsChecked="{Binding ShowAgeBadges}"
                                                   Help="札にマウスを乗せると、どこで決まった区分か（AI・フォルダー）を出します。切にしても、ぼかしたカードには出します。" />
                             <views:SettingsSwitch Content="サムネイルをぼかす" Note="{Binding BlurLabel}" IsChecked="{Binding BlurEnabled}" />
-                            <views:SettingsRow Header="ぼかす対象">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding BlurEnabled, Converter={x:Static views:NotConverter.Instance}}" Header="ぼかす対象">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource ChoiceButton}" Content="R18" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R18}" Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R18}}" />
                                     <Button Style="{StaticResource ChoiceButton}" Content="R15 以上" Margin="6,0,0,0" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R15}" Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R15}}" />
                                 </StackPanel>
                             </views:SettingsRow>
-                            <views:SettingsRow Header="ぼかしの強さ">
+                            <views:SettingsRow views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding BlurEnabled, Converter={x:Static views:NotConverter.Instance}}" Header="ぼかしの強さ">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource ChoiceButton}" Content="弱" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Weak}" Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Weak}}" />
                                     <Button Style="{StaticResource ChoiceButton}" Content="中" Margin="6,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Medium}" Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Medium}}" />
                                     <Button Style="{StaticResource ChoiceButton}" Content="強" Margin="6,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Strong}" Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Strong}}" />
                                 </StackPanel>
                             </views:SettingsRow>
-                            <views:SettingsSwitch Content="マウスを乗せている間は、ぼかしを外す" IsChecked="{Binding RevealOnHover}" />
+                            <views:SettingsSwitch views:SettingsSearch.Detail="True" views:SettingsSearch.SwitchedOff="{Binding BlurEnabled, Converter={x:Static views:NotConverter.Instance}}" Content="マウスを乗せている間は、ぼかしを外す" IsChecked="{Binding RevealOnHover}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="画面の色" Words="テーマ スキン 桜 藤 海 森 夕焼け 強調色 壁紙 背景 写真">
@@ -495,7 +491,7 @@
                                     <Button Style="{StaticResource GhostButton}" Content="なくす" Margin="6,0,0,0" Command="{Binding ClearBackgroundPictureCommand}" />
                                 </StackPanel>
                             </views:SettingsRow>
-                            <views:SettingsRow Header="画像の見え方">
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding HasBackgroundPicture, Converter={x:Static views:NotConverter.Instance}}" Header="画像の見え方">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource ChoiceButton}" Content="うすく" Command="{Binding SetBackgroundStrengthCommand}" CommandParameter="{x:Static themes:PictureStrength.Faint}" Tag="{Binding BackgroundStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:PictureStrength.Faint}}" />
                                     <Button Style="{StaticResource ChoiceButton}" Content="ふつう" Margin="6,0,0,0" Command="{Binding SetBackgroundStrengthCommand}" CommandParameter="{x:Static themes:PictureStrength.Medium}" Tag="{Binding BackgroundStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:PictureStrength.Medium}}" />
@@ -504,7 +500,7 @@
                             </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="スクロール" Words="日付 日別 右端 スクロールバー">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="スクロール" Words="日付 日別 右端 スクロールバー">
                         <views:SettingsRows>
                             <views:SettingsRow Header="一覧の右端" Note="名前の順など、日付の順でない一覧ではいつもスクロールバーです"
                                                Help="日付の列は、並べ替えが日付・追加日・更新日のときと、日時のグループのときに出ます。日付を押すと、その日へ移ります。ダウンロード・作者別・生成結果も同じです。">
@@ -515,7 +511,7 @@
                             </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="タブ">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="タブ">
                         <views:SettingsRows>
                             <views:SettingsRow Header="タブの場所" Note="タブの右クリックでも切り替えられます">
                                 <StackPanel Orientation="Horizontal">
@@ -577,67 +573,14 @@
             <!-- 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」）。中身は Collect/SettingsPanel.xaml -->
             <StackPanel x:Name="SettingsSectionCollect" Margin="0,0,0,20">
                 <Label Content="集める" Tag="&#xE896;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section4Brush}" />
-                <views:SettingsGroup Header="新刊" Margin="0,0,0,20" Words="新刊 新しい巻 発売 国立国会図書館 漫画 シリーズ">
-                    <views:SettingsRows>
-                        <views:SettingsSwitch x:Name="CheckNewReleasesCheck" Content="持っている漫画の新刊を調べる" IsChecked="{Binding CheckNewReleases}"
-                                              Note="新しい巻が出たら（出る予定も）、ホームにカードを出します"
-                                              Help="漫画のシリーズの名前を国立国会図書館サーチ（読みで当たらなければ Wikipedia）に送り、持っている最後の巻より新しい巻を探します。1 シリーズ 7 日に 1 回、20 秒に 1 件ずつ調べます。R18 の作品と、自分で足したメディアの作品は調べません。" />
-                    </views:SettingsRows>
-                </views:SettingsGroup>
-                <views:SettingsGroup Header="作者の新作" Margin="0,0,0,20" Words="作者 新作 新しい 通知 店 BOOTH DLsite メロンブックス とらのあな サークル R-18">
+                <views:SettingsGroup Header="作者の新作" Margin="0,0,0,20" Words="作者 新作 新しい 通知 店 BOOTH DLsite メロンブックス とらのあな サークル">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="CheckShopNewsCheck" Content="登録した作者の新作を調べる" IsChecked="{Binding CheckShopNews}"
                                               Note="BOOTH・DLsite・メロンブックス・とらのあなに新しい品が並んだら、ホームと「おすすめ」に出します"
                                               Help="作者の登録に入っている店のページを、1 日に 1 回読みます。店は自動で探すほか、作者のメニューの「店を探す」で選ぶか、作者の登録に URL を貼って足せます。はじめて読んだときに並んでいた品は、新しいとはみなしません。" />
-                        <views:SettingsSwitch x:Name="FindAuthorShopsCheck" Content="作者の店を自動で探して登録する" IsChecked="{Binding FindAuthorShops}" IsEnabled="{Binding CheckShopNews}"
+                        <views:SettingsSwitch views:SettingsSearch.Detail="True" x:Name="FindAuthorShopsCheck" Content="作者の店を自動で探して登録する" IsChecked="{Binding FindAuthorShops}" IsEnabled="{Binding CheckShopNews}"
                                               Note="作者を登録したときに 4 つの店で探し、本人のものと分かった店だけを足します"
                                               Help="作者名・サークル名・別名義を 4 つの店の検索に送ります。店のページに本人の pixiv・X へのリンクがある、名前が完全に同じサークルが 1 つだけある、などのときだけ足し、迷うものは足しません。迷ったものは、作者のメニューの「店を探す」で選べます。違う店が入ったら、作者の編集で消してください。消した店は、もう自動では足しません。" />
-                        <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}"
-                                              Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
-                    </views:SettingsRows>
-                </views:SettingsGroup>
-                <views:SettingsGroup Header="イベント" Margin="0,0,0,20" Words="即売会 撮影会 コスプレ イベント コミケ コミティア 関西コミティア 例大祭 サンクリ こみトレ COMIC1 M3 作者 サークル 一覧 自動 調べる">
-                    <views:SettingsRows>
-                        <views:SettingsSwitch x:Name="CheckEventsCheck" Content="即売会の新しい回を調べる" IsChecked="{Binding CheckEvents}"
-                                              Note="コミケ・コミティア・関西コミティア・例大祭・サンクリ・こみトレ・COMIC1・M3 の次の回を足し、サークルの一覧が公開されたら、登録した作者と結び付けます"
-                                              Help="主催者のページを、1 日に 1 回読みます。ほかのイベントは、即売会の画面の左上の名前を押して「イベントを足す」で入れられます" />
-                        <views:SettingsSwitch x:Name="CheckShootsCheck" Content="撮影会・コスプレイベントの日程を読む" IsChecked="{Binding CheckShoots}"
-                                              Note="登録した主催者のページと、コスプレイベントの一覧（コスナビ）を、1 日に 1 回読みます"
-                                              Help="撮影会は「イベント › 撮影会」で主催者を登録したとき、コスプレイベントはその画面で一度開いたときから読みます。名前やメモなど、この PC のデータは送りません。" />
-                    </views:SettingsRows>
-                </views:SettingsGroup>
-                <views:SettingsGroup Header="作品の情報" Margin="0,0,0,20" Words="音声 同人誌 CG 本 hitomi.la 作者 原作 キャラクター タグ ASMR DLsite 声優 ジャンル サークル 題名 タイトル 表紙 ジャケット 発売日 シリーズ 年齢 自動 調べる">
-                    <views:SettingsRows>
-                        <views:SettingsSwitch x:Name="LookUpDlsiteInfoCheck" Content="音声作品の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpDlsiteInfo}"
-                                              Note="作品番号か題名が完全に同じものだけに、サークル・声優・ジャンル・題名・表紙などを入れます。迷うものは、ホームの「作品の候補」で選べます"
-                                              Help="音声作品のフォルダーかファイルの名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。成人向けの売り場は、上の「R-18 の店・品も見る」をオンにしているときだけ、題名で探します。名前に作品番号（RJ…）があれば、オフのままでも調べます。" />
-                        <views:SettingsSwitch x:Name="LookUpBookInfoCheck" Content="同人誌・CG 集の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpBookInfo}"
-                                              Note="作品番号か、題名とサークルが同じものだけに、サークル・作者・ジャンル・題名などを入れます。迷うものは、ホームの「作品の候補」で選べます"
-                                              Help="選んだメディアの本の名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。R18 の本の名前は、「R-18 の店・品も見る」もオンにしているときだけ送ります。鍵付きのコレクションの作品は送りません。オフにしても、入れた情報は残ります。" />
-                        <views:SettingsRow Header="調べるメディア" Note="{Binding BookInfoProgress}" Visibility="{Binding LookUpBookInfo, Converter={StaticResource BoolToVisibility}}">
-                            <ItemsControl x:Name="BookMediaList" ItemsSource="{Binding BookMedia}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel MaxWidth="420" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Margin="0,4,20,4" IsChecked="{Binding IsPicked}" Content="{Binding Text}" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </views:SettingsRow>
-                        <views:SettingsSwitch x:Name="LookUpBooksOnHitomiCheck" Content="DLsite にない本は hitomi.la で調べる" IsChecked="{Binding LookUpBooksOnHitomi}" IsEnabled="{Binding LookUpBookInfo}"
-                                              Note="同じ題名の作品が 1 人の作者のものなら、作者・原作・キャラクター・タグを入れます。絵は取りません"
-                                              Help="本の名前は hitomi.la に送りません。題名の索引の要る所だけを読み、この PC の中で比べます。作者と登録済みの hitomi.la のアカウントが同じなら、その作者の作品としてつなぎます。" />
-                    </views:SettingsRows>
-                </views:SettingsGroup>
-                <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">
-                    <views:SettingsRows>
-                        <views:SettingsSwitch x:Name="LookUpSeriesNamesCheck" Content="漫画の題名と作者を調べて入れる" IsChecked="{Binding LookUpSeriesNames}"
-                                              Note="題名か読みが完全に同じものだけを入れます。迷うものは、ホームの「題名の候補」で選べます"
-                                              Help="漫画のシリーズの名前を Wikipedia と国立国会図書館サーチに送り、日本語の題名と作者を探します。ファイルの名前は変えません。R18 の作品と、自分で足したメディアの作品は調べません。オフにしても、入れた題名と作者は残ります。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
                 <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Visibility="Collapsed"
@@ -679,7 +622,7 @@
                             </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="スマホ">
+                    <views:SettingsGroup Header="スマホ" views:SettingsSearch.SwitchedOff="{Binding Features[phone].IsOff}">
                         <views:SettingsRows>
                             <views:SettingsRow Header="スマホから見る" Note="端末をつなぐ・公開するフォルダー・外からつなぐ"
                                                Help="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。">
@@ -693,7 +636,7 @@
             <StackPanel x:Name="SettingsSectionData" Margin="0,0,0,20">
                 <Label Content="データと削除" Tag="&#xEDA2;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section7Brush}" />
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
-                    <views:SettingsGroup Header="ライブラリから解除した作品" x:Name="SettingsGroupDelete" Note="ファイルは残っています。再走査しても一覧に出しません" Words="ごみ箱 戻す 除外" Help="削除は、そのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。">
+                    <views:SettingsGroup Header="ライブラリから解除した作品" x:Name="SettingsGroupDelete" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoExcludedWorks}" Note="ファイルは残っています。再走査しても一覧に出しません" Words="ごみ箱 戻す 除外" Help="削除は、そのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。">
                         <StackPanel Margin="0,10">
                             <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
                                        Visibility="{Binding HasNoExcludedWorks, Converter={StaticResource BoolToVisibility}}" />
@@ -716,14 +659,14 @@
                     </ItemsControl>
                         </StackPanel>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="バックアップ" Words="完全バックアップ 別の場所 3-2-1">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="バックアップ" Words="完全バックアップ 別の場所 3-2-1">
                         <views:SettingsRows>
                             <views:SettingsRow Header="別の場所のコピーを、古いと知らせるまで" Note="「お手入れ」の「バックアップ」で、置き場所を決めた組">
                                 <ComboBox Width="110" ItemsSource="{x:Static vm:ShellViewModel.AwayLimitOptions}" SelectedItem="{Binding AwayLimit}" DisplayMemberPath="Label" AutomationProperties.Name="別の場所のコピーを古いと知らせるまでの日数" />
                             </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
-                    <views:SettingsGroup Header="容量を減らす" Words="変換 変換前 動画 画像 圧縮">
+                    <views:SettingsGroup views:SettingsSearch.Detail="True" Header="容量を減らす" Words="変換 変換前 動画 画像 圧縮">
                         <views:SettingsRows>
                             <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[shrink].IsOff}" Header="変換する前のファイルを残す日数" Note="日がたっても、「お手入れ」で確かめて消すまでは残ります">
                                 <ComboBox Width="110" ItemsSource="{x:Static vm:ShellViewModel.ShrinkKeepOptions}" SelectedItem="{Binding ShrinkKeep}" DisplayMemberPath="Label" AutomationProperties.Name="変換する前のファイルを残す日数" />

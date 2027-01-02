@@ -14,59 +14,12 @@ public static class NavTiles
 {
     private static readonly Color Gray = Color.FromRgb(0x8E, 0x8E, 0x93);
 
-    /// <summary>自分で足したメディアの色（名前を変えても変わらないようアイコンから選ぶ）。</summary>
-    private static readonly Color[] CustomMedia =
-    [
-        Color.FromRgb(0x5E, 0xC8, 0xE5),
-        Color.FromRgb(0xE5, 0x6B, 0xC4),
-        Color.FromRgb(0x7D, 0x7A, 0xFF),
-        Color.FromRgb(0x62, 0xC2, 0x6E),
-        Color.FromRgb(0xE0, 0x8A, 0x3C),
-        Color.FromRgb(0x4F, 0xB3, 0xA9),
-    ];
-
     /// <summary>
-    /// 設定で選べる色（v1.12.0。2026-11-10 ユーザー希望「ライブラリのアイコンの色は設定で選べるようにして」）。名前は画面に出す。
-    /// </summary>
-    public static IReadOnlyList<(string Name, Color Color)> Palette { get; } =
-    [
-        ("青", Color.FromRgb(0x0A, 0x84, 0xFF)),
-        ("水色", Color.FromRgb(0x5E, 0xC8, 0xE5)),
-        ("青緑", Color.FromRgb(0x00, 0xA8, 0x9F)),
-        ("緑", Color.FromRgb(0x30, 0xB8, 0x58)),
-        ("黄緑", Color.FromRgb(0x8E, 0xC6, 0x3F)),
-        ("黄", Color.FromRgb(0xE5, 0xA0, 0x00)),
-        ("橙", Color.FromRgb(0xFF, 0x7A, 0x45)),
-        ("赤", Color.FromRgb(0xFF, 0x37, 0x5F)),
-        ("桃", Color.FromRgb(0xE5, 0x6B, 0xC4)),
-        ("紫", Color.FromRgb(0xAF, 0x52, 0xDE)),
-        ("藍", Color.FromRgb(0x5E, 0x5C, 0xE6)),
-        ("灰", Color.FromRgb(0x8E, 0x8E, 0x93)),
-    ];
-
-    /// <summary>設定で選んだ色（キーはメディアの ID か「すべて」）。ないものは既定の色。</summary>
-    public static Dictionary<string, Color> Chosen { get; } = [];
-
-    /// <summary>「#RRGGBB」を色にする（読めなければ null）。</summary>
-    public static Color? Parse(string? hex)
-    {
-        if (hex is not { Length: 7 } || hex[0] != '#' || !uint.TryParse(hex.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
-            return null;
-        return Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
-    }
-
-    public static string ToHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-
-    /// <summary>左の一覧の名前（メディア以外）の色。</summary>
-    public static Color ColorOfScreen(string? label) =>
-        label is not null && Chosen.TryGetValue(label, out var chosen) ? chosen : DefaultColorOfScreen(label);
-
-    /// <summary>
-    /// 既定の色。サイドバーは見出しごとに 1 つの色にまとめ、項目ごとに少しずつ変える（2026-12-23 ユーザー指定「作るを橙色基調で、集めるを赤色基調、
+    /// 左の一覧の名前（メディア以外）の色。サイドバーは見出しごとに 1 つの色にまとめ、項目ごとに少しずつ変える（2026-12-23 ユーザー指定「作るを橙色基調で、集めるを赤色基調、
     /// ツールを紫色で、ライブラリを青基調、イベントを緑色基調、PCの色を白色で。んで色を少しずつ変えてほしい」）。PC の行は、一覧の行の側で白にする。
     /// 上から順に、藍 → 水色 → 緑 → 黄橙 → 赤 → 紫と、虹の順に続くようにする（同日「サイドバーをもっと虹色になるように並べたい」）。
     /// </summary>
-    public static Color DefaultColorOfScreen(string? label) => label switch
+    public static Color ColorOfScreen(string? label) => label switch
     {
         "ホーム" => Color.FromRgb(0x0A, 0x84, 0xFF),
         // ライブラリ：青
@@ -114,27 +67,14 @@ public static class NavTiles
         _ => Gray,
     };
 
-    /// <summary>メディアの色。基本メディアは名前を変えても同じ色、自分のメディアはアイコンで決まる。</summary>
-    public static Color ColorOfMedia(MediaDefinition media) =>
-        Chosen.TryGetValue(media.Id, out var chosen) ? chosen : DefaultColorOfMedia(media);
-
-    public static Color DefaultColorOfMedia(MediaDefinition media) => media.BuiltinKey switch
-    {
-        BuiltinMedia.Image => Color.FromRgb(0xFF, 0x7A, 0x45),
-        BuiltinMedia.Video => Color.FromRgb(0xFF, 0x37, 0x5F),
-        BuiltinMedia.Document => Color.FromRgb(0x30, 0xB8, 0x58),
-        BuiltinMedia.Audio => Color.FromRgb(0xAF, 0x52, 0xDE),
-        BuiltinMedia.Game => Color.FromRgb(0xD6, 0x40, 0x9F),
-        BuiltinMedia.Fan => Color.FromRgb(0xFF, 0x9F, 0x0A),
-        _ => CustomMedia[media.Icon.Sum(c => c) % CustomMedia.Length],
-    };
+    /// <summary>メディアの色。中の作品の年齢区分で決まる（R18 = ピンク・R15 = 黄色・全年齢 = 緑。分からなければ青）。</summary>
+    private static Color ColorOfMedia(MediaTone? tone) => AgeVisuals.TileColorOf(tone?.Age ?? AgeRating.Unrated);
 
     public static Color ColorOf(object? value) => value switch
     {
-        NavItem { Media: { } media } => ColorOfMedia(media),
+        NavItem { Media: not null } nav => ColorOfMedia(nav.Tone),
         NavItem nav => ColorOfScreen(nav.Label),
-        MediaRow row => ColorOfMedia(row.Media),
-        MediaDefinition media => ColorOfMedia(media),
+        MediaRow row => ColorOfMedia(row.Tone),
         string label => ColorOfScreen(label),
         _ => Gray,
     };
@@ -153,7 +93,7 @@ public static class NavTiles
         return (240 - hue + 720) % 360; // 240 = 青と紫の境（バックアップの青紫は、紫のほうへ入れる）
     }
 
-    /// <summary>NavItem・MediaRow・MediaDefinition・画面の名前から札の地のブラシを作る。</summary>
+    /// <summary>NavItem・MediaRow・画面の名前から札の地のブラシを作る。</summary>
     public static readonly IValueConverter Brush = new TileConverter();
 
     private static LinearGradientBrush Tile(Color color)

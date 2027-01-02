@@ -208,7 +208,7 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// 設定は左に目次、右に選んだ節だけ。目次で「表示」を選ぶと、右の頭が「表示」の節に替わり、目次の印（1 行目のメディア・2 行目の表示）と
+    /// 設定は左に目次、右に選んだ節だけ。目次で「表示」を選ぶと、右の頭が「表示」の節に替わり、目次の印（2 行目のライブラリ・3 行目の表示）と
     /// アドレスバーの節の名前も動く。サイドバー（x&lt;230）は同じ。
     /// </summary>
     [Fact]
@@ -218,7 +218,7 @@ public sealed class SnapshotRendererTests : IDisposable
         var view = Path.Combine(_tempDir, "settings-view.png");
         StaRunner.Run(() =>
         {
-            var options = new SnapshotOptions(media, 1280, 800, 1.0, Demo: true) { Page = "設定", SettingsTab = "メディア" };
+            var options = new SnapshotOptions(media, 1280, 800, 1.0, Demo: true) { Page = "設定", SettingsTab = "ライブラリ" };
             SnapshotScenario.Run(options);
             SnapshotScenario.Run(options with { OutputPath = view, SettingsTab = "表示" });
             return 0;
@@ -233,7 +233,7 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-12-17: 目次はサイドバーから画面の中の左（x=250〜420）へ移した
         // 2026-12-19: 先頭に「機能」が増えて、1 行（25px）下がった
         Assert.Equal(0, Diff(250, 420, 156, 181));
-        Assert.True(Diff(250, 420, 182, 207) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(250, 420, 182, 207) > 200, "目次のライブラリの印が外れていない");
         Assert.True(Diff(250, 420, 208, 232) > 200, "目次の表示に印が付いていない");
         Assert.True(Diff(290, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
     }

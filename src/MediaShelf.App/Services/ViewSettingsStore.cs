@@ -84,7 +84,6 @@ public sealed record ViewSettings(
     bool AiTagWhenRegistered = true,
     List<RecentDestinationState>? RecentDestinations = null,
     List<string>? DuplicateFolders = null,
-    Dictionary<string, string>? TileColors = null,
     int TitleRulesVersion = 0,
     int ScanScopeVersion = 0,
     Dictionary<string, CardSize>? CardSizes = null,

@@ -285,14 +285,17 @@ public sealed class AudioViewerTests : IDisposable
         public string? PromptText(string heading, string message, string initial, string confirmText, IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
     }
 
-    private (LibraryService Library, ShellViewModel Shell, RenameTo Dialogs, string Folder) Shell(Action<string>? arrange = null, IMediaPlayerFactory? players = null)
+    private FakeRecycleBin _bin = new();
+
+    private (LibraryService Library, ShellViewModel Shell, RenameTo Dialogs, string Folder) Shell(Action<string>? arrange = null, IMediaPlayerFactory? players = null, string? noBin = null)
     {
         var place = _temp.Combine(Guid.NewGuid().ToString("N"));
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", Path.Combine(place, "E"));
         var database = new CatalogDatabase(Path.Combine(place, "data", "library.db"));
         database.Migrate();
-        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin { Holding = Path.Combine(place, "ごみ箱") },
+        _bin = new FakeRecycleBin { Holding = Path.Combine(place, "ごみ箱"), Unavailable = noBin };
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), _bin,
             new OperationJournal(Path.Combine(place, "data", "journal", "operations.jsonl")));
         var root = DemoLibrary.Create(Path.Combine(place, "E"));
         var folder = Path.Combine(root, Work);
@@ -357,6 +360,107 @@ public sealed class AudioViewerTests : IDisposable
         await WaitUntil(() => shell.Contents!.AllNodes.All(n => n.Name != "wav"), "一覧から消える");
         Assert.Contains("wav", shell.UndoText);
     }
+
+    /// <summary>2027-01-02 ユーザー指摘「削除をしてもすぐ反映されない」: ファイルを移し終えるのを待たずに、曲の一覧から外す。移している途中に Ctrl+Z を押しても、移し終えてから戻る。</summary>
+    [Fact]
+    public void Delete_LeavesTheListAtOnce_WhileTheFileIsStillMoving() => UiThread.Run(async () =>
+    {
+        var (_, shell, _, folder) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        using var open = new ManualResetEventSlim();
+        _bin.BeforeMove = _ => open.Wait(TimeSpan.FromSeconds(20));
+        contents.Pick(Node(contents, "wav"));
+        contents.FileActionCommand.Execute("delete");
+        var shown = shell.Contents!;
+        Assert.DoesNotContain(shown.AllNodes, n => n.Name == "wav");
+        Assert.True(Directory.Exists(Path.Combine(folder, "wav")));
+        Assert.True(shell.CanUndo);
+
+        // 続けてもう 1 つ消しても、前に消したものは戻って見えない
+        shown.Pick(Node(shown, "01 はじまり.mp3"));
+        shown.FileActionCommand.Execute("delete");
+        Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name is "wav" or "01 はじまり.mp3");
+        open.Set();
+        await shell.FileWork;
+        Assert.False(Directory.Exists(Path.Combine(folder, "wav")));
+        Assert.False(File.Exists(Path.Combine(folder, "mp3", "01 はじまり.mp3")));
+        Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name is "wav" or "01 はじまり.mp3");
+        Assert.Equal("「01 はじまり.mp3」をごみ箱へ移しました（Ctrl+Z で元に戻せます）", shell.StatusText);
+        Assert.Equal(2, shell.UndoCount);
+
+        // 移している途中の Ctrl+Z
+        open.Reset();
+        shown = shell.Contents!;
+        shown.Pick(Node(shown, "台本.txt"));
+        shown.FileActionCommand.Execute("delete");
+        var undoing = shell.UndoCommand.ExecuteAsync(null);
+        open.Set();
+        await undoing;
+        Assert.True(File.Exists(Path.Combine(folder, "台本.txt")));
+        Assert.Contains(shell.Contents!.AllNodes, n => n.Name == "台本.txt");
+        Assert.Equal(2, shell.UndoCount);
+    });
+
+    /// <summary>ごみ箱へ移せなかったら、一覧に戻して理由を出す。そのときの Ctrl+Z は、前の操作を戻さない。</summary>
+    [Fact]
+    public void Delete_ThatFails_ComesBackWithTheReason() => UiThread.Run(async () =>
+    {
+        var (_, shell, _, folder) = Shell(noBin: "このドライブではごみ箱が使えないため、削除しません");
+        shell.SeedUndo("前の操作");
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        contents.Pick(Node(contents, "台本.txt"));
+        contents.FileActionCommand.Execute("delete");
+        Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name == "台本.txt");
+        await shell.UndoCommand.ExecuteAsync(null);
+        await shell.FileWork;
+        Assert.Contains(shell.Contents!.AllNodes, n => n.Name == "台本.txt");
+        Assert.True(File.Exists(Path.Combine(folder, "台本.txt")));
+        Assert.Equal("「台本.txt」をごみ箱へ移せませんでした: このドライブではごみ箱が使えないため、削除しません", shell.StatusText);
+        Assert.Equal(1, shell.UndoCount);
+    });
+
+    /// <summary>走査中でも断らず、一覧から外しておいて、走査が終わってから移す。</summary>
+    [Fact]
+    public void Delete_DuringAScan_Waits() => UiThread.Run(async () =>
+    {
+        var (_, shell, _, folder) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        var script = Path.Combine(folder, "台本.txt");
+        string? said = null;
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ShellViewModel.IsScanning) || !shell.IsScanning || said is not null)
+                return;
+            contents.Pick(Node(contents, "台本.txt"));
+            contents.FileActionCommand.Execute("delete");
+            said = shell.StatusText;
+            Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name == "台本.txt");
+            Assert.True(File.Exists(script));
+        };
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        await shell.FileWork;
+        Assert.Equal("「台本.txt」は、走査が終わりしだいごみ箱へ移します", said);
+        Assert.False(File.Exists(script));
+    });
+
+    /// <summary>操作の結果の知らせは、音声の画面の上に出す（前は画面の裏に隠れ、消せたのか分からなかった）。</summary>
+    [Fact]
+    public void Results_AreShownOverTheAudioScreen() => UiThread.Run(async () =>
+    {
+        var (_, shell, _, _) = Shell();
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal(0, Panel.GetZIndex(view.Toast));
+        await OpenAsync(shell, "架空の音声作品");
+        UiThread.Layout(view, 1280, 800);
+        Assert.True(Panel.GetZIndex(view.Toast) > Panel.GetZIndex(view.AudioScreen));
+        shell.StatusText = "「架空の曲」をごみ箱へ移しました（Ctrl+Z で元に戻せます）";
+        UiThread.Layout(view, 1280, 800);
+        var toast = view.Toast.Card;
+        Assert.Equal(Visibility.Visible, toast.Visibility);
+        var bar = (FrameworkElement)view.AudioScreen.FindName("Bar");
+        Assert.True(toast.TranslatePoint(new Point(0, toast.ActualHeight), view).Y <= bar.TranslatePoint(default, view).Y); // 操作の段に重ねない
+    });
 
     [Fact]
     public async Task Rename_OfThePlayingTrack_GoesOnFromTheSamePlace()

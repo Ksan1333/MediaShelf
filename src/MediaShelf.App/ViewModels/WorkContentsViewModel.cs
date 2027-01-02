@@ -167,6 +167,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     public WorkContentsViewModel(WorkRow work, IReadOnlyList<ContentEntry> entries, Func<ContentEntry, long, byte[]?>? read = null)
     {
         Work = work;
+        Entries = entries;
         _read = read ?? LibraryService.ReadContent;
         Roots = Build(entries);
         // 最初は曲の入ったフォルダーまで開いておく
@@ -299,6 +300,9 @@ public sealed partial class WorkContentsViewModel : ObservableObject
             return;
         LargeJacket = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 800) : null);
     }
+
+    /// <summary>並べているファイル。</summary>
+    internal IReadOnlyList<ContentEntry> Entries { get; }
 
     public IReadOnlyList<ContentNode> Roots { get; }
 

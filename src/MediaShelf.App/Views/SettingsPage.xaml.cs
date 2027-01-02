@@ -12,7 +12,15 @@ namespace MediaShelf.App.Views;
 // 取っ手（≡）をつかんで動かし、落とす位置に強調色の線を出す。
 public partial class SettingsPage : ShellPage
 {
-    public SettingsPage() => InitializeComponent();
+    public SettingsPage()
+    {
+        InitializeComponent();
+        AddHandler(SettingsSearch.ShownChangedEvent, new RoutedEventHandler((_, _) =>
+        {
+            _stale = true;
+            SettingsColumn.InvalidateArrange(); // 並べ終わりの知らせで、出すものを決め直す
+        }));
+    }
 
     private Point? _mediaDragStart;
     private MediaRow? _mediaDragRow;
@@ -126,12 +134,20 @@ public partial class SettingsPage : ShellPage
 
     /// <summary>節の要素の名前（SettingsSections の並び）。</summary>
     private static readonly string[] SettingsSectionNames =
-        ["SettingsSectionFeatures", "SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionFeatures", "SettingsSectionLibrary", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     /// <summary>いま画面に出している節と検索の言葉。</summary>
     private (string Section, string Search)? _shownSettings;
 
-    private (bool Collect, bool Create, bool AiTags) _shownFeatures;
+    private (bool Collect, bool Create) _shownFeatures;
+
+    /// <summary>行の出す・出さないが変わった（機能を切り替えた・モデルを入れた・詳しい設定を開けた）。</summary>
+    private bool _stale;
+
+    /// <summary>「詳しい設定を出す」を押した節。</summary>
+    private readonly HashSet<string> _openDetails = [];
+
+    private readonly Dictionary<string, Button> _moreButtons = [];
 
     /// <summary>見せるまとまり。中身はあとから伸びるので、ユーザーが自分で動かすまで、その頭に合わせ続ける。</summary>
     private string? _settingsPlace;
@@ -142,17 +158,17 @@ public partial class SettingsPage : ShellPage
     /// <returns>出すものを変えたか。</returns>
     internal bool Update(ShellViewModel shell)
     {
-        var features = (shell.IsFeatureOn(Feature.Collect), shell.IsFeatureOn(Feature.Create), shell.IsFeatureOn(Feature.AiTags));
-        if (_shownSettings == (shell.SettingsSection, shell.SettingsSearch) && _shownFeatures == features)
+        var features = (shell.IsFeatureOn(Feature.Collect), shell.IsFeatureOn(Feature.Create));
+        var moved = _shownSettings != (shell.SettingsSection, shell.SettingsSearch);
+        if (!moved && !_stale && _shownFeatures == features)
             return false;
+        _stale = false;
         if (_shownSettings is null && ShellHost?.TakeSettingsPlace() is { } wanted)
             (_settingsPlace, _flashSettingsPlace) = (wanted, true); // この画面を作る前に選ばれていたまとまり
         _shownSettings = (shell.SettingsSection, shell.SettingsSearch);
         _shownFeatures = features;
         var matches = shell.SettingsMatcher();
-        var collects = shell.IsFeatureOn(Feature.Collect);
-        var creates = shell.IsFeatureOn(Feature.Create);
-        CollectSettingsHost.Visibility = collects ? Visibility.Visible : Visibility.Collapsed; // 新刊・題名は、集めるを切っていても出す
+        var (collects, creates) = features;
         if (collects && (matches is not null || shell.SettingsSection == ShellViewModel.CollectSettings))
             ShowCollectSettings(shell); // 集めるの設定は、見るときに作る
         if (creates && (matches is not null || shell.SettingsSection == ShellViewModel.CreateSection))
@@ -168,6 +184,7 @@ public partial class SettingsPage : ShellPage
             var (name, element) = (ShellViewModel.SettingsSections[i], Part(SettingsSectionNames[i]));
             var filter = matches is null || matches(name) ? null : matches;
             bool shown;
+            var details = 0;
             if (name == ShellViewModel.KeyboardSection)
             {
                 shell.ShortcutSearch = filter is null ? "" : shell.SettingsSearch; // キーの一覧は、操作の名前とキーで絞り込む
@@ -175,15 +192,49 @@ public partial class SettingsPage : ShellPage
             }
             else
             {
-                shown = SettingsSearch.Filter(element, filter) || filter is null;
+                shown = SettingsSearch.Filter(element, filter, _openDetails.Contains(name) || matches is not null, out details) || filter is null;
             }
-            shown &= creates || name != ShellViewModel.CreateSection;
+            ShowMore(name, (Panel)element, matches is null ? details : 0);
+            shown &= !shell.HidesSettings(name);
             element.Visibility = shown && (matches is not null || name == shell.SettingsSection) ? Visibility.Visible : Visibility.Collapsed;
             any |= element.Visibility == Visibility.Visible;
         }
         Part("SettingsNotFound").Visibility = any ? Visibility.Collapsed : Visibility.Visible;
-        SettingsScroll.ScrollToTop();
+        if (moved)
+            SettingsScroll.ScrollToTop();
         return true;
+    }
+
+    /// <summary>節のいちばん下の「詳しい設定を出す」（2027-01-02）。畳んだ項目がなければ出さない。</summary>
+    private void ShowMore(string section, Panel panel, int count)
+    {
+        if (!_moreButtons.TryGetValue(section, out var button))
+        {
+            if (count == 0)
+                return;
+            button = new Button { Style = (Style)FindResource("GhostButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0) };
+            button.Click += (_, _) =>
+            {
+                if (!_openDetails.Remove(section))
+                    _openDetails.Add(section);
+                _stale = true;
+                if (DataContext is ShellViewModel shell)
+                    Update(shell);
+            };
+            _moreButtons[section] = button;
+            panel.Children.Add(button);
+        }
+        button.Content = _openDetails.Contains(section) ? "詳しい設定をしまう" : $"詳しい設定を出す（{count:N0}）";
+        button.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>その節の「詳しい設定」を開く（見本の画面）。</summary>
+    internal void OpenDetails(string section)
+    {
+        _openDetails.Add(section);
+        _stale = true;
+        if (DataContext is ShellViewModel shell)
+            Update(shell);
     }
 
     /// <summary>ツリー・帯・ほかの画面から、節かその中のまとまりを選んだ。</summary>

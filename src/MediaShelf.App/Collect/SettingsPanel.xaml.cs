@@ -91,9 +91,12 @@ public partial class SettingsPanel : UserControl
             var folder = store.GetSetting(SettingKeys.SaveFolderFor(source)) ?? (chosen is null && !follows ? store.GetSetting(SettingKeys.SaveFolder) : null);
             if (folder is not null) items.Add(new(CollectView.Shorten(folder), IsFolder: true));
             items.Add(new("別のフォルダーを指定…", Picks: true));
+            var first = box.ItemsSource is null;
             box.ItemsSource = items;
             box.ToolTip = folder ?? FileNames.ResolveFolder(store, source);
             box.SelectedItem = follows ? items[0] : folder is not null ? items.First(i => i.IsFolder) : items.FirstOrDefault(i => i.MediaId == chosen && i.MediaId is not null) ?? items[0];
+            if (first) // 2027-01-02: おまかせのままのサイトは、詳しい設定に畳む（自分で決めたものだけを出しておく）
+                Views.SettingsSearch.SetDetail((DependencyObject)box.Parent, chosen is null && folder is null && !follows);
         }
     }
 

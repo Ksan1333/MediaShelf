@@ -72,7 +72,7 @@ public sealed partial class ShellViewModel
 
     private (EditSource? Source, string? Problem) OpenForEdit(string path)
     {
-        const string NeedsFfmpeg = "GIF と動画の編集には ffmpeg が必要です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください";
+        const string NeedsFfmpeg = "GIF と動画の編集には ffmpeg が必要です。設定の「集める」（なければ「機能」でオンにします）の「yt-dlp と ffmpeg を自動で入手」で入手してください";
         if (_library.EditProblem(path) is { } refused)
             return (null, refused);
         if (IsVideoFile(path))

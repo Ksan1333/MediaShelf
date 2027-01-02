@@ -9,7 +9,7 @@ internal static class PageColor
 {
     public static uint Of(string screen, string name = "Accent")
     {
-        var color = Skin.PageTint(name, (Color)new Palette(false)[name + "Color"], NavTiles.DefaultColorOfScreen(screen), light: false);
+        var color = Skin.PageTint(name, (Color)new Palette(false)[name + "Color"], NavTiles.ColorOfScreen(screen), light: false);
         return (uint)(color.R << 16 | color.G << 8 | color.B);
     }
 }

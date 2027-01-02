@@ -179,9 +179,9 @@ public sealed partial class ShellViewModel
             yield return new("\uE8F4", "フォルダーを追加…", "中身を見て、動画・画像などに自動で分けます", "", _ => AddFoldersCommand.Execute(null));
         foreach (var shortcut in KeyMap.All.Where(s => s.CanChange && s.Id is not ("go.command" or "tab.new") && MatchesAll($"{s.Group} {s.Text}", words)))
             yield return new("\uE756", shortcut.Text, "", KeyMap.Of(shortcut)?.ToString() ?? "", _ => ShortcutRequested?.Invoke(shortcut));
-        foreach (var section in SettingsSections.Where(s => MatchesAll($"設定 {s}", words)))
+        foreach (var section in SettingsSections.Where(s => !HidesSettings(s) && MatchesAll($"設定 {s}", words)))
             yield return new("\uE713", $"設定 › {section}", "", "設定", _ => ShowSettings(section));
-        foreach (var (place, section) in SettingsPlaces.Where(p => MatchesAll($"設定 {p.Value} {p.Key}", words)))
+        foreach (var (place, section) in SettingsPlaces.Where(p => !HidesSettings(p.Value) && MatchesAll($"設定 {p.Value} {p.Key}", words)))
             yield return new("\uE713", $"設定 › {section} › {place}", "", "設定", _ => ShowSettings(place));
     }
 

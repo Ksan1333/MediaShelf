@@ -96,8 +96,8 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     }
 
     /// <summary>
-    /// ごみ箱へ移したものを元の場所へ戻す（2026-11-20）。ドライブごとに、そのドライブのごみ箱のこのユーザーのフォルダー
-    /// （<c>X:\$Recycle.Bin\&lt;SID&gt;</c>）から探す（<see cref="RecycleBinFolder"/>）。戻したらエクスプローラーにも知らせる。
+    /// ごみ箱へ移したものを元の場所へ戻す（2026-11-20）。ドライブごとに、そのドライブのごみ箱のフォルダー
+    /// （<see cref="RecycleBinFolder.On"/>）から探す。戻したらエクスプローラーにも知らせる。
     /// </summary>
     public string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc)
     {
@@ -114,8 +114,7 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
                 error ??= "ネットワーク上のフォルダーにはごみ箱がないため、戻せません";
                 continue;
             }
-            var bin = Path.Combine(drive.Key, "$Recycle.Bin", sid);
-            var (restored, failed) = RecycleBinFolder.Restore(bin, [.. drive], deletedAfterUtc);
+            var (restored, failed) = RecycleBinFolder.Restore(RecycleBinFolder.On(drive.Key, sid), [.. drive], deletedAfterUtc);
             error ??= failed;
             foreach (var path in restored)
                 Notify(path);
@@ -134,7 +133,7 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         foreach (var drive in DriveInfo.GetDrives())
         {
             if (drive.DriveType is DriveType.Fixed or DriveType.Removable && drive.IsReady)
-                items.AddRange(RecycleBinFolder.List(Path.Combine(drive.Name, "$Recycle.Bin", sid)));
+                items.AddRange(RecycleBinFolder.On(drive.Name, sid).SelectMany(RecycleBinFolder.List));
         }
         return items;
     }

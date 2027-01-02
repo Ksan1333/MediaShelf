@@ -348,7 +348,7 @@ public sealed class PageColumnsTests : IDisposable
     });
 
     private static readonly string[] SettingsParts =
-        ["SettingsSectionFeatures", "SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionFeatures", "SettingsSectionLibrary", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     private static string[] ShownSettings(ShellView view) =>
         [.. SettingsParts.Where(name => ((UIElement)view.FindPart(name)!).Visibility == Visibility.Visible)];
@@ -399,7 +399,7 @@ public sealed class PageColumnsTests : IDisposable
         shell.SelectSettingsSectionCommand.Execute("タグ");
         UiThread.Layout(view, Ordinary, 500);
         UiThread.Layout(view, Ordinary, 500);
-        Assert.Equal("メディア", shell.SettingsSection);
+        Assert.Equal("ライブラリ", shell.SettingsSection);
         var scroll = (ScrollViewer)view.FindPart("SettingsScroll")!;
         var group = (FrameworkElement)view.FindPart("SettingsGroupTag")!;
         Assert.True(scroll.VerticalOffset > 0);
@@ -446,7 +446,70 @@ public sealed class PageColumnsTests : IDisposable
         Assert.Equal("", shell.ShortcutSearch);
         shell.SelectSettingsSectionCommand.Execute("表示");
         UiThread.Layout(view, Ordinary, 800);
-        Assert.All(rows, r => Assert.Equal(Visibility.Visible, r.Visibility));
+        Assert.All(rows.Where(r => (string)r.Header is "テーマ" or "色の組" or "背景の画像"), r => Assert.Equal(Visibility.Visible, r.Visibility));
+        Assert.Equal(Visibility.Collapsed, rows.Single(r => (string)r.Header == "ぼかしの強さ").Visibility); // 検索をやめたら、詳しい設定はまた畳む
+    });
+
+    /// <summary>2027-01-02 ユーザー「設定が複雑になってるのを簡略化したい」: 初めのままで使えるものは、節の下の「詳しい設定を出す」を押すまで出さない。</summary>
+    [Fact]
+    public void Settings_KeepTheFinerOptionsFolded() => OnUi(() =>
+    {
+        var (view, shell) = Open("設定");
+        void Lay()
+        {
+            UiThread.Layout(view, Ordinary, 800);
+            UiThread.Layout(view, Ordinary, 800);
+        }
+        Lay();
+        var library = (StackPanel)view.FindPart("SettingsSectionLibrary")!;
+        string[] Groups() => [.. All<SettingsGroup>(library).Where(g => g.Visibility == Visibility.Visible).Select(g => (string)g.Header)];
+        shell.SelectSettingsSectionCommand.Execute("ライブラリ");
+        Lay();
+        Assert.Equal(["フォルダー", "作品の情報を自動で調べる", "タグ"], Groups());
+        var more = (Button)library.Children[^1];
+        Assert.StartsWith("詳しい設定を出す（", (string)more.Content);
+
+        more.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Lay();
+        Assert.Contains("メディアの一覧", Groups()); // 残すが、ふだんは畳んでおく
+        Assert.Equal("詳しい設定をしまう", more.Content);
+        more.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Lay();
+        Assert.DoesNotContain("メディアの一覧", Groups());
+
+        shell.SettingsSearch = "メディアの一覧"; // 畳んだままでも、検索では当たる
+        Lay();
+        Assert.Contains("メディアの一覧", Groups());
+        Assert.Equal(Visibility.Collapsed, more.Visibility);
+    });
+
+    /// <summary>スイッチを入れると、その下の行がその場で出る（見ている位置は動かさない）。行の残らないまとまりは、枠ごと出さない。</summary>
+    [Fact]
+    public void Settings_ShowTheRowsOfASwitchAsSoonAsItIsOn() => OnUi(() =>
+    {
+        var (view, shell) = Open("設定");
+        void Lay()
+        {
+            UiThread.Layout(view, Ordinary, 500);
+            UiThread.Layout(view, Ordinary, 500);
+        }
+        Lay();
+        var section = (DependencyObject)view.FindPart("SettingsSectionFeatures")!;
+        SettingsRow Model() => All<SettingsRow>(section).Single(r => (string)r.Header == "意味で探すモデル");
+        shell.SetFeature(MediaShelf.Core.Features.Feature.SemanticSearch, false);
+        Lay();
+        Assert.Equal(Visibility.Collapsed, Model().Visibility);
+        var scroll = (ScrollViewer)view.FindPart("SettingsScroll")!;
+        scroll.ScrollToVerticalOffset(120);
+        Lay();
+        shell.SetFeature(MediaShelf.Core.Features.Feature.SemanticSearch, true);
+        Lay();
+        Assert.Equal((Visibility.Visible, 120.0), (Model().Visibility, scroll.VerticalOffset));
+
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Phone, false);
+        shell.SelectSettingsSectionCommand.Execute("Windows との連携");
+        Lay();
+        Assert.Equal(Visibility.Collapsed, All<SettingsGroup>((DependencyObject)view.FindPart("SettingsSectionWindows")!).Single(g => (string)g.Header == "スマホ").Visibility);
     });
 
     /// <summary>設定では、使えない検索欄の代わりに「設定を探す」を出す（2026-12-16）。ほかの検索を使えない画面では、淡色のまま残す

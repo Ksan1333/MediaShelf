@@ -31,6 +31,10 @@ public sealed record FeatureInfo(Feature Id, string Key, string Name, bool OnFor
 /// </summary>
 public sealed class FeatureFlags
 {
+    /// <remarks>
+    /// 新しい人の初めは、イベント・作る・集めるを切、ツールは記録だけ入（2027-01-02 ユーザー指定「イベント、作る、集めるを標準でオフにして
+    /// オンにすればすべて使える形が良い。ツールは記録だけオンにしてほしい」）。
+    /// </remarks>
     public static IReadOnlyList<FeatureInfo> All { get; } =
     [
         new(Feature.Collect, "collect", "集める", false, true),
@@ -40,9 +44,9 @@ public sealed class FeatureFlags
         new(Feature.AiTags, "ai-tags", "AI のタグ", false, true),
         new(Feature.Recovery, "recovery", "データの救出", false, true),
         new(Feature.Records, "records", "記録", true, false),
-        new(Feature.Watch, "watch", "ファイルの見張り", true, false),
+        new(Feature.Watch, "watch", "ファイルの見張り", false, false),
         new(Feature.Recommend, "recommend", "おすすめ", true, false),
-        new(Feature.SimilarVideos, "similar-videos", "似ている動画", true, false),
+        new(Feature.SimilarVideos, "similar-videos", "似ている動画", false, false),
         new(Feature.ContentSearch, "content-search", "中身の文字で探す", true, false),
         new(Feature.SemanticSearch, "semantic-search", "意味で探す", true, false),
         new(Feature.Transcripts, "transcripts", "動画と音声を文字に起こす", true, false),

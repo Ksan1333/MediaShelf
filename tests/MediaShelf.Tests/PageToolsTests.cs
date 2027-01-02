@@ -123,7 +123,7 @@ public sealed class PageToolsTests : IDisposable
         var shell = Shell();
         var view = new ShellView { DataContext = shell };
         shell.SelectedNav = Nav(shell, "設定");
-        shell.SettingsSection = "メディア"; // はじめの節は「機能」（2026-12-19）
+        shell.SettingsSection = "ライブラリ"; // はじめの節は「機能」（2026-12-19）
         UiThread.Layout(view, 1280, 800);
         var open = (Button)view.FindPart("OpenTagListButton")!;
         Assert.True(IsShown(open));
@@ -136,7 +136,7 @@ public sealed class PageToolsTests : IDisposable
         var row = (ListBoxItem)((ListBox)view.FindPart("FooterNavList")!).ItemContainerGenerator.ContainerFromIndex(0);
         Assert.True(row.IsSelected);
         row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-        Assert.Equal((true, "メディア"), (shell.IsSettingsPage, shell.SettingsSection));
+        Assert.Equal((true, "ライブラリ"), (shell.IsSettingsPage, shell.SettingsSection));
     });
 
     /// <summary>切り取り・名前の変更・ごみ箱へのボタンは、選ぶと使えるようになる（キーと同じ操作）。</summary>

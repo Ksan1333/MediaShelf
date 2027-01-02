@@ -20,7 +20,7 @@
                              Help="サイトで保存した作品の置き場所です。おまかせなら、動画は動画、絵は画像のように、中身に合わせて MediaShelf が決めます。登録した作者の作品は中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります。別の場所に入れたいサイトだけ「別のフォルダーを指定…」を選びます。">
             <views:SettingsRows x:Name="SaveRows">
                 <views:SettingsSwitch x:Name="AskToggle" Content="保存のたびに保存先を選ぶ" Note="場所とファイル名を、始まるたびに確認します" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
-                <views:SettingsSwitch x:Name="PdfToggle" Content="hitomi.la・nhentai・Pawchive を PDF で保存する" Note="1 つの投稿が 1 つの PDF になります（これから保存する分）" Checked="OnPdfChanged" Unchecked="OnPdfChanged"
+                <views:SettingsSwitch views:SettingsSearch.Detail="True" x:Name="PdfToggle" Content="hitomi.la・nhentai・Pawchive を PDF で保存する" Note="1 つの投稿が 1 つの PDF になります（これから保存する分）" Checked="OnPdfChanged" Unchecked="OnPdfChanged"
                                       Help="保存し終えたところで画像を 1 つの PDF にまとめ、元の zip や画像は残しません。JPEG と PNG は画質を変えずに入れ、WebP（hitomi.la などの画像）は JPEG に変えるので、容量が元の約 2 倍になります。動く GIF・動画・zip の添付は、別のファイルのまま保存します。PDF にできなかったときは、元の形のまま残します。保存済みの作品は変わりません。"/>
                 <!-- 2026-11-29 ユーザーの回答「今までの分は新しい形に移す」（移す前に一覧を見せて確かめる。ADR 0011） -->
                 <views:SettingsRow x:Name="DlsiteMoveRow" views:SettingsSearch.OnlyWhenSearched="True" Header="前の形で保存した DLsite の作品" Help="前の形（「作者^サークル名\作品名」）で保存した DLsite の作品を、同じ保存先の中の「Dlsite\[サークル名] 作品名」へ移します。ASMR Online で保存した作品は動かしません。">
@@ -31,7 +31,7 @@
         </views:SettingsGroup>
 
         <!-- 2026-12-30 ユーザー希望「整理でよく削除される作者を紐づけてDLを阻害するとかの仕組みが欲しい」 -->
-        <views:SettingsGroup Header="整理でよく消す作者" Words="削除 止める 保存しない ブロック"
+        <views:SettingsGroup views:SettingsSearch.Detail="True" Header="整理でよく消す作者" Words="削除 止める 保存しない ブロック"
                              Help="新着の整理で 3 件以上、その 7 割以上を消した作者の作品は、保存を始める前に止めて、理由を出します。止めた作品は、もう一度押せば保存できます。作者別に登録した作者は止めません。作者ごとの止める・止めないは、サイトの絵の右クリックからも変えられます。">
             <views:SettingsRows>
                 <views:SettingsSwitch x:Name="StopToggle" Content="よく消す作者の作品は保存しない" Note="3 件以上、その 7 割以上を消した作者" Checked="OnStopChanged" Unchecked="OnStopChanged"/>
@@ -52,7 +52,7 @@
 
         <views:SettingsGroup Header="YouTube" Words="yt-dlp 動画 再生リスト">
             <views:SettingsRows>
-                <views:SettingsRow Header="ファイル名" IsField="True" Help="yt-dlp の出力テンプレートから選べます。直接入力して自分で書くこともできます（例：%(title)s [%(id)s].%(ext)s）。">
+                <views:SettingsRow views:SettingsSearch.Detail="True" Header="ファイル名" IsField="True" Help="yt-dlp の出力テンプレートから選べます。直接入力して自分で書くこともできます（例：%(title)s [%(id)s].%(ext)s）。">
                     <StackPanel>
                         <ComboBox x:Name="TemplateBox" IsEditable="True" IsTextSearchEnabled="False" TextBoxBase.TextChanged="OnTemplateTextChanged"
                                   TextSearch.TextPath="Template" AutomationProperties.Name="YouTube のファイル名">
@@ -68,13 +68,13 @@
                         <TextBlock x:Name="TemplateNote" Style="{StaticResource SettingsNote}" Margin="0,4,0,0"/>
                     </StackPanel>
                 </views:SettingsRow>
-                <views:SettingsRow Header="同じ名前があるとき" IsField="True" Help="保存先の再生リストのフォルダに、同じ名前のファイルが既にある場合の動きです。">
+                <views:SettingsRow views:SettingsSearch.Detail="True" Header="同じ名前があるとき" IsField="True" Help="保存先の再生リストのフォルダに、同じ名前のファイルが既にある場合の動きです。">
                     <StackPanel>
                         <RadioButton x:Name="ExistingSkip" GroupName="Existing" Content="ダウンロードしない（標準）" Checked="OnExistingChanged"/>
                         <RadioButton x:Name="ExistingNumber" GroupName="Existing" Content="番号を付けて保存する（例：タイトル (2).mp4）" Checked="OnExistingChanged" Margin="0,4,0,0"/>
                     </StackPanel>
                 </views:SettingsRow>
-                <views:SettingsSwitch x:Name="JapaneseAudioToggle" Content="日本語吹き替え版も保存する" Note="吹き替えのある動画は 2 本になります" Checked="OnJapaneseAudioChanged" Unchecked="OnJapaneseAudioChanged"
+                <views:SettingsSwitch views:SettingsSearch.Detail="True" x:Name="JapaneseAudioToggle" Content="日本語吹き替え版も保存する" Note="吹き替えのある動画は 2 本になります" Checked="OnJapaneseAudioChanged" Unchecked="OnJapaneseAudioChanged"
                                       Help="日本語の吹き替え音声がある動画は、元の音声の版と日本語版の2本を保存します。ファイル名の末尾に音声の言語を付けます（例：タイトル_en.mp4・タイトル_jp.mp4）。吹き替えがない動画は1本だけで、末尾は元の音声の言語になります。"/>
                 <views:SettingsRow Header="ログイン（cookie）" IsField="True" Help="「ボットではないことを確認」と言われて保存できないときや、年齢制限・メンバー限定の動画を保存するときに使います。YouTube にログインした cookie を yt-dlp に渡します（年齢制限の動画は年齢確認済みのアカウントが必要です）。いちばん簡単なのは「MediaShelf のブラウザ」で、MediaShelf の中で YouTube にログインするだけで使えます。Chrome・Edge は暗号化のため読めないことが多いです。">
                     <StackPanel>
@@ -87,13 +87,13 @@
                         <TextBlock x:Name="CookieNote" Style="{StaticResource SettingsNote}" Margin="0,4,0,0"/>
                     </StackPanel>
                 </views:SettingsRow>
-                <views:SettingsRow Header="保存済みの記録" IsField="True" Note="既存の archive.txt" Help="yt-dlp の保存履歴です。ここに記録済みの動画は保存済みとして扱います。読み取るだけで、書き換えません。">
+                <views:SettingsRow views:SettingsSearch.Detail="True" Header="保存済みの記録" IsField="True" Note="既存の archive.txt" Help="yt-dlp の保存履歴です。ここに記録済みの動画は保存済みとして扱います。読み取るだけで、書き換えません。">
                     <DockPanel>
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickArchive"/>
                         <ui:TextBox x:Name="ArchiveBox" PlaceholderText="未設定" LostFocus="OnFileEdited" VerticalAlignment="Center"/>
                     </DockPanel>
                 </views:SettingsRow>
-                <views:SettingsRow Header="Data API キー" IsField="True" Help="Windows 資格情報マネージャーに保存します（データベースには書きません）。">
+                <views:SettingsRow views:SettingsSearch.Detail="True" Header="Data API キー" IsField="True" Help="Windows 資格情報マネージャーに保存します（データベースには書きません）。">
                     <StackPanel>
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
@@ -114,14 +114,14 @@
                                    Help="公式の配布元（GitHub）から最新版を取得し、ハッシュを照合してデータフォルダの tools に置きます。">
                     <ui:Button x:Name="InstallToolsButton" Content="入手・更新" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnInstallTools"/>
                 </views:SettingsRow>
-                <views:SettingsSwitch x:Name="OwnToolsToggle" Content="自分で用意した yt-dlp・ffmpeg を使う" Note="ふだんは切のままで大丈夫です" Checked="OnOwnToolsChanged" Unchecked="OnOwnToolsChanged"/>
-                <views:SettingsRow x:Name="YtDlpRow" Header="yt-dlp.exe" IsField="True" Help="自分で用意したものを使う場合は、ここで指定します。">
+                <views:SettingsSwitch views:SettingsSearch.Detail="True" x:Name="OwnToolsToggle" Content="自分で用意した yt-dlp・ffmpeg を使う" Note="ふだんは切のままで大丈夫です" Checked="OnOwnToolsChanged" Unchecked="OnOwnToolsChanged"/>
+                <views:SettingsRow views:SettingsSearch.Detail="True" x:Name="YtDlpRow" Header="yt-dlp.exe" IsField="True" Help="自分で用意したものを使う場合は、ここで指定します。">
                     <DockPanel>
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickYtDlp"/>
                         <ui:TextBox x:Name="YtDlpBox" PlaceholderText="未設定" LostFocus="OnFileEdited" VerticalAlignment="Center"/>
                     </DockPanel>
                 </views:SettingsRow>
-                <views:SettingsRow x:Name="FfmpegRow" Header="ffmpeg.exe" IsField="True" Help="映像と音声が別々の最高画質を結合するときと、サムネイルを動画ファイルに埋め込むときに使います。">
+                <views:SettingsRow views:SettingsSearch.Detail="True" x:Name="FfmpegRow" Header="ffmpeg.exe" IsField="True" Help="映像と音声が別々の最高画質を結合するときと、サムネイルを動画ファイルに埋め込むときに使います。">
                     <DockPanel>
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickFfmpeg"/>
                         <ui:TextBox x:Name="FfmpegBox" PlaceholderText="未設定" LostFocus="OnFileEdited" VerticalAlignment="Center"/>
@@ -130,7 +130,7 @@
             </views:SettingsRows>
         </views:SettingsGroup>
 
-        <views:SettingsGroup Header="集めるのデータ">
+        <views:SettingsGroup views:SettingsSearch.Detail="True" Header="集めるのデータ">
             <views:SettingsRows>
                 <views:SettingsRow x:Name="DataRow" Header="データの場所" Help="確認状態・保存記録・ブラウザのログイン情報を置いています。">
                     <ui:Button Content="開く" Icon="{ui:SymbolIcon FolderOpen24}" Click="OnOpenData" AutomationProperties.Name="データフォルダを開く"/>

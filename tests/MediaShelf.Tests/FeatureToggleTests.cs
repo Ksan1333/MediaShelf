@@ -50,6 +50,12 @@ public sealed class FeatureToggleTests : IDisposable
         Assert.Contains("切ってあります", shell.StatusText);
         shell.OpenCreateSettings();
         Assert.Equal("機能", shell.SettingsSection);
+        Assert.Contains(shell.SettingsTree, n => n.Key == "集める");
+        Assert.True(shell.SetFeature(Feature.Collect, false)); // 2027-01-02: 集めるも、切ったら設定の節ごと出さない
+        Assert.DoesNotContain(shell.SettingsTree, n => n.Key == "集める");
+        shell.SelectSettingsSectionCommand.Execute("集める");
+        Assert.Equal("機能", shell.SettingsSection);
+        Assert.True(shell.SetFeature(Feature.Collect, true));
 
         ViewSettingsStore.Flush();
         var again = Shell();
@@ -104,6 +110,7 @@ public sealed class FeatureToggleTests : IDisposable
         Assert.True(again.IsHomeIntro);
         again.ChooseFeaturesCommand.Execute("make");
         Assert.Equal((false, true, true, false), (again.IsChoosingFeatures, again.IsFeatureOn(Feature.Collect), again.IsFeatureOn(Feature.Create), again.IsFeatureOn(Feature.Phone)));
+        Assert.Equal((true, true, false), (again.IsFeatureOn(Feature.Comike), again.IsFeatureOn(Feature.Records), again.IsFeatureOn(Feature.Watch)));
         Assert.Equal(again.IsHomeWelcome, again.IsHomeIntro); // 選んだら、作品がないときだけ
         ViewSettingsStore.Flush();
         Assert.False(Shell().IsChoosingFeatures);

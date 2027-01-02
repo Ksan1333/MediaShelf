@@ -264,6 +264,30 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.Empty(Directory.EnumerateFileSystemEntries(bin, "$R*"));
     }
 
+    /// <summary>exFAT・FAT32 のごみ箱は、SID のフォルダーがなく直下に並ぶ（2027-01-02 ユーザー指摘「ちゃんと削除出来てるか分からない」）。NTFS の形と同じに、一覧に出して戻す。</summary>
+    [Theory]
+    [InlineData(@"$Recycle.Bin")]
+    [InlineData(@"$Recycle.Bin\S-1-5-21-1-2-3-1001")]
+    public void RecycleBinFolder_ReadsBothPlacesOnADrive(string place)
+    {
+        var drive = _temp.Combine("drive");
+        var bin = Path.Combine(drive, place);
+        Directory.CreateDirectory(Path.Combine(drive, @"$Recycle.Bin\S-1-5-21-9-9-9-1001")); // ほかの人の分
+        Directory.CreateDirectory(Path.Combine(bin, "$RABC123"));
+        File.WriteAllText(Path.Combine(bin, "desktop.ini"), "");
+        File.WriteAllText(Path.Combine(bin, "$RABC123", "01.wav"), "abc");
+        var original = Path.Combine(_root, "架空の音声", "wav_SE無し");
+        RecycleBinFolder.WriteInfo(Path.Combine(bin, "$IABC123"), original, DateTime.UtcNow, 3);
+
+        var bins = RecycleBinFolder.On(drive, "S-1-5-21-1-2-3-1001");
+        Assert.Equal(original, Assert.Single(bins.SelectMany(RecycleBinFolder.List)).OriginalPath);
+        var (restored, error) = RecycleBinFolder.Restore(bins, [original], DateTime.UtcNow.AddMinutes(-1));
+        Assert.Null(error);
+        Assert.Equal([original], restored);
+        Assert.Equal("abc", File.ReadAllText(Path.Combine(original, "01.wav")));
+        Assert.Empty(bins.SelectMany(RecycleBinFolder.List));
+    }
+
     /// <summary>最後の「.」より後ろに空白のある名前は、Windows がごみ箱の中の名前に拡張子を付けない（2026-12-24 実際のごみ箱で確かめた）。</summary>
     [Fact]
     public void RecycleBinFolder_Restore_FindsNamesWhoseExtensionHasASpace()
@@ -272,7 +296,7 @@ public sealed class WorkFileOperationsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(bin, "$RABC123"));
         var original = Path.Combine(_root, "架空の作品 v1.2 [DL版]");
         RecycleBinFolder.WriteInfo(Path.Combine(bin, "$IABC123"), original, DateTime.UtcNow, 0);
-        var (restored, error) = RecycleBinFolder.Restore(bin, [original], DateTime.UtcNow.AddMinutes(-1));
+        var (restored, error) = RecycleBinFolder.Restore([bin], [original], DateTime.UtcNow.AddMinutes(-1));
         Assert.Null(error);
         Assert.Equal([original], restored);
         Assert.True(Directory.Exists(original));
@@ -310,7 +334,7 @@ public sealed class WorkFileOperationsTests : IDisposable
         Recycled("TXT001", taken, since.AddSeconds(1), "ごみ箱の中");
         File.WriteAllText(taken, "あとから作った");
 
-        var (restored, error) = RecycleBinFolder.Restore(bin, [movie, album, taken], since);
+        var (restored, error) = RecycleBinFolder.Restore([bin], [movie, album, taken], since);
 
         Assert.Equal([movie, album], restored);
         Assert.Equal("新しいほう", File.ReadAllText(movie));
@@ -322,7 +346,7 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.True(File.Exists(Path.Combine(bin, "$INEW001.mp4"))); // ほかはごみ箱に残す
         Assert.True(File.Exists(Path.Combine(bin, "$ROLD001.mp4")));
 
-        var (none, missing) = RecycleBinFolder.Restore(bin, [Path.Combine(_root, "ない.txt")], since);
+        var (none, missing) = RecycleBinFolder.Restore([bin], [Path.Combine(_root, "ない.txt")], since);
         Assert.Empty(none);
         Assert.Contains("見つかりません", missing);
     }

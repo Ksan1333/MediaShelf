@@ -654,7 +654,7 @@ public sealed class AiTagTests : IDisposable
 
         await shell.TagWithAiCommand.ExecuteAsync(row);
 
-        Assert.StartsWith("先に設定の「メディア」の「タグ」で、AI のモデルを入れてください", shell.StatusText);
+        Assert.StartsWith("先に設定の「ライブラリ」の「タグ」で、AI のモデルを入れてください", shell.StatusText);
         var other = shell.Works.First(w => !ShellViewModel.IsAiTagTarget(w.Work));
         await shell.TagWithAiCommand.ExecuteAsync(other);
         Assert.Equal("AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です", shell.StatusText);

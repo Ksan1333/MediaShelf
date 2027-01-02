@@ -93,14 +93,14 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(ranges.Keys, navs.Select(n => n.Section).Distinct());
         Assert.All(navs, n =>
         {
-            var hue = Hue(MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label));
+            var hue = Hue(MediaShelf.App.Views.NavTiles.ColorOfScreen(n.Label));
             var (from, to) = ranges[n.Section];
             Assert.True(hue >= from && hue <= to || hue + 360 >= from && hue + 360 <= to, $"{n.Section} › {n.Label} の色相 {hue:0}");
         });
-        Assert.Equal(navs.Count, navs.Select(n => MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label)).Distinct().Count()); // 同じ色はない
+        Assert.Equal(navs.Count, navs.Select(n => MediaShelf.App.Views.NavTiles.ColorOfScreen(n.Label)).Distinct().Count()); // 同じ色はない
 
         // 上から下へ、色相が同じ向きに 1 周より短く進む（虹の順。2026-12-23 ユーザー決定「サイドバーをもっと虹色になるように並べたい」）
-        var hues = navs.Select(n => Hue(MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label))).ToList();
+        var hues = navs.Select(n => Hue(MediaShelf.App.Views.NavTiles.ColorOfScreen(n.Label))).ToList();
         var steps = hues.Zip(hues.Skip(1), (above, below) => (above - below + 360) % 360).ToList();
         Assert.All(steps, step => Assert.InRange(step, 0.5, 90));
         Assert.InRange(steps.Sum(), 180, 359);

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
@@ -78,7 +79,7 @@ public sealed class SettingsLayoutTests : IDisposable
     public void Xaml_PutsMediaFirst_AndDropsTranslationAndNamingCards()
     {
         var shell = ShellXaml.Read();
-        int At(string heading) => shell.IndexOf($"<views:SettingsGroup Header=\"{heading}\"", StringComparison.Ordinal);
+        int At(string heading) => Regex.Match(shell, $"<views:SettingsGroup [^>]*Header=\"{heading}\"") is { Success: true } found ? found.Index : -1;
         // v1.0.2: 1 ページにして、カードの見出しを「メディアの一覧」「受信箱にするフォルダー」にした（節の名前と重ねない）
         Assert.True(At("メディアの一覧") > 0);
         Assert.True(At("メディアの一覧") < At("新着の整理にするフォルダー")); // v0.79.0: 「新着の整理と移動」は「新着の整理」に

@@ -841,12 +841,6 @@ public static class SnapshotScenario
                 ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき
             if (options.Dialog is "external-drop" or "external-drop-move")
                 ShowExternalDropSample(shell, temp, options.Dialog == "external-drop-move"); // 2026-11-22: エクスプローラーからファイルをドラッグしている
-            if (options.Dialog == "tile-colors")
-            {
-                // v1.12.0: アイコンの色を選んだ見本（動画を緑、すべてを紫。設定の色のメニューと同じ命令）
-                shell.SetTileColorCommand.Execute(shell.MediaRows.First(r => r.Name == "動画").ColorChoices.First(c => c.Name == "緑"));
-                shell.SetTileColorCommand.Execute(shell.AllColorChoices.First(c => c.Name == "紫"));
-            }
             if (options.Dialog == "merge-activity")
             {
                 // 2026-12-01（ADR 0015）: 巻をまとめている間の作業の欄（何シリーズ目・まんがの名前・段階・巻・大きさ・今のシリーズのバー）
@@ -971,24 +965,6 @@ public static class SnapshotScenario
             if (shell.Contents is { } menu)
                 foreach (var gallery in menu.AllNodes.Where(n => n.IsGallery).ToList())
                     Wait(menu.LoadThumbnailsCommand.ExecuteAsync(gallery));
-            if (options.Dialog == "tile-color-menu")
-            {
-                // アイコンの色のメニューの項目だけを描く（ContextMenu は画面画像に写らず、ほかの要素の中にも置けないため。
-                // メニューと同じ項目の書式で、動画の行の色を縦に並べる）
-                var view = new ShellView { DataContext = shell };
-                var colorMenu = (System.Windows.Controls.ContextMenu)new SettingsPage().FindResource("TileColorMenu");
-                var items = new System.Windows.Controls.StackPanel { Width = 260, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-                foreach (var choice in shell.MediaRows.First(r => r.Name == "動画").ColorChoices)
-                    items.Children.Add(new System.Windows.Controls.MenuItem { DataContext = choice, Style = colorMenu.ItemContainerStyle });
-                var host = new System.Windows.Controls.Border
-                {
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x2D)),
-                    Child = items,
-                };
-                host.Resources.MergedDictionaries.Add(view.Resources);
-                SnapshotRenderer.RenderToPng(host, options.Width, options.Height, options.Scale, options.OutputPath);
-                return;
-            }
             if (options.Dialog == "tabs-top")
                 shell.SetTabPlaceCommand.Execute("top"); // 2026-12-16: タブを窓の上に並べた状態
             if (options.Dialog?.StartsWith("palette", StringComparison.Ordinal) == true)
@@ -1043,7 +1019,7 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "loose-menu")
             {
-                // ライブラリの外のファイルの右クリック（v1.14.0）の項目だけを描く（tile-color-menu と同じく、メニューから項目を外して縦に並べる）
+                // ライブラリの外のファイルの右クリック（v1.14.0）の項目だけを描く（メニューから項目を外して縦に並べる）
                 var view = new ShellView { DataContext = shell };
                 var looseMenu = (System.Windows.Controls.ContextMenu)view.FindResource("LooseWorkMenu");
                 looseMenu.DataContext = shell;
@@ -1101,6 +1077,11 @@ public static class SnapshotScenario
                 shell = detached;
             }
             var shellView = new ShellView { DataContext = shell };
+            if (options.Dialog == "settings-details")
+            {
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 設定の画面を作ってから、畳んだ項目を出す
+                shellView.OpenSettingsDetails(shell.SettingsSection);
+            }
             if (options.Dialog == "address")
                 ((NavBar)shellView.FindName("Nav")).StartAddress(); // 2026-12-19: アドレスバーに場所を打っているところ
             if (artists)

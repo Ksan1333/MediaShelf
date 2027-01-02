@@ -150,17 +150,27 @@ public sealed class PocketLookTests : IDisposable
         Assert.Equal(Color.FromRgb(0x63, 0x63, 0x66), settings);
     }
 
-    /// <summary>基本メディアは名前を変えても同じ色。自分のメディアは名前を変えても色が変わらない。</summary>
+    /// <summary>年齢区分の色（2027-01-02）: R18 はピンク、R15 は黄色、全年齢は緑。札の文字は、どの色の上でも読める濃さ。</summary>
     [Fact]
-    public void MediaTile_DoesNotChangeWithTheName()
+    public void AgeColors_ArePinkYellowAndGreen_AndTheTextIsReadable()
     {
-        static MediaDefinition Media(string id, string name, string icon, string? builtin) =>
-            new(id, name, icon, MediaKind.Video, builtin, 0, false, [], []);
-
-        Assert.Equal(Color.FromRgb(0xFF, 0x37, 0x5F), NavTiles.ColorOfMedia(Media("a", "動画", "video", BuiltinMedia.Video)));
-        Assert.Equal(Color.FromRgb(0xFF, 0x37, 0x5F), NavTiles.ColorOfMedia(Media("a", "アニメ", "video", BuiltinMedia.Video)));
-        Assert.Equal(Color.FromRgb(0x30, 0xB8, 0x58), NavTiles.ColorOfMedia(Media("b", "マンガ", "book", BuiltinMedia.Document)));
-        Assert.Equal(NavTiles.ColorOfMedia(Media("c", "CG", "🎨", null)), NavTiles.ColorOfMedia(Media("c", "絵", "🎨", null)));
+        static double Light(Color c)
+        {
+            static double Of(byte v) => v / 255.0 is var x && x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4);
+            return 0.2126 * Of(c.R) + 0.7152 * Of(c.G) + 0.0722 * Of(c.B);
+        }
+        foreach (var of in new Func<AgeRating, Color>[] { AgeVisuals.ColorOf, AgeVisuals.TileColorOf })
+        {
+            var (pink, yellow, green) = (of(AgeRating.R18), of(AgeRating.R15), of(AgeRating.General));
+            Assert.True(pink.R > pink.B && pink.B > pink.G, $"{pink}");
+            Assert.True(yellow.R > 200 && yellow.G > 150 && yellow.B < 40, $"{yellow}");
+            Assert.True(green.G > green.R * 2 && green.G > green.B * 2 - 10, $"{green}");
+        }
+        foreach (var age in new[] { AgeRating.R18, AgeRating.R15, AgeRating.General })
+        {
+            var (a, b) = (Light(AgeVisuals.ColorOf(age)), Light(AgeVisuals.TextColorOf(age)));
+            Assert.True((Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05) >= 4.5, $"{age}");
+        }
     }
 
     /// <summary>左の一覧に色のついた線のアイコンが描かれる（ホーム=青、サイト=赤。2026-12-15 に札の地をなくし、2026-12-23 に見出しごとの色にした）。</summary>

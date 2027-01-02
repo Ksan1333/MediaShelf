@@ -1,8 +1,8 @@
 using System.IO;
-using System.Windows.Media;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
@@ -13,7 +13,6 @@ namespace MediaShelf.Tests;
 /// v1.12.0（2026-11-10 ユーザー指定「受信箱の名称を整理に変えてください。バックアップ画面と重複画面を消してホーム画面で操作できるようにして。
 /// AI分析やバックアップ重複など各種操作をしている間はアプリの右下に進捗を表示して。ライブラリのアイコンの色は設定で選べるようにして」）。
 /// </summary>
-[Collection(TileColorsCollection.Name)] // アイコンの色の表はアプリ全体で 1 つなので、ほかのテストと同時に走らせない
 public sealed class HomeToolsTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -101,38 +100,33 @@ public sealed class HomeToolsTests : IDisposable
     }
 
     /// <summary>
-    /// アイコンの色: メディアと「すべて」の色を選べる。設定に覚えて次の起動でも同じ色。「既定の色」で元に戻す。
+    /// 2027-01-02 ユーザー指定「R-18 だったらピンク、R-15 だったら黄色、全年齢だったら緑色」: メディアのアイコンは、中の作品でいちばん多い年齢区分の色。
+    /// 区分の分かる作品がなければ、ライブラリの青。
     /// </summary>
     [Fact]
-    public void TileColors_CanBeChosen_AreSaved_AndCanBeReset()
+    public async Task MediaColors_FollowTheRatingsOfTheWorksInside()
     {
-        var path = _temp.Combine("data", "settings.json");
-        var shell = Shell(new ViewSettingsStore(path));
-        var video = shell.MediaRows.First(r => r.Name == "動画");
-        var all = shell.NavItems.First(n => n.Label == "メディア別");
-        var defaultVideo = NavTiles.DefaultColorOfMedia(video.Media);
-        Assert.Equal(defaultVideo, NavTiles.ColorOf(video.Media));
-        Assert.Equal(13, video.ColorChoices.Count); // 既定＋12 色
-        Assert.True(video.ColorChoices[0].IsSelected);
+        foreach (var name in new[] { "架空の動画 2.mp4", "架空の動画 3.mp4" })
+            File.WriteAllBytes(_temp.Combine("E", "Library", name), [1, 2, 3, 4]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        NavItem Video() => shell.NavItems.Single(n => n.Media?.BuiltinKey == BuiltinMedia.Video);
+        Assert.Equal(NavTiles.ColorOfScreen("メディア別"), NavTiles.ColorOf(Video()));
 
-        var green = video.ColorChoices.Single(c => c.Name == "緑");
-        shell.SetTileColorCommand.Execute(green);
-        Assert.Equal(Color.FromRgb(0x30, 0xB8, 0x58), NavTiles.ColorOf(video.Media));
-        Assert.Equal("「動画」のアイコンを緑にしました", shell.StatusText);
-        shell.SetTileColorCommand.Execute(shell.AllColorChoices.Single(c => c.Name == "紫"));
-        Assert.Equal(Color.FromRgb(0xAF, 0x52, 0xDE), NavTiles.ColorOf(all));
-
-        // 次の起動
-        var again = Shell(new ViewSettingsStore(path));
-        Assert.Equal("#30B858", again.TileColorOf(video.Media.Id));
-        Assert.Equal("#AF52DE", again.TileColorOf(ShellViewModel.AllTileKey));
-        Assert.True(again.MediaRows.First(r => r.Name == "動画").ColorChoices.Single(c => c.Name == "緑").IsSelected);
-
-        again.SetTileColorCommand.Execute(again.MediaRows.First(r => r.Name == "動画").ColorChoices[0]);
-        again.SetTileColorCommand.Execute(again.AllColorChoices[0]);
-        Assert.Equal(defaultVideo, NavTiles.ColorOf(video.Media));
-        Assert.Equal(NavTiles.DefaultColorOfScreen("メディア別"), NavTiles.ColorOf(all));
-        Assert.Null(new ViewSettingsStore(path).Load().TileColors);
+        async Task Rate(string title, string age)
+        {
+            shell.SelectedNav = Video();
+            shell.SelectedWork = shell.Works.Single(w => w.Title == title);
+            await shell.SetWorkAgeRatingCommand.ExecuteAsync(age);
+        }
+        await Rate("架空の動画", "general");
+        Assert.Equal(AgeVisuals.TileColorOf(AgeRating.General), NavTiles.ColorOf(Video()));
+        await Rate("架空の動画 2", "r18"); // 同じ数なら、年齢の高いほう
+        Assert.Equal(AgeVisuals.TileColorOf(AgeRating.R18), NavTiles.ColorOf(Video()));
+        await Rate("架空の動画 3", "general");
+        Assert.Equal(AgeVisuals.TileColorOf(AgeRating.General), NavTiles.ColorOf(Video()));
+        Assert.Equal(NavTiles.ColorOf(Video()), NavTiles.ColorOf(shell.MediaRows.Single(r => r.Media.BuiltinKey == BuiltinMedia.Video))); // 設定の一覧も同じ色
+        Assert.Equal(NavTiles.ColorOfScreen("メディア別"), NavTiles.ColorOf(shell.MediaRows.Single(r => r.Media.BuiltinKey == BuiltinMedia.Audio)));
     }
 
     private sealed class NullOpener : IFileOpener
@@ -150,10 +144,4 @@ public sealed class HomeToolsTests : IDisposable
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
     }
-}
-
-[CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class TileColorsCollection
-{
-    public const string Name = "アイコンの色";
 }

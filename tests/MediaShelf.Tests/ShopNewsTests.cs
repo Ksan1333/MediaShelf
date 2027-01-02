@@ -125,7 +125,10 @@ public sealed class ShopNewsTests : IDisposable
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
-        return new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "view.json")), dataDirectory: _temp.Combine("data"));
+        var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "view.json")), dataDirectory: _temp.Combine("data"));
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Collect, true);
+        shell.IsDownloading = () => false; // 数はアプリ全体で 1 つなので、並んで動くほかのテストのダウンロードを見ない
+        return shell;
     }
 
     private Store Collect()
@@ -168,7 +171,7 @@ public sealed class ShopNewsTests : IDisposable
 
     /// <summary>「調べる」を切ったまま起動して、あとから入れても、起動し直さずに始まる。</summary>
     [Fact]
-    public async Task TurningItOnLater_StartsWithoutRestarting()
+    public void TurningItOnLater_StartsWithoutRestarting() => UiThread.Run(async () =>
     {
         Collect().SaveCreator(null, Author("架空の作家", Booth));
         var page = Item(10);
@@ -182,8 +185,12 @@ public sealed class ShopNewsTests : IDisposable
         Assert.Empty(shell.ShopNews);
         shell.CheckShopNews = true;
         await WaitFor(() => shell.ShopNews.Count == 1);
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Collect, false); // 2027-01-02: 「集める」を切ったら、調べるのもカードもやめる
+        Assert.Empty(shell.ShopNews);
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Collect, true);
+        await WaitFor(() => shell.ShopNews.Count == 1);
         shell.CheckShopNews = false;
-    }
+    });
 
     private static async Task WaitFor(Func<bool> done)
     {

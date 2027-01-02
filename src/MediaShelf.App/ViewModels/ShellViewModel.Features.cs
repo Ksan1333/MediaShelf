@@ -163,8 +163,10 @@ public partial class ShellViewModel
 
     private void UseFeatures(FeatureFlags features)
     {
-        var hadEvents = IsFeatureOn(Feature.Comike);
+        var (hadEvents, collected) = (IsFeatureOn(Feature.Comike), IsFeatureOn(Feature.Collect));
         _features = features;
+        if (IsFeatureOn(Feature.Collect) != collected)
+            FollowCollectFeature();
         if (IsFeatureOn(Feature.Comike) != hadEvents)
         {
             RestartEvents();
@@ -234,14 +236,14 @@ public partial class ShellViewModel
     [NotifyPropertyChangedFor(nameof(IsHomeIntro))]
     public partial bool IsChoosingFeatures { get; internal set; }
 
-    /// <summary>「見て整理する」（look）・「集める・作るも」（make）・「全部」（all）。</summary>
+    /// <summary>「見て整理する」（look）・「イベント・作る・集めるも」（make）・「全部」（all）。</summary>
     [RelayCommand]
     private void ChooseFeatures(string? set)
     {
         IReadOnlyList<Feature> add = set switch
         {
             "all" => [.. FeatureFlags.All.Select(f => f.Id)],
-            "make" => [Feature.Collect, Feature.Create, Feature.AiTags],
+            "make" => [Feature.Comike, Feature.Create, Feature.Collect, Feature.AiTags],
             _ => [],
         };
         var features = add.Aggregate(new FeatureFlags(null, existing: false), (f, id) => f.With(id, true));

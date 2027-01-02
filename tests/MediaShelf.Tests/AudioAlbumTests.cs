@@ -378,6 +378,8 @@ public sealed class AudioAlbumTests : IDisposable
         contents.Pick(contents.AllNodes.Single(n => n.Name == "あ はじまり.mp3"));
         contents.FileActionCommand.Execute("delete");
         await WaitUntil(() => shell.Contents is { } now && now.AllNodes.Count(n => n.IsAudio) == 2, "1 曲減る");
+        await shell.FileWork;
+        Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
         Assert.True(shell.IsContentsOpen);
         Assert.False(File.Exists(Path.Combine(_root, @"音\海辺の町\本編\あ はじまり.mp3")));
         await WaitUntil(() => Card(shell, "海辺の町").Count == 2, "カードの曲の数");
@@ -387,6 +389,28 @@ public sealed class AudioAlbumTests : IDisposable
         Assert.True(shell.IsContentsOpen);
         Assert.Equal(3, shell.Contents!.AllNodes.Count(n => n.IsAudio));
     }
+
+    /// <summary>曲（それだけで 1 つの作品）と台本を一緒に選んで消しても、どちらも一覧から外れる。</summary>
+    [Fact]
+    public void ATrackAndAScript_AreDeletedTogether() => UiThread.Run(async () =>
+    {
+        var shell = Shell();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        await WaitUntil(() => !shell.IsScanning, "始めの走査の終わり");
+        var contents = shell.Contents!;
+        contents.Tab = ContentTab.Folders; // 曲と台本が一緒に並ぶ形
+        foreach (var folder in contents.AllNodes.Where(n => n.IsFolder))
+            folder.IsExpanded = true;
+        contents.Pick(contents.AllNodes.Single(n => n.Name == "い 波の音.mp3"));
+        contents.Pick(contents.AllNodes.Single(n => n.Name == "台本.txt"), toggle: true);
+        Assert.Equal(2, contents.Selected.Count);
+        contents.FileActionCommand.Execute("delete");
+        string[] gone = [@"音\海辺の町\本編\い 波の音.mp3", @"音\海辺の町\台本.txt"];
+        await WaitUntil(() => gone.All(p => !File.Exists(Path.Combine(_root, p))), "ごみ箱へ移る");
+        await shell.FileWork;
+        Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name is "い 波の音.mp3" or "台本.txt");
+        Assert.Equal(2, shell.Contents!.AllNodes.Count(n => n.IsAudio));
+    });
 
     [Fact]
     public async Task Cover_FollowsThePicturesInTheFolder()

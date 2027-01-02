@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace MediaShelf.App.Views;
@@ -102,6 +103,16 @@ public sealed class SettingsRows : StackPanel
     }
 }
 
+/// <summary>入・切を逆にする（切っている間だけ隠す行に使う）。</summary>
+public sealed class NotConverter : IValueConverter
+{
+    public static readonly NotConverter Instance = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value is not true;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value is not true;
+}
+
 /// <summary>設定の検索: 当たった行と、そのまとまりだけを出す。</summary>
 public static class SettingsSearch
 {
@@ -110,37 +121,73 @@ public static class SettingsSearch
     /// 使っていない設定・ほかの場所で変えられる設定のまとまりと行に付ける。
     /// </summary>
     public static readonly DependencyProperty OnlyWhenSearchedProperty = DependencyProperty.RegisterAttached("OnlyWhenSearched", typeof(bool), typeof(SettingsSearch),
-        new PropertyMetadata(false, (d, e) => ((UIElement)d).Visibility = (bool)e.NewValue ? Visibility.Collapsed : Visibility.Visible));
+        new PropertyMetadata(false, (d, e) =>
+        {
+            ((UIElement)d).Visibility = (bool)e.NewValue ? Visibility.Collapsed : Visibility.Visible;
+            OnShownChanged(d, e);
+        }));
 
     public static bool GetOnlyWhenSearched(DependencyObject d) => (bool)d.GetValue(OnlyWhenSearchedProperty);
 
     public static void SetOnlyWhenSearched(DependencyObject d, bool value) => d.SetValue(OnlyWhenSearchedProperty, value);
 
     /// <summary>設定の「機能」で切った機能の行（検索でも出さない。2026-12-19）。</summary>
-    public static readonly DependencyProperty SwitchedOffProperty = DependencyProperty.RegisterAttached("SwitchedOff", typeof(bool), typeof(SettingsSearch), new PropertyMetadata(false));
+    public static readonly DependencyProperty SwitchedOffProperty = DependencyProperty.RegisterAttached("SwitchedOff", typeof(bool), typeof(SettingsSearch), new PropertyMetadata(false, OnShownChanged));
 
     public static bool GetSwitchedOff(DependencyObject d) => (bool)d.GetValue(SwitchedOffProperty);
 
     public static void SetSwitchedOff(DependencyObject d, bool value) => d.SetValue(SwitchedOffProperty, value);
 
+    /// <summary>
+    /// 節の下の「詳しい設定を出す」を押すまで出さない（2027-01-02 ユーザー「設定が複雑になってるのを簡略化したい」）。
+    /// 初めのままで使える項目の、まとまりと行に付ける。検索では、押さなくても当たる。
+    /// </summary>
+    public static readonly DependencyProperty DetailProperty = DependencyProperty.RegisterAttached("Detail", typeof(bool), typeof(SettingsSearch), new PropertyMetadata(false, OnShownChanged));
+
+    public static bool GetDetail(DependencyObject d) => (bool)d.GetValue(DetailProperty);
+
+    public static void SetDetail(DependencyObject d, bool value) => d.SetValue(DetailProperty, value);
+
+    /// <summary>切った機能の行か、詳しい設定かが変わった（置いてある画面が、出すものを決め直す）。</summary>
+    internal static readonly RoutedEvent ShownChangedEvent = EventManager.RegisterRoutedEvent("ShownChanged", RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(SettingsSearch));
+
+    private static void OnShownChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => (d as UIElement)?.RaiseEvent(new RoutedEventArgs(ShownChangedEvent, d));
+
     internal static void OnHelpChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         AutomationProperties.SetHelpText(d, e.NewValue as string ?? "");
 
-    /// <summary>中のまとまりを絞り込む。何か残れば true（matches が null なら全部出す）。</summary>
-    internal static bool Filter(DependencyObject root, Func<string, bool>? matches)
+    /// <summary>中のまとまりを絞り込む。何か残れば true（matches が null なら、詳しい設定は details のときだけ出して、残りを全部出す）。</summary>
+    internal static bool Filter(DependencyObject root, Func<string, bool>? matches, bool details = false) => Filter(root, matches, details, out _);
+
+    /// <param name="detailCount">詳しい設定の項目の数（出していなくても数える）。</param>
+    internal static bool Filter(DependencyObject root, Func<string, bool>? matches, bool details, out int detailCount)
     {
         var any = false;
+        detailCount = 0;
         foreach (var group in Find<SettingsGroup>(root))
         {
             var title = $"{group.Header} {group.Note} {group.Help} {group.Words}";
             var all = matches is null || matches(title);
-            var shown = all && (matches is not null || !GetOnlyWhenSearched(group));
-            foreach (var row in Find<SettingsRows>(group).SelectMany(r => r.Children.OfType<FrameworkElement>()))
+            var usual = !GetSwitchedOff(group) && !GetOnlyWhenSearched(group);
+            var detail = GetDetail(group);
+            var shown = !GetSwitchedOff(group) && all && (matches is not null || usual && (details || !detail));
+            var rows = Find<SettingsRows>(group).SelectMany(r => r.Children.OfType<FrameworkElement>()).ToList();
+            if (usual && detail && rows.Count == 0)
+                detailCount++;
+            var left = 0;
+            foreach (var row in rows)
             {
-                var hit = !GetSwitchedOff(row) && (matches is null ? !GetOnlyWhenSearched(row) : all || matches($"{title} {TextOf(row)}"));
+                var named = row is SettingsRow or SettingsSwitch; // ほかは、上の行で選んだフォルダーの一覧
+                var rare = detail || GetDetail(row);
+                if (named && usual && rare && !GetSwitchedOff(row) && !GetOnlyWhenSearched(row))
+                    detailCount++;
+                var hit = !GetSwitchedOff(row) && (matches is null ? !GetOnlyWhenSearched(row) && (details || !rare) : all || matches($"{title} {TextOf(row)}"));
                 row.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
-                shown |= hit && matches is not null;
+                shown |= hit && matches is not null && !GetSwitchedOff(group);
+                left += hit && named ? 1 : 0;
             }
+            if (left == 0 && group.Content is SettingsRows)
+                shown = false; // 行が 1 つも残らないまとまりは、見出しと空の枠だけになるので出さない
             group.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             any |= shown;
         }

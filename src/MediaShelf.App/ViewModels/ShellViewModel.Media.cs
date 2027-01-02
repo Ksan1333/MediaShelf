@@ -81,10 +81,11 @@ public partial class ShellViewModel
         foreach (var matcher in _matchers)
         {
             var media = matcher.Media;
-            _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
+            _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media) { Tone = ToneOf(media) });
         }
         FollowRenamedMedia(_media.Where(m => names.TryGetValue(m.Id, out var old) && old != m.Name).ToDictionary(m => names[m.Id], m => m.Name, StringComparer.Ordinal));
         RefreshMediaRows();
+        ReadMediaAges();
         RefreshMediaFilters(); // 2026-11-13: 絞り込みバーの「メディア」も足した・隠したメディアに合わせる
         ResetMediaTree(); // 2026-11-13: メディア別の左のツリーも
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先はメディアの対象フォルダー
@@ -111,7 +112,7 @@ public partial class ShellViewModel
         var editing = MediaRows.Where(r => r.IsEditing).Select(r => r.Media.Id).ToHashSet(StringComparer.Ordinal);
         MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown)
         {
-            FolderText = FolderSummary(m), ColorChoices = TileColorChoicesFor(m.Id, Views.NavTiles.DefaultColorOfMedia(m)),
+            Tone = ToneOf(m), FolderText = FolderSummary(m),
             ListText = ListViewText(ViewOfMedia(m)), IsEditing = editing.Contains(m.Id),
         }).ToList();
         OnPropertyChanged(nameof(MediaRows));
@@ -646,8 +647,8 @@ public sealed partial class MediaRow : ObservableObject
 
     public string Glyph => Media.Glyph;
 
-    /// <summary>アイコンの色を選ぶメニュー（v1.12.0）。</summary>
-    public IReadOnlyList<TileColorChoice> ColorChoices { get; init; } = [];
+    /// <summary>アイコンの色の元。</summary>
+    public MediaTone? Tone { get; init; }
 
     public bool IsEmojiGlyph => Media.IsEmojiIcon;
 

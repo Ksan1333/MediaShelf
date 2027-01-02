@@ -32,6 +32,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>メディアの定義の項目（v0.54.0）。名前は変えられるので、見分けるときは Media.Id を使う。</summary>
     public bool IsMedia => Media is not null;
 
+    /// <summary>メディアの色の元（<see cref="MediaTone"/>）。</summary>
+    public MediaTone? Tone { get; init; }
+
     /// <summary>アイコンが絵文字（D20。v0.55.0）。</summary>
     public bool IsEmojiGlyph => Media?.IsEmojiIcon == true;
 
@@ -302,8 +305,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LoadDuplicateExcludedFolders(view.DuplicateExcludedFolders); // 2026-11-21: 重複を探さないフォルダー（探すフォルダーを読んだあと）
         LoadIgnoredDuplicates(view.IgnoredDuplicates); // 同じ日: 無視した重複の組
         _recycleJournalChecked = view.RecycleJournalChecked; // 2026-11-22: ごみ箱へ移したのに DB に残った分を、操作の記録から確かめたか
-        if (settings is not null)
-            LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
+        WorksChanged += ReadMediaAges; // 2027-01-02: メディアのアイコンの色は、中の作品の年齢区分で決まる
         var legacyLibraryItems = LoadMedia(view);
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
         groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FolderTreeDefaultsVersion && ApplyFolderTreeDefaults(); // 2026-11-22: フォルダーの階層
@@ -412,7 +414,6 @@ public sealed partial class ShellViewModel : ObservableObject
             AiTagWhenRegistered: AiTagWhenRegistered, // 2026-11-10: タブは保存しない（起動はホーム 1 つ）
             RecentDestinations: [.. _recentDestinations],
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
-            TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,
             TitleRulesVersion: _titleRulesVersion,
             ScanScopeVersion: _scanScopeVersion,
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,

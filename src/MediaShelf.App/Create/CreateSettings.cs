@@ -55,10 +55,13 @@ internal sealed class CreateSettings
 
     // ---- 部品 ----
 
-    private SettingsRows Group(string title, string note = "", string words = "", string help = "")
+    /// <param name="detail">節の下の「詳しい設定を出す」を押すまで出さない（初めのままで使えるもの）。</param>
+    private SettingsRows Group(string title, string note = "", string words = "", string help = "", bool detail = false)
     {
         var rows = new SettingsRows();
-        Groups.Add(new SettingsGroup { Header = title, Note = note, Words = words, Help = help, Content = rows });
+        var group = new SettingsGroup { Header = title, Note = note, Words = words, Help = help, Content = rows };
+        SettingsSearch.SetDetail(group, detail);
+        Groups.Add(group);
         return rows;
     }
 
@@ -82,6 +85,9 @@ internal sealed class CreateSettings
         }
         return row;
     }
+
+    /// <summary>いま足した行を「詳しい設定」に畳む（初めのままで使えるもの）。</summary>
+    private static void Fold(Panel rows) => SettingsSearch.SetDetail(rows.Children[^1], true);
 
     private void Save(string key, JsonNode? value)
     {
@@ -207,7 +213,7 @@ internal sealed class CreateSettings
 
     private void Engine()
     {
-        var rows = Group("生成エンジン", "生成するときだけ起動します", "kiln-engine 停止 起動");
+        var rows = Group("生成エンジン", "生成するときだけ起動します", "kiln-engine 停止 起動", detail: true);
         var host = new StackPanel { MinWidth = 220 };
         var minutes = _hub.IdleMinutes.ToString(CultureInfo.InvariantCulture);
         _parts.Pick(host, "止めるまでの時間", () => [("5", "5分"), ("10", "10分"), ("30", "30分"), ("60", "1時間"), ("0", "止めない（MediaShelfを閉じるまで）")], () => minutes, v => _hub.IdleMinutes = int.Parse(minutes = v, CultureInfo.InvariantCulture));
@@ -226,9 +232,13 @@ internal sealed class CreateSettings
         var rows = Group("ComfyUI", "画像と動画を実際に作るプログラムです", "接続 起動 ポート");
         Folder(rows, "ComfyUIの場所", "comfy_dir", "未設定", "models フォルダーを含むフォルダーです。モデルの一覧・ダウンロードの置き先もここになります。");
         Switch(rows, "必要なときに自動で起動する", "launch.auto_start", true);
+        Fold(rows);
         Field(rows, "起動するもの", "launch.command", "空なら、場所から自動で決めます", "run_nvidia_gpu.bat や python.exe など。");
+        Fold(rows);
         Field(rows, "起動するときの引数", "launch.args", "--lowvram", "空白で区切ります。");
+        Fold(rows);
         Field(rows, "つなぐ先", "comfy_url", "http://127.0.0.1:8188", "ほかのポートで動かしているときに変えます。", fallback: "http://127.0.0.1:8188");
+        Fold(rows);
         SettingsRow version = null!;
         Button back = null!;
         string Now() => ComfyUpdate.VersionOf(_hub) is { } v ? "今の版は " + v : "今の版は分かりません";
@@ -246,7 +256,7 @@ internal sealed class CreateSettings
 
     private void Apps()
     {
-        var rows = Group("ほかのアプリ", "Denebなど、このPCのほかのアプリから生成を頼めるようにします", "依頼 API 連携 Deneb");
+        var rows = Group("ほかのアプリ", "Denebなど、このPCのほかのアプリから生成を頼めるようにします", "依頼 API 連携 Deneb", detail: true);
         var file = CreateHub.AppRequestsFile;
         var box = new SettingsSwitch
         {
@@ -296,11 +306,12 @@ internal sealed class CreateSettings
         });
         Row(rows, "入っているモデル", "", list);
         Switch(rows, "使い終わったらGPUのメモリから降ろす", "llm.unload_after", true, "切ると速くなりますが、画像の生成に使えるメモリが減ります");
+        Fold(rows);
     }
 
     private void Quality()
     {
-        var rows = Group("生成と品質チェック", "", "枚数 破綻 タグ ネガティブ");
+        var rows = Group("生成と品質チェック", "", "枚数 破綻 タグ ネガティブ", detail: true);
         Number(rows, "いつもの枚数", "default_target", 4, 1, 200, "「生成」の画面で、初めに入れておく枚数です");
         Number(rows, "試す回数の上限", "attempts_factor", 5, 1, 50, "枚数の何倍まで試すか");
         Number(rows, "始めるのに必要なVRAMの空き（GB）", "min_vram_gb", 6, 0, 48, "足りない間は待ちます。0なら確かめません", whole: false);
@@ -324,7 +335,7 @@ internal sealed class CreateSettings
 
     private void Finish()
     {
-        var rows = Group("仕上げと書き出し", "", "アップスケール 形式 JPEG WebP ワークフロー");
+        var rows = Group("仕上げと書き出し", "", "アップスケール 形式 JPEG WebP ワークフロー", detail: true);
         Number(rows, "アップスケールの倍率", "upscale_factor", 2, 1, 8, whole: false);
         Field(rows, "アップスケールのモデル", "upscale_model", "空なら、入っているものの先頭");
         Choice(rows, "書き出しの形式", "export.format", "png", [("png", "PNG"), ("jpeg", "JPEG"), ("webp", "WebP")]);
@@ -345,7 +356,7 @@ internal sealed class CreateSettings
 
     private void Video()
     {
-        var rows = Group("動画（img2vid・txt2vid）", "", "Wan 動き");
+        var rows = Group("動画（img2vid・txt2vid）", "", "Wan 動き", detail: true);
         Choice(rows, "いつもの画質", "rokuro.tier", "standard", [("trial", "試し"), ("standard", "標準"), ("high", "高画質")]);
         Number(rows, "いつもの本数", "rokuro.count", 1, 1, 8);
         Number(rows, "始めるのに必要なVRAMの空き（GB）", "rokuro.min_vram_gb", 9, 0, 48, whole: false);
@@ -368,6 +379,7 @@ internal sealed class CreateSettings
         })));
         Folder(rows, "モデルの退避先", "model_archive_dir", "未設定", "「モデル」でOFFにしたモデルを移しておく場所です（HDDなど）。", _hub.Models.CheckArchive);
         Switch(rows, "モデルをベースモデルごとのフォルダーに分ける", "models_by_base", true, "ダウンロードしたとき、loras\\Illustrious のように置きます");
+        Fold(rows);
         var host = new StackPanel();
         double? days = _hub.Ui<double?>("rejectedDays") ?? 7;
         _parts.Number(host, "除外した画像を残す日数", 1, 365, () => days, v => _hub.SaveUi("rejectedDays", days = Math.Round(v!.Value)), width: 90);
@@ -390,6 +402,7 @@ internal sealed class CreateSettings
         });
         Row(rows, "バックアップから戻す", "今の記録は、戻す前に控えを取ります", restore);
         Folder(rows, "バックアップの置き場", "backup_dir", "空なら、KsanHubのバックアップの保存先", "");
+        Fold(rows);
     }
 
     private async Task BackupAsync(bool everything, string stamp)
@@ -413,7 +426,7 @@ internal sealed class CreateSettings
 
     private void Heat()
     {
-        var rows = Group("GPUの温度", "熱くなりすぎる前に、生成を一時停止します", "しきい値 冷却 停止 熱");
+        var rows = Group("GPUの温度", "熱くなりすぎる前に、生成を一時停止します", "しきい値 冷却 停止 熱", detail: true);
         var fields = new List<SettingsRow>();
         var own = new SettingsSwitch { Content = "止める温度を自分で決める", Note = "切ると、GPUの仕様から自動で決めます", IsChecked = _hub.Setting<JsonObject?>("thermal", null) is not null };
         rows.Children.Add(own);

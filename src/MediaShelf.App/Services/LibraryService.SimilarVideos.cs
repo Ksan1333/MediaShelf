@@ -58,7 +58,7 @@ public sealed partial class LibraryService
         if (videos.Count < 2)
             return scan with { SearchedSimilarVideos = true, SimilarVideos = videos.Count };
         if (VideoReaderFactory() is not { } reader)
-            return scan with { SimilarVideoProblem = "ffmpeg が見つからないので、動画は比べていません（設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入ります）" };
+            return scan with { SimilarVideoProblem = "ffmpeg が見つからないので、動画は比べていません（設定の「集める」（なければ「機能」でオンにします）の「yt-dlp と ffmpeg を自動で入手」で入ります）" };
         using var embedder = ImageEmbedderFactory();
         if (embedder is null)
             return scan with { SimilarVideoProblem = "動画を調べるモデルが見つからないので、動画は比べていません" };

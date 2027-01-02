@@ -33,7 +33,7 @@ public sealed partial class ShellViewModel
     private ShopNewsWatcher? _shopWatcher;
     private Task? _shopLoop;
     private CancellationTokenSource? _shopStop;
-    private bool _checkShopNews = true, _findAuthorShops = true, _shopNewsAdult;
+    private bool _checkShopNews = true, _findAuthorShops = true, _shopNewsAdult, _canWatchShops;
 
     /// <summary>作者の新作（新しく見つけた順）。</summary>
     public IReadOnlyList<ShopNewsCard> ShopNews { get; private set; } = [];
@@ -90,11 +90,25 @@ public sealed partial class ShellViewModel
     /// <summary>作者の新作を調べ始める（ライブラリを読み終えたあと。調べている途中なら何もしない）。</summary>
     internal void StartShopNewsWatch(TimeSpan? firstDelay = null, ShopNewsWatcher? watcher = null)
     {
-        if (!CheckShopNews || IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || _shopLoop is { IsCompleted: false } && _shopStop is { IsCancellationRequested: false })
+        _canWatchShops |= !IsDetachedWindow && !string.IsNullOrEmpty(_dataDirectory);
+        if (!CheckShopNews || !IsFeatureOn(Core.Features.Feature.Collect) || IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || _shopLoop is { IsCompleted: false } && _shopStop is { IsCancellationRequested: false })
             return;
         _shopWatcher = watcher ?? ShopWatcher;
         _shopStop = new CancellationTokenSource();
         _shopLoop = WatchShopsAsync(firstDelay ?? TimeSpan.FromMinutes(2), _shopStop.Token);
+    }
+
+    /// <summary>「集める」を入れた・切った: 調べ始める・やめて、カードと段も消す。</summary>
+    private void FollowCollectFeature()
+    {
+        if (IsFeatureOn(Core.Features.Feature.Collect))
+        {
+            if (_canWatchShops)
+                StartShopNewsWatch(TimeSpan.FromSeconds(3));
+            return;
+        }
+        _shopStop?.Cancel();
+        PutShopNews([]);
     }
 
     /// <summary>店を登録した・設定を変えた: 今の回をやめて、すぐ調べ直す（読んだばかりのページは、読み直さない）。</summary>

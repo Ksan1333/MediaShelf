@@ -34,6 +34,7 @@ public sealed class CareTests : IDisposable
     private ShellViewModel Shell(IDialogService? dialogs = null)
     {
         var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        shell.SetFeature(MediaShelf.Core.Features.Feature.Watch, true); // 新しく入れた人は切
         shell.SelectedNav = shell.NavItems.Single(n => n.IsCare);
         return shell;
     }

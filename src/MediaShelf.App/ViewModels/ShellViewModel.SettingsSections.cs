@@ -12,18 +12,18 @@ public sealed partial class ShellViewModel
     public const string FeatureSettings = "機能";
     public const string CollectSettings = "集める";
     public const string ExtensionSettings = "Chrome の拡張機能";
-    private const string MediaSettings = "メディア";
+    private const string LibrarySettings = "ライブラリ"; // 2027-01-02: 前は「メディア」
     private const string WindowsSettings = "Windows との連携";
     private const string DataSettings = "データと削除";
 
     /// <summary>設定の節の名前（左のツリーの並び）。</summary>
-    public static IReadOnlyList<string> SettingsSections { get; } = [FeatureSettings, MediaSettings, "表示", KeyboardSection, CollectSettings, CreateSection, WindowsSettings, DataSettings];
+    public static IReadOnlyList<string> SettingsSections { get; } = [FeatureSettings, LibrarySettings, "表示", KeyboardSection, CollectSettings, CreateSection, WindowsSettings, DataSettings];
 
     /// <summary>節の中のまとまりの名前と、その節（Ctrl+K の候補・タグの一覧からの戻り先）。</summary>
     public static IReadOnlyDictionary<string, string> SettingsPlaces { get; } = new Dictionary<string, string>
     {
-        ["新着の整理"] = MediaSettings,
-        ["タグ"] = MediaSettings,
+        ["新着の整理"] = LibrarySettings,
+        ["タグ"] = LibrarySettings,
         ["削除"] = DataSettings,
         [ExtensionSettings] = CollectSettings,
     };
@@ -72,13 +72,21 @@ public sealed partial class ShellViewModel
 
     /// <summary>設定の左のツリー（節ごとに 1 行。選んだ印は SettingsSection に合わせる）。</summary>
     public IReadOnlyList<SideTreeNode> SettingsTree => _settingsTree ??= SettingsSections
-        .Where(section => section != CreateSection || IsFeatureOn(Core.Features.Feature.Create))
+        .Where(section => !HidesSettings(section))
         .Select(section => new SideTreeNode(SideNodeKind.Group, section, section, toolTip: $"「{section}」の設定へ")
         {
             Glyph = SettingsGlyph(section),
             IsSelected = section == SettingsSection && !IsSearchingSettings,
         })
         .ToList();
+
+    /// <summary>切った機能の節は出さない（2027-01-02: 「集める」も。持っている作品を調べるものは「ライブラリ」の節へ移した）。</summary>
+    internal bool HidesSettings(string section) => section switch
+    {
+        CollectSettings => !IsFeatureOn(Core.Features.Feature.Collect),
+        CreateSection => !IsFeatureOn(Core.Features.Feature.Create),
+        _ => false,
+    };
 
     private void MarkSettingsTree()
     {
@@ -89,7 +97,7 @@ public sealed partial class ShellViewModel
     private static string SettingsGlyph(string section) => section switch
     {
         FeatureSettings => "\uE71D",
-        MediaSettings => "\uE8B7",
+        LibrarySettings => "\uE8B7",
         "表示" => "\uE890",
         KeyboardSection => "\uE765",
         CollectSettings => "\uE896",
@@ -104,7 +112,7 @@ public sealed partial class ShellViewModel
     {
         if (place is null || (SettingsSections.Contains(place) ? place : SettingsPlaces.GetValueOrDefault(place)) is not { } section)
             return;
-        if (section == CreateSection && !IsFeatureOn(Core.Features.Feature.Create))
+        if (HidesSettings(section))
             (place, section) = (FeatureSettings, FeatureSettings); // 切った機能の節は出さない
         SettingsSearch = "";
         SettingsSection = section;

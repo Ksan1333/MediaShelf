@@ -219,8 +219,20 @@
             </Grid>        </DockPanel>
 
 
-        <!-- 操作の結果の知らせ（2026-12-23）。下の真ん中に出て、しばらくすると消える。ビューア・動画の下になる（見ている間は出さない） -->
-        <views:Toast x:Name="Toast" Grid.Column="1" />
+        <!-- 操作の結果の知らせ（2026-12-23）。下の真ん中に出て、しばらくすると消える。ビューア・動画の下になる（見ている間は出さない）。
+             音声の画面では上に出す（2027-01-02 ユーザー指摘「ちゃんと削除出来てるか分からない」） -->
+        <views:Toast x:Name="Toast" Grid.Column="1">
+            <views:Toast.Style>
+                <Style TargetType="views:Toast">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsContentsOpen}" Value="True">
+                            <Setter Property="Panel.ZIndex" Value="1" />
+                            <Setter Property="Margin" Value="300,0,0,84" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </views:Toast.Style>
+        </views:Toast>
 
         <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う）。
              ギャラリーと並べているときは右の列（ViewerColumn）に出す（列は画面の ApplySplitLayout が決める） -->

@@ -22,6 +22,9 @@ public partial class ShellView
         return place;
     }
 
+    /// <summary>その節の「詳しい設定」を開く（見本の画面）。</summary>
+    internal void OpenSettingsDetails(string section) => (PageOf(SettingsHost) as SettingsPage)?.OpenDetails(section);
+
     internal void RefreshCollectFolders() => _collect?.RefreshFolders();
 
     internal void OpenCollectLogin(string url) => _collect?.OpenLogin(url);

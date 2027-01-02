@@ -527,7 +527,6 @@
     </ContextMenu>
 
     <!-- 左の一覧の項目の右クリック（v0.71.0）。右クリックでは項目を選ばない（今のタブを動かさない。ShellView.xaml.cs） -->
-    <!-- v1.12.0: アイコンの色のメニュー（設定のメディアの行・「すべて」）。項目は押したボタンの Tag（TileColorChoice の一覧） -->
     <ContextMenu x:Key="NavMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
         <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.OpenNavInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

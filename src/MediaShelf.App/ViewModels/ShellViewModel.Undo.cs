@@ -53,7 +53,7 @@ public sealed partial class ShellViewModel
     private string? NextUndoLabel => NextUndo() is var (pending, step) ? pending?.Label ?? step?.Label : null;
 
     /// <summary>戻せる操作がある（ファイルを動かしている途中のものも。ほかの操作を戻している途中は押せない）。</summary>
-    public bool CanUndo => !_undoing && NextUndoLabel is not null;
+    public bool CanUndo => !_undoing && (NextUndoLabel is not null || _leavingFiles.Count > 0);
 
     /// <summary>状態欄の「元に戻す」に添える、次に戻す操作。</summary>
     public string UndoText => NextUndoLabel is { } label ? $"元に戻す: {label}" : "元に戻す";
@@ -113,6 +113,14 @@ public sealed partial class ShellViewModel
     {
         if (!CanUndo)
             return;
+        if (_leavingFiles.Count > 0)
+        {
+            // 作品の中のファイルを移している途中: 移し終えてから戻す（移せなかったのなら、その前の操作には手を付けない）
+            var pressed = _undoOrder;
+            await FileWork;
+            if (!CanUndo || (NextUndo() is var next ? next.Pending?.Order ?? next.Step?.Order : 0) < pressed)
+                return;
+        }
         var (pending, step) = NextUndo();
         if (pending is { Started: false })
         {

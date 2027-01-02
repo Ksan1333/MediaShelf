@@ -12,6 +12,13 @@ namespace MediaShelf.Platform;
 /// </summary>
 public static class RecycleBinFolder
 {
+    /// <summary>
+    /// ドライブ root のごみ箱のフォルダー。NTFS は <c>$Recycle.Bin\&lt;SID&gt;</c>、アクセス権のない exFAT・FAT32 は <c>$Recycle.Bin</c> の直下に、
+    /// 情報と中身がそのまま並ぶ（2027-01-02 実際の exFAT のドライブで確かめた。前は SID のフォルダーだけを見ていて、消したものが一覧に出ず、元にも戻せなかった）。
+    /// </summary>
+    public static IReadOnlyList<string> On(string root, string sid) =>
+        [Path.Combine(root, "$Recycle.Bin", sid), Path.Combine(root, "$Recycle.Bin")];
+
     /// <summary>情報（$I）の 1 つを読む。形式が違えば null。</summary>
     public static RecycledItem? Read(string infoPath)
     {
@@ -47,16 +54,16 @@ public static class RecycleBinFolder
     }
 
     /// <summary>
-    /// ごみ箱のフォルダー bin から、originals（元のフルパス）を元の場所へ戻す。deletedAfterUtc より後に入ったものだけを見て、
+    /// ごみ箱のフォルダー bins から、originals（元のフルパス）を元の場所へ戻す。deletedAfterUtc より後に入ったものだけを見て、
     /// 同じパスが何度も入っていれば一番新しいものを戻す。戻したパスと、戻せなかったものの理由（最初の 1 つ）を返す。
     /// </summary>
-    public static (IReadOnlyList<string> Restored, string? Error) Restore(string bin, IReadOnlyList<string> originals, DateTime deletedAfterUtc)
+    public static (IReadOnlyList<string> Restored, string? Error) Restore(IReadOnlyList<string> bins, IReadOnlyList<string> originals, DateTime deletedAfterUtc)
     {
         var wanted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var original in originals)
             wanted.TryAdd(Normalize(original), original);
         var found = new Dictionary<string, RecycledItem>(StringComparer.OrdinalIgnoreCase);
-        if (wanted.Count > 0 && Directory.Exists(bin))
+        foreach (var bin in wanted.Count > 0 ? bins.Where(Directory.Exists) : [])
         {
             // 情報の名前は元の拡張子を保つので、拡張子で絞ってから読む（ごみ箱に数千あっても、合うものだけ読む）
             // 「v1.2 [DL版]」のように最後の「.」より後ろに空白があると、Windows は拡張子と見なさず、ごみ箱の中の名前に付けない

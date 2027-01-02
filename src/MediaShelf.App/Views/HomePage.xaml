@@ -72,10 +72,10 @@
                         <WrapPanel>
                             <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="見て整理する" Command="{Binding ChooseFeaturesCommand}" CommandParameter="look"
                                     ToolTip="フォルダー・メディア別・作者別・新着の整理・お手入れ" />
-                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="集める・作るも使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="make"
-                                    ToolTip="サイトからの保存・画像の生成・AI のタグも使う" />
+                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="イベント・作る・集めるも使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="make"
+                                    ToolTip="即売会・画像の生成・サイトからの保存・AI のタグも使う" />
                             <Button Style="{StaticResource GhostButton}" Margin="0,0,0,8" Content="全部使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="all"
-                                    ToolTip="スマホから見る・即売会・データの救出も使う" />
+                                    ToolTip="スマホから見る・データの救出・ファイルの見張りも使う" />
                         </WrapPanel>
                     </StackPanel>
                 </StackPanel>

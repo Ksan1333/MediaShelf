@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
                 OpenInBackground(() => _opener.Reveal(only), result => StatusText = result == OpenResult.Opened
                     ? $"「{Path.GetFileName(only)}」の場所を開きました" : $"「{Path.GetFileName(only)}」の場所を開けませんでした");
                 break;
-            case "delete" when CanChangeContents(contents):
+            case "delete" when !IsKeptContents(contents):
                 await DeleteContentFilesAsync(contents, paths);
                 break;
             case "rename" when CanChangeContents(contents) && paths is [var only]:
@@ -53,13 +53,18 @@ public sealed partial class ShellViewModel
 
     private bool CanChangeContents(WorkContentsViewModel contents)
     {
-        if (IsScanning)
-            StatusText = "走査中は変えられません。走査が終わってからもう一度押してください";
-        else if (contents.Work.Work.IsKept)
-            StatusText = $"「{contents.Work.Title}」は保管フォルダーの作品なので、変えません";
-        else
-            return true;
+        if (!IsScanning)
+            return !IsKeptContents(contents);
+        StatusText = "走査中は変えられません。走査が終わってからもう一度押してください";
         return false;
+    }
+
+    private bool IsKeptContents(WorkContentsViewModel contents)
+    {
+        if (!contents.Work.Work.IsKept)
+            return false;
+        StatusText = $"「{contents.Work.Title}」は保管フォルダーの作品なので、変えません";
+        return true;
     }
 
     /// <summary>ファイル 1 つの作品の、そのファイルか。</summary>
@@ -88,36 +93,108 @@ public sealed partial class ShellViewModel
                 return;
             }
             var again = HoldTracks(row, paths);
-            if (await PrepareDeleteAsync(own) is { } change)
-                await change.Run();
-            await RefreshContentsAsync(row);
+            _leavingFiles.AddRange(paths);
+            var hidden = HideFromContentsAsync(row);
+            await InTurnAsync(async () =>
+            {
+                try
+                {
+                    await WaitForScanAsync(NameOf(paths));
+                    if (await PrepareDeleteAsync(own) is { } change)
+                        await change.Run();
+                }
+                finally
+                {
+                    StopLeaving(paths);
+                }
+                await hidden;
+                await RefreshContentsAsync(row);
+            });
             if (again is not null)
                 await again(row, p => IsAt(p, paths) ? null : p);
             return;
         }
         var play = HoldTracks(row, paths);
+        var order = ++_undoOrder;
+        _leavingFiles.AddRange(paths);
+        // 押したその場で一覧から外し、ファイルは裏で移す（2027-01-02 ユーザー指摘「削除をしてもすぐ反映されない」）。移せなければ、一覧に戻る
+        var hiding = HideFromContentsAsync(row);
+        NotifyUndo();
+        await InTurnAsync(async () =>
+        {
+            List<string> gone;
+            try
+            {
+                await WaitForScanAsync(NameOf(paths));
+                gone = await RecyclePartsAsync(row, paths, order);
+            }
+            finally
+            {
+                StopLeaving(paths);
+                NotifyUndo();
+            }
+            if (play is not null)
+                await play(row, p => IsAt(p, gone) ? null : p); // 読み直しを待たずに、次の曲を流す
+            await hiding;
+            await RefreshContentsAsync(row);
+        });
+    }
+
+    /// <summary>ごみ箱へ移している、作品の中のファイルとフォルダー（中身の画面には出さない）。</summary>
+    private readonly List<string> _leavingFiles = [];
+
+    private void StopLeaving(IReadOnlyList<string> paths)
+    {
+        foreach (var path in paths)
+            _leavingFiles.Remove(path);
+    }
+
+    private static string NameOf(IReadOnlyList<string> paths) => paths is [var one] ? $"「{UndoName(Path.GetFileName(one))}」" : $"{paths.Count:N0} 個のファイル";
+
+    /// <summary>移している途中のファイルを、読み直しを待たずに中身の画面から外す（曲が残らなければ、移し終えてから画面をしまう）。</summary>
+    private async Task HideFromContentsAsync(WorkRow row)
+    {
+        if (Contents is not { } shown || shown.Work.Work.Id != row.Work.Id)
+            return;
+        var left = shown.Entries.Where(e => !IsAt(e.FullPath, _leavingFiles)).ToList();
+        if (left.Count == shown.Entries.Count || !left.Exists(e => e.Category is FileCategory.Audio or FileCategory.Video))
+            return;
+        await ReplaceContentsAsync(shown, NewContents(shown.Work, left, AlbumOf(shown.Work.Work), null, shown.ResumeText, shown.PreferredVariant));
+    }
+
+    /// <summary>走査の途中で消すと、走査が書く記録と食い違うので、終わるのを待つ。</summary>
+    private async Task WaitForScanAsync(string what)
+    {
+        if (!IsScanning)
+            return;
+        StatusText = $"{what}は、走査が終わりしだいごみ箱へ移します";
+        while (IsScanning)
+            await Task.Delay(200);
+    }
+
+    /// <summary>作品の中のファイルとフォルダーをごみ箱へ移し、移せたものを返す。</summary>
+    private async Task<List<string>> RecyclePartsAsync(WorkRow row, IReadOnlyList<string> paths, long order)
+    {
         var since = DateTime.UtcNow;
         var results = await Task.Run(() => paths.Select(p => (Path: p, Error: _library.RecycleLoose(p))).ToList());
         var gone = results.Where(r => r.Error is null).Select(r => r.Path).ToList();
         var failed = results.Where(r => r.Error is not null).ToList();
         if (gone.Count > 0)
         {
-            var what = gone.Count == 1 ? $"「{UndoName(Path.GetFileName(gone[0]))}」" : $"{gone.Count:N0} 個のファイル";
+            var what = NameOf(gone);
             PushUndo(new UndoStep($"{what}をごみ箱へ移した", $"{what}をごみ箱から戻しました", async () =>
             {
                 var error = await Task.Run(() => _library.RestoreLoose(gone, since));
                 await RefreshContentsAsync(row);
                 return error;
-            }, null, [], [.. gone.Select(p => ("", p))]));
+            }, null, [], [.. gone.Select(p => ("", p))]) { Order = order });
             StatusText = $"{what}をごみ箱へ移しました（Ctrl+Z で元に戻せます）" + (failed.Count > 0 ? $"。{failed.Count:N0} 個は移せませんでした: {failed[0].Error}" : "");
         }
         else
         {
-            StatusText = $"ごみ箱へ移せませんでした: {failed[0].Error}";
+            StatusText = $"{NameOf(paths)}をごみ箱へ移せませんでした: {failed[0].Error}";
         }
-        var now = await RefreshContentsAsync(row);
-        if (play is not null)
-            await play(now ?? row, p => IsAt(p, gone) ? null : p);
+        return gone;
     }
 
     private async Task RenameContentFileAsync(WorkContentsViewModel contents, string path)
@@ -204,13 +281,22 @@ public sealed partial class ShellViewModel
             Contents = null;
             return null;
         }
-        if (!ReferenceEquals(Contents, shown))
+        if (Contents is not { } latest || latest.Work.Work.Id != row.Work.Id)
             return fresh; // その間に、ほかの作品を開いた
+        if (contents.Work.Work.Id == latest.Work.Work.Id && contents.Entries.SequenceEqual(latest.Entries) && contents.ResumeText == latest.ResumeText)
+            latest.Rebind(contents.Work); // もう外して見せたとおりなので、選んだものやスクロールの位置を保つ
+        else
+            await ReplaceContentsAsync(latest, contents);
+        return fresh;
+    }
+
+    /// <summary>中身の画面を作り直したものに替える（開いていたフォルダーと、見る場所に出していたものはそのまま）。</summary>
+    private async Task ReplaceContentsAsync(WorkContentsViewModel shown, WorkContentsViewModel contents)
+    {
         contents.OpenedTrackId = shown.OpenedTrackId;
         var view = shown.Remember();
         UseContents(contents);
         await contents.RestoreAsync(view);
-        return fresh;
     }
 
     /// <summary>曲を消した・元に戻した: 開いているフォルダーの曲の並びも、今のファイルに合わせる。</summary>

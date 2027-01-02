@@ -111,13 +111,13 @@ public sealed class PaletteTests
             foreach (var name in new[] { "Accent", "AccentButton", "AccentDeep", "Accent2", "AccentSoft" })
             {
                 var standard = (Color)palette[name + "Color"];
-                var tinted = Skin.PageTint(name, standard, NavTiles.DefaultColorOfScreen(screen), light);
+                var tinted = Skin.PageTint(name, standard, NavTiles.ColorOfScreen(screen), light);
                 Assert.NotEqual(standard, tinted);
                 Assert.True(Math.Abs(Luminance(tinted) - Luminance(standard)) < 0.01, $"{screen} {name}: {tinted}");
             }
         }
         var blue = (Color)palette["AccentColor"];
-        Assert.Equal(blue, Skin.PageTint("Accent", blue, NavTiles.DefaultColorOfScreen("設定"), light)); // 灰色のアイコンの画面は、標準の青
+        Assert.Equal(blue, Skin.PageTint("Accent", blue, NavTiles.ColorOfScreen("設定"), light)); // 灰色のアイコンの画面は、標準の青
     }
 
     /// <summary>集める（赤いアイコン）のボタンは、「ごみ箱へ」の赤と見分けられる色みにする。</summary>
@@ -130,7 +130,7 @@ public sealed class PaletteTests
         var delete = Hue((Color)palette["DangerColor"]);
         foreach (var screen in new[] { "サイト", "新着の整理" })
         {
-            var button = Hue(Skin.PageTint("AccentButton", (Color)palette["AccentButtonColor"], NavTiles.DefaultColorOfScreen(screen), light));
+            var button = Hue(Skin.PageTint("AccentButton", (Color)palette["AccentButtonColor"], NavTiles.ColorOfScreen(screen), light));
             var apart = Math.Abs(button - delete);
             Assert.True(Math.Min(apart, 360 - apart) >= 20, $"{screen}: {button:0} と {delete:0}");
         }

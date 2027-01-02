@@ -223,6 +223,12 @@ public sealed partial class ShellViewModel
                 StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return null;
         }
+        return NewContents(row, [.. entries.Where(e => !IsAt(e.FullPath, _leavingFiles))], album, opened, resume, preferred);
+    }
+
+    private WorkContentsViewModel NewContents(WorkRow row, IReadOnlyList<ContentEntry> entries, AlbumTracks? album, WorkSummary? opened, string? resume, string? preferred)
+    {
+        var (work, roots) = (row.Work, _roots);
         var contents = new WorkContentsViewModel(row, entries)
         {
             OpenedTrackId = opened?.Id,

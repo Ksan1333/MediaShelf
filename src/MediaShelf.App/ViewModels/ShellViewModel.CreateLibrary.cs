@@ -62,7 +62,7 @@ public sealed partial class ShellViewModel
         }
         if (_media.Any(m => m.Name == CreatedMediaName))
         {
-            StatusText = "メディア「生成作品」の対象フォルダーが使えません。設定の「メディア」で確かめてください";
+            StatusText = "メディア「生成作品」の対象フォルダーが使えません。メディア別の画面の右クリック →「このメディアの設定…」で確かめてください";
             return null;
         }
         if (_dialogs.PickFolder("生成した画像の置き場を選ぶ（この中に「生成作品」フォルダーを作ります）") is not { } parent)

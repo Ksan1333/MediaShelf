@@ -809,8 +809,10 @@ public sealed partial class GroupCard(string label, int count, long sizeBytes, M
     /// <summary>「すべて」のメディアのカード（v0.69.0）ならメディアの Id（その他は空）。グループのカードなら null。</summary>
     public string? MediaId { get; init; }
     public bool IsMediaCard => MediaId is not null;
-    /// <summary>メディアのカードのメディア（色と絵を左の一覧・設定と同じにする。2026-11-11 ユーザー希望「メディア別は設定でやった色で」）。「その他」は null。</summary>
+    /// <summary>メディアのカードのメディア（色と絵を設定の一覧と同じにする）。「その他」は null。</summary>
     public NavItem? MediaNav { get; init; }
+    /// <summary>メディアの色が変わった（色は変換で決まるので、読み直してもらう）。</summary>
+    internal void RaiseMediaColor() => OnPropertyChanged(nameof(MediaNav));
     /// <summary>メディアのカードの絵（メディアのアイコン。「その他」はフォルダー）。</summary>
     public string MediaGlyph => MediaNav?.Glyph ?? "\uE8B7";
     /// <summary>
