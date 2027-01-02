@@ -21,7 +21,8 @@ public static class WorksCache
     // 3: 2026-11-21 AI が決めた年齢区分（AiAgeRating）を足した
     // 4: 2026-11-22 ★評価（Rating）と色ラベル（ColorLabel）を足した
     // 5: 2026-12-23 売り場の年齢区分（SiteAgeRating）を足した
-    private const int Version = 5;
+    // 6: 2027-01-02 ローマ字の名前の作品を、日本語の題名の位置に並べる
+    private const int Version = 6;
     private static ReadOnlySpan<byte> Magic => "MSWC"u8;
 
     /// <summary>作品の一覧をバイト列にする（同じ一覧なら同じバイト列。DB と同じかを比べるのにも使う）。</summary>

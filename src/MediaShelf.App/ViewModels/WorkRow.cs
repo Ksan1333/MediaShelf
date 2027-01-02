@@ -16,7 +16,7 @@ public abstract partial class GalleryItem : ObservableObject
 
     /// <summary>
     /// ギャラリー・ビュワーに出す名前（2026-11-23 ユーザー希望「ファイル名を勝手にいじるのやめてほしい。拡張子は常につけて」）。
-    /// 作品は、名前の読み取りで頭の日付・作者などを除いた Title ではなく、ファイル・フォルダーの名前そのもの（拡張子つき）。
+    /// 作品は、名前の読み取りで頭の日付・作者などを除いた Title ではなく、ファイル・フォルダーの名前そのもの（拡張子つき）。ローマ字の名前だけは、日本語の題名があればそれ。
     /// </summary>
     public virtual string DisplayName => Title;
     public abstract string KindLabel { get; }
@@ -292,6 +292,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     internal void Replace(WorkSummary work)
     {
         Work = work;
+        _displayName = null;
         _seriesKey = null;
         _groupFolder = null;
         _sortDate = null;
@@ -339,13 +340,19 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public override string Title => Work.Title;
 
-    /// <summary>ファイル・フォルダーの名前そのもの（拡張子つき。名前が取れなければ Title）。</summary>
-    public override string DisplayName => _displayName ??= Album is { } album ? album.Title : Path.GetFileName(Work.SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name ? name : Title;
+    /// <summary>ファイル・フォルダーの名前そのもの（拡張子つき）。ローマ字の名前に日本語の題名があれば、その題名（<see cref="WorkOrdering.NameOf"/>）。</summary>
+    public override string DisplayName => _displayName ??= Album is { } album ? album.Title : WorkOrdering.NameOf(Work).ToString();
+
+    /// <summary>題名を出しているときの、元のファイル・フォルダーの名前（名前をそのまま出していれば null）。</summary>
+    internal string? HiddenFileName => Album is null && WorkOrdering.FileNameOf(Work) is { IsEmpty: false } name && !name.SequenceEqual(DisplayName) ? name.ToString() : null;
 
     private string? _displayName;
 
-    /// <summary>カードのヒント: 名前と、漫画なら巻の印（v01s など）の見方。</summary>
-    public string NameToolTip => Work.Kind == MediaKind.Manga && MediaShelf.Organizing.VolumeMarks.Describe(DisplayName) is { } mark ? $"{DisplayName}\n{mark}" : DisplayName;
+    /// <summary>カードのヒント: 名前（題名を出しているときは元の名前も）と、漫画なら巻の印（v01s など）の見方。</summary>
+    public string NameToolTip => string.Join('\n', new[]
+    {
+        DisplayName, HiddenFileName, Work.Kind == MediaKind.Manga ? MediaShelf.Organizing.VolumeMarks.Describe(HiddenFileName ?? DisplayName) : null,
+    }.OfType<string>());
 
     private string? _seriesKey;
     private string? _groupFolder;

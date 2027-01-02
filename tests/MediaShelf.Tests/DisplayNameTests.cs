@@ -30,4 +30,24 @@ public sealed class DisplayNameTests
 
         Assert.Equal("2024-01-01 架空の束", row.DisplayName);
     }
+
+    /// <summary>2027-01-02 ユーザー希望「商業誌がローマ字になってると思うんだけど日本語名にしてくんない？」: ローマ字の名前だけ、日本語の題名を出す。</summary>
+    [Theory]
+    [InlineData(@"商業\Kakuu_no_Tabi", "架空の旅", WorkUnit.Folder, "架空の旅")]
+    [InlineData(@"商業\Kakuu_no_Tabi_v02s.rar", "架空の旅 v02s", WorkUnit.File, "架空の旅 v02s.rar")]
+    [InlineData(@"商業\KAKUU", "KAKUU", WorkUnit.Folder, "KAKUU")] // 題名も英字
+    [InlineData(@"商業\Kakuu の旅", "架空の旅", WorkUnit.Folder, "Kakuu の旅")] // 日本語のある名前は、そのまま
+    public void RomajiName_ShowsTheJapaneseTitle(string path, string title, WorkUnit unit, string shown) =>
+        Assert.Equal(shown, Row(path, title, unit).DisplayName);
+
+    [Fact]
+    public void RomajiName_StaysInTheTip_AndFollowsTheTitle()
+    {
+        var row = Row(@"商業\Kakuu_no_Tabi", "Kakuu no Tabi", WorkUnit.Folder);
+        Assert.Equal(("Kakuu_no_Tabi", "Kakuu_no_Tabi"), (row.DisplayName, row.NameToolTip));
+
+        row.Replace(row.Work with { Title = "架空の旅" }); // 調べた題名が入った
+
+        Assert.Equal(("架空の旅", "架空の旅\nKakuu_no_Tabi"), (row.DisplayName, row.NameToolTip));
+    }
 }

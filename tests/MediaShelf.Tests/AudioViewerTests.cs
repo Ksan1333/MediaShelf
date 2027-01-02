@@ -536,6 +536,7 @@ public sealed class AudioViewerTests : IDisposable
         {
             var place = Path.Combine(root, @"40_voice\単体");
             File.WriteAllText(Path.Combine(place, "朗読の台本.txt"), Script);
+            File.Delete(Path.Combine(root, @"40_voice\RJ00000004.zip")); // 後ろに並ぶ音声の作品がないとき（あれば、次の作品を開く）
         });
         var contents = await OpenAsync(shell, "架空の朗読");
         Assert.Contains(contents.Roots, n => n.Name == "朗読の台本.txt");

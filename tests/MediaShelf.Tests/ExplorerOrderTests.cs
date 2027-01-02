@@ -97,12 +97,13 @@ public sealed class ExplorerOrderTests
             Work("6", @"E:\架空\file2.png", WorkUnit.File, "file2"),
             Work("7", @"E:\別\a.jpg", WorkUnit.File, "a"),
             Work("8", @"E:\架空\2024-01-02_束", WorkUnit.Group, "束"),
+            Work("9", @"E:\架空\Zzz_Romaji", WorkUnit.Folder, "い"), // ローマ字の名前は、画面に出る日本語の題名の位置
         ];
         var byComparer = works.Order(WorkOrdering.Comparer).Select(w => w.Id).ToList();
         WorkOrdering.Sort(works);
 
-        // フォルダー（[A] ゆ・[B] あ）→ 2024-01-02_束 → a (1).jpg → a.jpg（E:\別 → E:\架空）→ file2.png → file10.png
-        Assert.Equal(["4", "3", "8", "2", "7", "1", "6", "5"], works.Select(w => w.Id));
+        // フォルダー（[A] ゆ・[B] あ・い）→ 2024-01-02_束 → a (1).jpg → a.jpg（E:\別 → E:\架空）→ file2.png → file10.png
+        Assert.Equal(["4", "3", "9", "8", "2", "7", "1", "6", "5"], works.Select(w => w.Id));
         Assert.Equal(byComparer, works.Select(w => w.Id));
         Assert.All(works, w => Assert.Equal(works.IndexOf(w), works.BinarySearch(w, WorkOrdering.Comparer)));
     }

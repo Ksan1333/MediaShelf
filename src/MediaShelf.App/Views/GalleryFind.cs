@@ -33,7 +33,8 @@ public sealed class GalleryFind
             if (ReferenceEquals(items[i], current))
                 at = i;
         var start = continues && !repeats ? Math.Max(0, at) : at + 1;
-        return Find(items, start, i => Japanese.IsPrefix(i.DisplayName, Text, Loose) || Japanese.IsPrefix(i.Title, Text, Loose))
+        return Find(items, start, i => Japanese.IsPrefix(i.DisplayName, Text, Loose) || Japanese.IsPrefix(i.Title, Text, Loose)
+                || i is WorkRow { HiddenFileName: { } file } && Japanese.IsPrefix(file, Text, Loose))
             ?? (Text.Length < 2 ? null : Find(items, start, i => i.DisplayName.Contains(Text, StringComparison.OrdinalIgnoreCase)));
     }
 
