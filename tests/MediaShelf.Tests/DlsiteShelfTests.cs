@@ -38,6 +38,7 @@ public sealed class DlsiteShelfTests : IDisposable
         new("RJ01000004", "架空の森のささやき 夜の部", "別の架空サークル"),
         new("RJ01000005", "大人のための架空の夜話", "夜の架空サークル", Adult: true),
         new("RJ01000006", "朝の架空！　鳥の声と 目覚まし", "架空サークル"),
+        new("RJ01000007", "【音声版】灯台守と約○の鐘 ふたりで数える星の数～冬の章～", "架空サークル"),
     ];
 
     private sealed class FakeDlsite : HttpMessageHandler
@@ -46,6 +47,8 @@ public sealed class DlsiteShelfTests : IDisposable
         public bool IsBusy { get; set; }
         /// <summary>この言葉の入った検索だけを断る。</summary>
         public string? Refuses { get; set; }
+        /// <summary>この言葉の入った検索を 0 件にする（本物も「調教」などでそうなる）。</summary>
+        public string? Hides { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -68,6 +71,8 @@ public sealed class DlsiteShelfTests : IDisposable
                       "age_category":{{{(one.Adult ? 3 : 1)}}},"regist_date":"2026-10-11 00:00:00","series_name":"架空のシリーズ","genres":[{"id":56,"name":"癒し"}],
                       "creaters":{"voice_by":[{"name":"架空 花子"}],"illust_by":[{"name":"架空絵師"}]},"image_main":{"url":"//img.dlsite.jp/work/{{{one.Id}}}_img_main.jpg"}}]
                     """ : "[]";
+            else if (Hides is { } hidden && url.Contains(hidden, StringComparison.Ordinal))
+                body = "";
             else
                 body = string.Concat(Items.Where(i => i.Adult ? url.Contains("/maniax/", StringComparison.Ordinal) : true).Select(i => $"""
                     <li data-component="search-result-item" data-list_item_product_id="{i.Id}">
@@ -343,6 +348,33 @@ public sealed class DlsiteShelfTests : IDisposable
         shelf.Shell.Reload();
         await shelf.RoundAsync();
         Assert.Equal(asked, shelf.Site.Asked.Count);
+    }
+
+    /// <summary>
+    /// 題名に DLsite の返さない言葉があって 0 件のときは、題名の一部で探し、伏せ字の題名も同じとみなす（2027-01-02。DLsite にある作品を「見つからない」と覚えていた）。
+    /// 前に見つからなかった作品も、一度だけ探し直す。
+    /// </summary>
+    [Fact]
+    public async Task TitlesWithAWordTheShopHides_AreFoundByTheRest()
+    {
+        const string hidden = @"音声\【音声版】灯台守と約束の鐘 ふたりで数える星の数～冬の章～.zip";
+        var shelf = Open();
+        shelf.Site.Hides = "約束";
+        WriteZip(_temp.Combine("E", "棚", hidden));
+        shelf.Library.ScanRoot(shelf.Library.GetRoots().Single());
+        shelf.Shell.Reload();
+        var key = DlsiteLookup.KeyOf(Path.GetFileNameWithoutExtension(hidden))!;
+        shelf.Info.Put(new(key, "前に見つからなかった", DateTimeOffset.Now, DlsiteInfoState.NotFound));
+
+        Assert.True(await shelf.RoundAsync());
+        Assert.Equal((DlsiteInfoState.Sure, "RJ01000007"), (shelf.Info.Get(key)!.State, shelf.Info.Get(key)!.Work!.Id));
+        Assert.Contains("声優:架空 花子", shelf.Work(hidden).Tags);
+
+        // 本当にない作品は、探し直しても 1 回だけ
+        shelf.Info.Put(new(key, "見つからない", DateTimeOffset.Now, DlsiteInfoState.NotFound) { Rules = DlsiteLookup.SearchRules });
+        shelf.Site.Asked.Clear();
+        await shelf.RoundAsync();
+        Assert.Empty(shelf.Site.Asked);
     }
 
     [Fact]

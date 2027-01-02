@@ -35,6 +35,9 @@ public sealed record DlsiteInfo(string Key, string Name, DateTimeOffset CheckedA
     /// <summary>サークルを作者別に足した（あとで消しても、もう足さない）。</summary>
     public bool CircleAdded { get; init; }
 
+    /// <summary>探し方の版（<see cref="DlsiteLookup.SearchRules"/>）。</summary>
+    public int Rules { get; init; }
+
     [JsonIgnore]
     public bool IsUsed => State is DlsiteInfoState.Sure or DlsiteInfoState.Chosen && Work is not null;
 
@@ -89,6 +92,21 @@ public static partial class DlsiteLookup
         return words.Cut(80).Trim();
     }
 
+    /// <summary>探し方の版。上げると、前に見つからなかった作品を一度だけ探し直す。1: 1 件も返らないときに、題名の一部でも探す（2027-01-02）。</summary>
+    public const int SearchRules = 1;
+
+    /// <summary>
+    /// 1 件も返らないときに、代わりに探す題名の一部（長いものから 2 つ）。DLsite は「調教」などの言葉の入った検索を、その題名の作品があっても 0 件にするので、
+    /// その言葉の入っていない所で探す（2027-01-02 に確かめた）。区切りのない題名は、半分ずつにする。
+    /// </summary>
+    public static IReadOnlyList<string> Fallbacks(string query)
+    {
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words is [{ Length: >= 2 * ShortestBare } only])
+            words = [only[..(only.Length / 2)], only[(only.Length / 2)..]];
+        return [.. words.Where(w => w.Length >= ShortestBare && w != query).OrderByDescending(w => w.Length).Take(2)];
+    }
+
     /// <summary>音声の作品を題名で探すページ（floor は home か maniax）。</summary>
     public static ShopPage SearchPage(string query, string floor) =>
         new(Shops.Dlsite, $"{Dlsite.Origin}/{floor}/fsr/=/language/jp/keyword/{Dlsite.SearchWords(query)}/work_type_category%5B0%5D/audio/", floor == "maniax");
@@ -109,9 +127,23 @@ public static partial class DlsiteLookup
         var (x, y) = (NewReleases.FoldTitle(Bare(own)), NewReleases.FoldTitle(Bare(title)));
         if (x.Length >= ShortestBare && x == y)
             return 0.99;
+        if (IsMaskOf(title, a))
+            return 1;
+        if (IsMaskOf(Bare(title), x))
+            return 0.99;
         var (shorter, longer) = x.Length <= y.Length ? (x, y) : (y, x);
         var part = shorter.Length >= ShortestBare && longer.Contains(shorter, StringComparison.Ordinal) ? 0.9 : 0;
         return Math.Max(part, 0.9 * Math.Max(SeriesLookup.Similarity(a, b), SeriesLookup.Similarity(x, y)));
+    }
+
+    /// <summary>店の題名の伏せ字（「逆レ○プ」の ○）のほかが、手元の題名（<see cref="NewReleases.FoldTitle"/> したもの）と同じか。</summary>
+    private static bool IsMaskOf(string title, string own)
+    {
+        var parts = MaskMark().Split(title);
+        if (parts.Length == 1 || own.Length < ShortestBare || NewReleases.FoldTitle(title).Length * 4 < own.Length * 3)
+            return false;
+        var pattern = string.Concat(parts.Select(p => MaskMark().IsMatch(p) ? $".{{{p.Length}}}" : Regex.Escape(NewReleases.FoldTitle(p))));
+        return Regex.IsMatch(own, $"^{pattern}$", RegexOptions.CultureInvariant);
     }
 
     /// <summary>
@@ -169,6 +201,9 @@ public static partial class DlsiteLookup
 
     [GeneratedRegex(@"[^\p{L}\p{N}]+")]
     private static partial Regex Mark();
+
+    [GeneratedRegex("([○●〇◯]+)")]
+    private static partial Regex MaskMark();
 
     [GeneratedRegex(@"^(?:track|トラック|disc|ディスク|new folder|新しいフォルダー?|音声作品|ボイス作品|ダウンロード|downloads?)[\s_\-]*\d*$", RegexOptions.IgnoreCase)]
     private static partial Regex Common();

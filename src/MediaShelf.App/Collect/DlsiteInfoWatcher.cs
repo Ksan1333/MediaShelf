@@ -123,7 +123,7 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     public IReadOnlyList<DlsiteSubject> Due(IReadOnlyList<DlsiteSubject> subjects, bool adult)
     {
         var inAlbum = subjects.Where(s => s.Kind == DlsiteSubjectKind.Folder && (Get(s.Key) is null or { IsUsed: true })).SelectMany(s => s.Works).Select(w => w.Id).ToHashSet();
-        return [.. subjects.Where(s => DlsiteLookup.IsDue(Get(s.Key), adult, _now()) && !(s.Kind == DlsiteSubjectKind.Track && inAlbum.Contains(s.Works[0].Id))).DistinctBy(s => s.Key)];
+        return [.. subjects.Where(s => (DlsiteLookup.IsDue(Get(s.Key), adult, _now()) || s.Kind != DlsiteSubjectKind.Track && Get(s.Key) is { State: DlsiteInfoState.NotFound, Rules: < DlsiteLookup.SearchRules }) && !(s.Kind == DlsiteSubjectKind.Track && inAlbum.Contains(s.Works[0].Id))).DistinctBy(s => s.Key)];
     }
 
     // ---- 調べる ----
@@ -156,7 +156,7 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
     private async Task<DlsiteInfo?> FindAsync(DlsiteSubject subject, bool adult, CancellationToken ct)
     {
         DlsiteInfo Result(DlsiteInfoState state, DlsiteWork? work = null, IReadOnlyList<DlsiteCandidate>? candidates = null) =>
-            new(subject.Key, subject.Name, _now(), state, work, candidates is { Count: > 0 } ? candidates : null, adult);
+            new(subject.Key, subject.Name, _now(), state, work, candidates is { Count: > 0 } ? candidates : null, adult) { Rules = DlsiteLookup.SearchRules };
 
         if ((DlsiteLookup.IdIn(subject.Name) ?? subject.Id) is { } id)
         {
@@ -171,14 +171,23 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
         var candidates = new List<DlsiteCandidate>();
         foreach (var floor in adult ? new[] { "maniax", "home" } : ["home"])
         {
-            var page = DlsiteLookup.SearchPage(query, floor);
-            var answer = await shops.Reader.AskAsync(page, ct);
-            if (answer.IsRefused)
+            var isRefused = false;
+            // 1 件も返らなければ、題名の一部でも探す（1 曲だけの名前は、DLsite にないものがほとんどなので、しない）
+            foreach (var words in (IEnumerable<string>)[query, .. subject.Kind == DlsiteSubjectKind.Track ? [] : DlsiteLookup.Fallbacks(query)])
+            {
+                var page = DlsiteLookup.SearchPage(words, floor);
+                var answer = await shops.Reader.AskAsync(page, ct);
+                if (isRefused = answer.IsRefused)
+                    break;
+                if (answer.Text is not { } html)
+                    return null;
+                var found = Shops.AsksAge(page, html) ? [] : Shops.DlsiteWorksOn(html);
+                candidates.AddRange(found);
+                if (words == query ? found.Count > 0 : DlsiteLookup.Choose(subject.Name, subject.Circle, candidates).Sure is not null)
+                    break;
+            }
+            if (isRefused)
                 break;
-            if (answer.Text is not { } html)
-                return null;
-            if (!Shops.AsksAge(page, html))
-                candidates.AddRange(Shops.DlsiteWorksOn(html));
             if (DlsiteLookup.Choose(subject.Name, subject.Circle, candidates).Sure is not { } sure)
                 continue;
             var (isRead, work) = await ReadWorkAsync(sure.Id, ct);

@@ -55,6 +55,15 @@ public class DlsiteInfoTests
         DlsiteCandidate a = new("RJ01000001", "架空の耳かき屋さん", "架空サークル"), b = new("RJ01000002", "架空の耳かき屋さん", "別のサークル");
         Assert.Equal((null, 2), (DlsiteLookup.Choose("架空の耳かき屋さん", null, [a, b]) is var (none, two) ? (none, two.Count) : default));
         Assert.Equal(b, DlsiteLookup.Choose("架空の耳かき屋さん", "別の サークル", [a, b]).Sure);
+
+        // 店の題名の伏せ字は、手元の題名のどの字とも合う。ほかの所が違えば合わない
+        Assert.Equal(1, DlsiteLookup.Match("架空の約束と鐘～冬の章～", "架空の約○と鐘～冬の章～"));
+        Assert.Equal(0.99, DlsiteLookup.Match("【音声版】架空の約束と鐘の音色", "架空の●●と鐘の音色【耳かき】"));
+        Assert.True(DlsiteLookup.Match("架空の約束と鐘～夏の章～", "架空の約○と鐘～冬の章～") < 0.99);
+        Assert.True(DlsiteLookup.Match("架空の約束と鐘", "○○○○○○○") < 0.99);
+        Assert.Equal(["ふたりで数える星の数", "灯台守と約束の鐘"], DlsiteLookup.Fallbacks("灯台守と約束の鐘 ふたりで数える星の数 冬の章"));
+        Assert.Equal(["灯台守と約束", "の鐘と冬の章"], DlsiteLookup.Fallbacks("灯台守と約束の鐘と冬の章"));
+        Assert.Empty(DlsiteLookup.Fallbacks("短い題名"));
     }
 
     private const string Product = """
